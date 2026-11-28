@@ -30,6 +30,8 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let submit: CreateDeviceSetupRequestUseCase;
   let repo: DeviceStockWaitlistRepository;
   let service: DeviceStockWaitlistService;
+  let demoService: DeviceStockWaitlistService;
+  const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
   const initiateCharge = vi.fn(async ({ reference }: { reference: string }) => ({ reference, authorizationUrl: 'https://payments.example.test/' + reference }));
   const verifyCharge = vi.fn(async (_reference: string): Promise<{ paid: boolean; amountKobo?: number; currency?: string }> => ({ paid: false }));
   const token = (id: string) => createHmac('sha256', key).update(`truckmoov/device-stock-offer/v1/${id}`).digest('hex');
@@ -65,14 +67,17 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     requests = new AdminRequests(settings as never);
     fleetRequests = new FleetRequests(settings as never);
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);
-    service = new DeviceStockWaitlistService(repo, settings as never, {} as never,
-      { name:'test-payments', isConfigured:()=>true,initiateCharge,verifyCharge } as never,
+    const createService = (gateway: unknown) => new DeviceStockWaitlistService(repo, settings as never, {} as never,
+      gateway as never,
       {} as never, {} as never, {} as never,
       { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
         quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
       }) } as never,
       { raise:vi.fn() } as never,{ autoBindUnits:async()=>[] } as never,
       {} as never,{} as never,{} as never);
+    service = createService({ name:'test-payments', isConfigured:()=>true,initiateCharge,verifyCharge });
+    demoService = createService({ name:'paystack', demo:true, isConfigured:()=>false,
+      initiateCharge:disabledGatewayCall, verifyCharge:disabledGatewayCall });
   });
 
   afterAll(async () => {
@@ -182,6 +187,34 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const before=initiateCharge.mock.calls.length;
     await expect(service.checkout(submitted.id,offer!.id,token(submitted.id),50000)).rejects.toThrow(/no longer available/i);
     expect(initiateCharge).toHaveBeenCalledTimes(before);
+  });
+
+
+  it('auto-pays just the held offer once in demo mode without a gateway', async () => {
+    const device = await model('Demo-'+randomUUID().slice(0,8),'device',['fuel','sos'],'asset');
+    const physical = await unit(device);
+    const cmd = command(device.id,2);
+    const checked = await submit.review(cmd.stockModelId,cmd.quantity,cmd.useCase,[]);
+    const {id} = await submit.execute({...cmd,stockFingerprint:checked.fingerprint,waitForRemainder:true});
+    await demoService.approveSetupStock((await requests.findById(id))!,'staff',null);
+    const [offer] = (await demoService.customer(id,token(id))).offers;
+    expect(offer).toMatchObject({quantity:1,state:'held',amountKobo:50000});
+    await expect(demoService.checkout(id,offer!.id,token(id),49999)).rejects.toThrow(/review the current offer amount/i);
+    expect(await demoService.verifySetupPayment(id)).toEqual({verified:false});
+    expect(await Promise.all([
+      demoService.checkout(id,offer!.id,token(id),50000),
+      demoService.checkout(id,offer!.id,token(id),50000),
+    ])).toEqual([{autoPaid:true,authorizationUrl:null},{autoPaid:true,authorizationUrl:null}]);
+    expect(await run("select provider,state,amount_kobo::int from device_stock_offer_payments where offer_id=?",[offer!.id]))
+      .toEqual([{provider:'demo',state:'paid',amount_kobo:50000}]);
+    expect(await demoService.verifySetupPayment(id)).toEqual({verified:true});
+    expect(await demoService.verify(id,token(id))).toMatchObject({paid:1,waiting:1,offers:[{state:'paid'}]});
+    expect(disabledGatewayCall).not.toHaveBeenCalled();
+    expect(await requests.findById(id)).toMatchObject({status:'ready_for_installation',
+      timeline:expect.arrayContaining([expect.objectContaining({note:'Dev test payment auto-confirmed'})])});
+    await demoService.assignPending();
+    expect(await repo.row(id)).toMatchObject({paid:1,assigned:1,waiting:1});
+    expect(await run("select tenant_id from fleet_devices where id=?",[physical])).toEqual([{tenant_id:cmd.tenantId}]);
   });
 
 });

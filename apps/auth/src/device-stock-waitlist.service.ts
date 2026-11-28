@@ -21,6 +21,7 @@ import { OrderQuotationService } from '@auth/onboarding/application/services/ord
 import { ConfirmApplicationPaymentUseCase } from '@auth/onboarding/application/use-cases/pay-for-application.use-cases';
 
 export const DEVICE_STOCK_PAYMENT_KIND = 'device_stock_offer';
+const DEMO_SETUP_PAYMENT_NOTE = 'Dev test payment auto-confirmed';
 const EMAIL_LOCK = 8246113070040;
 const emailSubject = 'Devices are available for your TruckMoov request';
 const number = (n: number | string | null) => Number(n ?? 0);
@@ -135,28 +136,44 @@ export class DeviceStockWaitlistService {
   }
   async checkout(id:string,offerId:string,token:unknown,reviewedAmount:unknown) {
     this.authenticate(id,token);
-    if(!this.gateway.isConfigured() || this.gateway.demo) throw new ServiceUnavailableException('Payments are not configured');
     const row=await this.repo.row(id);
-    const offer=(await this.repo.offers(id)).find(o=>o.id===offerId && !o.initial_checkout && o.state==='held');
+    // Onboarding keeps its existing checkout. Demo mode applies to tenant device requests.
+    const demo = this.gateway.demo === true && !row.application_id;
+    if(!demo && (!this.gateway.isConfigured() || this.gateway.demo)) throw new ServiceUnavailableException('Payments are not configured');
+    const offer=(await this.repo.offers(id)).find(o=>o.id===offerId && !o.initial_checkout && (o.state==='held' || demo && o.state==='paid'));
     if(!row.joined_at || !offer || row.opted_out_at) throw new ConflictException('This offer is no longer payable');
     const orderSummary=row.application_id?await this.onboardingQuote(row.application_id,offer.quantity):null;
     const currentPrice=orderSummary?toKobo(orderSummary.totalNgn):offer.amount_kobo==null?await this.price(row,offer.quantity):number(offer.amount_kobo);
     const amount=offer.amount_kobo==null?currentPrice:number(offer.amount_kobo);
     if (!Number.isSafeInteger(amount)||amount<1||reviewedAmount!==amount) throw new ConflictException('Review the current offer amount before paying');
     const claim=await this.repo.atomic(async tx=>{
-      const fresh=(await this.repo.offers(id,tx)).find(o=>o.id===offerId && o.state==='held');
+      const fresh=(await this.repo.offers(id,tx)).find(o=>o.id===offerId);
       if(!fresh || (fresh.amount_kobo!=null && number(fresh.amount_kobo)!==amount)) throw new ConflictException('Review the current offer before paying');
       const [existing]=await tx.execute<StockPayment[]>("select * from device_stock_offer_payments where offer_id=? and state in ('starting','pending','paid')",[offerId]);
-      if(existing) return {reference:existing.reference, url:existing.authorization_url, start:false};
+      if(demo && fresh.state==='paid' && existing?.provider==='demo' && existing.state==='paid' && number(existing.amount_kobo)===amount)
+        return {autoPaid:true} as const;
+      if(fresh.state!=='held') throw new ConflictException('Review the current offer before paying');
+      if(existing){
+        if(demo) throw new ConflictException('An existing payment is being confirmed. Refresh before trying again.');
+        return {reference:existing.reference, url:existing.authorization_url, start:false} as const;
+      }
       if(amount!==currentPrice) throw new ConflictException('This offer price has changed. Refresh before paying.');
       if(await this.repo.validHeldQuantity(offerId,tx)!==fresh.quantity)
         throw new ConflictException('Devices on this offer are no longer available. No payment was started.');
       const reference=`DSO-${randomUUID()}`;
       await tx.execute('update device_stock_offers set amount_kobo=? where id=?',[amount,offerId]);
+      if(demo){
+        await tx.execute("insert into device_stock_offer_payments(reference,offer_id,provider,amount_kobo,state) values(?,?,'demo',?,'paid')",
+          [reference,offerId,amount]);
+        await this.repo.markPaid(offerId,tx);
+        await this.advancePaidSetup(offerId,tx,DEMO_SETUP_PAYMENT_NOTE);
+        return {autoPaid:true} as const;
+      }
       await tx.execute("insert into device_stock_offer_payments(reference,offer_id,provider,amount_kobo,state,order_summary) values(?,?,?,?,'starting',?::jsonb)",
         [reference,offerId,this.gateway.name,amount,orderSummary?JSON.stringify(orderSummary):null]);
-      return {reference,url:null,start:true};
+      return {reference,url:null,start:true} as const;
     });
+    if('autoPaid' in claim) return {autoPaid:true,authorizationUrl:null} as const;
     if(!claim.start){
       if(!claim.url) throw new ConflictException('Checkout is being confirmed. Refresh before trying again.');
       return {authorizationUrl:claim.url};
@@ -170,6 +187,7 @@ export class DeviceStockWaitlistService {
   }
   async verify(id:string,token:unknown) {
     this.authenticate(id,token);
+    if(this.gateway.demo && !(await this.repo.row(id)).application_id) return this.customer(id,token);
     const entries=await this.repo.atomic(tx=>tx.execute<StockPayment[]>(`select p.* from device_stock_offer_payments p
       join device_stock_offers o on o.id=p.offer_id where o.request_id=? and p.state in ('starting','pending')`,[id]));
     for(const p of entries){
@@ -239,7 +257,7 @@ export class DeviceStockWaitlistService {
     await this.repo.optOut(id);
     const row=await this.repo.row(id);
     if(!row.application_id) await this.repo.atomic(async tx=>{
-      if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(row.replaces_request_id??row.id,tx);
+      if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(row.replaces_request_id??row.id,tx,this.gateway.demo ? DEMO_SETUP_PAYMENT_NOTE : undefined);
     });
     return this.customer(id,token);
   }
@@ -310,8 +328,8 @@ export class DeviceStockWaitlistService {
   }
   /** Staff can trigger a provider recheck but cannot assert that a charge succeeded. */
   async verifySetupPayment(id:string) {
-    if(!this.gateway.isConfigured() || this.gateway.demo) throw new ServiceUnavailableException('Payments are not configured');
-    const attempts=await this.repo.atomic(tx=>tx.execute<StockPayment[]>(`select p.* from device_stock_offer_payments p
+    if(!this.gateway.demo && !this.gateway.isConfigured()) throw new ServiceUnavailableException('Payments are not configured');
+    const attempts=this.gateway.demo ? [] : await this.repo.atomic(tx=>tx.execute<StockPayment[]>(`select p.* from device_stock_offer_payments p
       join device_stock_offers o on o.id=p.offer_id join device_stock_waitlist r on r.id=o.request_id
       where r.application_id is null and (r.id=? or r.replaces_request_id=?) and p.state in ('starting','pending')`,[id,id]));
     for(const payment of attempts){
@@ -320,31 +338,31 @@ export class DeviceStockWaitlistService {
       else if(['abandoned','failed'].includes(verified.unpaidStatus??'')) await this.settle(payment.reference,payment.provider,false,verified);
     }
     const [row]=await this.repo.atomic(async tx=>{
-      if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(id,tx);
+      if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(id,tx,this.gateway.demo ? DEMO_SETUP_PAYMENT_NOTE : undefined);
       return tx.execute<{paid:boolean}[]>(`select exists(select 1 from device_stock_offer_payments p
       join device_stock_offers o on o.id=p.offer_id join device_stock_waitlist r on r.id=o.request_id
       where r.application_id is null and (r.id=? or r.replaces_request_id=?) and p.state='paid') paid`,[id,id]);
     });
     return {verified: row?.paid===true};
   }
-  private async advancePaidSetup(offerId:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0]) {
+  private async advancePaidSetup(offerId:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note?:string) {
     if(!(await tableExists(tx.getConnection(),'fleet_device_setup_requests'))) return;
     const [root]=await tx.execute<{id:string}[]>(`select coalesce(r.replaces_request_id,r.id) id from device_stock_offers o
       join device_stock_waitlist r on r.id=o.request_id where o.id=? and r.application_id is null`,[offerId]);
-    if(root) await this.syncPaidSetup(root.id,tx);
+    if(root) await this.syncPaidSetup(root.id,tx,note);
   }
-  private async syncPaidSetup(id:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0]) {
+  private async syncPaidSetup(id:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note='Payment verified by provider') {
     // Mark the request ready once the payable offers in this batch are cleared.
     // Waitlisted units will have a new checkout and are not counted as paid.
     await tx.execute(`update fleet_device_setup_requests f set status='ready_for_installation',updated_at=now(),
       timeline=coalesce(f.timeline,'[]'::jsonb)||jsonb_build_array(jsonb_build_object(
-        'status','ready_for_installation','at',now(),'note','Payment verified by provider'))
+        'status','ready_for_installation','at',now(),'note',?::text))
       where f.id=? and f.status='awaiting_payment' and exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
         where (r.id=f.id or r.replaces_request_id=f.id) and o.state='paid')
       and not exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
-        where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[id]);
+        where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[note,id]);
   }
   async tenantActivationRequest(tenantId:string,email:string,catalogId:string,quantity:number) {
     await this.tenantPricing.chargesFor(tenantId,1);
