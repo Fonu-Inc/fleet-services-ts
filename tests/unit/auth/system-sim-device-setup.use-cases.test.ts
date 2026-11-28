@@ -313,10 +313,18 @@ describe('SIM requests summary', () => {
 
 const PLAN = { code: 'm2m_standard', name: 'M2M Standard License', perDeviceYear1Ngn: 77_000 };
 
-function pricing(opts: { period?: boolean; customerType?: 'enterprise' | 'owner_operator' } = {}) {
+function pricing(opts: {
+  period?: boolean;
+  customerType?: 'enterprise' | 'owner_operator';
+  onboarding?: { status: string; stage: string; m2mPlanCode: string; applicantType: 'enterprise' | 'owner_operator' };
+  ended?: boolean;
+} = {}) {
   const period = opts.period === false ? null : { planCode: PLAN.code, applicationId: 'app-1' };
   return new DeviceSetupRequestPricingService(
-    { findActiveByTenant: async () => period } as never,
+    {
+      findActiveByTenant: async () => period,
+      listByTenant: async () => opts.ended ? [{ status: 'ended', planCode: PLAN.code }] : [],
+    } as never,
     { facts: async () => ({ customerType: opts.customerType ?? 'enterprise' }) } as never,
     { findByCode: async (code: string) => (code === PLAN.code ? PLAN : null) } as never,
     {
@@ -325,6 +333,7 @@ function pricing(opts: { period?: boolean; customerType?: 'enterprise' | 'owner_
         installation_fee_owner_operator_ngn: { value: 12_500 },
       }),
     } as never,
+    { findLatestByTenantId: async () => opts.onboarding ?? null } as never,
   );
 }
 
@@ -358,6 +367,30 @@ describe('Device setup request charges', () => {
     const charges = await pricing({ customerType: 'owner_operator' }).chargesFor('tenant-001', 2);
     expect(charges.lines[1]).toEqual({ kind: 'installation', quantity: 2, unitPriceKobo: 1_250_000, amountKobo: 2_500_000 });
     expect(charges.totalKobo).toBe(2 * 7_700_000 + 2_500_000);
+  });
+
+  const onboarded = {
+    status: 'approved', stage: 'fleet_ready', m2mPlanCode: PLAN.code, applicantType: 'owner_operator' as const,
+  };
+
+  it('uses the completed onboarding plan when a renewal period has not been created', async () => {
+    const charges = await pricing({ period: false, onboarding: onboarded }).chargesFor('tenant-001', 2);
+    expect(charges.planCode).toBe(PLAN.code);
+    expect(charges.totalKobo).toBe(17_900_000);
+  });
+
+  it('does not override the active licence with an old onboarding selection', async () => {
+    const charges = await pricing({ onboarding: { ...onboarded, m2mPlanCode: 'old' } }).chargesFor('tenant-001', 1);
+    expect(charges.planCode).toBe(PLAN.code);
+  });
+
+  it('does not bypass an ended licence or incomplete onboarding', async () => {
+    for (const options of [
+      { period: false, onboarding: onboarded, ended: true },
+      { period: false, onboarding: { ...onboarded, stage: 'payment' } },
+    ]) {
+      await expect(pricing(options).chargesFor('tenant-001', 1)).rejects.toBeInstanceOf(DeviceSetupRequestUnpricedError);
+    }
   });
 
   it('refuses to price a tenant with no active licence plan', async () => {
