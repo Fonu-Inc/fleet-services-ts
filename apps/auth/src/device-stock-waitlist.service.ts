@@ -73,10 +73,11 @@ export class DeviceStockWaitlistService {
     };
   }
   present(row:WaitlistRow) {
+    const requested=row.requested-row.replaced;
     return {
       id:row.id, reference:row.reference, organisation:row.organisation, model:row.model, manufacturer:row.manufacturer,
-      requested:row.requested, offered:row.offered, paid:row.paid, assigned:row.assigned, ready:row.ready, waiting:row.waiting,
-      joinedAt:row.joined_at, emailStatus:row.email_status, optedOut:!!row.opted_out_at, status:waitlistStatus(row),
+      requested, offered:row.offered, paid:row.paid, assigned:row.assigned, ready:row.ready, waiting:row.waiting,
+      joinedAt:row.joined_at, emailStatus:row.email_status, optedOut:!!row.opted_out_at, status:waitlistStatus({...row,requested}),
     };
   }
   async detail(id:string) {
@@ -212,7 +213,10 @@ export class DeviceStockWaitlistService {
       if(!first) return;
       const app=await this.applications.findById(first.application_id);
       if(!app||app.stage!=='payment'||await this.onboardingPayments.findPaidForApplication(app.id)) return;
-      const summary=first.order_summary;
+      const row=await tx.execute<{manufacturer:string;model:string;quantity:number}[]>(`select m.manufacturer,m.model,o.quantity
+        from device_stock_offer_payments p join device_stock_offers o on o.id=p.offer_id
+        join device_stock_waitlist r on r.id=o.request_id join system_device_models m on m.id=r.catalog_id where p.reference=?`,[reference]);
+      const summary={...first.order_summary,deviceLines:row};
       const now=new Date();
       const amountKobo=toKobo(summary.totalNgn);
       if(!await this.onboardingPayments.findByReference(reference)){
@@ -268,14 +272,16 @@ export class DeviceStockWaitlistService {
           catalog_id:r.deviceModelId!,requested:r.quantity},false,tx);
         allocated+=await this.repo.hold(await this.repo.row(r.id,tx),true,tx);
       }
-      if(allocated) for(const r of await this.repo.forApplication(app.id,tx)) await this.repo.join(r,tx);
+      // Model-specific requests join for the remainder only after the applicant pays or explicitly elects to wait.
       return allocated;
     });
   }
   async joinApplication(app:StoredOnboardingApplication) {
     if(app.status!=='approved'||!app.tenantId) throw new ConflictException('This application cannot join the stock waitlist yet');
     return this.repo.atomic(async tx=>{
-      const rows=await this.repo.forApplication(app.id,tx);
+      const pending=await this.onboardingPayments.findLatestForApplication(app.id);
+      if (pending?.status==='pending'||pending?.status==='paid') throw new ConflictException('A payment already exists for this application');
+      const rows=(await this.repo.forApplication(app.id,tx)).filter(r=>!r.replaces_request_id);
       if(!rows.length) throw new NotFoundException('No model-specific requests found');
       for(const r of rows) await this.repo.join(r,tx);
       await this.repo.allocate(tx);
@@ -283,7 +289,7 @@ export class DeviceStockWaitlistService {
     });
   }
   async applicationView(id:string) {
-    return Promise.all((await this.repo.forApplication(id)).map(async r=>({
+    return Promise.all((await this.repo.forApplication(id)).filter(r=>!r.replaces_request_id||r.paid>0).map(async r=>({
       ...this.present(r),
       availableNow:(await this.repo.offers(r.id)).filter(o=>o.initial_checkout&&o.state!=='cancelled').reduce((n,o)=>n+o.quantity,0),
       offerUrl:r.joined_at?this.link(r.id):null,
@@ -313,6 +319,19 @@ export class DeviceStockWaitlistService {
         await this.repo.allocate(tx);
       });
       await this.sendPending();
+      if (this.gateway.isConfigured() && !this.gateway.demo) {
+        for(const {reference} of await this.repo.abandonedCandidates()) {
+          try {
+            const verified=await this.gateway.verifyCharge(reference);
+            if(verified.paid) await this.confirmOnboarding.execute(reference,true,verified);
+            else if(verified.unpaidStatus==='failed'||verified.unpaidStatus==='abandoned'||verified.unpaidStatus==='missing') {
+              await this.confirmOnboarding.execute(reference,false,verified);
+            }
+          } catch (error) {
+            this.logger.warn(`stock_checkout_verification_failed:${reference}:${String(error)}`);
+          }
+        }
+      }
     });
   }
   async sendPending() {

@@ -144,7 +144,7 @@ export class InMemoryOnboardingPaymentRepository
     details: SettleDetails = { method: null, autoReconciled: true },
   ): Promise<boolean> {
     const payment = this.payments.get(id);
-    const from = status === 'paid' ? ['pending', 'failed', 'mismatch'] : ['pending'];
+    const from = status === 'paid' && !details.pendingOnly ? ['pending', 'failed', 'mismatch'] : status === 'mismatch' && details.includeReleasedAttempt ? ['pending','failed'] : ['pending'];
     if (!payment || !from.includes(payment.status)) return false;
     if (status === 'paid' && payment.refundPendingAt) return false;
     payment.status = status;

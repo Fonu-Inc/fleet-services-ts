@@ -56,6 +56,8 @@ export type StoredDeviceAssignment = {
   deviceIndex: number;
   vehicleId: string;
   fleetDeviceId: string | null;
+  expectedManufacturer?: string | null;
+  expectedModel?: string | null;
   createdAt: Date;
 };
 

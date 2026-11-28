@@ -31,6 +31,7 @@ export class CompleteApplicationPaymentUseCase {
     applicationToken: string;
     redirectUrl?: string;
     expectedDeviceCount?: number;
+    stockReview?: unknown;
   }) {
     const started = await this.startPayment.execute(input, { demo: true });
     const payment = await this.payments.findByReference(
@@ -44,14 +45,16 @@ export class CompleteApplicationPaymentUseCase {
       currency: 'NGN',
       channel: 'demo',
     });
+    const settled=await this.payments.findByReference(payment.reference);
+    const paid=settled?.status==='paid';
     return {
       ...started,
-      message: 'Payment confirmed',
+      message: paid ? 'Payment confirmed' : 'Payment was not confirmed',
       data: {
         ...started.data,
         authorizationUrl: null,
         provider: 'demo',
-        paid: true,
+        paid,
       },
     };
   }

@@ -4,17 +4,20 @@ import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { tableExists } from '@shared/db';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
+import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
+import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { freePlatformStockSql } from './free-platform-stock.sql';
+import { reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest, type StockSelection } from './onboarding-stock-alternatives';
 
 type Orm = Awaited<ReturnType<typeof getAuthOrm>>;
 type Tx = ReturnType<Orm['em']['fork']>;
 export type WaitlistRow = {
   id: string; tenant_id: string; application_id: string | null; reference: string; organisation: string; email: string;
-  catalog_id: string; manufacturer: string; model: string; requested: number; joined_at: Date | null; opted_out_at: Date | null;
-  offered: number; paid: number; assigned: number; ready: number; waiting: number;
+  catalog_id: string; replaces_request_id: string | null; manufacturer: string; model: string; requested: number; joined_at: Date | null; opted_out_at: Date | null;
+  offered: number; paid: number; assigned: number; ready: number; waiting: number; replaced: number;
   email_status: 'Pending' | 'Sent' | 'Failed' | null; payment_pending: boolean;
 };
-export type WaitlistInput = Pick<WaitlistRow, 'id'|'tenant_id'|'application_id'|'reference'|'organisation'|'email'|'catalog_id'|'requested'> & { requested_at?: Date };
+export type WaitlistInput = Pick<WaitlistRow, 'id'|'tenant_id'|'application_id'|'reference'|'organisation'|'email'|'catalog_id'|'requested'> & { requested_at?: Date; replaces_request_id?: string };
 export type StockOffer = {
   id: string; request_id: string; quantity: number; initial_checkout: boolean; state: 'held'|'paid'|'cancelled';
   amount_kobo: string | number | null; created_at: Date; paid_at: Date | null;
@@ -26,8 +29,8 @@ export type StockPayment = {
 };
 const ROWS = `select r.*, m.manufacturer, m.model,
   coalesce(q.offered,0)::int as offered, coalesce(q.paid,0)::int as paid,
-  coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready,
-  case when r.opted_out_at is null then greatest(r.requested - coalesce(q.offered,0) - coalesce(q.paid,0),0)::int else 0 end as waiting,
+  coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready, coalesce(repl.quantity,0)::int as replaced,
+  case when r.opted_out_at is null then greatest(r.requested - coalesce(q.offered,0) - coalesce(q.paid,0) - coalesce(repl.quantity,0),0)::int else 0 end as waiting,
   (select case when bool_or(e.state = 'Failed') then 'Failed' when bool_or(e.state = 'Pending') then 'Pending' else min(e.state) end
     from device_stock_email e left join device_stock_offers o on o.id=e.offer_id where e.request_id=r.id and coalesce(o.state,'held')<>'cancelled') as email_status,
   exists(select 1 from device_stock_offer_payments p join device_stock_offers o on o.id=p.offer_id
@@ -36,7 +39,11 @@ const ROWS = `select r.*, m.manufacturer, m.model,
   left join lateral (select count(*) filter(where u.state='held') offered,
     count(*) filter(where u.state in ('paid','assigned')) paid,
     count(*) filter(where u.state='paid') ready, count(*) filter(where u.state='assigned') assigned
-    from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id where o.request_id=r.id) q on true`;
+    from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id where o.request_id=r.id) q on true
+  left join lateral (select count(*) quantity from device_stock_waitlist substitute
+    join device_stock_offers o on o.request_id=substitute.id and o.initial_checkout
+    join device_stock_offer_units u on u.offer_id=o.id and u.state in ('held','paid','assigned')
+    where substitute.replaces_request_id=r.id) repl on true`;
 
 @Injectable()
 export class DeviceStockWaitlistRepository {
@@ -83,9 +90,9 @@ export class DeviceStockWaitlistRepository {
   }
   async insert(input: WaitlistInput, joined: boolean, tx: Tx) {
     await tx.execute(`insert into device_stock_waitlist
-      (id,tenant_id,application_id,reference,organisation,email,catalog_id,requested,joined_at)
-      values(?,?,?,?,?,?,?,?,case when ? then coalesce(?::timestamptz,now()) else null end) on conflict(id) do nothing`,
-      [input.id,input.tenant_id,input.application_id,input.reference,input.organisation,input.email,input.catalog_id,input.requested,joined,input.requested_at??null]);
+      (id,tenant_id,application_id,reference,organisation,email,catalog_id,requested,joined_at,replaces_request_id)
+      values(?,?,?,?,?,?,?,?,case when ? then coalesce(?::timestamptz,now()) else null end,?) on conflict(id) do nothing`,
+      [input.id,input.tenant_id,input.application_id,input.reference,input.organisation,input.email,input.catalog_id,input.requested,joined,input.requested_at??null,input.replaces_request_id??null]);
   }
   async join(row: WaitlistRow, tx: Tx) {
     if (row.opted_out_at) throw new ConflictException('This request was opted out');
@@ -96,15 +103,16 @@ export class DeviceStockWaitlistRepository {
     await tx.execute(`insert into device_stock_email (id,request_id,offer_id,kind) values(?,?,?,?)
       on conflict (id) do nothing`,[offerId ? `offer:${offerId}` : `joined:${requestId}`,requestId,offerId,offerId?'offer':'joined']);
   }
-  async hold(row: WaitlistRow, initial: boolean, tx: Tx) {
-    if (!row.waiting || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
+  async hold(row: WaitlistRow, initial: boolean, tx: Tx, quantity = row.waiting) {
+    if (!quantity || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
     const units = await tx.execute<{id:string}[]>(`with candidate as (
       select d.id from fleet_devices d where ${freePlatformStockSql('d')}
       and lower(trim(d.manufacturer))=lower(?) and lower(trim(d.model))=lower(?)
+      and exists(select 1 from system_device_models where id=? and status='supported')
       order by d.created_at,d.id limit ? for update skip locked
     ) update fleet_devices d set hold_cause='stock_offer',held_at=now(),updated_at=now()
       from candidate where d.id=candidate.id returning d.id`,
-    [SYSTEM_TENANT_ID,row.manufacturer,row.model,row.waiting]);
+    [SYSTEM_TENANT_ID,row.manufacturer,row.model,row.catalog_id,quantity]);
     if (!units.length) return 0;
     const id = randomUUID();
     await tx.execute("insert into device_stock_offers(id,request_id,quantity,initial_checkout,state) values(?,?,?,?,'held')",
@@ -116,9 +124,128 @@ export class DeviceStockWaitlistRepository {
   }
   async allocate(tx:Tx) {
     const rows = await tx.execute<WaitlistRow[]>(ROWS + ` where r.joined_at is not null and r.opted_out_at is null
-      and r.requested>coalesce(q.offered,0)+coalesce(q.paid,0) and m.status='supported'
+      and r.replaces_request_id is null and r.requested>coalesce(q.offered,0)+coalesce(q.paid,0)+coalesce(repl.quantity,0) and m.status='supported'
       order by r.joined_at,r.id`);
     for (const row of rows) await this.hold(row,false,tx);
+  }
+  async reviewInitial(applicationId:string, selections:StockSelection[], transaction?:Tx) {
+    if (!this.enabled) return null;
+    const tx=transaction ?? await this.em();
+    const existing=await this.forApplication(applicationId,tx);
+    if (!existing.some(r=>!r.replaces_request_id&&!r.opted_out_at)) return null;
+    if (!(await tableExists(tx.getConnection(),'fleet_devices'))) throw new ServiceUnavailableException('Stock could not be checked. Try again.');
+    const requests=await tx.execute<OriginalStockRequest[]>(`
+      select r.id "requestId",r.catalog_id "modelId",m.manufacturer,m.model,r.requested quantity,
+        (m.status='supported') supported, a.use_case "useCase",m.device_type "deviceType",
+        m.supported_features features,m.onboarding_use_cases "allowedUseCases",
+        (select count(*)::int from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
+          join fleet_devices d on d.id=u.device_id where o.request_id=r.id and o.initial_checkout and u.state='held'
+          and d.hold_cause='stock_offer' and d.tenant_id=? and d.vehicle_id is null
+          and d.lifecycle_status not in ('faulty','suspended','decommissioned')
+          and lower(trim(d.manufacturer))=lower(trim(m.manufacturer)) and lower(trim(d.model))=lower(trim(m.model))) held
+      from device_stock_waitlist r join system_device_models m on m.id=r.catalog_id
+      join onboarding_device_requests a on a.id=r.id
+      where r.application_id=? and r.replaces_request_id is null and r.opted_out_at is null
+      order by a.created_at,r.id`,[SYSTEM_TENANT_ID,applicationId]);
+    if (!requests.length) return null;
+    // An applicant who already joined the waitlist uses the separate
+    // emailed checkout for a live restock offer, never a second hold.
+    const [other]=await tx.execute<{active:boolean}[]>(`select exists(
+      select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
+      where r.application_id=? and not o.initial_checkout and o.state<>'cancelled') active`,[applicationId]);
+    if (other?.active) return null;
+    const models=await tx.execute<OnboardingStockModel[]>(`
+      select m.id "modelId",m.manufacturer,m.model,m.device_type "deviceType",
+        m.supported_features features,m.onboarding_use_cases "allowedUseCases",count(d.id)::int available
+      from system_device_models m join fleet_devices d on lower(trim(d.manufacturer))=lower(trim(m.manufacturer))
+        and lower(trim(d.model))=lower(trim(m.model)) and ${freePlatformStockSql('d')}
+      where m.status='supported' group by m.id order by m.manufacturer,m.model,m.id`,[SYSTEM_TENANT_ID]);
+    return reviewOnboardingStock(requests,models,selections);
+  }
+  async discardInvalidApprovalHolds(applicationId:string,tx:Tx) {
+    if (!(await tableExists(tx.getConnection(),'fleet_devices'))) return;
+    const broken=await tx.execute<{id:string}[]>(`
+      select distinct o.id from device_stock_offers o join device_stock_waitlist r on r.id=o.request_id
+      join system_device_models m on m.id=r.catalog_id join device_stock_offer_units u on u.offer_id=o.id
+      left join fleet_devices d on d.id=u.device_id where r.application_id=? and o.initial_checkout
+      and o.initial_payment_reference is null and o.state='held' and u.state='held'
+      and (m.status<>'supported' or d.id is null or d.hold_cause is distinct from 'stock_offer' or d.tenant_id<>?
+      or d.vehicle_id is not null or d.lifecycle_status in ('faulty','suspended','decommissioned')
+      or lower(trim(d.manufacturer)) is distinct from lower(trim(m.manufacturer))
+      or lower(trim(d.model)) is distinct from lower(trim(m.model)))`,[applicationId,SYSTEM_TENANT_ID]);
+    if(!broken.length) return;
+    const ids=JSON.stringify(broken.map(r=>r.id));
+    const units=await tx.execute<{device_id:string}[]>(`update device_stock_offer_units set state='released'
+      where offer_id in (select jsonb_array_elements_text(?::jsonb)) and state='held' returning device_id`,[ids]);
+    await this.clearFleetHolds(units,tx);
+    await tx.execute("update device_stock_offers set state='cancelled' where id in (select jsonb_array_elements_text(?::jsonb))",[ids]);
+  }
+  private async clearFleetHolds(units:{device_id:string}[],tx:Tx) {
+    if(units.length) await tx.execute("update fleet_devices set hold_cause=null,held_at=null,updated_at=now() where id in (select jsonb_array_elements_text(?::jsonb)) and tenant_id=? and hold_cause='stock_offer'",[JSON.stringify(units.map(u=>u.device_id)),SYSTEM_TENANT_ID]);
+  }
+  async reserveReviewed(applicationId:string,review:NonNullable<Awaited<ReturnType<DeviceStockWaitlistRepository['reviewInitial']>>>,reference:string,tx:Tx) {
+    for (const line of review.mix) {
+      const original=await this.row(line.requestId,tx);
+      if (line.replacement) {
+        const id=randomUUID();
+        await this.insert({id,tenant_id:original.tenant_id,application_id:applicationId,
+          reference:original.reference,organisation:original.organisation,email:original.email,
+          catalog_id:line.modelId,requested:line.quantity,replaces_request_id:original.id},false,tx);
+        if (await this.hold(await this.row(id,tx),true,tx,line.quantity)!==line.quantity) throw new ConflictException('Device stock changed. Review your selections before paying.');
+      } else {
+        const held=(await this.offers(original.id,tx)).filter(o=>o.initial_checkout&&o.state==='held').reduce((n,o)=>n+o.quantity,0);
+        if (held>line.quantity || (held<line.quantity && await this.hold(original,true,tx,line.quantity-held)!==line.quantity-held)) {
+          throw new ConflictException('Device stock changed. Review your selections before paying.');
+        }
+      }
+    }
+    const [updated]=await tx.execute<{total:number}[]>(`with linked as (
+      update device_stock_offers o set initial_payment_reference=? from device_stock_waitlist r
+      where r.id=o.request_id and r.application_id=? and o.initial_checkout and o.state='held'
+      and o.initial_payment_reference is null returning o.quantity) select coalesce(sum(quantity),0)::int total from linked`,[reference,applicationId]);
+    if(updated?.total!==review.deviceCount) throw new ConflictException('Device stock changed. Review your selections before paying.');
+  }
+  async insertReviewedPayment(payment:StoredOnboardingPayment, tx:Tx) {
+    const record = new OnboardingPaymentRecord();
+    Object.assign(record,payment);
+    tx.persist(record);
+    await tx.flush();
+  }
+  async validateReviewedPayment(reference:string,quantity:number,tx?:Tx) {
+    if(!this.enabled) return false;
+    const [row]=await (tx ?? await this.em()).execute<{total:number}[]>(`
+      select count(*)::int total from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
+      join device_stock_waitlist r on r.id=o.request_id join system_device_models m on m.id=r.catalog_id
+      join fleet_devices d on d.id=u.device_id where o.initial_payment_reference=? and o.state='held'
+      and lower(trim(d.manufacturer))=lower(trim(m.manufacturer)) and lower(trim(d.model))=lower(trim(m.model))
+      and u.state='held' and d.hold_cause='stock_offer' and d.tenant_id=? and d.vehicle_id is null
+      and d.lifecycle_status not in ('faulty','suspended','decommissioned')`,[reference,SYSTEM_TENANT_ID]);
+    return row?.total===quantity;
+  }
+  async releaseReviewedPayment(reference:string) {
+    if (!this.enabled) return;
+    await this.atomic(async tx=>{
+      // Releasing solely on a browser action or clock is unsafe: the provider may still be collecting this charge.
+      const units=await tx.execute<{device_id:string}[]>(`
+        update device_stock_offer_units u set state='released' from device_stock_offers o
+        where o.id=u.offer_id and o.initial_payment_reference=? and o.state='held' and u.state='held' returning u.device_id`,[reference]);
+      await this.clearFleetHolds(units,tx);
+      await tx.execute("update device_stock_offers set state='cancelled' where initial_payment_reference=? and state='held'",[reference]);
+      await this.allocate(tx);
+    });
+  }
+  async abandonedCandidates() {
+    if (!this.enabled) return [];
+    return this.atomic(tx=>tx.execute<{reference:string}[]>(`
+      with candidates as (
+        select p.reference from onboarding_payments p join device_stock_offers o on o.initial_payment_reference=p.reference and o.state='held'
+        where p.status='pending' and p.created_at < now()-interval '30 minutes'
+        and (o.initial_checkout_checked_at is null or o.initial_checkout_checked_at < now()-interval '5 minutes')
+        group by p.reference order by min(o.initial_checkout_checked_at) nulls first, p.reference limit 10
+      ), touched as (
+        update device_stock_offers set initial_checkout_checked_at=now() where initial_payment_reference in (select reference from candidates)
+        returning initial_payment_reference
+      ) select distinct initial_payment_reference reference from touched`));
   }
   async initialCount(applicationId: string, tx?: Tx) {
     if (!this.enabled) return null;
@@ -147,6 +274,10 @@ export class DeviceStockWaitlistRepository {
       const offers = (await Promise.all(requests.map(r=>this.offers(r.id,tx)))).flat().filter(o=>o.initial_checkout && o.state!=='cancelled');
       if (offers.reduce((n,o)=>n+o.quantity,0)!==quantity) throw new ConflictException('Confirmed amount does not match the reserved device count');
       for (const offer of offers) await this.markPaid(offer.id,tx);
+      for (const r of await this.forApplication(applicationId,tx)) {
+        if (!r.replaces_request_id && !r.opted_out_at && (r.waiting || r.paid || r.offered)) await this.join(r,tx);
+        if (r.replaces_request_id && r.paid) await tx.execute("update device_stock_waitlist set joined_at=coalesce(joined_at,now()) where id=?",[r.id]);
+      }
       return true;
     });
   }
@@ -160,8 +291,9 @@ export class DeviceStockWaitlistRepository {
       if(row.application_id){
         const [processing]=await tx.execute<{id:string}[]>(`select p.id from onboarding_payments p
           where p.application_id=? and p.status='pending' and exists (
-            select 1 from device_stock_offers o where o.request_id=? and o.initial_checkout and o.state='held'
-          ) limit 1`,[row.application_id,id]);
+            select 1 from device_stock_offers o join device_stock_waitlist r on r.id=o.request_id
+            where r.application_id=p.application_id and o.initial_checkout and o.state='held'
+          ) limit 1`,[row.application_id]);
         if(processing) throw new ConflictException('Your onboarding payment is in progress. Check its status before opting out.');
       }
       // Do not race a live checkout: it could succeed while its units are being released.

@@ -162,12 +162,14 @@ export class PaystackGateway implements PaymentGateway {
       throw new PaymentGatewayError(this.name, `Paystack did not answer (${reason})`);
     }
     const unpaid = { paid: false, amountKobo: null, currency: null, channel: null };
-    if (response.status === 404) return unpaid;
+    if (response.status === 404) return { ...unpaid, unpaidStatus:'missing' };
     const body = response.data;
     if (response.status >= 400 || !body?.status) {
       throw new PaymentGatewayError(this.name, body?.message ?? `Paystack answered ${response.status}`);
     }
     const data = body.data;
+    if (data?.status === 'failed') return { ...unpaid, unpaidStatus:'failed' };
+    if (data?.status === 'abandoned') return { ...unpaid, unpaidStatus:'abandoned' };
     if (data?.status !== 'success') return unpaid;
     return {
       paid: true,

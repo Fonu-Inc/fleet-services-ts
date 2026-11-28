@@ -27,7 +27,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
       {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000})} as never,
-      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{} as never,{} as never,{} as never);
+      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never);
   });
   afterAll(async()=>{await orm?.close();});
   const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
@@ -141,6 +141,61 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(joined[0]).toMatchObject({offered:1,waiting:1,availableNow:0});
     expect(await repo.paidUnits(requestId)).not.toContainEqual({id:first});
     expect((await repo.offers(requestId))[0]).toMatchObject({initial_checkout:false,state:'held'});
+  });
+
+  async function onboardingRequest(catalogId:string,quantity:number) {
+    const id=randomUUID(), applicationId=randomUUID();
+    await run('insert into onboarding_device_requests(id,application_id,quantity,use_case,device_model_id) values(?,?,?,?,?)',
+      [id,applicationId,quantity,'Fleet tracking',catalogId]);
+    await repo.atomic(tx=>repo.insert({id,tenant_id:randomUUID(),application_id:applicationId,
+      reference:'APP-MIXED',organisation:'Test buyer',email:'mixed@example.test',catalog_id:catalogId,requested:quantity},false,tx));
+    return {id,applicationId};
+  }
+
+  it('reserves the exact reviewed mix, counts replacements once, and leaves paid units unassigned',async()=>{
+    const original=await models(), replacement=await models();
+    // An explicit use-case restriction limits other catalogue models from earlier tests.
+    await run("update system_device_models set supported_features='[\"obd2\"]' where id in (?,?)",[original.id,replacement.id]);
+    const app=await onboardingRequest(original.id,6);
+    await stock(replacement.model,3);
+    const selection=[{requestId:app.id,modelId:replacement.id,quantity:3}];
+    const review=await repo.reviewInitial(app.applicationId,selection);
+    expect(review?.lines[0]).toMatchObject({originalNow:0,waiting:3,replacements:[{modelId:replacement.id,quantity:3}]});
+    const reference=randomUUID();
+    await repo.atomic(tx=>repo.reserveReviewed(app.applicationId,review!,reference,tx));
+    expect(await repo.validateReviewedPayment(reference,3)).toBe(true);
+    expect(await repo.validateReviewedPayment(reference,2)).toBe(false);
+    const held=await repo.forApplication(app.applicationId);
+    const substitute=held.find(row=>row.replaces_request_id===app.id)!;
+    expect(await repo.row(app.id)).toMatchObject({waiting:3,joined_at:null});
+    expect(await repo.paidUnits(substitute.id)).toHaveLength(0);
+    await repo.markInitialPaid(app.applicationId,3);
+    expect(await repo.row(app.id)).toMatchObject({waiting:3,paid:0});
+    expect(await repo.row(substitute.id)).toMatchObject({waiting:0,paid:3,ready:3,assigned:0});
+    expect(await repo.paidUnits(substitute.id)).toHaveLength(3);
+  });
+
+  it('rolls back a stale mixed hold and releases an abandoned reviewed checkout',async()=>{
+    const original=await models(), replacement=await models();
+    await run("update system_device_models set supported_features='[\"sos\"]' where id in (?,?)",[original.id,replacement.id]);
+    const app=await onboardingRequest(original.id,3);
+    await stock(original.model,1);
+    const ids=await stock(replacement.model,2);
+    const selection=[{requestId:app.id,modelId:replacement.id,quantity:2}];
+    const review=await repo.reviewInitial(app.applicationId,selection);
+    expect(review?.deviceCount).toBe(3);
+    await run("update fleet_devices set hold_cause='manual' where id=?",[ids[0]]);
+    await expect(repo.atomic(tx=>repo.reserveReviewed(app.applicationId,review!,randomUUID(),tx))).rejects.toThrow(/Stock|stock/);
+    expect(await repo.initialCount(app.applicationId)).toBe(0);
+    expect((await repo.forApplication(app.applicationId)).length).toBe(1);
+    await run("update fleet_devices set hold_cause=null where id=?",[ids[0]]);
+    const reference=randomUUID();
+    await repo.atomic(tx=>repo.reserveReviewed(app.applicationId,review!,reference,tx));
+    await repo.releaseReviewedPayment(reference);
+    expect(await repo.validateReviewedPayment(reference,3)).toBe(false);
+    expect(await repo.initialCount(app.applicationId)).toBe(0);
+    expect(await repo.row(app.id)).toMatchObject({waiting:3,joined_at:null});
+    expect((await repo.reviewInitial(app.applicationId,selection))?.deviceCount).toBe(3);
   });
 
   it('does not mark an underpayment paid and raises a billing alert',async()=>{

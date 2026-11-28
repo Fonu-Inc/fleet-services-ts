@@ -32,7 +32,7 @@ export type RefundResult = {
 };
 
 /** The provider's own record of a charge, asked for by reference. */
-export type ChargeVerification = PaidAmount & { paid: boolean };
+export type ChargeVerification = PaidAmount & { paid: boolean; unpaidStatus?: 'failed'|'abandoned'|'missing' };
 
 export type RefundLookup = {
   status: RefundStatus | 'unknown';

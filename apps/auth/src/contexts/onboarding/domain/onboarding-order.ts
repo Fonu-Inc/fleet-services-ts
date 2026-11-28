@@ -33,6 +33,8 @@ export type OnboardingOrderSummary = {
   deviceCount: number;
   /** Set when only part of the original request is payable in this order. */
   requestedDeviceCount?: number;
+  /** Device models locked by this payment, in installation index order. */
+  deviceLines?: { manufacturer: string; model: string; quantity: number }[];
   perDeviceNgn: number;
   devicesNgn: number;
   installationNgn: number;

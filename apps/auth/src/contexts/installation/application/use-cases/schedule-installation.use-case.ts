@@ -98,13 +98,14 @@ export class ScheduleInstallationUseCase {
     await this.assertBookable(application);
     const tenantId = application.tenantId as string;
 
+    const { deviceModels, ...bookingFields } = fields;
     const now = new Date();
     const booked: StoredInstallationOrder = {
       id: this.idGenerator.generate(),
       orderNumber: await this.orders.nextOrderNumber(),
       applicationId: application.id,
       tenantId,
-      ...fields,
+      ...bookingFields,
       installerNotes: null,
       installerId: null,
       status: 'unassigned',
@@ -135,6 +136,7 @@ export class ScheduleInstallationUseCase {
         deviceIndex: assignment.deviceIndex,
         vehicleId: assignment.vehicleId,
         fleetDeviceId: null,
+        ...(deviceModels[assignment.deviceIndex-1] ?? {}),
         createdAt: now,
       })),
     );
@@ -202,7 +204,11 @@ export class ScheduleInstallationUseCase {
     // Checked but not stored: there is no column for them yet.
     requireCoordinates(input.addressLatitude, input.addressLongitude);
 
+    const deviceModels=(paid?.orderSummary?.deviceLines ?? []).flatMap(line=>Array.from({length:line.quantity},()=>({
+      expectedManufacturer:line.manufacturer,expectedModel:line.model,
+    })));
     return {
+      deviceModels,
       scheduledDate,
       timeSlot: validateTimeSlot(input.timeSlot),
       addressLine: requireAddressLine(input.addressLine),

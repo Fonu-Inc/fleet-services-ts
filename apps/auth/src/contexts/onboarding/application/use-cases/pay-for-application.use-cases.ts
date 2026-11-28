@@ -1,5 +1,6 @@
 import { DeviceStockWaitlistRepository } from '../../../../device-stock-waitlist.repository';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { parseStockSelections } from '../../../../onboarding-stock-alternatives';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -81,6 +82,19 @@ function paymentProblem(payment: StoredOnboardingPayment): string | null {
   return 'We received a payment that does not match the amount due, so it was not accepted. Please contact support with your payment reference, or try paying again.';
 }
 
+type StockReview = NonNullable<Awaited<ReturnType<DeviceStockWaitlistRepository['reviewInitial']>>>;
+
+function reviewedOrder(summary: OnboardingOrderSummary, review: StockReview) {
+  return {
+    ...summary,
+    deviceLines: review.mix.map(({manufacturer,model,quantity})=>({manufacturer,model,quantity})),
+  };
+}
+
+function reviewFingerprint(review: StockReview, order: OnboardingOrderSummary) {
+  return createHash('sha256').update(JSON.stringify([review.fingerprint,order])).digest('hex');
+}
+
 @Injectable()
 export class GetApplicationOrderUseCase {
   constructor(
@@ -96,7 +110,24 @@ export class GetApplicationOrderUseCase {
     private readonly settings: BillingSettingsRepository,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory?: OnboardingDeviceInventoryService,
+    @Inject(DeviceStockWaitlistRepository) private readonly stock?: DeviceStockWaitlistRepository,
   ) {}
+
+  async reviewStock(applicationId:string,token:string,input:unknown) {
+    const application=await this.getApplication.resolve(applicationId,token);
+    const selections=parseStockSelections(input);
+    if (application.stage!=='payment' || !this.stock) return null;
+    const payment=await this.payments.findLatestForApplication(application.id);
+    if (payment?.status==='pending'||payment?.status==='paid') return null;
+    if (!this.stock.enabled) return null;
+    const review=await this.stock.atomic(async tx=>{
+      await this.stock!.discardInvalidApprovalHolds(application.id,tx);
+      return this.stock!.reviewInitial(application.id,selections,tx);
+    });
+    if(!review) return null;
+    const order=reviewedOrder(await priceApplication(this.applications,this.plans,this.settings,application,this.inventory,review.deviceCount),review);
+    return {lines:review.lines, order, fingerprint:reviewFingerprint(review,order)};
+  }
 
   async execute(applicationId: string, applicationToken: string) {
     const application = await this.getApplication.resolve(
@@ -107,7 +138,7 @@ export class GetApplicationOrderUseCase {
       application.id,
     );
     const summary =
-      (payment?.status === 'paid' ? payment.orderSummary : null) ??
+      (payment?.status === 'paid' || payment?.status === 'pending' ? payment.orderSummary : null) ??
       (await priceApplication(
         this.applications,
         this.plans,
@@ -168,6 +199,7 @@ export class CreateApplicationPaymentUseCase {
       applicationToken: string;
       redirectUrl?: string;
       expectedDeviceCount?: number;
+      stockReview?: unknown;
     },
     options: { demo?: boolean } = {},
   ) {
@@ -191,6 +223,16 @@ export class CreateApplicationPaymentUseCase {
       if (!this.gateway.isConfigured()) {
         throw new PaymentProviderUnavailableError();
       }
+    }
+
+    if (input.stockReview !== undefined) {
+      return this.startReviewedCheckout(application,input.stockReview,input.redirectUrl,demo);
+    }
+
+    const latest=await this.payments.findLatestForApplication(application.id);
+    if (latest?.status==='pending' && latest.orderSummary?.deviceLines) {
+      if (!latest.authorizationUrl) throw new ApplicationNotPayableError('A payment is in progress. Check its status before starting another.');
+      return this.respond(latest.reference,latest.authorizationUrl,latest.provider,latest.orderSummary);
     }
 
     const summary = await priceApplication(
@@ -249,6 +291,44 @@ export class CreateApplicationPaymentUseCase {
     return this.respond(payment.reference, charge.authorizationUrl, charge.provider, summary);
   }
 
+  private async startReviewedCheckout(application:StoredOnboardingApplication,input:unknown,redirectUrl:string|undefined,demo:boolean) {
+    const stock=this.stockWaitlist;
+    const raw=input as {fingerprint?:unknown; selections?:unknown}|null;
+    if (!stock?.enabled || typeof raw?.fingerprint!=='string' || !/^[a-f0-9]{64}$/.test(raw.fingerprint)) {
+      throw new ApplicationNotPayableError('Review your available devices before paying.');
+    }
+    const selections=parseStockSelections(raw.selections);
+    const quoteFor=async (review:StockReview)=>reviewedOrder(
+      await priceApplication(this.applications,this.plans,this.settings,application,this.inventory,review.deviceCount),review);
+    const displayed=await stock.reviewInitial(application.id,selections);
+    if(!displayed?.deviceCount) throw new ApplicationNotPayableError('Device stock changed. Review your selections before paying.');
+    const summary=await quoteFor(displayed);
+    if(reviewFingerprint(displayed,summary)!==raw.fingerprint) throw new ApplicationNotPayableError('Stock or pricing changed. Review the updated quotation before paying.');
+    const amountKobo=toKobo(summary.totalNgn);
+    const quotation=await this.quotations.ensure(application,summary);
+    const payment=await stock.atomic(async tx=>{
+      if(await this.payments.findPaidForApplication(application.id) || (await this.payments.findLatestForApplication(application.id))?.status==='pending') {
+        throw new ApplicationNotPayableError('A payment is already in progress. Refresh the order before paying.');
+      }
+      await stock.discardInvalidApprovalHolds(application.id,tx);
+      await stock.allocate(tx);
+      const current=await stock.reviewInitial(application.id,selections,tx);
+      if(!current || reviewFingerprint(current,await quoteFor(current))!==raw.fingerprint) throw new ApplicationNotPayableError('Stock or pricing changed. Review the updated quotation before paying.');
+      const pending=this.pendingRow(application,summary,amountKobo,quotation.id,demo?'demo':this.gateway.name);
+      await stock.reserveReviewed(application.id,current,pending.reference,tx);
+      if(!await stock.validateReviewedPayment(pending.reference,pending.deviceCount,tx)) throw new ApplicationNotPayableError('Device stock changed. Review the updated quotation before paying.');
+      await stock.insertReviewedPayment(pending,tx);
+      return pending;
+    });
+    if (demo) return this.respond(payment.reference,null,'demo',summary);
+    // Initialization can time out after the provider has accepted the reference.
+    // Retain the hold until the provider proves that this attempt cannot pay.
+    const charge=await this.initiateCharge({reference:payment.reference,amountKobo,customerEmail:payment.billingEmail,
+      redirectUrl,metadata:{applicationId:application.id,kind:'onboarding'}});
+    await this.payments.setAuthorizationUrl(payment.id,charge.authorizationUrl);
+    return this.respond(payment.reference,charge.authorizationUrl,charge.provider,summary);
+  }
+
   private respond(
     reference: string,
     authorizationUrl: string | null,
@@ -269,8 +349,14 @@ export class CreateApplicationPaymentUseCase {
     quotationId: string,
     provider: string,
   ): Promise<StoredOnboardingPayment> {
+    const payment = this.pendingRow(application,summary,amountKobo,quotationId,provider);
+    await this.payments.save(payment);
+    return payment;
+  }
+
+  private pendingRow(application:StoredOnboardingApplication, summary:OnboardingOrderSummary, amountKobo:number, quotationId:string, provider:string):StoredOnboardingPayment {
     const now = new Date();
-    const payment: StoredOnboardingPayment = {
+    return {
       id: this.idGenerator.generate(),
       applicationId: application.id,
       tenantId: application.tenantId,
@@ -297,8 +383,6 @@ export class CreateApplicationPaymentUseCase {
       createdAt: now,
       updatedAt: now,
     };
-    await this.payments.save(payment);
-    return payment;
   }
 
   private async chargeOrDiscard(
@@ -374,16 +458,22 @@ export class ConfirmApplicationPaymentUseCase {
     if (!canSettle(payment.status, succeeded)) return;
 
     if (!succeeded) {
-      await this.payments.settlePending(payment.id, 'failed', null, {
+      const failed = await this.payments.settlePending(payment.id, 'failed', null, {
         method: methodFromChannel(paid?.channel),
         autoReconciled: true,
       });
+      if (failed && payment.orderSummary?.deviceLines && !reference.startsWith('DSO-')) await this.waitlist?.releaseReviewedPayment(reference);
       this.logger.warn(`onboarding_payment_failed:${reference}`);
       return;
     }
 
     if (!paidInFull(payment.amountKobo, paid)) {
       await this.recordMismatch(payment, paid);
+      return;
+    }
+
+    if (payment.orderSummary?.deviceLines && !reference.startsWith('DSO-') && payment.status==='failed') {
+      await this.recordMismatch(payment,paid,undefined,true);
       return;
     }
 
@@ -400,10 +490,19 @@ export class ConfirmApplicationPaymentUseCase {
       return;
     }
 
+    if (payment.orderSummary?.deviceLines && !reference.startsWith('DSO-')) {
+      const valid = payment.status==='pending' && await this.waitlist?.validateReviewedPayment(reference,payment.deviceCount);
+      if (!valid) {
+        if (payment.status!=='mismatch') await this.recordMismatch(payment,paid,undefined,true);
+        return;
+      }
+    }
+
     const now = new Date();
     const settled = await this.payments.settlePending(payment.id, 'paid', now, {
       method: methodFromChannel(paid?.channel) ?? 'other',
       autoReconciled: true,
+      pendingOnly: !!payment.orderSummary?.deviceLines && !reference.startsWith('DSO-'),
     });
     if (!settled) return;
     if (!payment.reference.startsWith('DSO-')) await this.waitlist?.markInitialPaid(payment.applicationId, payment.deviceCount);
@@ -416,24 +515,27 @@ export class ConfirmApplicationPaymentUseCase {
     payment: StoredOnboardingPayment,
     paid?: PaidAmount,
     duplicateOf?: string,
+    reservationEnded = false,
   ): Promise<void> {
     const settled = await this.payments.settlePending(payment.id, 'mismatch', null, {
       method: methodFromChannel(paid?.channel),
       autoReconciled: false,
       receivedAmountKobo: paid?.amountKobo ?? null,
       receivedCurrency: paid?.currency?.toUpperCase() ?? null,
+      ...(reservationEnded ? { includeReleasedAttempt: true } : {}),
     });
     if (!settled) return;
+    if (payment.orderSummary?.deviceLines && !payment.reference.startsWith('DSO-')) await this.waitlist?.releaseReviewedPayment(payment.reference);
     this.logger.error(
       `onboarding_payment_mismatch:${payment.reference}:expected=${payment.amountKobo}:paid=${paid?.amountKobo ?? 'unknown'}:${paid?.currency ?? 'unknown'}:duplicate_of=${duplicateOf ?? 'none'}`,
     );
     await this.alerts.raise({
       alertType: 'billing_alerts',
       severity: 'high',
-      subject: duplicateOf
+      subject: reservationEnded ? 'Onboarding payment after stock became unavailable' : duplicateOf
         ? `Duplicate onboarding payment (${payment.reference})`
         : `Onboarding payment amount mismatch (${payment.reference})`,
-      body: duplicateOf
+      body: reservationEnded ? `Payment ${payment.reference} settled without a valid reservation. Review for a refund; no devices were released to the applicant.` : duplicateOf
         ? `The application was already paid by ${duplicateOf}, so this second payment of ${formatKobo(paid?.amountKobo ?? null, paid?.currency)} was not accepted. Review it for a refund on the application page.`
         : `Expected ${formatKobo(payment.amountKobo, 'NGN')} but the provider reported ${formatKobo(paid?.amountKobo ?? null, paid?.currency)}. The applicant is waiting at the payment step. Review the payment on the application page.`,
       context: {
@@ -488,6 +590,7 @@ async function priceApplication(
   settings: BillingSettingsRepository,
   application: StoredOnboardingApplication,
   inventory?: OnboardingDeviceInventoryService,
+  reviewedDeviceCount?: number,
 ): Promise<OnboardingOrderSummary> {
   if (!application.m2mPlanCode) {
     throw new ApplicationNotPayableError('No M2M licence plan was chosen');
@@ -506,7 +609,7 @@ async function priceApplication(
   if (requested === 0) {
     throw new ApplicationNotPayableError('No devices were requested');
   }
-  const deviceCount = inventory ? await inventory.checkoutQuantity(application.tenantId, requested, application.id) : requested;
+  const deviceCount = reviewedDeviceCount ?? (inventory ? await inventory.checkoutQuantity(application.tenantId, requested, application.id) : requested);
 
   const stored = await settings.getAll();
   const order = buildOrderSummary(

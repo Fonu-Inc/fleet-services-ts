@@ -127,6 +127,8 @@ export class InstallationDeviceAssignmentRecord {
   deviceIndex!: number;
   vehicleId!: string;
   fleetDeviceId!: string | null;
+  expectedManufacturer?: string | null;
+  expectedModel?: string | null;
   createdAt!: Date;
 }
 
@@ -140,6 +142,8 @@ export const InstallationDeviceAssignmentRecordSchema =
       deviceIndex: { fieldName: 'device_index', type: 'number' },
       vehicleId: { fieldName: 'vehicle_id', type: 'string', length: 64 },
       fleetDeviceId: { fieldName: 'fleet_device_id', type: 'string', length: 64, nullable: true },
+      expectedManufacturer: { fieldName: 'expected_manufacturer', type: 'string', length: 120, nullable: true },
+      expectedModel: { fieldName: 'expected_model', type: 'string', length: 120, nullable: true },
       createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },
     },
   });

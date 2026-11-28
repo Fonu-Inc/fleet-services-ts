@@ -126,6 +126,7 @@ import {
 import {
   ApplicationOrderResponse,
   ApplicationPaymentResponse,
+  OnboardingStockReviewResponse,
   BillingEmailResponse,
   CreatedOnboardingApplicationResponse,
   IndemnityAgreementResponse,
@@ -883,6 +884,23 @@ export class OnboardingApplicationsController extends BaseAuthController {
     );
   }
 
+  @Post(':applicationId/device-stock/review')
+  @ApiOperation({ summary: 'Review original devices and explicitly selected stock alternatives' })
+  @ApiCreatedResponse({ description: 'Review, or null when the application is not eligible for this checkout', type: OnboardingStockReviewResponse })
+  @ApiErrorResponse(400, 'Invalid device selections')
+  @ApiErrorResponse(503, 'Stock could not be checked')
+  @TokenErrors()
+  @ApplicationTokenHeader()
+  async reviewDeviceStock(
+    @Param('applicationId') applicationId: string,
+    @Body('selections') selections: unknown,
+    @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
+  ) {
+    const token = this.requireApplicationToken(applicationToken);
+    return this.run(async () => ({ status:true,message:'success',
+      data:await this.applicationOrder.reviewStock(applicationId,token,selections ?? []) }));
+  }
+
   @Post(':applicationId/payment')
   @ApiOperation({
     summary: 'Start the payment',
@@ -896,6 +914,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
       properties: {
         redirectUrl: { type: 'string', description: 'Where the provider returns the applicant after paying.' },
         expectedDeviceCount: { type: 'integer', description: 'The device quantity the customer reviewed before paying.' },
+        stockReview: { type: 'object', description: 'Reviewed mix fingerprint and explicit replacements.' },
       },
     },
   })
@@ -918,6 +937,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
     @Body('redirectUrl') redirectUrl?: string,
     @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
     @Body('expectedDeviceCount') expectedDeviceCount?: number,
+    @Body('stockReview') stockReview?: unknown,
   ) {
     const token = this.requireApplicationToken(applicationToken);
     return this.run(() => {
@@ -926,6 +946,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
         applicationToken: token,
         redirectUrl,
         expectedDeviceCount,
+        stockReview,
       };
       return this.appConfig.payment.demoMode
         ? this.completePayment.execute(input)

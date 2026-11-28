@@ -207,7 +207,7 @@ export class MikroOnboardingPaymentRepository
     paidAt: Date | null,
     details: SettleDetails = { method: null, autoReconciled: true },
   ): Promise<boolean> {
-    const from = status === 'paid' ? ['pending', 'failed', 'mismatch'] : ['pending'];
+    const from = status === 'paid' && !details.pendingOnly ? ['pending', 'failed', 'mismatch'] : status === 'mismatch' && details.includeReleasedAttempt ? ['pending','failed'] : ['pending'];
     const orm = await getAuthOrm(this.config.db);
     const rows = await orm.em.getConnection().execute<Array<{ id: string }>>(
       `update onboarding_payments

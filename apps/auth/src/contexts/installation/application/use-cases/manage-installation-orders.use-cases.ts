@@ -39,7 +39,7 @@ import {
   type JobDeviceLookup,
 } from '@auth/installation/domain/ports/job-device-lookup.port';
 import { INSTALLATION_JOB_CONTEXT } from '@auth/installation/domain/installer-support';
-import { pairUnitsWithDevices } from '@auth/installation/domain/unit-device-pairing';
+import { matchesOrderedModel, pairUnitsWithDevices } from '@auth/installation/domain/unit-device-pairing';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -195,6 +195,7 @@ export class ManageInstallationOrdersUseCases {
     await this.assertDeviceFree(unit, fleetDeviceId);
     const device = await this.tenantDevice(order, fleetDeviceId);
 
+    if(!matchesOrderedModel(unit,device)) throw new FleetDeviceRefusedError('This device does not match the paid model for this unit');
     const bound = { ...unit, fleetDeviceId };
     await this.orders.saveAssignment(bound);
     await this.audit(staff, order, bound);
@@ -220,7 +221,8 @@ export class ManageInstallationOrdersUseCases {
     }
 
     const bound: StoredDeviceAssignment[] = [];
-    for (const unit of pairUnitsWithDevices(units, free)) {
+    const deviceModels=held ?? (units.some(unit=>unit.expectedModel)&&free.length ? await this.devices.forTenant(tenantId,free) : null);
+    for (const unit of pairUnitsWithDevices(units, free, deviceModels)) {
       try {
         await this.orders.saveAssignment(unit);
       } catch (error) {

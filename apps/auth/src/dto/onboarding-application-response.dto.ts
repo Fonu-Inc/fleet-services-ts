@@ -272,7 +272,14 @@ export class ResumeApplicationResponse extends StandardApiResponse<null> {
   @ApiProperty({ type: Object, nullable: true, example: null }) data!: null;
 }
 
+export class OnboardingPaidModelSchema {
+  @ApiProperty() manufacturer!: string;
+  @ApiProperty() model!: string;
+  @ApiProperty() quantity!: number;
+}
+
 export class OnboardingOrderSchema {
+  @ApiPropertyOptional({ type: [OnboardingPaidModelSchema] }) deviceLines?: OnboardingPaidModelSchema[];
   @ApiProperty() planCode!: string;
   @ApiProperty() planName!: string;
   @ApiProperty() deviceCount!: number;
@@ -281,10 +288,45 @@ export class OnboardingOrderSchema {
   @ApiProperty() perDeviceNgn!: number;
   @ApiProperty() devicesNgn!: number;
   @ApiProperty() installationNgn!: number;
+  @ApiProperty() installationPerDeviceNgn!: number;
   @ApiPropertyOptional({ description: 'Telecom Master SIM charge; 0 unless a new number was requested.' })
   telecomMasterSimNgn?: number;
   @ApiProperty() totalNgn!: number;
   @ApiProperty() renewalPerDeviceNgn!: number;
+}
+
+export class OnboardingReviewModelSchema {
+  @ApiProperty() modelId!: string;
+  @ApiProperty() manufacturer!: string;
+  @ApiProperty() model!: string;
+}
+
+export class OnboardingAlternativeOptionSchema extends OnboardingReviewModelSchema {
+  @ApiProperty() available!: number;
+}
+
+export class OnboardingReplacementSchema extends OnboardingReviewModelSchema {
+  @ApiProperty() quantity!: number;
+}
+
+export class OnboardingStockReviewLineSchema extends OnboardingReviewModelSchema {
+  @ApiProperty() requestId!: string;
+  @ApiProperty() requested!: number;
+  @ApiProperty() originalNow!: number;
+  @ApiProperty() waiting!: number;
+  @ApiProperty({enum:['models','manufacturers'],nullable:true}) alternativeKind!: 'models'|'manufacturers'|null;
+  @ApiProperty({type:[OnboardingAlternativeOptionSchema]}) options!: OnboardingAlternativeOptionSchema[];
+  @ApiProperty({type:[OnboardingReplacementSchema]}) replacements!: OnboardingReplacementSchema[];
+}
+
+export class OnboardingStockReviewSchema {
+  @ApiProperty() fingerprint!: string;
+  @ApiProperty({type:OnboardingOrderSchema}) order!: OnboardingOrderSchema;
+  @ApiProperty({type:[OnboardingStockReviewLineSchema]}) lines!: OnboardingStockReviewLineSchema[];
+}
+
+export class OnboardingStockReviewResponse extends StandardApiResponse<OnboardingStockReviewSchema|null> {
+  @ApiProperty({type:OnboardingStockReviewSchema,nullable:true}) data!: OnboardingStockReviewSchema|null;
 }
 
 export class OnboardingPaymentSummarySchema {

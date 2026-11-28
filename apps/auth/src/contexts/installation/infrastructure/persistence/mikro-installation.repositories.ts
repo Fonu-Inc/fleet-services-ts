@@ -147,6 +147,7 @@ function toStoredAssignment(r: InstallationDeviceAssignmentRecord): StoredDevice
     deviceIndex: r.deviceIndex,
     vehicleId: r.vehicleId,
     fleetDeviceId: r.fleetDeviceId ?? null,
+    ...(r.expectedModel ? { expectedManufacturer:r.expectedManufacturer,expectedModel:r.expectedModel } : {}),
     createdAt: r.createdAt,
   };
 }

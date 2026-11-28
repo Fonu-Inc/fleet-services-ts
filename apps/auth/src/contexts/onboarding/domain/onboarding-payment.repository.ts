@@ -73,6 +73,8 @@ export const MISMATCH_REVIEW_OUTCOMES = ['resolved', 'refund_needed'] as const;
 export type MismatchReviewOutcome = (typeof MISMATCH_REVIEW_OUTCOMES)[number];
 
 export type SettleDetails = {
+  pendingOnly?: boolean;
+  includeReleasedAttempt?: boolean;
   method: PaymentMethod | null;
   autoReconciled: boolean;
   receivedAmountKobo?: number | null;
