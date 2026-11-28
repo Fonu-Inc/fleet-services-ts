@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { tableExists } from '@shared/db';
 import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
@@ -77,9 +78,16 @@ export class ManufacturerStockImportService {
       for(const {input,catalog,fresh} of r.groups){
         if(!fresh.length) continue;
         if(!catalog){
-          await tx.execute(`insert into system_device_models (id,manufacturer,model,protocol_type,default_port,supported_features,status,
-            configuration_instructions,created_by_user_id) values(?,?,?,?,?,?::jsonb,?,?,?)`,
-          [randomUUID(),input.manufacturer,input.model,input.protocolType,input.defaultPort,JSON.stringify(input.supportedFeatures),input.status,input.configurationInstructions,actorId]);
+          try {
+            await tx.execute(`insert into system_device_models (id,manufacturer,model,protocol_type,default_port,supported_features,status,
+              configuration_instructions,created_by_user_id) values(?,?,?,?,?,?::jsonb,?,?,?)`,
+            [randomUUID(),input.manufacturer,input.model,input.protocolType,input.defaultPort,JSON.stringify(input.supportedFeatures),input.status,input.configurationInstructions,actorId]);
+          } catch (error) {
+            if (error instanceof UniqueConstraintViolationException) {
+              throw new ConflictException('A matching catalog model was just created. Run the preview again to import as a restock.');
+            }
+            throw error;
+          }
         }
         const ids:string[]=[];
         for(const batch of chunks(fresh,1000)){

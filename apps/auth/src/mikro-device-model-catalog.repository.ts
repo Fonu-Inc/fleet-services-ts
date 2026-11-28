@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { AppConfigService } from '@shared/config';
 import {
   getAuthOrm,
@@ -8,6 +9,8 @@ import {
   type DeviceModelCatalogRepository,
   type StoredSystemDeviceModel,
 } from './device-model-catalog.repository';
+
+import { SystemDeviceModelConflictError } from './system-device-model.errors';
 
 function toStored(record: SystemDeviceModelRecord): StoredSystemDeviceModel {
   return {
@@ -41,23 +44,31 @@ export class MikroDeviceModelCatalogRepository implements DeviceModelCatalogRepo
   async save(model: StoredSystemDeviceModel): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    await em.upsert(SystemDeviceModelRecord, {
-      id: model.id,
-      manufacturer: model.manufacturer,
-      model: model.model,
-      deviceType: model.deviceType,
-      protocolType: model.protocolType,
-      defaultPort: model.defaultPort,
-      supportedFeatures: model.supportedFeatures,
-      status: model.status,
-      configurationInstructions: model.configurationInstructions,
-      smsCommands: model.smsCommands,
-      wiringNotes: model.wiringNotes,
-      diagramUrls: model.diagramUrls,
-      createdByUserId: model.createdByUserId,
-      createdAt: model.createdAt,
-      updatedAt: model.updatedAt,
-    });
+    try {
+      await em.upsert(SystemDeviceModelRecord, {
+        id: model.id,
+        manufacturer: model.manufacturer,
+        model: model.model,
+        deviceType: model.deviceType,
+        protocolType: model.protocolType,
+        defaultPort: model.defaultPort,
+        supportedFeatures: model.supportedFeatures,
+        status: model.status,
+        configurationInstructions: model.configurationInstructions,
+        smsCommands: model.smsCommands,
+        wiringNotes: model.wiringNotes,
+        diagramUrls: model.diagramUrls,
+        createdByUserId: model.createdByUserId,
+        createdAt: model.createdAt,
+        updatedAt: model.updatedAt,
+      });
+    } catch (error) {
+      // A concurrent catalog write can win after the use case's precheck.
+      if (error instanceof UniqueConstraintViolationException) {
+        throw new SystemDeviceModelConflictError();
+      }
+      throw error;
+    }
   }
 
   async findById(id: string): Promise<StoredSystemDeviceModel | null> {
@@ -75,7 +86,7 @@ export class MikroDeviceModelCatalogRepository implements DeviceModelCatalogRepo
     const rows = await orm.em.getConnection().execute<Array<{ id: string }>>(
       `select id
        from system_device_models
-       where lower(manufacturer) = lower(?) and lower(model) = lower(?)
+       where lower(btrim(manufacturer)) = lower(?) and lower(btrim(model)) = lower(?)
        limit 1`,
       [manufacturer.trim(), model.trim()],
     );

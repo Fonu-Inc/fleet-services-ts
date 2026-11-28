@@ -35,6 +35,21 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
     return service.commit(content,preview.fingerprint,actor);
   };
 
+
+  it('enforces the normalized manufacturer/model pair in SQL, while allowing the same model under a different manufacturer', async () => {
+    const entry='Pair-'+randomUUID().slice(0,8);
+    const write=(manufacturer:string, modelName:string)=>run(
+      "insert into system_device_models (id,manufacturer,model,protocol_type,status,created_by_user_id) values (?,?,?,'TCP','supported',?)",
+      [randomUUID(),manufacturer,modelName,actor],
+    );
+    await write('TrackerKing',entry);
+    await expect(write(' trackerKING ',` ${entry.toLowerCase()} `))
+      .rejects.toThrow(/system_device_models_normalized_pair_unique/);
+    await write('Other manufacturer',entry);
+    expect(await run('select count(*)::int as total from system_device_models where model=?',[entry]))
+      .toEqual([{total:2}]);
+  });
+
   it('rejects new models with one unit or duplicates, and atomically creates a valid two-unit model',async()=>{
     const single=csv(model,[ids[0]]);
     for(const bad of [single,csv(model,[ids[0],ids[0]])]){
