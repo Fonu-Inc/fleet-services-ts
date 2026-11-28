@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { HttpException, Inject, Injectable } from "@nestjs/common";
 import { SETUP_REQUEST_PLATFORM_STATUSES } from "@shared/devices";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import {
@@ -32,9 +32,11 @@ export class UpdateDeviceSetupRequestStatusUseCase {
     }
     try {
       const updated = request.transitionTo(command.status, command.note ?? undefined);
-      await this.repository.save(updated);
+      if (this.repository.saveTransition) await this.repository.saveTransition(updated, request.toPrimitives().status);
+      else await this.repository.save(updated);
       return setupRequestView(updated);
     } catch (err) {
+      if (err instanceof HttpException) throw err;
       throw new FleetRuleError((err as Error).message);
     }
   }

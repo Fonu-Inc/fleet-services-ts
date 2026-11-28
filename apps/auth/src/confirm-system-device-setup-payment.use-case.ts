@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { CONFIRMED_PAYMENT_NOTE, hasUnconfirmedAutoPayment } from './device-setup-payment-settlement';
 import { canTransitionSetupRequest } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -29,7 +30,17 @@ export class ConfirmSystemDeviceSetupPaymentUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
+    @Inject(DeviceStockWaitlistService) private readonly stock?: DeviceStockWaitlistService,
   ) {}
+
+  async verify(accessToken: string, requestId: string) {
+    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
+      allowedRoles: SYSTEM_MUTATOR_ROLES, forbiddenMessage: 'You are not permitted to verify device request payments',
+    });
+    if (!(await this.repo.findById(requestId))) throw new DeviceSetupRequestNotFoundError(requestId);
+    if (!this.stock?.enabled) throw new ServiceUnavailableException('Payments cannot be verified.');
+    return { status: true, message: 'Payment checked', data: await this.stock.verifySetupPayment(requestId) };
+  }
 
   async execute(accessToken: string, requestId: string, note?: string) {
     await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {

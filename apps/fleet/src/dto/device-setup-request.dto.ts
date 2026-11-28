@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from "class-validator";
+import { IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from "class-validator";
 import {
   DEVICE_SETUP_REQUEST_STATUSES,
   TRACKER_TYPES,
@@ -7,7 +7,43 @@ import {
 } from "../contexts/fleet/device-setup-requests/domain/entities/device-setup-request.entity";
 import { PaginationQueryDto } from "@shared/pagination";
 
+export class ReviewDeviceSetupStockDto {
+  @IsString()
+  @MaxLength(255)
+  modelId!: string;
+
+  @IsInt()
+  @Min(1)
+  quantity!: number;
+
+  @IsString()
+  @MaxLength(2000)
+  useCase!: string;
+
+  @IsOptional()
+  @IsArray()
+  selections?: unknown[];
+}
+
 export class CreateDeviceSetupRequestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  stockModelId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  stockFingerprint?: string;
+
+  @IsOptional()
+  @IsArray()
+  stockSelections?: unknown[];
+
+  @IsOptional()
+  @IsBoolean()
+  waitForRemainder?: boolean;
+
   /** Optional: the platform picks the hardware when it fulfils the request. */
   @IsOptional()
   @IsString()

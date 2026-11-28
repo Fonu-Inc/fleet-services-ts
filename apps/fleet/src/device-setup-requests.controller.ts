@@ -31,7 +31,7 @@ import {
   DEVICE_SETUP_REQUEST_STATUSES,
   TRACKER_TYPE_OPTIONS,
 } from "./contexts/fleet/device-setup-requests/domain/entities/device-setup-request.entity";
-import { UpdateDeviceSetupRequestStatusDto, CreateDeviceSetupRequestDto, DeviceSetupRequestListQueryDto } from "./dto/device-setup-request.dto";
+import { UpdateDeviceSetupRequestStatusDto, CreateDeviceSetupRequestDto, DeviceSetupRequestListQueryDto, ReviewDeviceSetupStockDto } from "./dto/device-setup-request.dto";
 import { DeviceSetupRequestListResponse, DeviceSetupRequestResponse } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource, Requires } from "@shared/access";
@@ -56,6 +56,16 @@ export class DeviceSetupRequestsController extends BaseFleetController {
     super(auditLog, bus);
   }
 
+  @Requires("tenant.devices.read")
+  @UseGuards(OnboardingSettledGuard)
+  @Post("review-stock")
+  @ApiOperation({ summary: "Review available devices and compatible alternatives before submitting a request" })
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  async reviewDeviceSetupStock(@Body() input: ReviewDeviceSetupStockDto) {
+    const data = await this.createDeviceSetupRequestUseCase.review(input.modelId, input.quantity, input.useCase, input.selections);
+    return { status: true, message: "success", data };
+  }
+
   // Asking Fonu for devices changes none the tenant already has.
   @Requires("tenant.devices.read")
   @UseGuards(OnboardingSettledGuard)
@@ -63,7 +73,7 @@ export class DeviceSetupRequestsController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
   @ApiOperation({
     summary: "Request device setup",
-    description: "Submits a device request (quantity, optional SIM carrier/data bundle, vehicle, location, use case, required pickupLocationId from GET onboarding/applications/pickup-locations; devices are collected, not delivered). Manufacturer and tracker type are optional; the platform picks the hardware. Returns a DVR-NNNNNN reference and starts under_review.",
+    description: "Submits a reviewed device request with the inventory review fingerprint and a pickup point. Returns a DVR-NNNNNN reference and starts under_review without placing a hold or collecting payment.",
   })
   @ApiCreatedResponse({ type: DeviceSetupRequestResponse })
   async createDeviceSetupRequest(
@@ -173,6 +183,6 @@ function requester(payload: CreateDeviceSetupRequestDto, req: FleetRequestContex
   const person = req.user?.service ? undefined : req.user;
   return {
     requestedByUserId: person?.userId ?? null,
-    requestingEmail: payload.requestingEmail?.trim() || person?.email || null,
+    requestingEmail: payload.stockFingerprint ? person?.email ?? null : payload.requestingEmail?.trim() || person?.email || null,
   };
 }

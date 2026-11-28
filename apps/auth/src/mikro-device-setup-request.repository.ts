@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { tableExists } from '@shared/db';
 import { readSetupRequestCharges, type DeviceSetupRequestCharges } from '@shared/devices';
@@ -35,6 +35,7 @@ type Row = {
   status: string;
   assigned_to: string | null;
   charges: unknown;
+  stock_review: StoredDeviceSetupRequest['stockReview'];
   decided_by: string | null;
   decided_at: Date | string | null;
   decision_reason: string | null;
@@ -82,6 +83,8 @@ const SELECT_COLUMNS = `
   r.status,
   r.assigned_to,
   r.charges,
+  (select jsonb_build_object('mix', p.reviewed_mix, 'waitForRemainder', p.wait_for_remainder)
+     from device_setup_stock_reviews p where p.request_id=r.id) as stock_review,
   r.decided_by,
   r.decided_at,
   r.decision_reason,
@@ -219,11 +222,11 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     charges: DeviceSetupRequestCharges | null;
     timeline: Array<{ status: string; at: string; note: string | null }>;
   }): Promise<void> {
-    await this.execute(
+    const rows = await this.query<{id:string}>(
       `update fleet_device_setup_requests
           set status = ?, decided_by = ?, decided_at = now(), decision_reason = ?,
               charges = ?::jsonb, timeline = ?::jsonb, updated_at = now()
-        where id = ?`,
+        where id = ? and status = 'under_review' returning id`,
       [
         input.status,
         input.decidedBy,
@@ -233,6 +236,7 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
         input.id,
       ],
     );
+    if (!rows.length) throw new ConflictException('This device request is no longer under review.');
   }
 
   async assign(
@@ -305,6 +309,7 @@ function toStored(row: Row): StoredDeviceSetupRequest {
     kycStatus: (row.kyc_status as StoredDeviceSetupRequest['kycStatus']) ?? null,
     assignedTo: row.assigned_to,
     charges: readSetupRequestCharges(row.charges),
+    stockReview: row.stock_review,
     decidedBy: row.decided_by,
     decidedAt: row.decided_at ? new Date(row.decided_at) : null,
     decisionReason: row.decision_reason,

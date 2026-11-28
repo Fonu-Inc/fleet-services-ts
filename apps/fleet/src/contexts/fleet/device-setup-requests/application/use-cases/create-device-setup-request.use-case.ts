@@ -1,5 +1,5 @@
-import { DEVICE_CATALOG_PORT, type DeviceCatalogPort } from "../../../devices/domain/ports/device-catalog.port";
-import { Inject, Injectable, Optional } from "@nestjs/common";
+import { BadRequestException, HttpException, Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { checkDeviceRequestStockInput, parseStockSelections } from "@shared/devices";
 import { requireCity, requireState } from "@shared/nigeria";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
@@ -22,6 +22,10 @@ import {
 } from "../../domain/repositories/device-setup-request.repository";
 
 export type CreateDeviceSetupRequestCommand = {
+  stockModelId?: string;
+  stockFingerprint?: string;
+  stockSelections?: unknown;
+  waitForRemainder?: boolean;
   tenantId?: string;
   requestedByUserId?: string | null;
   organisationName?: string | null;
@@ -55,7 +59,18 @@ export class CreateDeviceSetupRequestUseCase {
     private readonly catalog: BundleCatalogReader,
   ) {}
 
+  async review(modelId: unknown, quantity: unknown, useCase: unknown, selections: unknown) {
+    if (!this.repository.reviewStock) throw new ServiceUnavailableException("Device inventory is unavailable.");
+    return this.repository.reviewStock({ ...checkDeviceRequestStockInput(modelId, quantity, useCase), selections: parseStockSelections(selections ?? []) });
+  }
+
   async execute(command: CreateDeviceSetupRequestCommand) {
+    // In-memory mode is used in tests and local demos; real submissions require
+    // a fresh review against physical inventory.
+    const reviewed = this.repository.saveReviewed && command.stockFingerprint
+      ? await this.review(command.stockModelId, command.quantity, command.useCase, command.stockSelections) : null;
+    if (this.repository.saveReviewed && !reviewed) throw new BadRequestException("Review device stock before submitting a request.");
+    const model = reviewed?.lines[0];
     await this.assertSimSelection(command);
     const state = command.state?.trim() ? requireState(command.state) : null;
     const city = command.city?.trim() ? requireCity(command.city, state, false) : null;
@@ -71,8 +86,8 @@ export class CreateDeviceSetupRequestUseCase {
         organisationName: command.organisationName ?? null,
         requestingEmail: command.requestingEmail ?? null,
         referenceNumber,
-        manufacturer: command.manufacturer ?? null,
-        model: command.model ?? null,
+        manufacturer: model?.manufacturer ?? command.manufacturer ?? null,
+        model: model?.model ?? command.model ?? null,
         trackerType: command.trackerType ?? null,
         quantity: command.quantity,
         simRequired: command.simRequired,
@@ -88,9 +103,17 @@ export class CreateDeviceSetupRequestUseCase {
         useCase: command.useCase,
         notes: command.notes ?? null,
       });
-      await this.repository.save(request);
+      if (this.repository.saveReviewed && command.stockFingerprint && reviewed) {
+        await this.repository.saveReviewed(request, {
+          ...checkDeviceRequestStockInput(command.stockModelId, command.quantity, command.useCase),
+          selections: parseStockSelections(command.stockSelections ?? []),
+        }, command.stockFingerprint, command.waitForRemainder === true);
+      } else {
+        await this.repository.save(request);
+      }
       return setupRequestView(request);
     } catch (err) {
+      if (err instanceof HttpException) throw err;
       throw new FleetRuleError((err as Error).message);
     }
   }

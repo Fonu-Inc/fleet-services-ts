@@ -1,3 +1,4 @@
+import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import { OnboardingDeviceInventoryService } from '@auth/onboarding/application/services/onboarding-device-inventory.service';
 import { hasUnconfirmedAutoPayment } from './device-setup-payment-settlement';
@@ -44,6 +45,7 @@ export class AssignSystemDeviceSetupRequestUseCase {
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory: OnboardingDeviceInventoryService,
+    @Inject(DeviceStockWaitlistRepository) private readonly stock?: DeviceStockWaitlistRepository,
   ) {}
 
   async execute(accessToken: string, requestId: string, installerId: string) {
@@ -61,9 +63,13 @@ export class AssignSystemDeviceSetupRequestUseCase {
       throw new DeviceSetupRequestNotReadyError(request.status);
     }
     await this.ensureActiveInstaller(installerId);
-    const stock = await this.inventory.availability({ manufacturer: request.manufacturer, model: request.model });
-    if (stock.tracked && stock.availableQuantity < request.quantity) {
-      throw new DeviceSetupRequestOutOfStockError(request.quantity, stock.availableQuantity);
+    if (await this.stock?.managed(requestId)) {
+      if (!(await this.stock!.setupPaidUnitsReady(requestId))) throw new DeviceSetupRequestNotReadyError('waiting for paid devices to be assigned');
+    } else {
+      const stock = await this.inventory.availability({ manufacturer: request.manufacturer, model: request.model });
+      if (stock.tracked && stock.availableQuantity < request.quantity) {
+        throw new DeviceSetupRequestOutOfStockError(request.quantity, stock.availableQuantity);
+      }
     }
 
     await this.repo.assign(

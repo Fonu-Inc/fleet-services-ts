@@ -41,6 +41,7 @@ export type StoredDeviceSetupRequest = {
   assignedTo: string | null;
   /** Priced at approval, kobo; null before. */
   charges: DeviceSetupRequestCharges | null;
+  stockReview?: { mix: { manufacturer:string; model:string; quantity:number }[]; waitForRemainder:boolean } | null;
   decidedBy: string | null;
   decidedAt: Date | null;
   decisionReason: string | null;

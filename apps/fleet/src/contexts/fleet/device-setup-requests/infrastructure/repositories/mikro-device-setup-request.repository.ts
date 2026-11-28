@@ -1,6 +1,7 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { readSetupRequestCharges } from "@shared/devices";
+import { SYSTEM_TENANT_ID } from "@shared/identity";
+import { DEVICE_STOCK_TRANSACTION_LOCK, readSetupRequestCharges, reviewDeviceRequestStock, type DeviceRequestStockInput } from "@shared/devices";
 import {
   DeviceSetupRequest,
   setupRequestSearchFields,
@@ -20,9 +21,50 @@ import {
 export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepository {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
-  async save(request: DeviceSetupRequest): Promise<void> {
+  async reviewStock(input: DeviceRequestStockInput) {
+    return reviewDeviceRequestStock((await getFleetOrm(this.config.db)).em.fork(), SYSTEM_TENANT_ID, input);
+  }
+
+  async saveReviewed(request: DeviceSetupRequest, input: DeviceRequestStockInput, fingerprint: string, waitForRemainder: boolean) {
     const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
+    await orm.em.fork().transactional(async em => {
+      await em.execute("select pg_advisory_xact_lock(?)", [DEVICE_STOCK_TRANSACTION_LOCK]);
+      const review = await reviewDeviceRequestStock(em, SYSTEM_TENANT_ID, input);
+      const line = review.lines[0]!;
+      if (review.fingerprint !== fingerprint ||
+        input.selections.length !== line.replacements.length ||
+        input.selections.some(s => !line.replacements.some(r => r.modelId === s.modelId && r.quantity === s.quantity)))
+        throw new ConflictException("Device stock changed. Review your selections before submitting again.");
+      if (line.waiting && !waitForRemainder) throw new BadRequestException("Choose alternatives or join the waitlist for the remaining devices.");
+      const p = request.toPrimitives();
+      if (p.manufacturer !== line.manufacturer.trim() || p.model !== line.model.trim()) throw new ConflictException("The model changed. Review stock again.");
+      if (!p.requestingEmail || !/^[^\s@]+@[^\s@]+$/.test(p.requestingEmail)) throw new BadRequestException("A valid account email is required for stock offers.");
+      await this.persist(em, request);
+      await em.execute(`insert into device_setup_stock_reviews(request_id,model_id,reviewed_mix,wait_for_remainder)
+        values (?,?,?::jsonb,?)`,[p.id,input.modelId,JSON.stringify(review.mix),waitForRemainder]);
+    });
+  }
+
+  async saveTransition(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus) {
+    const orm = await getFleetOrm(this.config.db);
+    const p = request.toPrimitives();
+    await orm.em.fork().transactional(async em => {
+      await em.execute("select pg_advisory_xact_lock(?)", [DEVICE_STOCK_TRANSACTION_LOCK]);
+      const [held] = await em.execute<{ id: string }[]>("select id from device_stock_waitlist where id=?", [p.id]);
+      if (held) throw new ConflictException("Manage stock offers from your offer link. The installer completes paid setup requests.");
+      const rows = await em.execute<{id:string}[]>(
+        "update fleet_device_setup_requests set status=?,timeline=?::jsonb,updated_at=now() where id=? and tenant_id=? and status=? returning id",
+        [p.status, JSON.stringify(p.timeline), p.id, p.tenantId, previousStatus],
+      );
+      if (!rows.length) throw new ConflictException("The request changed. Refresh and try again.");
+    });
+  }
+
+  async save(request: DeviceSetupRequest): Promise<void> {
+    return this.persist((await getFleetOrm(this.config.db)).em.fork(), request);
+  }
+
+  private async persist(em: ReturnType<Awaited<ReturnType<typeof getFleetOrm>>["em"]["fork"]>, request: DeviceSetupRequest) {
     const p = request.toPrimitives();
     await em.upsert(DeviceSetupRequestRecord, {
       id: p.id,

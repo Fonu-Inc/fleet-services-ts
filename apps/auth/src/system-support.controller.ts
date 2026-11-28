@@ -312,9 +312,6 @@ export class SystemSupportController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!payload?.installerId?.trim()) throw new BadRequestException('installerId is required');
-    if (await this.stockWaitlist?.managed(requestId)) {
-      throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
-    }
     try {
       const result = await this.assignSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.installerId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -336,7 +333,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Approve a device setup request',
-    description: 'Prices an under_review request (quantity × (tenant licence plan year-1 price + installation fee for its customer type)), stores the charges and moves it to awaiting_payment. The platform must confirm receipt of payment before an installer can be assigned.',
+    description: 'Approves an under_review request, holds available units from the reviewed selection, and prices only the reserved quantity. Provider-verified payment and paid devices are required before assigning an installer.',
   })
   @ApiOkResponse({ type: SystemDeviceSetupRequestDetailResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
@@ -368,6 +365,20 @@ export class SystemSupportController extends BaseAuthController {
         summary: 'Device setup request approved',
       });
       return result;
+    } catch (error) {
+      this.rethrowDeviceSetupError(error);
+      throw error;
+    }
+  }
+
+  @Patch('device-setup/:requestId/verify-payment')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Recheck a device request payment with the payment provider' })
+  async verifySystemDeviceSetupPayment(@Param('requestId') requestId: string, @Headers('authorization') authorization?: string) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    try {
+      return await this.confirmSystemDeviceSetupPaymentUseCase.verify(accessToken, requestId);
     } catch (error) {
       this.rethrowDeviceSetupError(error);
       throw error;

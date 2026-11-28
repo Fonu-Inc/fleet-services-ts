@@ -1,3 +1,4 @@
+import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { canTransitionSetupRequest, type DeviceSetupRequestCharges } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -54,6 +55,8 @@ abstract class DecideDeviceSetupRequestUseCase {
     private readonly repo: DeviceSetupRequestRepository,
   ) {}
 
+  protected async applyStockApproval(_request: StoredDeviceSetupRequest, _actor: string, _note: string | null) { return false; }
+
   protected abstract outcome(request: StoredDeviceSetupRequest, note: string | null): Promise<DecisionOutcome>;
 
   protected async decide(accessToken: string, requestId: string, reason: string | null) {
@@ -71,7 +74,7 @@ abstract class DecideDeviceSetupRequestUseCase {
     }
 
     const trimmed = reason?.trim() || null;
-    await this.repo.recordDecision({
+    if (!(await this.applyStockApproval(request, actor.id, trimmed))) await this.repo.recordDecision({
       id: requestId,
       decidedBy: actor.id,
       reason: trimmed,
@@ -105,12 +108,17 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
     @Inject(USER_REPOSITORY) userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) repo: DeviceSetupRequestRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly pricing: DeviceSetupRequestPricingService,
+    @Inject(DeviceStockWaitlistService) private readonly stock?: DeviceStockWaitlistService,
   ) {
     super(tokenService, userRepository, repo);
   }
 
   async execute(accessToken: string, requestId: string, note?: string) {
     return this.decide(accessToken, requestId, note ?? null);
+  }
+
+  protected override async applyStockApproval(request: StoredDeviceSetupRequest, actor: string, note: string | null) {
+    return this.stock?.enabled ? this.stock.approveSetupStock(request, actor, note) : false;
   }
 
   // Priced before anything is written, so an unpriceable request stays under review.
