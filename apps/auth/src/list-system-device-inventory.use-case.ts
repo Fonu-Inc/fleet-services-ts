@@ -39,6 +39,8 @@ type DeviceInventoryRow = {
   bucket?: string | null;
 };
 
+type ModelCount = { manufacturer: string; model: string; available: number };
+
 type CountsRow = {
   total?: number | string;
   all?: number | string;
@@ -104,7 +106,7 @@ export class ListSystemDeviceInventoryUseCase {
   ) {}
 
   async execute(accessToken: string, query: DeviceInventoryQuery) {
-    const { items, total, summary } = await this.query(
+    const { items, total, summary, availableByModel } = await this.query(
       accessToken,
       query.filters,
       { page: query.page, limit: query.limit },
@@ -118,6 +120,7 @@ export class ListSystemDeviceInventoryUseCase {
         page: query.page,
         limit: query.limit,
         summary,
+        ...(availableByModel ? { availableByModel } : {}),
       },
     };
   }
@@ -138,6 +141,7 @@ export class ListSystemDeviceInventoryUseCase {
     items: SystemDeviceInventoryListItem[];
     total: number;
     summary: SystemDeviceInventorySummary;
+    availableByModel?: ModelCount[];
   }> {
     await ensureSystemActor(
       accessToken,
@@ -165,7 +169,7 @@ export class ListSystemDeviceInventoryUseCase {
       ? [paging.limit, (paging.page - 1) * paging.limit]
       : [];
 
-    const [rows, counts] = await Promise.all([
+    const [rows, counts, availableByModel] = await Promise.all([
       connection.execute<DeviceInventoryRow[]>(
         `${cte.sql}
         select id, imei, manufacturer, model, firmware_version, protocol, tenant_id,
@@ -193,6 +197,16 @@ export class ListSystemDeviceInventoryUseCase {
             cte.params,
           )
         : Promise.resolve([] as CountsRow[]),
+      paging && filters.scope === 'available'
+        ? connection.execute<ModelCount[]>(
+            `${cte.sql}
+            select manufacturer, model, count(*)::int as available
+            from flagged
+            group by manufacturer, model
+            order by manufacturer, model`,
+            cte.params,
+          )
+        : Promise.resolve(undefined),
     ]);
 
     const items = rows.map((row) => {
@@ -229,6 +243,7 @@ export class ListSystemDeviceInventoryUseCase {
     const c = counts[0];
     return {
       items,
+      availableByModel,
       total: c ? Number(c.total ?? 0) : items.length,
       summary: c
         ? {

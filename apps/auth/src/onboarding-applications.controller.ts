@@ -893,6 +893,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
       type: 'object',
       properties: {
         redirectUrl: { type: 'string', description: 'Where the provider returns the applicant after paying.' },
+        expectedDeviceCount: { type: 'integer', description: 'The device quantity the customer reviewed before paying.' },
       },
     },
   })
@@ -913,6 +914,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   async pay(
     @Param('applicationId') applicationId: string,
     @Body('redirectUrl') redirectUrl?: string,
+    @Body('expectedDeviceCount') expectedDeviceCount?: number,
     @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
   ) {
     const token = this.requireApplicationToken(applicationToken);
@@ -921,6 +923,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
         applicationId,
         applicationToken: token,
         redirectUrl,
+        expectedDeviceCount,
       };
       return this.appConfig.payment.demoMode
         ? this.completePayment.execute(input)

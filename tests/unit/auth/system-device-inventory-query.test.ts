@@ -57,6 +57,14 @@ describe('buildInventoryCte', () => {
     expect(params).toContain('%50\\%\\_a\\\\b%');
   });
 
+  it('lists only free platform stock when availability is requested', () => {
+    const { filters } = parseDeviceInventoryQuery({ scope: 'available' });
+    const { sql, params } = buildInventoryCte(filters);
+    expect(sql).toContain('d.tenant_id = ? and d.vehicle_id is null and d.hold_cause is null');
+    expect(sql).toContain("d.lifecycle_status not in ('faulty', 'suspended', 'decommissioned')");
+    expect(params).toEqual(['system', 'system']);
+  });
+
   it('matches trimmed manufacturers and treats blanks as Unknown', () => {
     const { filters } = parseDeviceInventoryQuery({ manufacturer: 'Unknown' });
     const { sql, params } = buildInventoryCte(filters);

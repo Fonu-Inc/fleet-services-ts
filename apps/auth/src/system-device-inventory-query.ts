@@ -7,8 +7,9 @@ import {
   lifecycleStatusesFor,
 } from '@shared/devices';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { freePlatformStockSql } from './free-platform-stock.sql';
 
-export const INVENTORY_SCOPES = ['assigned', 'stock', 'all'] as const;
+export const INVENTORY_SCOPES = ['assigned', 'stock', 'available', 'all'] as const;
 export const INVENTORY_BUCKETS = [
   'active',
   'inactive',
@@ -143,6 +144,9 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
   if (filters.scope === 'assigned') {
     baseWhere.push('d.tenant_id <> ?');
     baseParams.push(SYSTEM_TENANT_ID);
+  } else if (filters.scope === 'available') {
+    baseWhere.push(freePlatformStockSql('d'));
+    baseParams.push(SYSTEM_TENANT_ID);
   } else if (filters.scope === 'stock') {
     baseWhere.push('d.tenant_id = ?');
     baseParams.push(SYSTEM_TENANT_ID);
@@ -222,7 +226,7 @@ export function ApiInventoryFilters() {
     ApiQuery({ name, required: false, type: String, ...extra });
   return applyDecorators(
     query('search', { description: 'Matches IMEI, model, manufacturer, id, tenant id or tenant name (max 100 chars)' }),
-    query('scope', { enum: [...INVENTORY_SCOPES], description: 'assigned = tenant-owned, stock = platform stock. Default all.' }),
+    query('scope', { enum: [...INVENTORY_SCOPES], description: 'assigned = tenant-owned, stock = all platform stock, available = units eligible for allocation. Default all.' }),
     query('tenantId'),
     query('bucket', { enum: [...INVENTORY_BUCKETS] }),
     query('manufacturer'),

@@ -276,6 +276,8 @@ export class OnboardingOrderSchema {
   @ApiProperty() planCode!: string;
   @ApiProperty() planName!: string;
   @ApiProperty() deviceCount!: number;
+  @ApiPropertyOptional({ description: 'Original requested quantity when some devices are excluded from the charge.' })
+  requestedDeviceCount?: number;
   @ApiProperty() perDeviceNgn!: number;
   @ApiProperty() devicesNgn!: number;
   @ApiProperty() installationNgn!: number;

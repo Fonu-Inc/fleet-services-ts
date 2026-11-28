@@ -5,6 +5,10 @@ import {
   type OnboardingApplicationRepository,
   type StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
+import {
+  ONBOARDING_PAYMENT_REPOSITORY,
+  type OnboardingPaymentRepository,
+} from '@auth/onboarding/domain/onboarding-payment.repository';
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
 import {
   validateContactFullName,
@@ -63,6 +67,7 @@ export class ScheduleInstallationUseCase {
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(InstallerNotifier) private readonly notifier: InstallerNotifier,
     @Optional() @Inject(ManageInstallationOrdersUseCases) private readonly installations?: ManageInstallationOrdersUseCases,
+    @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments?: OnboardingPaymentRepository,
   ) {}
 
   async execute(input: {
@@ -182,13 +187,14 @@ export class ScheduleInstallationUseCase {
     const scheduledDate = bookingDay(input.scheduledDate);
     assertSchedulable(scheduledDate);
 
-    const [deviceRequests, vehicles] = await Promise.all([
+    const [deviceRequests, vehicles, paid] = await Promise.all([
       this.applications.findDeviceRequestsByApplicationId(application.id),
       this.applications.findVehiclesByApplicationId(application.id),
+      this.payments?.findPaidForApplication(application.id),
     ]);
     assertAssignments(
       input.assignments,
-      requestedDeviceCount(deviceRequests),
+      paid?.deviceCount ?? requestedDeviceCount(deviceRequests),
       new Set(vehicles.map((vehicle) => vehicle.id)),
     );
 

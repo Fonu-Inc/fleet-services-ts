@@ -31,6 +31,8 @@ export type OnboardingOrderSummary = {
   planCode: string;
   planName: string;
   deviceCount: number;
+  /** Set when only part of the original request is payable in this order. */
+  requestedDeviceCount?: number;
   perDeviceNgn: number;
   devicesNgn: number;
   installationNgn: number;
@@ -46,10 +48,10 @@ export type OnboardingOrderSummary = {
 };
 
 /**
- * Prices an application from what it asked for.
+ * Prices an application using the billable device quantity provided by the server.
  *
  * The client sends a selection, never a total. Everything charged is computed
- * here from the plan and the device rows on the application, so a tampered
+ * here from the plan and the billable quantity, so a tampered
  * request buys nothing.
  */
 export function buildOrderSummary(

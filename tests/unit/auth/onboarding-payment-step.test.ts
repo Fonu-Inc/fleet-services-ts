@@ -373,6 +373,57 @@ describe("Payment step", () => {
     expect(await payments.findLatestForApplication("app-1")).toBeNull();
   });
 
+  it("quotes only available allocated units and reports the original requested quantity", async () => {
+    await seed({ billingEmailVerifiedAt: new Date(), tenantId: "tenant-1" });
+    const limited = new GetApplicationOrderUseCase(applications, plans, payments, getView, settings, {
+      checkoutQuantity: async (_tenant: string, requested: number) => requested - 1,
+    } as never);
+    const baseline = (await order.execute("app-1", TOKEN)).data.order;
+    const result = (await limited.execute("app-1", TOKEN)).data.order;
+    expect(result.requestedDeviceCount).toBe(baseline.deviceCount);
+    expect(result.deviceCount).toBe(baseline.deviceCount - 1);
+    expect(result.devicesNgn).toBe(baseline.devicesNgn - baseline.perDeviceNgn);
+    expect(result.installationNgn).toBe(baseline.installationNgn - baseline.installationPerDeviceNgn);
+  });
+
+  it("does not charge a changed quantity until the customer reviews the new quote", async () => {
+    await seed({ billingEmailVerifiedAt: new Date(), tenantId: "tenant-1" });
+    const pay = new CreateApplicationPaymentUseCase(
+      applications,
+      plans,
+      payments,
+      { isConfigured: () => true } as unknown as PaymentGateway,
+      getView,
+      { generate: () => "pay-1" },
+      settings,
+      buildQuotationKit(plans, settings, payments).service,
+      { checkoutQuantity: async () => 1 } as never,
+    );
+    await expect(pay.execute({ ...billing, expectedDeviceCount: 2 })).rejects.toThrow("Refresh and review");
+    await expect(pay.execute(billing)).rejects.toThrow("Refresh and review");
+    expect(await payments.findLatestForApplication("app-1")).toBeNull();
+    const started = await pay.execute({ ...billing, expectedDeviceCount: 1 }, { demo: true });
+    expect(started.data.order).toMatchObject({ deviceCount: 1, requestedDeviceCount: 2 });
+    expect((await payments.findLatestForApplication("app-1"))?.deviceCount).toBe(1);
+  });
+
+  it("prevents checkout from initiating a charge when no devices are allocated", async () => {
+    await seed({ billingEmailVerifiedAt: new Date(), tenantId: "tenant-1" });
+    const limited = new CreateApplicationPaymentUseCase(
+      applications,
+      plans,
+      payments,
+      { isConfigured: () => true } as unknown as PaymentGateway,
+      getView,
+      { generate: () => "pay-1" },
+      settings,
+      buildQuotationKit(plans, settings, payments).service,
+      { checkoutQuantity: async () => 0 } as never,
+    );
+    await expect(limited.execute(billing)).rejects.toThrow("No devices are available to pay for yet");
+    expect(await payments.findLatestForApplication("app-1")).toBeNull();
+  });
+
   it("stamps the application's tenant on the payment it records", async () => {
     await seed({ billingEmailVerifiedAt: new Date(), tenantId: "tenant-1" });
     const gateway = {

@@ -1132,6 +1132,12 @@ export class SystemDeviceInventorySummarySchema {
   failedProvision!: number;
 }
 
+export class SystemAvailableModelCountSchema {
+  @ApiProperty() manufacturer!: string;
+  @ApiProperty() model!: string;
+  @ApiProperty() available!: number;
+}
+
 export class SystemDeviceInventoryListDataSchema {
   @ApiProperty({ type: SystemDeviceInventoryItemSchema, isArray: true })
   items!: SystemDeviceInventoryItemSchema[];
@@ -1151,6 +1157,9 @@ export class SystemDeviceInventoryListDataSchema {
       'Counts for scope, tenantId and hideFaulty only; ignores the other filters and paging',
   })
   summary!: SystemDeviceInventorySummarySchema;
+
+  @ApiPropertyOptional({ type: [SystemAvailableModelCountSchema] })
+  availableByModel?: SystemAvailableModelCountSchema[];
 }
 
 export class SystemDeviceInventoryListResponse extends StandardApiResponse<SystemDeviceInventoryListDataSchema> {

@@ -575,6 +575,19 @@ describe('Device setup request mutations', () => {
     expect((await repo.findAll({ search: 'dvr-100002' })).map((r) => r.id)).toEqual(['dsr-002']);
   });
 
+  it('returns newest device requests first with a stable order for tied timestamps', async () => {
+    const repo = new InMemoryDeviceSetupRequestRepository();
+    const older = await repo.findById('dsr-003');
+    if (!older) throw new Error('missing fixture');
+    const originalCreatedAt = older.createdAt;
+    try {
+      older.createdAt = new Date('2026-02-17');
+      expect((await repo.findAll()).map((r) => r.id)).toEqual(['dsr-002', 'dsr-001', 'dsr-003']);
+    } finally {
+      older.createdAt = originalCreatedAt;
+    }
+  });
+
   it('filters device setup requests by manufacturer', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     const teltonika = await repo.findAll({ manufacturer: 'Teltonika' });

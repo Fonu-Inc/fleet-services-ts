@@ -30,6 +30,7 @@ export class CompleteApplicationPaymentUseCase {
     applicationId: string;
     applicationToken: string;
     redirectUrl?: string;
+    expectedDeviceCount?: number;
   }) {
     const started = await this.startPayment.execute(input, { demo: true });
     const payment = await this.payments.findByReference(

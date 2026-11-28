@@ -39,6 +39,7 @@ import { GetOnboardingApplicationUseCase } from './get-onboarding-application.us
 import { installationFeesFrom, telecomMasterSimNgnFrom } from './support/installation-fees';
 import { loadTaxRateBp } from './support/billing-terms';
 import { methodFromChannel } from '@auth/onboarding/domain/payment-method';
+import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
 import { InvoiceIssuanceService } from '../services/invoice-issuance.service';
 import { OrderQuotationService } from '../services/order-quotation.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
@@ -92,6 +93,8 @@ export class GetApplicationOrderUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(BILLING_SETTINGS_REPOSITORY)
     private readonly settings: BillingSettingsRepository,
+    @Inject(OnboardingDeviceInventoryService)
+    private readonly inventory?: OnboardingDeviceInventoryService,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -109,6 +112,7 @@ export class GetApplicationOrderUseCase {
         this.plans,
         this.settings,
         application,
+        this.inventory,
       ));
 
     return {
@@ -117,7 +121,7 @@ export class GetApplicationOrderUseCase {
       data: {
         order: summary,
         stage: application.stage,
-        payable: application.stage === 'payment' && payment?.status !== 'paid',
+        payable: application.stage === 'payment' && summary.deviceCount > 0 && payment?.status !== 'paid',
         billingEmail: application.billingEmail,
         billingEmailVerified: application.billingEmailVerifiedAt !== null,
         payment: payment
@@ -152,6 +156,8 @@ export class CreateApplicationPaymentUseCase {
     private readonly settings: BillingSettingsRepository,
     @Inject(OrderQuotationService)
     private readonly quotations: OrderQuotationService,
+    @Inject(OnboardingDeviceInventoryService)
+    private readonly inventory?: OnboardingDeviceInventoryService,
   ) {}
 
   async execute(
@@ -159,6 +165,7 @@ export class CreateApplicationPaymentUseCase {
       applicationId: string;
       applicationToken: string;
       redirectUrl?: string;
+      expectedDeviceCount?: number;
     },
     options: { demo?: boolean } = {},
   ) {
@@ -189,7 +196,15 @@ export class CreateApplicationPaymentUseCase {
       this.plans,
       this.settings,
       application,
+      this.inventory,
     );
+    if (summary.deviceCount === 0) {
+      throw new ApplicationNotPayableError('No devices are available to pay for yet');
+    }
+    const mustConfirmQuantity = input.expectedDeviceCount !== undefined || summary.requestedDeviceCount !== undefined;
+    if (mustConfirmQuantity && input.expectedDeviceCount !== summary.deviceCount) {
+      throw new ApplicationNotPayableError('Available device quantity changed. Refresh and review the quotation before paying.');
+    }
 
     if (await this.payments.findPaidForApplication(application.id)) {
       throw new ApplicationNotPayableError('This application is already paid');
@@ -203,7 +218,7 @@ export class CreateApplicationPaymentUseCase {
       summary.planCode,
       new Date(Date.now() - PENDING_REUSE_WINDOW_MS),
     );
-    if (reusable?.authorizationUrl) {
+    if (reusable?.authorizationUrl && reusable.deviceCount === summary.deviceCount) {
       return this.respond(reusable.reference, reusable.authorizationUrl, reusable.provider, summary);
     }
 
@@ -460,6 +475,7 @@ async function priceApplication(
   plans: M2mLicensePlanRepository,
   settings: BillingSettingsRepository,
   application: StoredOnboardingApplication,
+  inventory?: OnboardingDeviceInventoryService,
 ): Promise<OnboardingOrderSummary> {
   if (!application.m2mPlanCode) {
     throw new ApplicationNotPayableError('No M2M licence plan was chosen');
@@ -472,19 +488,21 @@ async function priceApplication(
     );
   }
 
-  const deviceCount = requestedDeviceCount(
+  const requested = requestedDeviceCount(
     await applications.findDeviceRequestsByApplicationId(application.id),
   );
-  if (deviceCount === 0) {
+  if (requested === 0) {
     throw new ApplicationNotPayableError('No devices were requested');
   }
+  const deviceCount = inventory ? await inventory.checkoutQuantity(application.tenantId, requested) : requested;
 
   const stored = await settings.getAll();
-  return buildOrderSummary(
+  const order = buildOrderSummary(
     plan as StoredM2mLicensePlan,
     deviceCount,
     installationFeeFor(application.applicantType, installationFeesFrom(stored)),
     await loadTaxRateBp(settings),
-    application.telecomMasterNumberType === 'new' ? telecomMasterSimNgnFrom(stored) : 0,
+    deviceCount > 0 && application.telecomMasterNumberType === 'new' ? telecomMasterSimNgnFrom(stored) : 0,
   );
+  return deviceCount < requested ? { ...order, requestedDeviceCount: requested } : order;
 }

@@ -1,14 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { tableExists } from '@shared/db';
+import { freePlatformStockSql } from '../../../../free-platform-stock.sql';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 
 type CountRow = { count?: number | string };
-
-/** Mirrors fleet's isHealthyStock over the system tenant's devices: the one set the allocator draws from. */
-const PLATFORM_STOCK_PREDICATE =
-  "tenant_id = ? and vehicle_id is null and hold_cause is null and lifecycle_status not in ('faulty', 'suspended', 'decommissioned')";
 
 export type DeviceInventoryAvailability = {
   /** False locally before the shared fleet inventory exists. */
@@ -44,10 +41,24 @@ export class OnboardingDeviceInventoryService {
     const connection = (await getAuthOrm(this.config.db)).em.getConnection();
 
     const [row] = await connection.execute<CountRow[]>(
-      `select count(*)::int as count from fleet_devices where ${PLATFORM_STOCK_PREDICATE}`,
+      `select count(*)::int as count from fleet_devices where ${freePlatformStockSql()}`,
       [SYSTEM_TENANT_ID],
     );
     return { tracked: true, availableQuantity: Math.max(0, Number(row?.count ?? 0) || 0) };
+  }
+
+  /** Only devices already allocated to the tenant can back a new checkout. */
+  async checkoutQuantity(tenantId: string | null | undefined, requested: number): Promise<number> {
+    if (this.config.persistence.backend === 'in-memory') return requested;
+    if (!tenantId || !(await this.fleetDevicesExists())) return 0;
+    const connection = (await getAuthOrm(this.config.db)).em.getConnection();
+    const [row] = await connection.execute<CountRow[]>(
+      `select count(*)::int as count from fleet_devices
+       where tenant_id = ? and hold_cause is null
+         and lifecycle_status not in ('faulty', 'suspended', 'decommissioned')`,
+      [tenantId],
+    );
+    return Math.min(requested, Math.max(0, Number(row?.count ?? 0) || 0));
   }
 
   /** Devices a tenant holds that are still in service. */

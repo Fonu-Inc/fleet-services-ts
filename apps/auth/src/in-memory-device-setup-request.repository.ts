@@ -103,7 +103,7 @@ export class InMemoryDeviceSetupRequestRepository implements DeviceSetupRequestR
         ),
       );
     }
-    return results.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return results.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
   }
 
   async findById(id: string): Promise<StoredDeviceSetupRequest | null> {

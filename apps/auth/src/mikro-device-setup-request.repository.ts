@@ -160,7 +160,7 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
       `select ${SELECT_COLUMNS}
          from fleet_device_setup_requests r
          ${where}
-        order by r.created_at asc`,
+        order by r.created_at desc, r.id desc`,
       params,
     );
     return rows.map(toStored);
