@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import { ApproveOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/decide-onboarding-application.use-cases";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
@@ -65,7 +65,11 @@ describe("Approving a self-serve application starts the trial", () => {
     await applications.save(submitted());
   });
 
-  const approve = () =>
+  const approve = (
+    stock = { tracked: false, availableQuantity: 0 },
+    allocated = 0,
+    allocate = vi.fn(async (_application: StoredOnboardingApplication, _target: number) => undefined),
+  ) =>
     new ApproveOnboardingApplicationUseCase(
       applications,
       {} as never,
@@ -75,7 +79,7 @@ describe("Approving a self-serve application starts the trial", () => {
       { save: async () => undefined } as never,
       {} as never,
       { generate: () => `id-${++ids}` },
-      { availability: async () => ({ tracked: false, availableQuantity: 0 }) } as never,
+      { availability: async () => stock, checkoutQuantity: async () => allocated } as never,
       { findByTier: async () => ({ code: "starter-code", trialDays }) } as never,
       trials,
       new TrialDaysResolver(
@@ -84,8 +88,31 @@ describe("Approving a self-serve application starts the trial", () => {
       ),
       { paymentOpened: async () => "sent" } as never,
       {} as never,
-      { allocate: async () => undefined } as never,
+      { allocate } as never,
     );
+
+  it("opens checkout for 3 of 5 requested units and keeps the original demand", async () => {
+    await applications.saveDeviceRequest({
+      id: "req-1", applicationId: "app-1", quantity: 5, confirmedAvailableQuantity: 3,
+      useCase: "Fleet", notes: null, createdAt: NOW, updatedAt: NOW,
+    });
+    const allocate = vi.fn();
+    const result = await approve({ tracked: true, availableQuantity: 4 }, 3, allocate).executeAsSystem("app-1");
+    expect(allocate).toHaveBeenCalledWith(expect.objectContaining({ stage: "provisioning" }), 3);
+    expect(result.data.stage).toBe("payment");
+    expect(await applications.findDeviceRequestsByApplicationId("app-1")).toMatchObject([{ quantity: 5 }]);
+  });
+
+  it("keeps a zero-stock application out of checkout", async () => {
+    await applications.saveDeviceRequest({
+      id: "req-1", applicationId: "app-1", quantity: 5,
+      useCase: "Fleet", notes: null, createdAt: NOW, updatedAt: NOW,
+    });
+    const allocate = vi.fn();
+    const result = await approve({ tracked: true, availableQuantity: 0 }, 0, allocate).executeAsSystem("app-1");
+    expect(allocate).toHaveBeenCalledWith(expect.objectContaining({ stage: "provisioning" }), 0);
+    expect(result.data.stage).toBe("provisioning");
+  });
 
   it("records a trial for the new tenant from the plan's trial days", async () => {
     const res = await approve().executeAsSystem("app-1");

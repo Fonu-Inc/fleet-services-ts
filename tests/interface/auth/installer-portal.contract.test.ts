@@ -152,11 +152,16 @@ describe('Installer portal over HTTP (auth)', () => {
 
     const approved = await platform('approve').send({});
     expect(approved.status).toBe(200);
-    expect(approved.body.data.status).toBe('ready_for_installation');
+    expect(approved.body.data.status).toBe('awaiting_payment');
     expect(approved.body.data.charges).toMatchObject({ currency: 'NGN', planCode: 'm2m_standard', totalNgn: 92_000 });
     expect(approved.body.data.timeline.map((t: { status: string }) => t.status)).toEqual([
-      'under_review', 'awaiting_payment', 'ready_for_installation',
+      'under_review', 'awaiting_payment',
     ]);
+    expect((await platform('assign').send({ installerId })).status).toBe(400);
+    const paid = await platform('confirm-payment').send({ note: 'Test transfer confirmed' });
+    expect(paid.status).toBe(200);
+    expect(paid.body.data.status).toBe('ready_for_installation');
+    expect(paid.body.data.timeline.at(-1)).toMatchObject({ status: 'ready_for_installation', note: 'Test transfer confirmed' });
 
     expect((await platform('assign').send({})).status).toBe(400);
     expect((await platform('assign').send({ installerId: 'nobody' })).status).toBe(404);

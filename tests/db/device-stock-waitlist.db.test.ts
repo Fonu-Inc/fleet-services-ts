@@ -1,0 +1,66 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SYSTEM_TENANT_ID } from "@shared/identity";
+import { ApplicationDeviceAllocationLedger } from "@auth/onboarding/application/services/application-device-allocation.ledger";
+import { OnboardingDeviceInventoryService } from "@auth/onboarding/application/services/onboarding-device-inventory.service";
+import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
+
+describe.skipIf(!dbEnabled)("device stock and onboarding waitlist (db)", () => {
+  let auth: Awaited<ReturnType<typeof getOrm>>;
+  let inventory: OnboardingDeviceInventoryService;
+  let ledger: ApplicationDeviceAllocationLedger;
+
+  beforeAll(async () => {
+    auth = await getOrm();
+    // The auth service shares this table with Fleet. Exercise the real SQL
+    // against its inventory columns without requiring PostGIS for this slice.
+    await auth.em.getConnection().execute(
+      `create table if not exists fleet_devices (
+        id varchar(64) primary key, imei varchar(64) not null unique,
+        manufacturer varchar(128), model varchar(128), firmware_version varchar(64),
+        tenant_id varchar(64) not null, status varchar(32), lifecycle_status varchar(32),
+        vehicle_id varchar(64), hold_cause varchar(16)
+      )`,
+    );
+    const config = { db: getConfig(), persistence: { backend: "mikro-orm" } } as never;
+    inventory = new OnboardingDeviceInventoryService(config);
+    ledger = new ApplicationDeviceAllocationLedger(config);
+  });
+
+  afterAll(async () => {
+    await auth?.close();
+  });
+
+  async function device(tenantId: string, model: string, lifecycle = "registered", holdCause: string | null = null) {
+    const id = randomUUID();
+    const imei = String(BigInt(`0x${id.replaceAll("-", "")}`) % 1_000_000_000_000_000n).padStart(15, "0");
+    await auth.em.getConnection().execute(
+      `insert into fleet_devices (id, imei, manufacturer, model, firmware_version, tenant_id, status, lifecycle_status, hold_cause)
+       values (?, ?, 'TrackerKing', ?, '1', ?, 'active', ?, ?)`,
+      [id, imei, model, tenantId, lifecycle, holdCause],
+    );
+  }
+
+  it("excludes unavailable units and keeps later assignments out of the initial checkout", async () => {
+    const applicationId = uniqueId("app");
+    const tenant = uniqueId("tenant");
+    const model = uniqueId("EC33B");
+    await device(SYSTEM_TENANT_ID, model);
+    await device(SYSTEM_TENANT_ID, model, "faulty");
+    await device(SYSTEM_TENANT_ID, model, "registered", "manual");
+    await device(tenant, model);
+    expect(await inventory.availability({ manufacturer: "trackerking", model })).toEqual({
+      tracked: true, availableQuantity: 1,
+    });
+
+    await ledger.record(applicationId, tenant, 5, 4, 1);
+    expect(await inventory.checkoutQuantity(tenant, 5, applicationId)).toBe(1);
+    await device(tenant, model);
+    await ledger.markStockNotified(applicationId, 1);
+    await ledger.record(applicationId, tenant, 5, 3, 2);
+    expect(await inventory.checkoutQuantity(tenant, 5, applicationId)).toBe(1);
+    expect(await ledger.listOwed(1000)).toContainEqual({
+      applicationId, tenantId: tenant, owed: 3, notifiedQuantity: 1,
+    });
+  });
+});

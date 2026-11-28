@@ -11,7 +11,6 @@ import {
   type DeviceSetupRequestStatus,
   type StoredDeviceSetupRequest,
 } from './device-setup-request.repository';
-import { settleApprovedPayment } from './device-setup-payment-settlement';
 import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
 import {
   DeviceSetupRequestNotFoundError,
@@ -118,7 +117,7 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
   protected async outcome(request: StoredDeviceSetupRequest, note: string | null): Promise<DecisionOutcome> {
     const charges = await this.pricing.chargesFor(request.tenantId, request.quantity);
     const priced = appendSetupRequestTimeline(request, 'awaiting_payment', chargesNote(charges, note));
-    return { ...settleApprovedPayment(priced), charges };
+    return { status: 'awaiting_payment', timeline: priced, charges };
   }
 }
 

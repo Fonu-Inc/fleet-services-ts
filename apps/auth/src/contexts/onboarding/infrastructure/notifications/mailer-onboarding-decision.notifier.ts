@@ -80,6 +80,9 @@ export class MailerOnboardingDecisionNotifier
     return this.send(input.email, subject, template, {
       organizationName: input.organizationName,
       reference: input.reference,
+      stockDisclosure: input.stockDisclosure
+        ? `Only ${input.stockDisclosure.ready} of your requested devices are available for this payment. ${input.stockDisclosure.owed} are waitlisted and will not be charged now.`
+        : '',
       resumeLink: this.buildResumeLink(input.applicationId, input.applicationToken),
       year: String(new Date().getFullYear()),
     });

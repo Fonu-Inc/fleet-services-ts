@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { OnboardingDeviceInventoryService } from '@auth/onboarding/application/services/onboarding-device-inventory.service';
+import { hasUnconfirmedAutoPayment } from './device-setup-payment-settlement';
 import { canTransitionSetupRequest } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
@@ -25,6 +27,12 @@ export class DeviceSetupRequestNotReadyError extends Error {
   }
 }
 
+export class DeviceSetupRequestOutOfStockError extends Error {
+  constructor(readonly requested: number, readonly available: number) {
+    super(`Cannot assign this request: ${requested} devices requested, ${available} available in platform inventory`);
+  }
+}
+
 /** Hands a paid request to an installer, who then completes it from the installer portal. */
 @Injectable()
 export class AssignSystemDeviceSetupRequestUseCase {
@@ -34,6 +42,8 @@ export class AssignSystemDeviceSetupRequestUseCase {
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
+    @Inject(OnboardingDeviceInventoryService)
+    private readonly inventory: OnboardingDeviceInventoryService,
   ) {}
 
   async execute(accessToken: string, requestId: string, installerId: string) {
@@ -44,10 +54,17 @@ export class AssignSystemDeviceSetupRequestUseCase {
 
     const request = await this.repo.findById(requestId);
     if (!request) throw new DeviceSetupRequestNotFoundError(requestId);
+    if (hasUnconfirmedAutoPayment(request)) {
+      throw new DeviceSetupRequestNotReadyError('awaiting confirmed payment');
+    }
     if (!canTransitionSetupRequest(request.status, 'installation_in_progress')) {
       throw new DeviceSetupRequestNotReadyError(request.status);
     }
     await this.ensureActiveInstaller(installerId);
+    const stock = await this.inventory.availability({ manufacturer: request.manufacturer, model: request.model });
+    if (stock.tracked && stock.availableQuantity < request.quantity) {
+      throw new DeviceSetupRequestOutOfStockError(request.quantity, stock.availableQuantity);
+    }
 
     await this.repo.assign(
       requestId,

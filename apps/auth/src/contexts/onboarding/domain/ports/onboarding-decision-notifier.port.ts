@@ -15,6 +15,7 @@ export type ApplicationChangesRequestedEmail = ApplicationDecisionEmail & {
 };
 
 export type ApplicationResumeEmail = {
+  stockDisclosure?: { ready: number; owed: number };
   email: string;
   organizationName: string;
   reference: string;

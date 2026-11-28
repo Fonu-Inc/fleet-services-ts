@@ -34,7 +34,7 @@ describe("ApplicationDeviceAllocationService.allocate", () => {
           shortfall: over.shortfall ?? 1,
         }),
       } as never,
-      { heldBy: async () => 0 } as never,
+      { checkoutQuantity: async () => 5 - (over.shortfall ?? 1) } as never,
       {
         record: async (entry: { entityId: string }) => {
           if (over.audit) await over.audit();
@@ -50,20 +50,20 @@ describe("ApplicationDeviceAllocationService.allocate", () => {
 
   it("writes one audit entry per device", async () => {
     const { service, audited } = build();
-    await service.allocate(application);
+    await service.allocate(application, 5);
     expect(audited).toEqual(["d1", "d2", "d3", "d4"]);
   });
 
   it("still binds units and alerts when the audit write fails", async () => {
     const { service, bound, alerts } = build({ audit: async () => { throw new Error("log down"); } });
-    await service.allocate(application);
+    await service.allocate(application, 5);
     expect(bound).toHaveLength(1);
     expect(alerts).toHaveLength(1);
   });
 
   it("raises no alert when nothing is owed", async () => {
     const { service, alerts } = build({ shortfall: 0 });
-    await service.allocate(application);
+    await service.allocate(application, 5);
     expect(alerts).toHaveLength(0);
   });
 });

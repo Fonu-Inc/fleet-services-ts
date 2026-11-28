@@ -236,6 +236,7 @@ export type StoredOnboardingDeviceRequest = {
   notes: string | null;
   /** The stock amount the applicant explicitly accepted when inventory was short. */
   confirmedAvailableQuantity?: number | null;
+  deviceModelId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };

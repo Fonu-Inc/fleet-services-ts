@@ -50,9 +50,9 @@ export class ApplicationDeviceAllocationService {
   }
 
   /** Devices still owed afterwards, or null when nothing could be attempted. */
-  async allocate(application: StoredOnboardingApplication): Promise<number | null> {
+  async allocate(application: StoredOnboardingApplication, target: number): Promise<number | null> {
     try {
-      return await this.run(application);
+      return await this.run(application, target);
     } catch (error) {
       this.logger.warn(
         `device_allocation_failed:${application.id}:${error instanceof Error ? error.message : 'unknown'}`,
@@ -61,29 +61,29 @@ export class ApplicationDeviceAllocationService {
     }
   }
 
-  private async run(application: StoredOnboardingApplication): Promise<number | null> {
+  private async run(application: StoredOnboardingApplication, target: number): Promise<number | null> {
     const tenantId = application.tenantId;
     if (!tenantId) return null;
     const requests = await this.applications.findDeviceRequestsByApplicationId(application.id);
     const requested = requestedDeviceCount(requests);
     if (requested < 1) return null;
 
-    const result = await this.fleet.allocateDevicesFromStock(
-      tenantId,
-      requested,
-      `Automatic allocation for application ${application.reference}`,
-    );
+    const allocationTarget = Math.min(target, requested);
+    const result = allocationTarget > 0
+      ? await this.fleet.allocateDevicesFromStock(
+          tenantId,
+          allocationTarget,
+          `Initial allocation for application ${application.reference}`,
+        )
+      : null;
 
-    let deviceIds: string[] = [];
-    let shortfall: number;
-    if (result.ok) {
-      deviceIds = result.deviceIds;
-      shortfall = result.shortfall;
-    } else {
+    const deviceIds = result?.ok ? result.deviceIds : [];
+    if (result && !result.ok) {
       this.logger.warn(`device_allocation_refused:${application.id}:${result.status}:${result.message}`);
-      // Fleet may have moved devices before failing, so what the tenant holds decides what is owed.
-      shortfall = owedDevices(requested, await this.inventory.heldBy(tenantId).catch(() => 0));
     }
+    // Count healthy units actually held, including any Fleet moved before a timeout.
+    const supplied = await this.inventory.checkoutQuantity(tenantId, allocationTarget);
+    const shortfall = owedDevices(requested, supplied);
 
     // Sequential: every write takes the same chain advisory lock, so parallel calls only hold extra connections.
     for (const deviceId of deviceIds) {
@@ -113,7 +113,7 @@ export class ApplicationDeviceAllocationService {
       await this.attempt('auto_bind_units', () => this.installations.autoBindUnits(tenantId, null, deviceIds));
     }
 
-    await this.attempt('ledger', () => this.ledger.record(application.id, tenantId, requested, shortfall));
+    await this.attempt('ledger', () => this.ledger.record(application.id, tenantId, requested, shortfall, supplied));
 
     if (shortfall > 0) {
       await this.attempt('shortfall_alert', async () => {
@@ -143,7 +143,7 @@ export class ApplicationDeviceAllocationService {
       alertType: 'installation_issues',
       severity: 'high',
       subject: `Device stock short for ${application.organizationName}`,
-      body: `Application ${application.reference} asked for ${requested} devices and ${shortfall} are still owed after automatic allocation from platform stock. Assign the rest with Record Assignment once stock is available.`,
+      body: `Application ${application.reference} asked for ${requested} devices and ${shortfall} are still owed after automatic allocation from platform stock. Arrange separate payment for the remaining devices before assigning them.`,
       context: { applicationId: application.id, reference: application.reference, tenantId: application.tenantId, requested, shortfall },
     });
   }

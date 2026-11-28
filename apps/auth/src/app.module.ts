@@ -1,3 +1,7 @@
+import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
+import { DeviceStockWaitlistController } from './device-stock-waitlist.controller';
+import { DeviceStockWaitlistWorker } from './device-stock-waitlist.worker';
 import { type MiddlewareConsumer, type NestModule, Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { SentryExceptionFilter } from '@shared/observability';
@@ -976,6 +980,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     MetricsModule,
   ],
   controllers: [
+    DeviceStockWaitlistController,
     AuthController,
     InternalAccessController,
     CapabilitiesController,
@@ -1047,6 +1052,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ReadinessController,
   ],
   providers: [
+    DeviceStockWaitlistService,
+    DeviceStockWaitlistRepository,
+    DeviceStockWaitlistWorker,
     {
       provide: APP_FILTER,
       inject: [HttpAdapterHost],

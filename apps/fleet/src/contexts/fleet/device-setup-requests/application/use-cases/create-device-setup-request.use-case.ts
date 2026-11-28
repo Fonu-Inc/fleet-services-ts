@@ -1,4 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { DEVICE_CATALOG_PORT, type DeviceCatalogPort } from "../../../devices/domain/ports/device-catalog.port";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { requireCity, requireState } from "@shared/nigeria";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";

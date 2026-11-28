@@ -20,13 +20,11 @@ export class ApplicationNotProvisionableError extends Error {
 export class ProvisioningReasonRequiredError extends Error {
   constructor() {
     super(
-      'Device stock does not cover this order yet. Give a reason (at least 5 characters) to open payment anyway.',
+      'No devices have been allocated to this application. Payment cannot open without available devices.',
     );
     this.name = 'ProvisioningReasonRequiredError';
   }
 }
-
-const REASON_MIN = 5;
 
 @Injectable()
 export class CompleteProvisioningUseCase {
@@ -41,13 +39,7 @@ export class CompleteProvisioningUseCase {
     private readonly provisioning: OnboardingProvisioningService,
   ) {}
 
-  /**
-   * Opens payment for an application waiting on devices.
-   *
-   * With stock on hand the move needs no justification. Without it, staff are
-   * vouching for stock the platform cannot see, so a reason is required and
-   * kept in the audit trail.
-   */
+  /** Opens payment only when an application has at least one billable device. */
   async execute(input: {
     accessToken: string;
     applicationId: string;
@@ -66,15 +58,11 @@ export class CompleteProvisioningUseCase {
       throw new ApplicationNotProvisionableError(application.stage);
     }
 
-    const stockCovers = await this.provisioning.stockCovers(application);
-    const reason = input.reason?.trim() ?? '';
-    if (!stockCovers && reason.length < REASON_MIN) {
+    if (!(await this.provisioning.openPayment(application))) {
       throw new ProvisioningReasonRequiredError();
     }
-
-    await this.provisioning.openPayment(application);
     this.logger.log(
-      `onboarding_provisioned:${application.reference}:by=${actor.id}:confirmed_without_stock=${!stockCovers}`,
+      `onboarding_provisioned:${application.reference}:by=${actor.id}`,
     );
 
     return {
@@ -83,8 +71,8 @@ export class CompleteProvisioningUseCase {
       data: {
         applicationId: application.id,
         stage: 'payment',
-        confirmedWithoutStock: !stockCovers,
-        reason: stockCovers ? null : reason,
+        confirmedWithoutStock: false,
+        reason: null,
       },
     };
   }

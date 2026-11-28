@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { CONFIRMED_PAYMENT_NOTE, hasUnconfirmedAutoPayment } from './device-setup-payment-settlement';
 import { canTransitionSetupRequest } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
@@ -20,10 +21,7 @@ export class DeviceSetupRequestNotAwaitingPaymentError extends Error {
   }
 }
 
-/**
- * A platform admin confirms the tenant has paid. Idle while approval settles
- * payment itself (device-setup-payment-settlement); nothing here checks an amount.
- */
+/** Records a platform admin's confirmation of an independently verified payment. */
 @Injectable()
 export class ConfirmSystemDeviceSetupPaymentUseCase {
   constructor(
@@ -41,14 +39,14 @@ export class ConfirmSystemDeviceSetupPaymentUseCase {
 
     const request = await this.repo.findById(requestId);
     if (!request) throw new DeviceSetupRequestNotFoundError(requestId);
-    if (!canTransitionSetupRequest(request.status, 'ready_for_installation')) {
+    if (!canTransitionSetupRequest(request.status, 'ready_for_installation') && !hasUnconfirmedAutoPayment(request)) {
       throw new DeviceSetupRequestNotAwaitingPaymentError(request.status);
     }
 
     await this.repo.advance({
       id: requestId,
       status: 'ready_for_installation',
-      timeline: appendSetupRequestTimeline(request, 'ready_for_installation', note?.trim() || null),
+      timeline: appendSetupRequestTimeline(request, 'ready_for_installation', note?.trim() || CONFIRMED_PAYMENT_NOTE),
     });
     const updated = await this.repo.findById(requestId);
     if (!updated) throw new DeviceSetupRequestNotFoundError(requestId);

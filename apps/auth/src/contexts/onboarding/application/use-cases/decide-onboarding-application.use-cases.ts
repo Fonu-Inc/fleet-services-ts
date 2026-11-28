@@ -1,3 +1,4 @@
+import { DeviceStockWaitlistService } from '../../../../device-stock-waitlist.service';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AUTH_NOTIFIER,
@@ -176,6 +177,7 @@ export class ApproveOnboardingApplicationUseCase {
     private readonly telecomMaster: ApplicationTelecomMasterUseCases,
     @Inject(ApplicationDeviceAllocationService)
     private readonly deviceAllocation: ApplicationDeviceAllocationService,
+    @Inject(DeviceStockWaitlistService) private readonly stockWaitlist?: DeviceStockWaitlistService,
   ) {}
 
   async execute(input: { accessToken: string; applicationId: string }) {
@@ -229,25 +231,37 @@ export class ApproveOnboardingApplicationUseCase {
 
     const deviceRequests = await this.applications.findDeviceRequestsByApplicationId(application.id);
     const stock = await this.inventory.availability();
-    const allocationCanProceed =
-      !stock.tracked || requestedDeviceCount(deviceRequests) <= stock.availableQuantity;
-    // A provisioned request moves itself forward. When stock changed after
-    // the customer accepted the disclosed amount, it remains at Provisioning
-    // for the inventory sweep rather than allowing a manual UI switch.
-    const stage = allocationCanProceed ? 'payment' : 'provisioning';
+    const requested = requestedDeviceCount(deviceRequests);
+    // Don't silently increase the order above the quantity the applicant already
+    // accepted when disclosing a shortage at submission.
+    const confirmed = deviceRequests.length === 1 ? deviceRequests[0]?.confirmedAvailableQuantity : null;
+    const target = Math.min(requested, stock.availableQuantity, confirmed ?? requested);
+    // Persist the durable application before taking stock. Open checkout only
+    // after confirming Fleet actually allocated a billable unit.
+    const stage = stock.tracked ? 'provisioning' : 'payment';
     assertStageAdvance(application.stage, stage);
 
     const now = new Date();
     const fromStatus = application.status;
     await claimDecision(this.applications, application, 'approved', now);
-    const approved = await this.provisionTenant(application, actorId, stage, now).catch(
+    let approved = await this.provisionTenant(application, actorId, stage, now).catch(
       async (error: unknown) => {
         await this.applications.transitionStatus(application.id, ['approved'], fromStatus, new Date());
         throw error;
       },
     );
     await this.startTrial(approved.tenantId!, now);
-    await this.deviceAllocation.allocate(approved);
+    const reserved = await this.stockWaitlist?.onboardingApproval(approved, deviceRequests);
+    if (reserved == null) await this.deviceAllocation.allocate(approved, stock.tracked ? target : requested);
+    const billable = reserved ?? (stock.tracked
+      ? await this.inventory.checkoutQuantity(approved.tenantId, target, approved.id)
+      : requested);
+    if (approved.stage === 'provisioning' && (billable > 0 || reserved != null)) {
+      assertStageAdvance(approved.stage, 'payment');
+      const opened = { ...approved, stage: 'payment' as const, updatedAt: new Date() };
+      await this.applications.save(opened);
+      approved = opened;
+    }
     if (approved.telecomMasterNumberType) {
       await this.telecomMaster.openForApplication({
         id: approved.id,
@@ -261,13 +275,13 @@ export class ApproveOnboardingApplicationUseCase {
     }
     // Straight to payment skips the provisioning step that would otherwise send this.
     // Not awaited: the SMTP round trip is the slowest step, and a failed or interrupted send stays owed to the payment-notice retry sweep.
-    if (approved.stage === 'payment') void this.paymentNotices.paymentOpened(approved, now);
+    if (approved.stage === 'payment' && (reserved == null || reserved > 0)) void this.paymentNotices.paymentOpened(approved, now);
 
     return {
       status: true,
       // No setup link yet: the account is created when an installation is
       // booked, which is the first moment there is anything to log in and see.
-      message: allocationCanProceed
+      message: approved.stage === 'payment'
         ? 'Application approved, awaiting payment'
         : 'Application approved, awaiting inventory availability',
       data: {

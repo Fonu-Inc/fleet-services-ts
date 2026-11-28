@@ -1,3 +1,4 @@
+import { DeviceStockWaitlistRepository } from '../../../../device-stock-waitlist.repository';
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
@@ -158,6 +159,7 @@ export class CreateApplicationPaymentUseCase {
     private readonly quotations: OrderQuotationService,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory?: OnboardingDeviceInventoryService,
+    @Inject(DeviceStockWaitlistRepository) private readonly stockWaitlist?: DeviceStockWaitlistRepository,
   ) {}
 
   async execute(
@@ -201,8 +203,9 @@ export class CreateApplicationPaymentUseCase {
     if (summary.deviceCount === 0) {
       throw new ApplicationNotPayableError('No devices are available to pay for yet');
     }
-    const mustConfirmQuantity = input.expectedDeviceCount !== undefined || summary.requestedDeviceCount !== undefined;
-    if (mustConfirmQuantity && input.expectedDeviceCount !== summary.deviceCount) {
+    // Existing checkout clients review the quantity on their order and do not
+    // send a quantity field. Clients that do send it get a stale-quote guard.
+    if (input.expectedDeviceCount !== undefined && input.expectedDeviceCount !== summary.deviceCount) {
       throw new ApplicationNotPayableError('Available device quantity changed. Refresh and review the quotation before paying.');
     }
 
@@ -212,23 +215,29 @@ export class CreateApplicationPaymentUseCase {
 
     const amountKobo = toKobo(summary.totalNgn);
     const quotation = await this.quotations.ensure(application, summary);
-    const reusable = await this.payments.findReusablePending(
-      application.id,
-      amountKobo,
-      summary.planCode,
-      new Date(Date.now() - PENDING_REUSE_WINDOW_MS),
-    );
-    if (reusable?.authorizationUrl && reusable.deviceCount === summary.deviceCount) {
-      return this.respond(reusable.reference, reusable.authorizationUrl, reusable.provider, summary);
-    }
-
-    const payment = await this.recordPending(
-      application,
-      summary,
-      amountKobo,
-      quotation.id,
-      demo ? 'demo' : this.gateway.name,
-    );
+    const record = async (stockBacked = false) => {
+      if (await this.payments.findPaidForApplication(application.id)) {
+        throw new ApplicationNotPayableError('This application is already paid');
+      }
+      if (stockBacked) {
+        const prior = await this.payments.findLatestForApplication(application.id);
+        if (prior?.status === 'pending') {
+          if (prior.authorizationUrl && prior.amountKobo === amountKobo && prior.planCode === summary.planCode
+            && prior.deviceCount === summary.deviceCount) return { payment: prior, reused: true };
+          throw new ApplicationNotPayableError('A payment is in progress. Check its status before starting another.');
+        }
+      }
+      const reusable = await this.payments.findReusablePending(
+        application.id, amountKobo, summary.planCode, new Date(Date.now() - PENDING_REUSE_WINDOW_MS),
+      );
+      if (reusable?.authorizationUrl && reusable.deviceCount === summary.deviceCount) {
+        return { payment: reusable, reused: true };
+      }
+      return { payment: await this.recordPending(application,summary,amountKobo,quotation.id,demo?'demo':this.gateway.name), reused:false };
+    };
+    const {payment,reused}=await (this.stockWaitlist
+      ? this.stockWaitlist.startInitialCheckout(application.id,summary.deviceCount,record) : record());
+    if(reused) return this.respond(payment.reference,payment.authorizationUrl,payment.provider,summary);
     if (demo) {
       // The caller settles this row immediately; there is no checkout page.
       return this.respond(payment.reference, null, 'demo', summary);
@@ -342,6 +351,7 @@ export class ConfirmApplicationPaymentUseCase {
     private readonly billing: InvoiceIssuanceService,
     @Inject(PlatformAlertPublisher)
     private readonly alerts: PlatformAlertPublisher,
+    @Inject(DeviceStockWaitlistRepository) private readonly waitlist?: DeviceStockWaitlistRepository,
   ) {}
 
   /**
@@ -356,6 +366,7 @@ export class ConfirmApplicationPaymentUseCase {
     if (!payment) return;
     if (payment.status === 'paid') {
       const now = new Date();
+      if (!payment.reference.startsWith('DSO-')) await this.waitlist?.markInitialPaid(payment.applicationId, payment.deviceCount);
       await this.advanceApplication(payment.applicationId, now);
       await this.billing.repair(payment, now);
       return;
@@ -395,6 +406,7 @@ export class ConfirmApplicationPaymentUseCase {
       autoReconciled: true,
     });
     if (!settled) return;
+    if (!payment.reference.startsWith('DSO-')) await this.waitlist?.markInitialPaid(payment.applicationId, payment.deviceCount);
     await this.advanceApplication(payment.applicationId, now);
     await this.billing.paymentReceived(payment, now);
     this.logger.log(`onboarding_payment_confirmed:${reference}`);
@@ -494,7 +506,7 @@ async function priceApplication(
   if (requested === 0) {
     throw new ApplicationNotPayableError('No devices were requested');
   }
-  const deviceCount = inventory ? await inventory.checkoutQuantity(application.tenantId, requested) : requested;
+  const deviceCount = inventory ? await inventory.checkoutQuantity(application.tenantId, requested, application.id) : requested;
 
   const stored = await settings.getAll();
   const order = buildOrderSummary(

@@ -144,7 +144,7 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
   if (filters.scope === 'assigned') {
     baseWhere.push('d.tenant_id <> ?');
     baseParams.push(SYSTEM_TENANT_ID);
-  } else if (filters.scope === 'available') {
+  } else if (filters.scope === 'available' || (filters.scope === 'stock' && filters.hideFaulty)) {
     baseWhere.push(freePlatformStockSql('d'));
     baseParams.push(SYSTEM_TENANT_ID);
   } else if (filters.scope === 'stock') {

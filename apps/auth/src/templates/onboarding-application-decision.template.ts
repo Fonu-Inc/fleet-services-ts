@@ -143,12 +143,13 @@ export const APPLICATION_PAYMENT_OPEN_TEMPLATE = `
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>${SHELL_STYLES}</style>
 </head>
-<body>${preheader('The devices for {{organizationName}} are ready. Pay now to book your installation.')}
+<body>${preheader('Review the devices available for your FleetPro order before paying.')}
   <div class="container">
     <div class="header"><h1>FleetPro</h1></div>
     <div class="body">
       <h2>You can pay now</h2>
-      <p>Good news: the devices for {{organizationName}} are ready and your FleetPro application is waiting for payment. Pay to move on to booking your installation.</p>
+      <p>Your FleetPro application for {{organizationName}} is ready for you to review and pay for available devices.</p>
+      <p>{{stockDisclosure}}</p>
       <div class="btn-wrap"><a class="btn" href="{{resumeLink}}">Continue to payment</a></div>
       <p class="fallback">{{resumeLink}}</p>
       <p>This link replaces any earlier one, so older links no longer work. It is as good as a password: anyone holding it can see and change your application.</p>

@@ -1,3 +1,4 @@
+import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from './device-stock-waitlist.service';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import {
@@ -145,6 +146,7 @@ export class OnboardingController extends BaseAuthController {
     @Inject(SubmitSimProvisioningRequestUseCase) private readonly submitSimProvisioningRequestUseCase: SubmitSimProvisioningRequestUseCase,
     @Inject(SaveFeatureTogglesUseCase) private readonly saveFeatureTogglesUseCase: SaveFeatureTogglesUseCase,
     @Inject(CompleteOnboardingUseCase) private readonly completeOnboardingUseCase: CompleteOnboardingUseCase,
+    @Inject(DeviceStockWaitlistService) private readonly stockWaitlist?: DeviceStockWaitlistService,
   ) {
     super(activityLogService);
   }
@@ -229,6 +231,11 @@ export class OnboardingController extends BaseAuthController {
       currency: callback.currency,
       channel: callback.channel,
     };
+    if (callback.metadata['kind'] === DEVICE_STOCK_PAYMENT_KIND) {
+      if (callback.succeeded || callback.failed) await this.stockWaitlist?.settle(callback.reference, callback.provider, callback.succeeded, paid);
+      return { received: true };
+    }
+
     const failures = [
       await this.settleOnboardingPayment(callback, paid),
       await this.settleSubscription(callback, paid),

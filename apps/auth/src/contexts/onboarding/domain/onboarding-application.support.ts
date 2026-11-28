@@ -282,6 +282,7 @@ export function toApplicationView(
       id: request.id,
       quantity: request.quantity,
       useCase: request.useCase,
+      deviceModelId: request.deviceModelId ?? null,
       notes: request.notes,
     })),
     requestedDevices: requestedDeviceCount(deviceRequests),

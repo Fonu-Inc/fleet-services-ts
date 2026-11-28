@@ -129,7 +129,7 @@ describe("Onboarding provisioning and payment review", () => {
     raised = [];
     const inventory = {
       availability: async () => ({ tracked: true, availableQuantity }),
-      heldBy: async () => 0,
+      checkoutQuantity: async () => availableQuantity,
     } as unknown as OnboardingDeviceInventoryService;
     notifier = {
       sendPaymentOpen: vi.fn(async () => ({ delivered: true })),
@@ -163,7 +163,7 @@ describe("Onboarding provisioning and payment review", () => {
       expect((await applications.findById("app-1"))!.stage).toBe("payment");
     });
 
-    it("demands a reason when stock is short", async () => {
+    it("refuses payment when no units are allocated", async () => {
       await expect(complete().execute({ accessToken: "t", applicationId: "app-1" })).rejects.toBeInstanceOf(
         ProvisioningReasonRequiredError,
       );
@@ -173,15 +173,13 @@ describe("Onboarding provisioning and payment review", () => {
       expect((await applications.findById("app-1"))!.stage).toBe("provisioning");
     });
 
-    it("opens payment on a staff reason when stock is short and returns it for the audit trail", async () => {
-      const res = await complete().execute({
+    it("does not let staff override missing stock", async () => {
+      await expect(complete().execute({
         accessToken: "t",
         applicationId: "app-1",
         reason: "Stock lands Monday",
-      });
-
-      expect(res.data).toMatchObject({ confirmedWithoutStock: true, reason: "Stock lands Monday" });
-      expect((await applications.findById("app-1"))!.stage).toBe("payment");
+      })).rejects.toBeInstanceOf(ProvisioningReasonRequiredError);
+      expect((await applications.findById("app-1"))!.stage).toBe("provisioning");
     });
 
     it("emails the applicant a resume link once when payment opens", async () => {
@@ -479,7 +477,7 @@ describe("Onboarding provisioning and payment review", () => {
         { raise: async (alert: RaisedAlert) => void raised.push(alert) } as unknown as PlatformAlertPublisher,
       );
 
-    it("advances an application waiting for stock once it arrives", async () => {
+    it("repairs the stage once a previously allocated unit is available for billing", async () => {
       await applications.save(application({ id: "app-2", reference: "APP-2026-BBBB", stage: "payment" }));
       availableQuantity = 2;
 

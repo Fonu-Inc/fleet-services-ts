@@ -1,3 +1,4 @@
+import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
 import {
   Res,
   ForbiddenException,
@@ -38,6 +39,7 @@ import {
 import {
   AssignSystemDeviceSetupRequestUseCase,
   DeviceSetupRequestNotReadyError,
+  DeviceSetupRequestOutOfStockError,
 } from './assign-system-device-setup-request.use-case';
 import {
   ConfirmSystemDeviceSetupPaymentUseCase,
@@ -128,6 +130,7 @@ export class SystemSupportController extends BaseAuthController {
     @Inject(ApproveSystemDeviceSetupRequestUseCase) private readonly approveSystemDeviceSetupRequestUseCase: ApproveSystemDeviceSetupRequestUseCase,
     @Inject(GetSystemDeviceSetupSummaryUseCase) private readonly getSystemDeviceSetupSummaryUseCase: GetSystemDeviceSetupSummaryUseCase,
     @Inject(ConfirmSystemDeviceSetupPaymentUseCase) private readonly confirmSystemDeviceSetupPaymentUseCase: ConfirmSystemDeviceSetupPaymentUseCase,
+    @Inject(DeviceStockWaitlistRepository) private readonly stockWaitlist?: DeviceStockWaitlistRepository,
   ) {
     super(activityLogService);
   }
@@ -300,7 +303,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiForbiddenResponse({ description: 'Caller is not permitted to assign device setup requests' })
   @ApiNotFoundResponse({ description: 'Device setup request not found, or "Installer not found"' })
   @ApiBadRequestResponse({ description: 'installerId missing, or the request is not ready for installation' })
-  @ApiConflictResponse({ description: 'The installer is not active (invited or suspended)' })
+  @ApiConflictResponse({ description: 'The installer is not active or there is not enough available stock' })
   async assignSystemDeviceSetupRequest(
     @Param('requestId') requestId: string,
     @Body(BodyOrDataPipe) payload: AssignDeviceSetupRequestDto,
@@ -309,6 +312,9 @@ export class SystemSupportController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!payload?.installerId?.trim()) throw new BadRequestException('installerId is required');
+    if (await this.stockWaitlist?.managed(requestId)) {
+      throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
+    }
     try {
       const result = await this.assignSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.installerId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -330,7 +336,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Approve a device setup request',
-    description: 'Prices an under_review request (quantity × (tenant licence plan year-1 price + installation fee for its customer type)), stores the charges and moves it to awaiting_payment. Payment is auto-approved for now, so it continues straight to ready_for_installation; the timeline records both steps.',
+    description: 'Prices an under_review request (quantity × (tenant licence plan year-1 price + installation fee for its customer type)), stores the charges and moves it to awaiting_payment. The platform must confirm receipt of payment before an installer can be assigned.',
   })
   @ApiOkResponse({ type: SystemDeviceSetupRequestDetailResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
@@ -345,6 +351,9 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    if (await this.stockWaitlist?.managed(requestId)) {
+      throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
+    }
     try {
       const result = await this.approveSystemDeviceSetupRequestUseCase.execute(
         accessToken,
@@ -369,7 +378,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Confirm payment for a device setup request',
-    description: 'Records that the tenant has paid, confirmed manually by a platform admin: awaiting_payment → ready_for_installation. Idle while approval auto-approves payment.',
+    description: 'Records that the tenant has paid, confirmed manually by a platform admin: awaiting_payment → ready_for_installation.',
   })
   @ApiOkResponse({ type: SystemDeviceSetupRequestDetailResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
@@ -383,6 +392,9 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    if (await this.stockWaitlist?.managed(requestId)) {
+      throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
+    }
     try {
       const result = await this.confirmSystemDeviceSetupPaymentUseCase.execute(accessToken, requestId, payload?.note);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -414,6 +426,9 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    if (await this.stockWaitlist?.managed(requestId)) {
+      throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
+    }
     try {
       const result = await this.rejectSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.reason);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -711,7 +726,8 @@ export class SystemSupportController extends BaseAuthController {
     if (error instanceof DeviceSetupRequestNotFoundError || error instanceof InstallerNotFoundError) {
       throw new NotFoundException(error.message);
     }
-    if (error instanceof DeviceSetupRequestUnpricedError || error instanceof InstallerStateError) {
+    if (error instanceof DeviceSetupRequestUnpricedError || error instanceof InstallerStateError
+      || error instanceof DeviceSetupRequestOutOfStockError) {
       throw new ConflictException(error.message);
     }
     if (

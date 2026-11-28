@@ -77,7 +77,7 @@ import {
 } from "@shared/devices";
 import { TestTelemetryDto } from "./dto/test-telemetry.dto";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
-import { claimFromStock, devicesStillNeeded, orderPlatformStock } from "./contexts/fleet/devices/domain/platform-stock";
+import { claimFromStock, devicesStillNeeded, isHealthyStock, orderPlatformStock } from "./contexts/fleet/devices/domain/platform-stock";
 import { AppConfigService } from "@shared/config";
 import {
   deviceExport,
@@ -287,13 +287,21 @@ export class InternalFleetController extends BaseFleetController {
       throw new NotFoundException(`Device ${missing[0]} was not found`);
     }
 
+    const devices = found as Device[];
+    for (const device of devices) {
+      if (device.tenantId === payload.tenantId) continue;
+      if (device.tenantId !== SYSTEM_TENANT_ID || !isHealthyStock(device)) {
+        throw new ConflictException(`Device ${device.imei} is not available in platform stock`);
+      }
+    }
+
     const now = new Date().toISOString();
     const updated: Device[] = [];
-    for (const device of found as Device[]) {
-      if (device.lifecycleStatus === "suspended" || device.lifecycleStatus === "decommissioned") {
-        throw new BadRequestException(
-          `A ${device.lifecycleStatus} device cannot be assigned to a tenant`,
-        );
+    for (const device of devices) {
+      // Retrying a stock transfer must not reset a device already held or fitted.
+      if (device.tenantId === payload.tenantId) {
+        updated.push(device);
+        continue;
       }
       const moved = device.update({
         tenantId: payload.tenantId,
@@ -306,7 +314,9 @@ export class InternalFleetController extends BaseFleetController {
         vehicleId: null,
         holdCause: null,
       });
-      await this.devices.save(moved);
+      if (!(await this.devices.claimStockDevice(device, moved))) {
+        throw new ConflictException(`Device ${device.imei} is no longer available in platform stock. Refresh inventory before retrying.`);
+      }
       updated.push(moved);
     }
 

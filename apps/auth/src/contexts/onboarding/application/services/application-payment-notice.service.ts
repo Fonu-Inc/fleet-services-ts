@@ -13,6 +13,8 @@ import {
   type ApplicationResumeEmail,
   type OnboardingDecisionNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
+import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
+import { OnboardingDeviceInventoryService } from './onboarding-device-inventory.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 
 export const PAYMENT_NOTICE_LEASE_MS = 2 * 60 * 1000;
@@ -31,6 +33,8 @@ export class ApplicationPaymentNoticeService {
     private readonly notifier: OnboardingDecisionNotifier,
     @Inject(PlatformAlertPublisher)
     private readonly alerts: PlatformAlertPublisher,
+    @Inject(OnboardingDeviceInventoryService)
+    private readonly inventory?: OnboardingDeviceInventoryService,
   ) {}
 
   /** Tells the applicant payment is open. Counts as sent only once the mail was accepted, so a failure is retried. */
@@ -87,7 +91,11 @@ export class ApplicationPaymentNoticeService {
     if (!(await this.applications.claimPaymentNoticeAttempt(applicationId, now, leaseEnds))) return 'throttled';
 
     const token = generateApplicationToken();
-    const delivery = await this.notifier.sendPaymentOpen(this.emailFor(current, token));
+    const requested = requestedDeviceCount(await this.applications.findDeviceRequestsByApplicationId(applicationId));
+    const ready = await this.inventory?.checkoutQuantity(current.tenantId, requested, applicationId);
+    if (ready === 0) return 'skipped';
+    const stockDisclosure = ready !== undefined && ready < requested ? { ready, owed: requested - ready } : undefined;
+    const delivery = await this.notifier.sendPaymentOpen({ ...this.emailFor(current, token), stockDisclosure });
     if (delivery.delivered) {
       await this.applications.completePaymentNotice(applicationId, hashApplicationToken(token), now);
       return 'sent';

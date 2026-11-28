@@ -149,6 +149,7 @@ export class OnboardingDeviceRequestRecord {
   useCase!: string;
   notes!: string | null;
   confirmedAvailableQuantity!: number | null;
+  deviceModelId!: string | null;
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -163,6 +164,7 @@ export const OnboardingDeviceRequestRecordSchema =
       quantity: { type: 'number', default: 1 },
       useCase: { fieldName: 'use_case', type: 'text' },
       notes: { type: 'text', nullable: true },
+      deviceModelId: { fieldName: 'device_model_id', type: 'string', length: 255, nullable: true },
       confirmedAvailableQuantity: { fieldName: 'confirmed_available_quantity', type: 'number', nullable: true },
       createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },
       updatedAt: { fieldName: 'updated_at', type: 'datetime', onUpdate: () => new Date(), defaultRaw: 'now()' },

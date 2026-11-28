@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createHmac, randomUUID } from 'node:crypto';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { DeviceStockWaitlistRepository } from '../../apps/auth/src/device-stock-waitlist.repository';
+import { DeviceStockWaitlistService } from '../../apps/auth/src/device-stock-waitlist.service';
+import { dbEnabled, getConfig, getOrm } from './helper';
+
+describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
+  let orm:Awaited<ReturnType<typeof getOrm>>;
+  let repo:DeviceStockWaitlistRepository;
+  let service:DeviceStockWaitlistService;
+  const key='isolated-waitlist-review-key';
+  const initiateCharge=vi.fn(async ({reference}:{reference:string})=>({reference,authorizationUrl:'https://payments.example.test/'+reference}));
+  const send=vi.fn(async (_input:unknown)=>{});
+  const alert=vi.fn(async (_input:unknown)=>{});
+  const settings={db:getConfig(),persistence:{backend:'mikro-orm'},auth:{jwtSecret:key},app:{tenantAppUrl:'http://127.0.0.1:4192'},mail:{transport:'test'}};
+  const token=(id:string)=>createHmac('sha256',key).update(`truckmoov/device-stock-offer/v1/${id}`).digest('hex');
+  beforeAll(async()=>{
+    orm=await getOrm();
+    await orm.em.getConnection().execute(`create table if not exists fleet_devices (
+      id varchar(64) primary key, imei varchar(64) not null unique, manufacturer varchar(128), model varchar(128),
+      tenant_id varchar(64) not null, status varchar(32), lifecycle_status varchar(32), vehicle_id varchar(64),
+      hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
+      created_at timestamptz default now(), updated_at timestamptz default now()
+    )`);
+    repo=new DeviceStockWaitlistRepository(settings as never);
+    service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
+      {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
+      {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000})} as never,
+      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{} as never,{} as never,{} as never);
+  });
+  afterAll(async()=>{await orm?.close();});
+  const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
+  async function models() {
+    const model='EC33B-'+randomUUID().slice(0,8);
+    const id=randomUUID();
+    await run("insert into system_device_models(id,manufacturer,model,protocol_type,status,created_by_user_id) values(?,'TrackerKing',?,'tcp','supported','test')",[id,model]);
+    return {id,model};
+  }
+  async function stock(model:string, count:number) {
+    const ids=[];
+    for(let i=0;i<count;i++){
+      const id=randomUUID(),imei=(BigInt('0x'+id.replaceAll('-',''))%10n**15n).toString().padStart(15,'0');
+      await run("insert into fleet_devices(id,imei,manufacturer,model,tenant_id,status,lifecycle_status) values(?,?,'TrackerKing',?,?,'active','registered')",[id,imei,model,SYSTEM_TENANT_ID]);
+      ids.push(id);
+    }
+    return ids;
+  }
+  async function request(catalogId:string,quantity:number,day:number) {
+    const id=randomUUID();
+    await repo.atomic(async tx=>{
+      await repo.insert({id,reference:id.slice(0,8),email:'buyer@example.test',organisation:'Test buyer',
+        tenant_id:'test-'+id,application_id:null,catalog_id:catalogId,requested:quantity,requested_at:new Date(Date.UTC(2026,1,day))},true,tx);
+      await repo.join(await repo.row(id,tx),tx);
+    });
+    return id;
+  }
+
+  it('lists only physical platform inventory, with unavailable units counted separately', async () => {
+    const shelved = await models();
+    const catalogOnly = await models();
+    const [held, faulty, sold, decommissioned] = await stock(shelved.model, 5);
+    await run("update fleet_devices set hold_cause='stock_offer' where id=?", [held]);
+    await run("update fleet_devices set lifecycle_status='faulty' where id=?", [faulty]);
+    await run("update fleet_devices set tenant_id='customer' where id=?", [sold]);
+    await run("update fleet_devices set lifecycle_status='decommissioned' where id=?", [decommissioned]);
+    const rows = await repo.modelsInInventory();
+    expect(rows.find(r => r.model === shelved.model)).toEqual({
+      manufacturer: 'TrackerKing', model: shelved.model, total: 3, available: 1,
+    });
+    expect(rows.some(r => r.model === catalogOnly.model)).toBe(false);
+  });
+
+  it('offers exact models oldest first, safely holds on concurrent runs, and only assigns paid units',async()=>{
+    const a=await models(), b=await models();
+    const older=await request(a.id,5,1), newer=await request(a.id,1,2), other=await request(b.id,1,1);
+    const ids=await stock(a.model,3);
+    await Promise.all([repo.atomic(tx=>repo.allocate(tx)),repo.atomic(tx=>repo.allocate(tx))]);
+    expect(await repo.row(older)).toMatchObject({offered:3,waiting:2,ready:0});
+    expect(await repo.row(newer)).toMatchObject({offered:0,waiting:1});
+    expect(await repo.row(other)).toMatchObject({offered:0,waiting:1});
+    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:3,paid:0});
+    expect((await repo.stock()).find(m=>m.id===b.id)).toMatchObject({available:0,held:0,paid:0});
+    await expect(repo.assign(older,[ids[0]!],'admin')).rejects.toThrow(/paid/);
+    await expect(service.customer(older,token(newer))).rejects.toThrow(/not found/);
+    await service.sendPending();
+    expect(send.mock.calls.some(([msg])=>(msg as {subject:string}).subject==='Devices are available for your TruckMoov request')).toBe(true);
+    const [offer]=(await service.customer(older,token(older))).offers;
+    expect(offer).toMatchObject({quantity:3,amountKobo:26100000,state:'held',initialCheckout:false});
+    await expect(service.checkout(older,offer!.id,token(older),26000000)).rejects.toThrow(/Review/);
+    await service.checkout(older,offer!.id,token(older),26100000);
+    const payment=initiateCharge.mock.lastCall![0].reference;
+    await service.checkout(older,offer!.id,token(older),26100000);
+    expect(initiateCharge).toHaveBeenCalledTimes(1);
+    await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
+    await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
+    expect(await repo.row(older)).toMatchObject({offered:0,paid:3,ready:3,assigned:0,waiting:2});
+    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:0,paid:3});
+    const [held]=await stock(a.model,1);
+    await repo.atomic(tx=>repo.allocate(tx));
+    await repo.optOut(older);
+    expect(await repo.row(older)).toMatchObject({paid:3,ready:3,waiting:0});
+    expect(await repo.row(newer)).toMatchObject({offered:1,ready:0});
+    await expect(repo.assign(older,[ids[0]!,held!],'admin')).rejects.toThrow(/paid/);
+    expect((await repo.paidUnits(older)).length).toBe(3);
+    await service.assign(older,ids,'admin');
+    expect(await repo.row(older)).toMatchObject({assigned:3,ready:0});
+    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:1,paid:0});
+  });
+
+  it('prices only the initial held quantity and records a separate batch after stock arrives',async()=>{
+    const a=await models();
+    const app={id:randomUUID(),tenantId:randomUUID(),status:'approved',reference:'APP-STOCK-PARTIAL',
+      organizationName:'Onboarding review',businessEmail:'onboarding@example.test'} as never;
+    const requestId=randomUUID();
+    await stock(a.model,3);
+    expect(await service.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:5} as never])).toBe(3);
+    expect(await repo.initialCount((app as {id:string}).id)).toBe(3);
+    expect(await repo.row(requestId)).toMatchObject({requested:5,offered:3,waiting:2,ready:0});
+    await expect(repo.markInitialPaid((app as {id:string}).id,5)).rejects.toThrow(/reserved/);
+    await repo.markInitialPaid((app as {id:string}).id,3);
+    await stock(a.model,2);
+    await repo.atomic(tx=>repo.allocate(tx));
+    expect(await repo.initialCount((app as {id:string}).id)).toBe(3);
+    expect(await repo.row(requestId)).toMatchObject({waiting:0,offered:2,paid:3,ready:3,assigned:0});
+    expect((await repo.offers(requestId)).map(o=>[o.quantity,o.initial_checkout,o.state])).toEqual([[3,true,'paid'],[2,false,'held']]);
+  });
+
+  it('does not join a zero-stock application until the customer chooses Join waitlist',async()=>{
+    const a=await models();
+    const app={id:randomUUID(),tenantId:randomUUID(),status:'approved',reference:'APP-STOCK-ZERO',
+      organizationName:'Zero-stock review',businessEmail:'zero@example.test'} as never;
+    const requestId=randomUUID();
+    expect(await service.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:2} as never])).toBe(0);
+    expect(await repo.row(requestId)).toMatchObject({joined_at:null,offered:0,waiting:2});
+    const [first]=await stock(a.model,1);
+    await repo.atomic(tx=>repo.allocate(tx));
+    expect(await repo.row(requestId)).toMatchObject({joined_at:null,offered:0});
+    expect(await repo.initialCount((app as {id:string}).id)).toBe(0);
+    const joined=await service.joinApplication(app);
+    expect(joined[0]).toMatchObject({offered:1,waiting:1,availableNow:0});
+    expect(await repo.paidUnits(requestId)).not.toContainEqual({id:first});
+    expect((await repo.offers(requestId))[0]).toMatchObject({initial_checkout:false,state:'held'});
+  });
+
+  it('does not mark an underpayment paid and raises a billing alert',async()=>{
+    const a=await models();
+    const id=await request(a.id,1,4);
+    await stock(a.model,1);
+    await repo.atomic(tx=>repo.allocate(tx));
+    const [offer]=(await service.customer(id,token(id))).offers;
+    await service.checkout(id,offer!.id,token(id),8700000);
+    const payment=initiateCharge.mock.lastCall![0].reference;
+    await service.settle(payment,'test-payments',true,{amountKobo:1,currency:'NGN'});
+    expect(await repo.row(id)).toMatchObject({ready:0,paid:0,offered:1});
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({alertType:'billing_alerts'}));
+  });
+});

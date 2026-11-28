@@ -2,12 +2,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 
-export type OwedAllocation = { applicationId: string; tenantId: string; owed: number };
+export type OwedAllocation = { applicationId: string; tenantId: string; owed: number; notifiedQuantity: number };
 
-type OwedRow = { application_id: string; tenant_id: string; owed: number | string };
+type OwedRow = { application_id: string; tenant_id: string; owed: number | string; stock_notified_quantity: number | string };
 type AlertedRow = { alerted_owed: number | string | null };
 
-/** What each approved application is still owed, so a sweep can finish what approval could not. */
+/** The unpaid waitlist; notification does not reserve or assign devices. */
 @Injectable()
 export class ApplicationDeviceAllocationLedger {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
@@ -18,18 +18,20 @@ export class ApplicationDeviceAllocationLedger {
     return orm.em.getConnection();
   }
 
-  async record(applicationId: string, tenantId: string, requested: number, owed: number): Promise<void> {
+  async record(applicationId: string, tenantId: string, requested: number, owed: number, initialBillable?: number): Promise<void> {
     const connection = await this.connection();
     if (!connection) return;
     await connection.execute(
-      `insert into onboarding_device_allocations (application_id, tenant_id, requested, owed, created_at, updated_at)
-       values (?, ?, ?, ?, now(), now())
+      `insert into onboarding_device_allocations (application_id, tenant_id, requested, owed, initial_billable, created_at, updated_at)
+       values (?, ?, ?, ?, ?, now(), now())
        on conflict (application_id) do update set
          requested = excluded.requested,
          owed = excluded.owed,
+         initial_billable = coalesce(onboarding_device_allocations.initial_billable, excluded.initial_billable),
+         stock_notified_quantity = case when excluded.owed = 0 then 0 else onboarding_device_allocations.stock_notified_quantity end,
          alerted_owed = case when excluded.owed = 0 then null else onboarding_device_allocations.alerted_owed end,
          updated_at = now()`,
-      [applicationId, tenantId, requested, owed],
+      [applicationId, tenantId, requested, owed, initialBillable ?? null],
     );
   }
 
@@ -37,28 +39,24 @@ export class ApplicationDeviceAllocationLedger {
     const connection = await this.connection();
     if (!connection) return [];
     const rows = await connection.execute<OwedRow[]>(
-      'select application_id, tenant_id, owed from onboarding_device_allocations where owed > 0 order by created_at asc, application_id asc limit ?',
+      'select application_id, tenant_id, owed, stock_notified_quantity from onboarding_device_allocations where owed > 0 order by created_at asc, application_id asc limit ?',
       [limit],
     );
     return rows.map((row) => ({
       applicationId: row.application_id,
       tenantId: row.tenant_id,
       owed: Number(row.owed),
+      notifiedQuantity: Number(row.stock_notified_quantity),
     }));
   }
 
-  /** Fully supplied applications still held at provisioning, oldest first. */
-  async listSuppliedAtProvisioning(limit: number): Promise<string[]> {
+  async markStockNotified(applicationId: string, quantity: number): Promise<void> {
     const connection = await this.connection();
-    if (!connection) return [];
-    const rows = await connection.execute<{ application_id: string }[]>(
-      `select l.application_id from onboarding_device_allocations l
-       join onboarding_applications a on a.id = l.application_id
-       where l.owed = 0 and a.status = 'approved' and a.stage = 'provisioning'
-       order by l.created_at asc, l.application_id asc limit ?`,
-      [limit],
+    if (!connection) return;
+    await connection.execute(
+      'update onboarding_device_allocations set stock_notified_quantity = greatest(stock_notified_quantity, ?) where application_id = ? and owed > 0',
+      [quantity, applicationId],
     );
-    return rows.map((row) => row.application_id);
   }
 
   async alertedOwed(applicationId: string): Promise<number | null> {

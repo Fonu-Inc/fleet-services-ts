@@ -400,9 +400,8 @@ describe("Payment step", () => {
       { checkoutQuantity: async () => 1 } as never,
     );
     await expect(pay.execute({ ...billing, expectedDeviceCount: 2 })).rejects.toThrow("Refresh and review");
-    await expect(pay.execute(billing)).rejects.toThrow("Refresh and review");
     expect(await payments.findLatestForApplication("app-1")).toBeNull();
-    const started = await pay.execute({ ...billing, expectedDeviceCount: 1 }, { demo: true });
+    const started = await pay.execute(billing, { demo: true });
     expect(started.data.order).toMatchObject({ deviceCount: 1, requestedDeviceCount: 2 });
     expect((await payments.findLatestForApplication("app-1"))?.deviceCount).toBe(1);
   });

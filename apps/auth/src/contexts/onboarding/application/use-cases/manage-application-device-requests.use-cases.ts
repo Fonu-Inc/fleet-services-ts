@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from '../../../../device-model-catalog.repository';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -36,12 +37,14 @@ export class RequestApplicationDevicesUseCase {
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory: OnboardingDeviceInventoryService,
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
+    @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog?: DeviceModelCatalogRepository,
   ) {}
 
   async execute(input: {
     applicationId: string;
     applicationToken: string;
     quantity: unknown;
+    deviceModelId?: unknown;
     useCase: unknown;
     notes?: unknown;
     confirmAvailableQuantity?: unknown;
@@ -81,9 +84,20 @@ export class RequestApplicationDevicesUseCase {
       );
     }
 
-    const stock = await this.inventory.availability();
+    const modelId = input.deviceModelId ?? editing?.deviceModelId;
+    const model = typeof modelId === 'string'
+      ? (await this.catalog?.findAll())?.find(m => m.id === modelId && m.status === 'supported')
+      : null;
+    if (modelId !== undefined && modelId !== null && !model) {
+      throw new OnboardingValidationError('deviceModelId', 'Select a supported device model');
+    }
+    if (model && requests.some(r => !r.deviceModelId)) {
+      throw new OnboardingValidationError('deviceModelId', 'Select a model on each device request before continuing');
+    }
+    const stock = await this.inventory.availability(model ?? undefined);
     const requestedForFleet = vehicles.length;
-    const stockShort = stock.tracked && stock.availableQuantity < requestedForFleet;
+    const requestedForStock = model ? requests.filter(r => r.deviceModelId === model.id).reduce((sum,r)=>sum+r.quantity,quantity) : requestedForFleet;
+    const stockShort = stock.tracked && stock.availableQuantity < requestedForStock;
     const confirmed = input.confirmAvailableQuantity === true;
 
     if (stockShort) {
@@ -103,11 +117,11 @@ export class RequestApplicationDevicesUseCase {
             requestedQuantity: total,
             availableQuantity: stock.availableQuantity,
             simAllocationQuantity: stock.availableQuantity,
-            message: `Only ${stock.availableQuantity} device(s) and SIM allocation(s) are currently available. Send the request again with confirmAvailableQuantity set to true to place it anyway; devices are provisioned as stock arrives.`,
+            message: `Only ${stock.availableQuantity} device(s) and SIM allocation(s) are currently available. Send the request again with confirmAvailableQuantity set to true to place it anyway; you can join the waitlist for the remainder.`,
           },
         };
       }
-    } else if (total !== requestedForFleet) {
+    } else if (!model && total !== requestedForFleet) {
       throw new OnboardingValidationError(
         'quantity',
         `Device and SIM allocation must equal the ${requestedForFleet} vehicle(s) on this application`,
@@ -122,6 +136,7 @@ export class RequestApplicationDevicesUseCase {
       useCase,
       notes,
       confirmedAvailableQuantity: stockShort ? stock.availableQuantity : null,
+      deviceModelId: model?.id ?? null,
       createdAt: editing?.createdAt ?? now,
       updatedAt: now,
     });

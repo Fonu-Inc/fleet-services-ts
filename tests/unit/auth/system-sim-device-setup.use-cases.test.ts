@@ -21,6 +21,7 @@ import {
 import { GetSystemSimRequestsSummaryUseCase } from '../../../apps/auth/src/get-system-sim-requests-summary.use-case';
 import {
   AssignSystemDeviceSetupRequestUseCase,
+  DeviceSetupRequestOutOfStockError,
   DeviceSetupRequestNotReadyError,
 } from '../../../apps/auth/src/assign-system-device-setup-request.use-case';
 import {
@@ -374,8 +375,9 @@ describe('Device setup request mutations', () => {
   function payment(repo: InMemoryDeviceSetupRequestRepository) {
     return new ConfirmSystemDeviceSetupPaymentUseCase(systemActor() as never, systemUserRepo() as never, repo);
   }
-  function assigner(repo: InMemoryDeviceSetupRequestRepository) {
-    return new AssignSystemDeviceSetupRequestUseCase(systemActor() as never, systemUserRepo() as never, repo, installers as never);
+  function assigner(repo: InMemoryDeviceSetupRequestRepository, availableQuantity = 5) {
+    const inventory = { availability: async () => ({ tracked: true, availableQuantity }) };
+    return new AssignSystemDeviceSetupRequestUseCase(systemActor() as never, systemUserRepo() as never, repo, installers as never, inventory as never);
   }
   function installerPortal(repo: InMemoryDeviceSetupRequestRepository) {
     return new InstallerDeviceSetupRequestsUseCases(installerTokens as never, installers as never, repo);
@@ -395,16 +397,15 @@ describe('Device setup request mutations', () => {
     });
   }
 
-  it('approves, stores the charges and auto-approves payment through to ready_for_installation', async () => {
+  it('approves and stores charges without confirming payment', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     const result = await approver(repo).execute(TOKEN, 'dsr-001', 'Looks good');
 
-    expect(result.data.status).toBe('ready_for_installation');
+    expect(result.data.status).toBe('awaiting_payment');
     expect(result.data.decidedBy).toBe('sys1');
     expect(result.data.decidedAt).not.toBeNull();
-    expect(result.data.timeline.map((t) => t.status)).toEqual(['under_review', 'awaiting_payment', 'ready_for_installation']);
+    expect(result.data.timeline.map((t) => t.status)).toEqual(['under_review', 'awaiting_payment']);
     expect(result.data.timeline[1].note).toBe('Looks good · Charges: NGN 97000.00');
-    expect(result.data.timeline[2].note).toBe('payment auto-approved');
     expect(result.data.charges).toMatchObject({ currency: 'NGN', totalNgn: 97_000 });
     expect((await repo.findById('dsr-001'))!.charges).toEqual({
       currency: 'NGN',
@@ -467,9 +468,10 @@ describe('Device setup request mutations', () => {
     await expect(payment(repo).execute(TOKEN, id)).rejects.toBeInstanceOf(DeviceSetupRequestNotAwaitingPaymentError);
   });
 
-  it('refuses a payment confirmation on a request whose payment was auto-approved', async () => {
+  it('refuses duplicate confirmation once a real payment is confirmed', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
     await expect(payment(repo).execute(TOKEN, 'dsr-001')).rejects.toBeInstanceOf(DeviceSetupRequestNotAwaitingPaymentError);
   });
 
@@ -483,14 +485,24 @@ describe('Device setup request mutations', () => {
   it('assigns a paid request to an active installer and starts installation', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
     const result = await assigner(repo).execute(TOKEN, 'dsr-001', 'inst-1');
     expect(result.data.assignedTo).toBe('inst-1');
     expect(result.data.status).toBe('installation_in_progress');
   });
 
+  it('does not assign a paid request when its stock is no longer available', async () => {
+    const repo = new InMemoryDeviceSetupRequestRepository();
+    await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
+    await expect(assigner(repo, 0).execute(TOKEN, 'dsr-001', 'inst-1')).rejects.toBeInstanceOf(DeviceSetupRequestOutOfStockError);
+    expect((await repo.findById('dsr-001'))!.status).toBe('ready_for_installation');
+  });
+
   it('refuses to assign an unknown or inactive installer', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
     await expect(assigner(repo).execute(TOKEN, 'dsr-001', 'nobody')).rejects.toBeInstanceOf(InstallerNotFoundError);
     await expect(assigner(repo).execute(TOKEN, 'dsr-001', 'inst-3')).rejects.toBeInstanceOf(InstallerStateError);
     expect((await repo.findById('dsr-001'))!.status).toBe('ready_for_installation');
@@ -507,6 +519,7 @@ describe('Device setup request mutations', () => {
   it('lets the assigned installer complete the request', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
     await assigner(repo).execute(TOKEN, 'dsr-001', 'inst-1');
 
     expect((await installerPortal(repo).list('inst-user-1')).map((r) => r.id)).toEqual(['dsr-001']);
@@ -524,6 +537,7 @@ describe('Device setup request mutations', () => {
   it('refuses an installer completing a request assigned to someone else', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
+    await payment(repo).execute(TOKEN, 'dsr-001');
     await assigner(repo).execute(TOKEN, 'dsr-001', 'inst-1');
 
     await expect(installerPortal(repo).complete('inst-user-2', 'dsr-001')).rejects.toBeInstanceOf(DeviceSetupRequestNotFoundError);
@@ -547,10 +561,10 @@ describe('Device setup request mutations', () => {
     expect(data.devicesRequested).toBe(4);
   });
 
-  it('moves an approved request from pending into the approved bucket, past awaiting payment', async () => {
+  it('moves an approved request from pending into awaiting payment', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     await approver(repo).execute(TOKEN, 'dsr-001');
-    expect((await summary(repo)).data).toMatchObject({ pendingApproval: 0, awaitingPayment: 0, approved: 3 });
+    expect((await summary(repo)).data).toMatchObject({ pendingApproval: 0, awaitingPayment: 1, approved: 3 });
   });
 
   it('counts a request awaiting a manual payment confirmation in both buckets', async () => {

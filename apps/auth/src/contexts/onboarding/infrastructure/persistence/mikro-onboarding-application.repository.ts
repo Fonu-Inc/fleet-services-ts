@@ -113,6 +113,7 @@ function toStoredDeviceRequest(
     useCase: r.useCase,
     notes: r.notes ?? null,
     confirmedAvailableQuantity: r.confirmedAvailableQuantity ?? null,
+    deviceModelId: r.deviceModelId ?? null,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   };

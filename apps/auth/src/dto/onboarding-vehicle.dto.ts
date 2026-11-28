@@ -63,6 +63,10 @@ export class OnboardingVehicleDto {
 
 export class OnboardingDeviceRequestDto {
   @Allow()
+  @ApiPropertyOptional({ description: 'Exact supported catalog model ID' })
+  deviceModelId?: string;
+
+  @Allow()
   @ApiProperty({ example: 4, minimum: 1, maximum: 500 })
   quantity!: number;
 

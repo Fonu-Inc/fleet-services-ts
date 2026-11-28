@@ -678,6 +678,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
         applicationId,
         applicationToken: token,
         quantity: payload.quantity,
+        deviceModelId: payload.deviceModelId,
         useCase: payload.useCase,
         notes: payload.notes,
         confirmAvailableQuantity: payload.confirmAvailableQuantity,
@@ -738,6 +739,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
         applicationToken: token,
         requestId,
         quantity: payload.quantity,
+        deviceModelId: payload.deviceModelId,
         useCase: payload.useCase,
         notes: payload.notes,
         confirmAvailableQuantity: payload.confirmAvailableQuantity,
@@ -914,8 +916,8 @@ export class OnboardingApplicationsController extends BaseAuthController {
   async pay(
     @Param('applicationId') applicationId: string,
     @Body('redirectUrl') redirectUrl?: string,
-    @Body('expectedDeviceCount') expectedDeviceCount?: number,
     @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
+    @Body('expectedDeviceCount') expectedDeviceCount?: number,
   ) {
     const token = this.requireApplicationToken(applicationToken);
     return this.run(() => {

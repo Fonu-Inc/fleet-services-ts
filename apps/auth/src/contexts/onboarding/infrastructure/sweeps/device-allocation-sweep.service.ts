@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { MailerService } from '@shared/mailer';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -14,24 +15,17 @@ import {
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/application/services/application-device-allocation.ledger';
-import { selectOwedWithStock } from '@auth/onboarding/application/services/application-device-allocation.logic';
-import { ApplicationDeviceAllocationService } from '@auth/onboarding/application/services/application-device-allocation.service';
 import { OnboardingDeviceInventoryService } from '@auth/onboarding/application/services/onboarding-device-inventory.service';
-import { OnboardingProvisioningService } from '@auth/onboarding/application/services/onboarding-provisioning.service';
 
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 const FIRST_SWEEP_DELAY_MS = 2 * 60 * 1000;
 const BATCH_SIZE = 50;
 export const DEVICE_ALLOCATION_SWEEP_LOCK_ID = 8_246_113_070_024;
 
-type SweepSummary = { attempted: number; allocated: number; completed: number; advanced: number };
-const EMPTY_SWEEP: SweepSummary = { attempted: 0, allocated: 0, completed: 0, advanced: 0 };
+type SweepSummary = { attempted: number; notified: number };
+const EMPTY_SWEEP: SweepSummary = { attempted: 0, notified: 0 };
 
-/**
- * Supplies approved applications that are still owed devices once platform
- * stock allows, oldest first, and releases any that were held at provisioning
- * for want of that stock.
- */
+/** Notifies the oldest waitlisted applicants about stock. It never assigns or bills. */
 @Injectable()
 export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(DeviceAllocationSweepService.name);
@@ -45,12 +39,9 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
     private readonly applications: OnboardingApplicationRepository,
     @Inject(ApplicationDeviceAllocationLedger)
     private readonly ledger: ApplicationDeviceAllocationLedger,
-    @Inject(ApplicationDeviceAllocationService)
-    private readonly allocation: ApplicationDeviceAllocationService,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory: OnboardingDeviceInventoryService,
-    @Inject(OnboardingProvisioningService)
-    private readonly provisioning: OnboardingProvisioningService,
+    @Inject(MailerService) private readonly mailer: MailerService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -86,50 +77,37 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
 
   private async sweep(): Promise<SweepSummary> {
     const summary = { ...EMPTY_SWEEP };
-    for (const applicationId of await this.ledger.listSuppliedAtProvisioning(BATCH_SIZE)) {
-      if (await this.release(applicationId)) summary.advanced += 1;
-    }
-
     const stock = await this.inventory.availability();
-    const owing =
-      stock.tracked && stock.availableQuantity > 0
-        ? selectOwedWithStock(await this.ledger.listOwed(BATCH_SIZE), stock.availableQuantity)
-        : [];
-    for (const row of owing) {
+    if (!stock.tracked || stock.availableQuantity < 1) return summary;
+
+    let remaining = stock.availableQuantity;
+    for (const row of await this.ledger.listOwed(BATCH_SIZE)) {
+      if (remaining < 1) break;
       const application = await this.applications.findById(row.applicationId);
       if (!application || application.status !== 'approved' || application.tenantId !== row.tenantId) {
-        await this.ledger.record(row.applicationId, row.tenantId, 0, 0).catch(() => undefined);
+        await this.ledger.record(row.applicationId, row.tenantId, 0, 0);
         continue;
       }
 
+      const quantity = Math.min(row.owed, remaining);
+      remaining -= quantity;
+      if (quantity <= row.notifiedQuantity) continue;
       summary.attempted += 1;
-      const owed = await this.allocation.allocate(application);
-      if (owed === null) continue;
-      summary.allocated += Math.max(0, row.owed - owed);
-      if (owed > 0) continue;
-
-      summary.completed += 1;
-      if (await this.release(row.applicationId)) summary.advanced += 1;
-    }
-
-    if (summary.attempted > 0 || summary.advanced > 0) {
-      this.logger.log(
-        `device_allocation_sweep:attempted=${summary.attempted}:allocated=${summary.allocated}:completed=${summary.completed}:advanced=${summary.advanced}`,
-      );
+      try {
+        await this.mailer.send({
+          to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
+          subject: 'Devices are back in stock for your TruckMoov application',
+          template: '<p>Up to {{quantity}} of the devices you are waiting for are now in stock.</p>'
+            + '<p>No devices have been reserved, assigned, or charged. Contact TruckMoov support to check availability and arrange payment before assignment.</p>'
+            + '<p>Application reference: {{reference}}</p>',
+          variables: { quantity: String(quantity), reference: application.reference },
+        });
+        await this.ledger.markStockNotified(row.applicationId, quantity);
+        summary.notified += 1;
+      } catch (error) {
+        this.logger.warn(`device_stock_notice_failed:${row.applicationId}:${error instanceof Error ? error.message : 'unknown'}`);
+      }
     }
     return summary;
-  }
-
-  private async release(applicationId: string): Promise<boolean> {
-    try {
-      const fresh = await this.applications.findById(applicationId);
-      if (!fresh) return false;
-      return (await this.provisioning.openPayment(fresh)) !== null;
-    } catch (error) {
-      this.logger.warn(
-        `device_allocation_release_failed:${applicationId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return false;
-    }
   }
 }

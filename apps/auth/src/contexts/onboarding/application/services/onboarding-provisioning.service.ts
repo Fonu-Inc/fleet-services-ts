@@ -7,7 +7,6 @@ import {
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
 import { assertStageAdvance } from '@auth/onboarding/domain/onboarding-stage';
 import { ApplicationPaymentNoticeService } from './application-payment-notice.service';
-import { owedDevices } from './application-device-allocation.logic';
 import { OnboardingDeviceInventoryService } from './onboarding-device-inventory.service';
 
 @Injectable()
@@ -27,8 +26,9 @@ export class OnboardingProvisioningService {
     );
     const stock = await this.inventory.availability();
     if (!stock.tracked) return true;
-    const held = application.tenantId ? await this.inventory.heldBy(application.tenantId) : 0;
-    return owedDevices(requestedDeviceCount(requests), held) <= stock.availableQuantity;
+    // New stock does not unlock or allocate unpaid waitlisted devices. Only
+    // devices already allocated as part of initial onboarding can open checkout.
+    return (await this.inventory.checkoutQuantity(application.tenantId, requestedDeviceCount(requests), application.id)) > 0;
   }
 
   /** Null when another caller already released the application, so the notice goes out once. */
@@ -38,6 +38,7 @@ export class OnboardingProvisioningService {
   ): Promise<StoredOnboardingApplication | null> {
     const current = await this.applications.findById(application.id);
     if (!current || current.status !== 'approved' || current.stage !== 'provisioning') return null;
+    if (!(await this.stockCovers(current))) return null;
     assertStageAdvance(current.stage, 'payment');
     const advanced = { ...current, stage: 'payment' as const, updatedAt: now };
     await this.applications.save(advanced);
