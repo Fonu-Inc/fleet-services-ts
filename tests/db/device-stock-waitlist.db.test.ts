@@ -19,7 +19,8 @@ describe.skipIf(!dbEnabled)("device stock and onboarding waitlist (db)", () => {
         id varchar(64) primary key, imei varchar(64) not null unique,
         manufacturer varchar(128), model varchar(128), firmware_version varchar(64),
         tenant_id varchar(64) not null, status varchar(32), lifecycle_status varchar(32),
-        vehicle_id varchar(64), hold_cause varchar(16)
+        vehicle_id varchar(64), hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
+        created_at timestamptz default now(), updated_at timestamptz default now()
       )`,
     );
     const config = { db: getConfig(), persistence: { backend: "mikro-orm" } } as never;

@@ -6,6 +6,7 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   NotFoundException,
   Param,
   Post,
@@ -64,7 +65,6 @@ import {
 } from './update-system-device.use-cases';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { UserNotFoundError, ForbiddenError } from './contexts/auth/session';
-import { CreateSystemDeviceModelUseCase } from './create-system-device-model.use-case';
 import { DeleteSystemDeviceModelUseCase } from './delete-system-device-model.use-case';
 import {
   SystemDeviceCatalogModelResponse,
@@ -76,7 +76,6 @@ import {
   SystemDeviceInventoryListResponse,
   SystemDeviceDetailResponse,
 } from './dto/auth.schema';
-import { CreateSystemDeviceModelDto } from './dto/create-system-device-model.dto';
 import { UpdateSystemDeviceModelDto } from './dto/update-system-device-model.dto';
 import { ExportSystemDeviceCatalogUseCase } from './export-system-device-catalog.use-case';
 import { ExportSystemDeviceInventoryUseCase } from './export-system-device-inventory.use-case';
@@ -115,7 +114,6 @@ const QUARANTINE_AUDIT: Record<QuarantineAction, { action: string; summary: stri
 @Controller('system/devices')
 export class SystemDevicesController extends BaseAuthController {
   constructor(
-    @Inject(CreateSystemDeviceModelUseCase) private readonly createSystemDeviceModelUseCase: CreateSystemDeviceModelUseCase,
     @Inject(DeleteSystemDeviceModelUseCase) private readonly deleteSystemDeviceModelUseCase: DeleteSystemDeviceModelUseCase,
     @Inject(ExportSystemDeviceInventoryUseCase) private readonly exportSystemDeviceInventoryUseCase: ExportSystemDeviceInventoryUseCase,
     @Inject(GetSystemDeviceSummaryUseCase) private readonly getSystemDeviceSummaryUseCase: GetSystemDeviceSummaryUseCase,
@@ -559,66 +557,10 @@ export class SystemDevicesController extends BaseAuthController {
 
   @Post('catalog')
   @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Create system device catalog model',
-    description:
-      'Creates a manufacturer/model entry in the global device catalog used by system admins and tenant onboarding. ' +
-      'A urlencoded body is form-decoded, so "+" reads as a space; send JSON to store a literal "+".',
-  })
-  @ApiConsumes('application/json', 'application/x-www-form-urlencoded')
-  @ApiCreatedResponse({ type: SystemDeviceCatalogModelResponse })
-  @ApiBadRequestResponse({ description: 'Invalid request payload' })
-  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
-  @ApiForbiddenResponse({
-    description: 'Caller is not permitted to create device catalog models',
-  })
-  @ApiConflictResponse({
-    description:
-      'A device model with the same manufacturer and model already exists',
-  })
-  async createSystemDeviceModel(
-    @Body(BodyOrDataPipe) payload: CreateSystemDeviceModelDto,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      const result = await this.createSystemDeviceModelUseCase.execute({
-        accessToken,
-        manufacturer: payload.manufacturer,
-        model: payload.model,
-        deviceType: payload.deviceType,
-        protocolType: payload.protocolType,
-        defaultPort: payload.defaultPort,
-        supportedFeatures: payload.supportedFeatures,
-        status: payload.status,
-        configurationInstructions: payload.configurationInstructions,
-      });
-      await this.tryRecordActivityFromAccessToken(accessToken, {
-        service: 'auth',
-        action: 'system.device_model.created',
-        entityType: 'device_model',
-        entityId: result.data.id,
-        summary: 'System device catalog model created',
-        metadata: {
-          manufacturer: result.data.manufacturer,
-          model: result.data.model,
-          status: result.data.status,
-          protocolType: result.data.protocolType,
-        },
-      });
-      return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemDeviceModelConflictError)
-        throw new ConflictException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+  @ApiOperation({ summary: 'Retired: use the manufacturer stock CSV upload', deprecated: true })
+  async createSystemDeviceModel(@Headers('authorization') authorization?: string) {
+    if (!this.extractBearerToken(authorization)) throw new UnauthorizedException('Missing authorization');
+    throw new GoneException('Use Add Manufacturer to upload a model with its initial device stock');
   }
 
   @Patch('catalog/:deviceModelId')

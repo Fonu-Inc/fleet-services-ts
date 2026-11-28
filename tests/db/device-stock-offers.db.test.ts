@@ -18,7 +18,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
   beforeAll(async()=>{
     orm=await getOrm();
     await orm.em.getConnection().execute(`create table if not exists fleet_devices (
-      id varchar(64) primary key, imei varchar(64) not null unique, manufacturer varchar(128), model varchar(128),
+      id varchar(64) primary key, imei varchar(64) not null unique, manufacturer varchar(128), model varchar(128), firmware_version varchar(64),
       tenant_id varchar(64) not null, status varchar(32), lifecycle_status varchar(32), vehicle_id varchar(64),
       hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
       created_at timestamptz default now(), updated_at timestamptz default now()
@@ -102,10 +102,60 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await repo.row(older)).toMatchObject({paid:3,ready:3,waiting:0});
     expect(await repo.row(newer)).toMatchObject({offered:1,ready:0});
     await expect(repo.assign(older,[ids[0]!,held!],'admin')).rejects.toThrow(/paid/);
-    expect((await repo.paidUnits(older)).length).toBe(3);
-    await service.assign(older,ids,'admin');
-    expect(await repo.row(older)).toMatchObject({assigned:3,ready:0});
+    expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Paid, assigning devices'});
+    await expect(service.assign(older,ids,'admin')).rejects.toThrow(/automatic assignment failed/);
+    await Promise.all([service.assignPending(),service.assignPending()]);
+    expect(await repo.row(older)).toMatchObject({assigned:3,ready:0,fallback_ready:0});
+    expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[]});
+    expect(await run(`select tenant_id from fleet_devices where id in (?,?,?) order by id`,ids))
+      .toEqual(ids.map(()=>({tenant_id:'test-'+older})));
     expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:1,paid:0});
+  });
+
+  it('exposes a manual fallback only after a paid unit failed auto-assignment',async()=>{
+    const a=await models();
+    const id=await request(a.id,2,3);
+    const [faulty,healthy]=await stock(a.model,2);
+    await repo.atomic(tx=>repo.allocate(tx));
+    await service.assignPending();
+    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Stock offered'});
+    const [offer]=await repo.offers(id);
+    await repo.atomic(tx=>repo.markPaid(offer!.id,tx));
+    await run("update fleet_devices set lifecycle_status='faulty' where id=?",[faulty]);
+    await expect(service.assign(id,[healthy],'admin')).rejects.toThrow(/automatic assignment failed/);
+    await service.assignPending();
+    expect(await repo.row(id)).toMatchObject({assigned:1,ready:1,fallback_ready:1});
+    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[],status:'Auto-assignment failed'});
+    await expect(service.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
+    await run("update fleet_devices set lifecycle_status='assignable' where id=?",[faulty]);
+    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:faulty}]});
+    await service.assign(id,[faulty],'admin');
+    await expect(service.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
+    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Fulfilled'});
+    expect(await run('select assigned_by from device_stock_offer_units where offer_id=? and device_id=?',[offer!.id,faulty]))
+      .toEqual([{assigned_by:'admin'}]);
+  });
+
+  it('records a rollback-safe fallback when the database rejects an otherwise eligible paid transfer',async()=>{
+    const a=await models();
+    const id=await request(a.id,1,3);
+    const [device]=await stock(a.model,1);
+    await repo.atomic(tx=>repo.allocate(tx));
+    const [offer]=await repo.offers(id);
+    await repo.atomic(tx=>repo.markPaid(offer!.id,tx));
+    // A deterministic integrity error on only this unit models a failed
+    // automatic write; its stock reservation must survive the savepoint.
+    await run("alter table fleet_devices add constraint test_auto_assignment_conflict check (id <> ? or tenant_id='system')",[device]);
+    try {
+      await service.assignPending();
+      expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:device}]});
+      expect(await run('select tenant_id,hold_cause from fleet_devices where id=?',[device]))
+        .toEqual([{tenant_id:SYSTEM_TENANT_ID,hold_cause:'stock_offer'}]);
+    } finally {
+      await run('alter table fleet_devices drop constraint test_auto_assignment_conflict');
+    }
+    await service.assign(id,[device],'admin');
+    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,status:'Fulfilled'});
   });
 
   it('prices only the initial held quantity and records a separate batch after stock arrives',async()=>{
@@ -152,7 +202,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     return {id,applicationId};
   }
 
-  it('reserves the exact reviewed mix, counts replacements once, and leaves paid units unassigned',async()=>{
+  it('reserves the exact reviewed mix and automatically assigns only its paid substitutes',async()=>{
     const original=await models(), replacement=await models();
     // An explicit use-case restriction limits other catalogue models from earlier tests.
     await run("update system_device_models set supported_features='[\"obd2\"]' where id in (?,?)",[original.id,replacement.id]);
@@ -172,7 +222,10 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     await repo.markInitialPaid(app.applicationId,3);
     expect(await repo.row(app.id)).toMatchObject({waiting:3,paid:0});
     expect(await repo.row(substitute.id)).toMatchObject({waiting:0,paid:3,ready:3,assigned:0});
-    expect(await repo.paidUnits(substitute.id)).toHaveLength(3);
+    expect(await repo.paidUnits(substitute.id)).toHaveLength(0);
+    await service.assignPending();
+    expect(await repo.row(app.id)).toMatchObject({waiting:3,paid:0,assigned:0});
+    expect(await repo.row(substitute.id)).toMatchObject({waiting:0,paid:3,ready:0,assigned:3,fallback_ready:0});
   });
 
   it('rolls back a stale mixed hold and releases an abandoned reviewed checkout',async()=>{

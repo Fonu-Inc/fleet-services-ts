@@ -1,3 +1,5 @@
+import { ManufacturerStockImportController } from './manufacturer-stock-import.controller';
+import { ManufacturerStockImportService } from './manufacturer-stock-import.service';
 import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
 import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
 import { DeviceStockWaitlistController } from './device-stock-waitlist.controller';
@@ -1032,6 +1034,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemTelecomMasterController,
     TenantTelecomMasterController,
     SystemDevicesController,
+    ManufacturerStockImportController,
     SystemSimsController,
     SystemSupportController,
     SystemSecurityController,
@@ -1054,6 +1057,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   providers: [
     DeviceStockWaitlistService,
     DeviceStockWaitlistRepository,
+    ManufacturerStockImportService,
     DeviceStockWaitlistWorker,
     {
       provide: APP_FILTER,

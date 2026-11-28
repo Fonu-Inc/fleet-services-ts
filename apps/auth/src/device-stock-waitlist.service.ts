@@ -24,8 +24,9 @@ const EMAIL_LOCK = 8246113070040;
 const emailSubject = 'Devices are available for your TruckMoov request';
 const number = (n: number | string | null) => Number(n ?? 0);
 const html = (s:string) => s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-export function waitlistStatus(r: Pick<WaitlistRow,'ready'|'opted_out_at'|'assigned'|'requested'|'offered'|'payment_pending'>) {
-  if (r.ready) return 'Paid, ready to assign';
+export function waitlistStatus(r: Pick<WaitlistRow,'ready'|'fallback_ready'|'opted_out_at'|'assigned'|'requested'|'offered'|'payment_pending'>) {
+  if (r.fallback_ready) return 'Auto-assignment failed';
+  if (r.ready) return 'Paid, assigning devices';
   if (r.opted_out_at) return 'Opted out';
   if (r.assigned >= r.requested) return 'Fulfilled';
   if (r.payment_pending) return 'Payment pending';
@@ -68,7 +69,7 @@ export class DeviceStockWaitlistService {
         customersWaiting: new Set(rows.filter(r=>r.waiting>0).map(r=>r.tenant_id)).size,
         unitsStillNeeded: rows.reduce((n,r)=>n+r.waiting,0),
         offersAwaitingPayment: (await Promise.all(rows.filter(r=>r.offered>0).map(r=>this.repo.offers(r.id)))).flat().filter(o=>o.state==='held').length,
-        paidReadyToAssign: rows.reduce((n,r)=>n+r.ready,0),
+        paidReadyToAssign: rows.reduce((n,r)=>n+r.fallback_ready,0),
       },
     };
   }
@@ -77,13 +78,13 @@ export class DeviceStockWaitlistService {
     return {
       id:row.id, reference:row.reference, organisation:row.organisation, model:row.model, manufacturer:row.manufacturer,
       requested, offered:row.offered, paid:row.paid, assigned:row.assigned, ready:row.ready, waiting:row.waiting,
-      joinedAt:row.joined_at, emailStatus:row.email_status, optedOut:!!row.opted_out_at, status:waitlistStatus({...row,requested}),
+      manualAssignmentRequired:row.fallback_ready>0, joinedAt:row.joined_at, emailStatus:row.email_status, optedOut:!!row.opted_out_at, status:waitlistStatus({...row,requested}),
     };
   }
   async detail(id:string) {
     const row=await this.repo.row(id);
     return {...this.present(row), offers:(await this.repo.offers(id)).map(o=>this.presentOffer(o)),
-      paidUnits:row.ready ? await this.repo.paidUnits(id) : [], offerUrl:this.link(id)};
+      paidUnits:row.fallback_ready ? await this.repo.paidUnits(id) : [], offerUrl:this.link(id)};
   }
   private presentOffer(o:StockOffer) {
     return {id:o.id,quantity:o.quantity,state:o.state,initialCheckout:o.initial_checkout,amountKobo:o.amount_kobo==null?null:number(o.amount_kobo),
@@ -299,6 +300,7 @@ export class DeviceStockWaitlistService {
     if(!this.enabled) return;
     const orm=await getAuthOrm(this.config.db);
     await runIfLockFree(orm,EMAIL_LOCK,async()=>{
+      await this.assignPending();
       await this.repo.atomic(async tx=>{
         if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')){
           const entries=await tx.execute<WaitlistInput[]>(`select f.id,f.tenant_id,null application_id,f.reference_number reference,
@@ -333,6 +335,20 @@ export class DeviceStockWaitlistService {
         }
       }
     });
+  }
+  async assignPending() {
+    for(const id of await this.repo.pendingAutomaticAssignments()) {
+      try {
+        const {tenantId,moved,failed}=await this.repo.autoAssign(id);
+        if(failed) this.logger.warn(`stock_auto_assignment_needs_review:${id}:${failed}`);
+        // Binding to a specific installation unit is separate from assigning
+        // the device to its tenant. Scheduling can bind it if no job exists yet.
+        if(moved.length) await this.installations.autoBindUnits(tenantId,null,moved)
+          .catch(e=>this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
+      } catch(error) {
+        this.logger.warn(`stock_auto_assignment_retry:${id}:${String(error)}`);
+      }
+    }
   }
   async sendPending() {
     const queue=await this.repo.atomic(tx=>tx.execute<{id:string;request_id:string;offer_id:string|null}[]>(`select e.id,e.request_id,e.offer_id

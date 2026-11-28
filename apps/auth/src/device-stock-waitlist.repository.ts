@@ -14,7 +14,7 @@ type Tx = ReturnType<Orm['em']['fork']>;
 export type WaitlistRow = {
   id: string; tenant_id: string; application_id: string | null; reference: string; organisation: string; email: string;
   catalog_id: string; replaces_request_id: string | null; manufacturer: string; model: string; requested: number; joined_at: Date | null; opted_out_at: Date | null;
-  offered: number; paid: number; assigned: number; ready: number; waiting: number; replaced: number;
+  offered: number; paid: number; assigned: number; ready: number; fallback_ready: number; waiting: number; replaced: number;
   email_status: 'Pending' | 'Sent' | 'Failed' | null; payment_pending: boolean;
 };
 export type WaitlistInput = Pick<WaitlistRow, 'id'|'tenant_id'|'application_id'|'reference'|'organisation'|'email'|'catalog_id'|'requested'> & { requested_at?: Date; replaces_request_id?: string };
@@ -29,7 +29,7 @@ export type StockPayment = {
 };
 const ROWS = `select r.*, m.manufacturer, m.model,
   coalesce(q.offered,0)::int as offered, coalesce(q.paid,0)::int as paid,
-  coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready, coalesce(repl.quantity,0)::int as replaced,
+  coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready, coalesce(q.fallback_ready,0)::int as fallback_ready, coalesce(repl.quantity,0)::int as replaced,
   case when r.opted_out_at is null then greatest(r.requested - coalesce(q.offered,0) - coalesce(q.paid,0) - coalesce(repl.quantity,0),0)::int else 0 end as waiting,
   (select case when bool_or(e.state = 'Failed') then 'Failed' when bool_or(e.state = 'Pending') then 'Pending' else min(e.state) end
     from device_stock_email e left join device_stock_offers o on o.id=e.offer_id where e.request_id=r.id and coalesce(o.state,'held')<>'cancelled') as email_status,
@@ -38,7 +38,8 @@ const ROWS = `select r.*, m.manufacturer, m.model,
   from device_stock_waitlist r join system_device_models m on m.id=r.catalog_id
   left join lateral (select count(*) filter(where u.state='held') offered,
     count(*) filter(where u.state in ('paid','assigned')) paid,
-    count(*) filter(where u.state='paid') ready, count(*) filter(where u.state='assigned') assigned
+    count(*) filter(where u.state='paid') ready,
+    count(*) filter(where u.state='paid' and u.auto_assignment_failed_at is not null) fallback_ready, count(*) filter(where u.state='assigned') assigned
     from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id where o.request_id=r.id) q on true
   left join lateral (select count(*) quantity from device_stock_waitlist substitute
     join device_stock_offers o on o.request_id=substitute.id and o.initial_checkout
@@ -84,7 +85,9 @@ export class DeviceStockWaitlistRepository {
   async paidUnits(id: string) {
     return (await this.em()).execute<{id:string;imei:string;offerId:string}[]>(`select d.id,d.imei,o.id as "offerId" from
       device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
-      join fleet_devices d on d.id=u.device_id where o.request_id=? and u.state='paid' and d.tenant_id=?
+      join fleet_devices d on d.id=u.device_id where o.request_id=? and o.state='paid' and u.state='paid' and u.auto_assignment_failed_at is not null and d.tenant_id=?
+      and exists (select 1 from device_stock_waitlist r join system_device_models m on m.id=r.catalog_id
+        where r.id=o.request_id and lower(trim(d.manufacturer))=lower(trim(m.manufacturer)) and lower(trim(d.model))=lower(trim(m.model)))
       and d.hold_cause='stock_offer' and d.vehicle_id is null
       and d.lifecycle_status not in ('faulty','suspended','decommissioned') order by d.imei`, [id, SYSTEM_TENANT_ID]);
   }
@@ -308,20 +311,70 @@ export class DeviceStockWaitlistRepository {
       await this.allocate(tx);
     });
   }
+  async pendingAutomaticAssignments() {
+    const entries = await (await this.em()).execute<{request_id:string}[]>(`
+      select o.request_id from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
+      where o.state='paid' and u.state='paid' and u.auto_assignment_failed_at is null
+      group by o.request_id order by min(o.paid_at),o.request_id limit 100`);
+    return entries.map(entry=>entry.request_id);
+  }
+
+  async autoAssign(id:string) {
+    return this.atomic(async tx=>{
+      const row=await this.row(id,tx);
+      const pending=await tx.execute<{device_id:string}[]>(`
+        select u.device_id from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
+        where o.request_id=? and o.state='paid' and u.state='paid' and u.auto_assignment_failed_at is null
+        order by u.device_id`,[id]);
+      if(!pending.length) return {tenantId:row.tenant_id, moved:[], failed:0};
+      let moved:string[]=[];
+      if(row.tenant_id!==SYSTEM_TENANT_ID) {
+        // The savepoint lets us persist the fallback after a failed transfer
+        // without committing any part of the failed database write.
+        try {
+          moved=await tx.transactional(savepoint=>this.movePaidUnits(row,pending.map(unit=>unit.device_id),null,savepoint));
+        } catch (error) {
+          // Integrity failures can require staff intervention. Transport or
+          // other infrastructure errors stay pending for the next worker tick.
+          if(typeof error!=='object'||error===null||!('code' in error)||!String(error.code).startsWith('23')) throw error;
+        }
+      }
+      const movedIds=new Set(moved);
+      const failed=pending.filter(unit=>!movedIds.has(unit.device_id)).map(unit=>unit.device_id);
+      if(failed.length) await tx.execute(`
+        update device_stock_offer_units u set auto_assignment_failed_at=now()
+        from device_stock_offers o where u.offer_id=o.id and o.request_id=? and o.state='paid'
+          and u.state='paid' and u.auto_assignment_failed_at is null
+          and u.device_id in (select jsonb_array_elements_text(?::jsonb))`,[id,JSON.stringify(failed)]);
+      return {tenantId:row.tenant_id,moved,failed:failed.length};
+    });
+  }
+
   async assign(id:string, devices:string[], actorId:string) {
     return this.atomic(async tx=>{
       const row = await this.row(id,tx);
-      const moved = await tx.execute<{id:string}[]>(`update fleet_devices d
-        set tenant_id=?,hold_cause=null,held_at=null,assigned_at=now(),updated_at=now(),status='assigned',lifecycle_status='assignable'
-        from device_stock_offer_units u join device_stock_offers o on o.id=u.offer_id
-        where d.id=u.device_id and d.id in (select jsonb_array_elements_text(?::jsonb)) and o.request_id=? and o.state='paid' and u.state='paid'
-          and d.tenant_id=? and d.hold_cause='stock_offer' and d.vehicle_id is null
-          and d.lifecycle_status not in ('faulty','suspended','decommissioned') returning d.id`,[row.tenant_id,JSON.stringify(devices),id,SYSTEM_TENANT_ID]);
-      if(moved.length!==devices.length) throw new ConflictException('Only available paid units held for this order can be assigned');
-      await tx.execute(`update device_stock_offer_units u set state='assigned',assigned_at=now(),assigned_by=?
-        from device_stock_offers o where u.offer_id=o.id and o.request_id=? and u.device_id in (select jsonb_array_elements_text(?::jsonb)) and u.state='paid'`,[actorId,id,JSON.stringify(devices)]);
+      if(!actorId||row.tenant_id===SYSTEM_TENANT_ID) throw new ConflictException('These paid devices cannot be assigned to this tenant');
+      const moved=await this.movePaidUnits(row,devices,actorId,tx);
+      if(moved.length!==devices.length) throw new ConflictException('Only eligible paid units whose automatic assignment failed can be assigned manually');
       return row.tenant_id;
     });
+  }
+
+  private async movePaidUnits(row:WaitlistRow,devices:string[],actorId:string|null,tx:Tx) {
+    const moved=await tx.execute<{id:string}[]>(`update fleet_devices d
+      set tenant_id=?,hold_cause=null,held_at=null,assigned_at=now(),updated_at=now(),status='assigned',lifecycle_status='assignable'
+      from device_stock_offer_units u join device_stock_offers o on o.id=u.offer_id
+      where d.id=u.device_id and d.id in (select jsonb_array_elements_text(?::jsonb)) and o.request_id=? and o.state='paid' and u.state='paid'
+      and ((u.auto_assignment_failed_at is not null)=?)
+      and d.tenant_id=? and d.hold_cause='stock_offer' and d.vehicle_id is null
+      and lower(trim(d.manufacturer))=lower(trim(?)) and lower(trim(d.model))=lower(trim(?))
+      and d.lifecycle_status not in ('faulty','suspended','decommissioned') returning d.id`,
+      [row.tenant_id,JSON.stringify(devices),row.id,actorId!==null,SYSTEM_TENANT_ID,row.manufacturer,row.model]);
+    const ids=moved.map(device=>device.id);
+    if(ids.length) await tx.execute(`update device_stock_offer_units u set state='assigned',assigned_at=now(),assigned_by=?
+      from device_stock_offers o where u.offer_id=o.id and o.request_id=? and o.state='paid'
+        and u.device_id in (select jsonb_array_elements_text(?::jsonb)) and u.state='paid'`,[actorId??SYSTEM_TENANT_ID,row.id,JSON.stringify(ids)]);
+    return ids;
   }
   async modelsInInventory() {
     const em = await this.em();

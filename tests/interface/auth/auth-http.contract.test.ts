@@ -40,6 +40,7 @@ function makeRegisterPayload(
 
 describe('Auth HTTP contract', () => {
   let app: INestApplication;
+  let deviceCatalogRepo: { save(model: Record<string,unknown>): Promise<void> };
   let userRepo: {
     save(user: Record<string, unknown>): Promise<void>;
     findByEmail(email: string): Promise<{ emailVerificationToken?: string | null } | null>;
@@ -95,6 +96,8 @@ describe('Auth HTTP contract', () => {
       .useValue({ canActivate: () => true })
       .compile();
 
+    const { DEVICE_MODEL_CATALOG_REPOSITORY } = await import('../../../apps/auth/src/device-model-catalog.repository');
+    deviceCatalogRepo = moduleRef.get(DEVICE_MODEL_CATALOG_REPOSITORY);
     app = moduleRef.createNestApplication();
     // mirrors main.ts: this service owns the /auth namespace
     app.setGlobalPrefix("auth");
@@ -1750,24 +1753,25 @@ describe('Auth HTTP contract', () => {
 
     expect(systemLoginRes.status).toBe(201);
 
-    const createCatalogRes = await request(app.getHttpServer())
-      .post('/auth/system/devices/catalog')
-      .set('Authorization', `Bearer ${systemLoginRes.body.accessToken}`)
-      .send({
-        manufacturer: 'Teltonika',
-        model: 'FMC130',
-        protocolType: 'TCP',
-        defaultPort: 5001,
-        supportedFeatures: ['fuel', 'sos'],
-        status: 'supported',
-        configurationInstructions: 'Configure APN and port in the tracker UI.',
-      });
-
-    expect(createCatalogRes.status).toBe(201);
-    expect(createCatalogRes.body.data.manufacturer).toBe('Teltonika');
-    expect(createCatalogRes.body.data.model).toBe('FMC130');
-
-    const catalogId = createCatalogRes.body.data.id as string;
+    // Catalog fixtures are inserted directly; the admin route now requires physical inventory.
+    const catalogId = randomUUID();
+    await deviceCatalogRepo.save({
+      id: catalogId,
+      manufacturer: 'Teltonika',
+      model: 'FMC130',
+      protocolType: 'TCP',
+      defaultPort: 5001,
+      supportedFeatures: ['fuel', 'sos'],
+      status: 'supported',
+      configurationInstructions: 'Configure APN and port in the tracker UI.',
+      deviceType: null,
+      smsCommands: [],
+      wiringNotes: null,
+      diagramUrls: [],
+      createdByUserId: 'test-staff',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
 
     const listCatalogRes = await request(app.getHttpServer())
       .get('/auth/system/devices/catalog')
@@ -1790,20 +1794,11 @@ describe('Auth HTTP contract', () => {
     expect(deviceCatalogReferenceRes.body.data.statuses).toContain('supported');
 
     const onboardingReferenceRes = await request(app.getHttpServer())
-      .get('/auth/system/reference-data/tenant-onboarding')
-      .set('Authorization', `Bearer ${systemLoginRes.body.accessToken}`);
-
+      .get('/auth/device-stock/models');
     expect(onboardingReferenceRes.status).toBe(200);
-    expect(onboardingReferenceRes.body.data.deviceManufacturers).toContain(
-      'Teltonika',
-    );
-    expect(
-      onboardingReferenceRes.body.data.deviceCatalog.some(
-        (entry: { manufacturer: string; models: Array<{ model: string }> }) =>
-          entry.manufacturer === 'Teltonika' &&
-          entry.models.some((modelEntry) => modelEntry.model === 'FMC130'),
-      ),
-    ).toBe(true);
+    expect(onboardingReferenceRes.body.data).toEqual(expect.arrayContaining([
+      { id: catalogId, manufacturer: 'Teltonika', model: 'FMC130' },
+    ]));
 
     const deviceSummaryRes = await request(app.getHttpServer())
       .get('/auth/system/devices/summary')
@@ -1887,41 +1882,25 @@ describe('Auth HTTP contract', () => {
     expect(tenantCatalogRes.status).toBe(403);
   });
 
-  // A form-urlencoded "+" is an encoded space; a JSON "+" is the character.
-  it('POST /auth/system/devices/catalog decodes a urlencoded "+" and keeps a JSON one', async () => {
+  it('forces model creation through the authenticated manufacturer stock CSV flow', async () => {
     const systemLoginRes = await request(app.getHttpServer())
       .post('/auth/system/login')
       .send({ email: 'superadmin@truckmoov.com', password: 'SuperAdmin123!' });
     expect(systemLoginRes.status).toBe(201);
     const token = `Bearer ${systemLoginRes.body.accessToken}`;
+    await request(app.getHttpServer()).post('/auth/system/devices/catalog')
+      .set('Authorization', token).send({ manufacturer: 'Test', model: 'Test model' }).expect(410);
 
-    const formRes = await request(app.getHttpServer())
-      .post('/auth/system/devices/catalog')
+    const endpoint = '/auth/system/devices/manufacturer-stock';
+    await request(app.getHttpServer()).post(`${endpoint}/preview`).expect(401);
+    await request(app.getHttpServer()).post(`${endpoint}/preview`)
+      .set('Authorization', token).expect(400);
+    await request(app.getHttpServer()).post(`${endpoint}/preview`)
       .set('Authorization', token)
-      .type('form')
-      .send('manufacturer=Acme+Trackers&model=AT+100&protocolType=TCP&supportedFeatures[0]=fuel&status=supported');
-    expect(formRes.status).toBe(201);
-    expect(formRes.body.data).toMatchObject({ manufacturer: 'Acme Trackers', model: 'AT 100' });
-
-    const jsonRes = await request(app.getHttpServer())
-      .post('/auth/system/devices/catalog')
-      .set('Authorization', token)
-      .send({
-        manufacturer: 'Plus+Brand',
-        model: 'P+1',
-        protocolType: 'TCP',
-        supportedFeatures: ['fuel'],
-        status: 'supported',
-      });
-    expect(jsonRes.status).toBe(201);
-    expect(jsonRes.body.data).toMatchObject({ manufacturer: 'Plus+Brand', model: 'P+1' });
-
-    for (const id of [formRes.body.data.id, jsonRes.body.data.id]) {
-      const deleted = await request(app.getHttpServer())
-        .delete(`/auth/system/devices/catalog/${id}`)
-        .set('Authorization', token);
-      expect(deleted.status).toBe(200);
-    }
+      .attach('file', Buffer.from('imei,model\n123,Test'), 'test.csv').expect(400);
+    await request(app.getHttpServer()).post(`${endpoint}/import`)
+      .set('Authorization', token).field('fingerprint', 'invalid')
+      .attach('file', Buffer.from('imei,model\n123,Test'), 'test.csv').expect(400);
   });
 
   it('GET /auth/activity-log returns tenant-scoped persisted activity entries', async () => {
