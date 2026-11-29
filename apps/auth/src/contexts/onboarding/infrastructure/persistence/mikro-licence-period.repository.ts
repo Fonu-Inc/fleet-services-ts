@@ -62,7 +62,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     return new Map(rows.map((row) => [String(row.tenant_id), String(row.plan_code)]));
   }
 
-  async purchaseSeeds(): Promise<PurchaseSeed[]> {
+  async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {
     const rows = await this.run(
       `select distinct on (a.tenant_id) a.tenant_id, i.application_id, l.plan_code, l.quantity,
               l.validity_days, pay.paid_at
@@ -77,9 +77,13 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
                    or (i.quotation_id is not null and p.quotation_id = i.quotation_id))
          ) pay on pay.paid_at is not null
         where i.status = 'paid' and a.tenant_id is not null and a.tenant_id <> 'system'
+          and l.quantity > 0 and l.validity_days > 0
+          and not exists (select 1 from tenant_terminations t where t.tenant_id = a.tenant_id)
+          ${applicationId ? 'and a.id = ?' : ''}
           and l.plan_code is not null and l.validity_days is not null
           and not exists (select 1 from tenant_licence_periods t where t.tenant_id = a.tenant_id)
         order by a.tenant_id, pay.paid_at desc`,
+      applicationId ? [applicationId] : [],
     );
     return rows.map((row) => ({
       tenantId: String(row.tenant_id),
@@ -107,8 +111,11 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
 
   async listDue(cutoff: string): Promise<StoredLicencePeriod[]> {
     const rows = await this.run(
-      `select ${COLUMNS} from tenant_licence_periods
-        where status = 'active' and renewal_invoice_id is null and period_end <= ?::date
+      `select ${COLUMNS} from tenant_licence_periods p
+        where status in ('active', 'ended') and renewal_invoice_id is null and period_end <= ?::date
+          and not exists (select 1 from tenant_licence_periods newer
+            where newer.tenant_id = p.tenant_id and newer.period_end > p.period_end)
+          and not exists (select 1 from tenant_terminations t where t.tenant_id = p.tenant_id)
         order by period_end, tenant_id`,
       [cutoff],
     );
@@ -124,12 +131,18 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     return rows.map(toPeriod);
   }
 
-  async findActiveByTenant(tenantId: string): Promise<StoredLicencePeriod | null> {
+  async findActiveByTenant(tenantId: string, today?: string): Promise<StoredLicencePeriod | null> {
     const rows = await this.run(
-      `select ${COLUMNS} from tenant_licence_periods where tenant_id = ? and status = 'active' limit 1`,
-      [tenantId],
+      `select ${COLUMNS} from tenant_licence_periods where tenant_id = ? and status = 'active'
+        ${today ? 'and period_end >= ?::date' : ''} limit 1`,
+      today ? [tenantId, today] : [tenantId],
     );
     return rows[0] ? toPeriod(rows[0]) : null;
+  }
+
+  async expireBefore(today: string): Promise<void> {
+    await this.run(`update tenant_licence_periods set status = 'ended', updated_at = now()
+      where status = 'active' and period_end < ?::date`, [today]);
   }
 
   async findByRenewalInvoiceId(invoiceId: string): Promise<StoredLicencePeriod | null> {
@@ -153,7 +166,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
   async release(periodId: string, planCode: string): Promise<void> {
     await this.run(
       `update tenant_licence_periods set renewal_invoice_id = null, plan_code = ?, updated_at = now()
-        where id = ? and status = 'active'`,
+        where id = ? and status in ('active', 'ended')`,
       [planCode, periodId],
     );
   }
@@ -218,7 +231,12 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     );
     if (!period) return { outcome: 'no_change', newPeriodEnd: null };
     const current = toPeriod(period);
-    if (current.status !== 'active') {
+    const [ineligible] = await query(
+      `select 1 where exists (select 1 from tenant_terminations where tenant_id = ?)
+        or exists (select 1 from tenant_licence_periods where tenant_id = ? and period_end > ?::date)`,
+      [current.tenantId, current.tenantId, current.periodEnd],
+    );
+    if (current.status === 'renewed' || ineligible) {
       const [active] = await query(
         `select to_char(period_end, 'YYYY-MM-DD') as period_end from tenant_licence_periods
           where tenant_id = ? and status = 'active' limit 1`,
@@ -237,7 +255,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     const next = nextPeriodDates(current.periodEnd, Number(line.validity_days), input.today);
     await query(
       `update tenant_licence_periods set status = 'renewed', updated_at = now()
-        where id = ? and status = 'active' returning id`,
+        where id = ? and status in ('active', 'ended') returning id`,
       [current.id],
     );
     await query(

@@ -329,7 +329,7 @@ export class MikroInvoiceRepository implements InvoiceRepository {
       const ctx = tx.getTransactionContext();
       const period = await connection.execute<Row[]>(
         `select renewal_invoice_id from tenant_licence_periods
-          where id = ? and status = 'active' for update`,
+          where id = ? and status in ('active', 'ended') for update`,
         [periodId],
         'all',
         ctx,

@@ -429,6 +429,23 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       expect(restore.onPaymentSettled).toHaveBeenCalledWith(t.tenantId, "invoice_paid");
     });
 
+    it("expires the active marker after the inclusive end date and reactivates on late renewal", async () => {
+      const t = await tenant("expires", { periodEnd: "2026-10-04" });
+      expect(await periods.findActiveByTenant(t.tenantId, "2026-10-04")).not.toBeNull();
+      expect(await periods.findActiveByTenant(t.tenantId, TODAY)).toBeNull();
+      await service.run(NOW);
+      expect(await periods.findActiveByTenant(t.tenantId)).toBeNull();
+      expect((await periodRows(t.tenantId))[0].status).toBe("ended");
+
+      const [invoice] = await renewalInvoices(t.tenantId);
+      const total = Number(invoice.total_kobo);
+      const reference = id("late-renewal");
+      await pendingCardPayment(t.applicationId, invoice.id as string, total, reference);
+      expect(await card(reference, total)).toMatchObject({ outcome: "renewed" });
+      expect((await periodRows(t.tenantId)).map((row) => row.status)).toEqual(["renewed", "active"]);
+      expect(await periods.findActiveByTenant(t.tenantId, TODAY)).not.toBeNull();
+    });
+
     it("settles a double delivery once: one extension, one next period, invoice paid exactly", async () => {
       const t = await tenant("double", { periodEnd: "2026-10-12" });
       await service.run(NOW);

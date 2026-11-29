@@ -5,6 +5,7 @@ import {
   BILLING_SETTINGS_REPOSITORY,
   type BillingSettingsRepository,
 } from '@auth/onboarding/domain/billing-settings.repository';
+import { LICENCE_PERIOD_REPOSITORY, type LicencePeriodRepository } from '@auth/onboarding/domain/licence-period.repository';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
   INVOICE_REPOSITORY,
@@ -63,6 +64,7 @@ export class InvoiceIssuanceService {
     @Inject(INVOICE_NOTIFIER) private readonly notifier: InvoiceNotifier,
     @Inject(BILLING_AUDIT) private readonly audit: BillingAudit,
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
+    @Inject(LICENCE_PERIOD_REPOSITORY) private readonly periods?: LicencePeriodRepository,
   ) {}
 
   /** Called once, by the delivery that moved the payment to paid. */
@@ -78,7 +80,11 @@ export class InvoiceIssuanceService {
 
   /** Finishes a settlement an earlier delivery started and did not complete. */
   async repair(payment: StoredOnboardingPayment, now: Date): Promise<void> {
-    if (payment.invoiceId || !payment.quotationId) return;
+    if (payment.invoiceId) {
+      await this.activateLicence(payment.applicationId, now);
+      return;
+    }
+    if (!payment.quotationId) return;
     const settledAt = payment.paidAt?.getTime() ?? 0;
     if (now.getTime() - settledAt < REPAIR_GRACE_MS) return;
     await this.issueFor(payment, now);
@@ -98,6 +104,7 @@ export class InvoiceIssuanceService {
     }
     await this.invoices.recomputePaid(invoice.id);
     await this.payments.linkInvoice(payment.id, invoice.id);
+    await this.activateLicence(payment.applicationId, now);
 
     if (!created) return;
     await this.log('system.billing.invoice_issued', 'invoice', invoice.id, {
@@ -107,6 +114,26 @@ export class InvoiceIssuanceService {
       totalKobo: invoice.totalKobo,
     });
     await this.email(invoice.id);
+  }
+
+  private async activateLicence(applicationId: string, now: Date): Promise<void> {
+    if (!this.periods) return;
+    const today = lagosDate(now);
+    for (const seed of await this.periods.purchaseSeeds(applicationId)) {
+      const periodStart = lagosDate(seed.paidAt);
+      const periodEnd = addDaysToDate(periodStart, seed.validityDays);
+      // Old settlements belong to the existing backfill policy, not a new purchase.
+      if (periodEnd < today) continue;
+      await this.periods.insertSeeded({
+        tenantId: seed.tenantId,
+        applicationId: seed.applicationId,
+        planCode: seed.planCode,
+        deviceCount: seed.quantity,
+        periodStart,
+        periodEnd,
+        origin: 'purchase',
+      });
+    }
   }
 
   private async ensureInvoice(quotation: QuotationWithLines, now: Date) {

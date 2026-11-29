@@ -62,12 +62,13 @@ export type RenewalSettlement =
 
 export interface LicencePeriodRepository {
   /** Latest paid first-time plan invoice per tenant that has no period yet. */
-  purchaseSeeds(): Promise<PurchaseSeed[]>;
+  purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]>;
   /** False when the tenant already holds a period with that end date or an active one. */
   insertSeeded(period: NewLicencePeriod): Promise<boolean>;
-  /** Active periods without a renewal invoice whose end is on or before the cutoff. */
+  /** Latest renewable periods without an invoice whose end is on or before the cutoff. */
   listDue(cutoff: string): Promise<StoredLicencePeriod[]>;
-  findActiveByTenant(tenantId: string): Promise<StoredLicencePeriod | null>;
+  findActiveByTenant(tenantId: string, today?: string): Promise<StoredLicencePeriod | null>;
+  expireBefore(today: string): Promise<void>;
   /** Every period of the tenant, newest first. */
   listByTenant(tenantId: string): Promise<StoredLicencePeriod[]>;
   /** Plan code per tenant from its active period, else its latest one. */

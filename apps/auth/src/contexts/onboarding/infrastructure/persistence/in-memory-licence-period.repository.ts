@@ -49,9 +49,9 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
     return codes;
   }
 
-  async purchaseSeeds(): Promise<PurchaseSeed[]> {
+  async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {
     const known = new Set([...this.periods.values()].map((period) => period.tenantId));
-    return this.seeds.filter((seed) => !known.has(seed.tenantId));
+    return this.seeds.filter((seed) => !known.has(seed.tenantId) && (!applicationId || seed.applicationId === applicationId) && seed.quantity > 0 && seed.validityDays > 0);
   }
 
   async insertSeeded(period: NewLicencePeriod): Promise<boolean> {
@@ -80,10 +80,10 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
   }
 
   async listDue(cutoff: string): Promise<StoredLicencePeriod[]> {
-    return this.all()
-      .filter(
-        (period) => period.status === 'active' && period.renewalInvoiceId === null && period.periodEnd <= cutoff,
-      )
+    const periods = this.all();
+    return periods
+      .filter((period) => period.status !== 'renewed' && period.renewalInvoiceId === null && period.periodEnd <= cutoff &&
+        !periods.some((newer) => newer.tenantId === period.tenantId && newer.periodEnd > period.periodEnd))
       .sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.tenantId.localeCompare(b.tenantId));
   }
 
@@ -93,8 +93,16 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
       .sort((a, b) => b.periodStart.localeCompare(a.periodStart) || b.createdAt.getTime() - a.createdAt.getTime());
   }
 
-  async findActiveByTenant(tenantId: string): Promise<StoredLicencePeriod | null> {
-    return this.all().find((period) => period.tenantId === tenantId && period.status === 'active') ?? null;
+  async findActiveByTenant(tenantId: string, today?: string): Promise<StoredLicencePeriod | null> {
+    return this.all().find((period) => period.tenantId === tenantId && period.status === 'active' && (!today || period.periodEnd >= today)) ?? null;
+  }
+
+  async expireBefore(today: string): Promise<void> {
+    for (const period of this.periods.values()) {
+      if (period.status === 'active' && period.periodEnd < today) {
+        Object.assign(period, { status: 'ended', updatedAt: new Date() });
+      }
+    }
   }
 
   async findByRenewalInvoiceId(invoiceId: string): Promise<StoredLicencePeriod | null> {
@@ -114,7 +122,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
 
   async release(periodId: string, planCode: string): Promise<void> {
     const period = this.periods.get(periodId);
-    if (!period || period.status !== 'active') return;
+    if (!period || period.status === 'renewed') return;
     this.invoices.unlink(periodId);
     Object.assign(period, { planCode, updatedAt: new Date() });
   }
@@ -156,7 +164,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
   ): Promise<RenewalSettlement> {
     const current = await this.findByRenewalInvoiceId(input.invoiceId);
     if (!current) return { outcome: 'no_change', newPeriodEnd: null };
-    if (current.status !== 'active') {
+    if (current.status === 'renewed' || this.all().some((newer) => newer.tenantId === current.tenantId && newer.periodEnd > current.periodEnd)) {
       return { outcome: 'no_change', newPeriodEnd: (await this.findActiveByTenant(current.tenantId))?.periodEnd ?? null };
     }
     const line = lines.find((candidate) => candidate.kind === 'plan' && candidate.isRenewal);

@@ -3,6 +3,7 @@ import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 import { MikroQuotationRepository } from "@auth/onboarding/infrastructure/persistence/mikro-quotation.repository";
 import { MikroOnboardingPaymentRepository } from "@auth/onboarding/infrastructure/persistence/mikro-onboarding-payment.repository";
 import { MikroOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/mikro-onboarding-application.repository";
+import { MikroLicencePeriodRepository } from "@auth/onboarding/infrastructure/persistence/mikro-licence-period.repository";
 import { MikroInvoiceRepository } from "@auth/onboarding/infrastructure/persistence/mikro-invoice.repository";
 import { MikroPaymentHistoryRepository } from "@auth/onboarding/infrastructure/persistence/mikro-payment-history.repository";
 import { MikroBillingSummaryRepository } from "@auth/onboarding/infrastructure/persistence/mikro-billing-summary.repository";
@@ -25,6 +26,7 @@ describe.skipIf(!dbEnabled)("invoices on real postgres", () => {
   const quotations = new MikroQuotationRepository(config);
   const payments = new MikroOnboardingPaymentRepository(config);
   const invoices = new MikroInvoiceRepository(config);
+  const periods = new MikroLicencePeriodRepository(config);
   const history = new MikroPaymentHistoryRepository(config);
   const summary = new MikroBillingSummaryRepository(config);
   const tag = uniqueId("inv").slice(0, 14);
@@ -48,6 +50,7 @@ describe.skipIf(!dbEnabled)("invoices on real postgres", () => {
       },
       { record: async () => undefined },
       { generate: () => uniqueId("i") },
+      periods,
     );
   const confirm = () => new ConfirmApplicationPaymentUseCase(new MikroOnboardingApplicationRepository(config), payments, service(), { raise: async () => undefined } as unknown as PlatformAlertPublisher);
 
@@ -86,6 +89,8 @@ describe.skipIf(!dbEnabled)("invoices on real postgres", () => {
   });
 
   afterAll(async () => {
+    await query(`delete from tenant_licence_periods where tenant_id like ?`, [`${tag}%`]);
+    await query(`delete from onboarding_applications where id like ?`, [`${tag}%`]);
     await query(`delete from onboarding_payments where reference like ?`, [`${tag}%`]);
     await query(`delete from billing_invoices where customer_name like ?`, [`${tag}%`]);
     await query(`delete from billing_quotations where customer_name like ?`, [`${tag}%`]);
@@ -126,6 +131,29 @@ describe.skipIf(!dbEnabled)("invoices on real postgres", () => {
     expect(await payments.findByReference(`${tag}-c1`)).toMatchObject({ status: "paid", invoiceId: invoice.id, method: "bank_transfer" });
     const [{ l }] = (await query(`select count(*)::int as l from billing_invoice_lines where invoice_id = ?`, [invoice.id])) as any;
     expect(l).toBe(2);
+  });
+
+  it("activates the plan on paid onboarding and does not activate a selection or duplicate the period", async () => {
+    const tenantId = `${tag}-licence`;
+    const applicationId = `${tag}-app`;
+    await query(`insert into onboarding_applications
+      (id, reference, token_hash, applicant_type, organization_name, business_email,
+       organization_phone, contact_full_name, street_address, city, state, tenant_id, m2m_plan_code)
+      values (?, ?, ?, 'enterprise', ?, 'activation@fixture.test', '+2348000000000',
+       'Test User', 'Main Road', 'Abuja', 'FCT', ?, 'm2m_standard')`,
+      [applicationId, `${tag}-APP`, uniqueId("hash"), tag, tenantId]);
+    const q = await quote("Licence", { applicationId, tenantId });
+    const p = await pay("licence", q.id, 1_000_000, { applicationId, provider: "demo" });
+    expect(await periods.findActiveByTenant(tenantId)).toBeNull();
+
+    const paid = { amountKobo: 1_000_000, currency: "NGN" };
+    await confirm().execute(p.reference, true, paid);
+    await confirm().execute(p.reference, true, paid);
+
+    const today = lagosDate(new Date());
+    const active = await periods.findActiveByTenant(tenantId, today);
+    expect(active).toMatchObject({ applicationId, planCode: "m2m_standard", deviceCount: 2, periodStart: today, status: "active" });
+    expect(await periods.listByTenant(tenantId)).toHaveLength(1);
   });
 
   it("keeps amount paid right when two partial payments settle at once", async () => {

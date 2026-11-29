@@ -90,6 +90,7 @@ export class RenewalInvoiceService {
     summary.cancelled = await this.step('cancel', 0, () => this.cancelInvalid());
     summary.repriced = await this.step('reprice', 0, () => this.repriceOpen(today));
     await this.step('notices', undefined, () => this.resendNotices(today));
+    await this.step('expire', undefined, () => this.periods.expireBefore(today));
     const issued = await this.step('issue', { issued: 0, failed: 0 }, () => this.issueDue(today, now));
     return { ...summary, ...issued };
   }
@@ -181,7 +182,7 @@ export class RenewalInvoiceService {
 
   private async cancelIfInvalid(invoice: InvoiceWithLines): Promise<boolean> {
     const period = await this.periods.findByRenewalInvoiceId(invoice.id);
-    if (!period || period.status !== 'active') return false;
+    if (!period || period.status === 'renewed') return false;
     const facts = await this.facts.facts(period.tenantId, period.applicationId);
     const reason = await this.invalidReason(period, facts);
     if (!reason) return false;
