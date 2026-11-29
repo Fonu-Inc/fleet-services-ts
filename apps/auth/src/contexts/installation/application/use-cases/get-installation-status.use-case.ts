@@ -72,7 +72,7 @@ export class GetInstallationStatusUseCase {
         ? this.installers.findById(order.installerId)
         : Promise.resolve(null),
       this.orders.findAssignments(order.id),
-      this.applications.findById(order.applicationId),
+      (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
       this.orders.findFeedback(order.id),
     ]);
 

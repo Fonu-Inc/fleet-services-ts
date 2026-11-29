@@ -148,9 +148,9 @@ export class ManageInstallationOrdersUseCases {
     const order = row.order;
 
     const [application, assignments, vehicles, ticks, evidence, rejections, feedback] = await Promise.all([
-      this.applications.findById(order.applicationId),
+      (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
       this.orders.findAssignments(order.id),
-      this.applications.findVehiclesByApplicationId(order.applicationId),
+      (order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : Promise.resolve(order.stockInstallation?.vehicles ?? [])),
       this.orders.findTicks(order.id),
       this.orders.findEvidence(order.id),
       this.orders.findOfferRejections([order.id]),

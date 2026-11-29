@@ -101,6 +101,8 @@ function toStoredOrder(r: InstallationOrderRecord): StoredInstallationOrder {
     id: r.id,
     orderNumber: r.orderNumber,
     applicationId: r.applicationId,
+    stockOfferId: r.stockOfferId ?? null,
+    stockInstallation: r.stockInstallation ?? null,
     tenantId: r.tenantId,
     scheduledDate: r.scheduledDate,
     timeSlot: r.timeSlot as StoredInstallationOrder['timeSlot'],
@@ -338,6 +340,13 @@ export class MikroInstallationOrderRepository
         { id: order.id, status: 'unassigned', scheduledDate: order.scheduledDate, timeSlot: order.timeSlot },
         { ...transitionFields(order), installerId: order.installerId },
       );
+      if (changed > 0 && order.stockInstallation) {
+        await tx.execute(`update fleet_device_setup_requests r set status = 'installation_in_progress', updated_at = ?,
+          timeline = coalesce(r.timeline,'[]'::jsonb) || jsonb_build_array(jsonb_build_object(
+            'status','installation_in_progress','at',?::timestamptz,'note','Installer assigned automatically'))
+          where r.id = ? and r.tenant_id = ? and r.status = 'ready_for_installation'`,
+        [order.updatedAt, order.updatedAt, order.stockInstallation.requestId, order.tenantId]);
+      }
       return changed > 0 ? 'assigned' : 'taken';
     });
   }
@@ -504,7 +513,7 @@ export class MikroInstallationOrderRepository
     tenantId: string,
   ): Promise<StoredInstallationOrder | null> {
     const em = await this.em();
-    const record = await em.findOne(InstallationOrderRecord, { tenantId });
+    const record = await em.findOne(InstallationOrderRecord, { tenantId, applicationId: { $ne: null } });
     return record ? toStoredOrder(record) : null;
   }
 
@@ -514,7 +523,7 @@ export class MikroInstallationOrderRepository
     const em = await this.em();
     const record = await em.findOne(
       InstallationOrderRecord,
-      { tenantId, status: { $nin: [...TERMINAL_JOB_STATUSES] } },
+      { tenantId, applicationId: { $ne: null }, status: { $nin: [...TERMINAL_JOB_STATUSES] } },
       { orderBy: { createdAt: 'desc', id: 'asc' } },
     );
     return record ? toStoredOrder(record) : null;
@@ -627,11 +636,24 @@ export class MikroInstallationCompletion extends MikroBase implements Installati
       if (!(await this.hold(tx, completed, from))) return false;
       await handOver();
       await tx.nativeUpdate(InstallationOrderRecord, { id: completed.id }, transitionFields(completed));
-      await tx.nativeUpdate(
-        OnboardingApplicationRecord,
-        { id: completed.applicationId },
-        { stage: 'connectivity_verification', updatedAt: completed.updatedAt },
-      );
+      if (completed.stockInstallation) {
+        await tx.execute(`update fleet_device_setup_requests r
+          set status = 'completed', updated_at = ?, timeline = coalesce(r.timeline,'[]'::jsonb)
+            || jsonb_build_array(jsonb_build_object('status','completed','at',?::timestamptz,'note','Installation completed'))
+          where r.id = ? and r.tenant_id = ? and r.status in ('ready_for_installation','installation_in_progress')
+            and not exists (
+              select 1 from device_stock_waitlist w join device_stock_offers o on o.request_id = w.id
+              left join installation_orders j on j.stock_offer_id = o.id
+              where (w.id = r.id or w.replaces_request_id = r.id) and o.state = 'paid'
+                and (j.id is null or j.status <> 'completed')
+            )`, [completed.updatedAt, completed.updatedAt, completed.stockInstallation.requestId, completed.tenantId]);
+      } else if (completed.applicationId) {
+        await tx.nativeUpdate(
+          OnboardingApplicationRecord,
+          { id: completed.applicationId },
+          { stage: 'connectivity_verification', updatedAt: completed.updatedAt },
+        );
+      }
       return true;
     });
   }
@@ -643,6 +665,11 @@ export class MikroInstallationCompletion extends MikroBase implements Installati
       [order.id, from],
     );
     if (orders.length === 0) return false;
+    if (order.stockInstallation) {
+      const requests = await tx.execute('select id from fleet_device_setup_requests where id = ? and tenant_id = ? for update',
+        [order.stockInstallation.requestId, order.tenantId]);
+      return requests.length > 0;
+    }
     const applications = await tx.execute(
       `select id from onboarding_applications where id = ? and stage = 'installation' for update`,
       [order.applicationId],

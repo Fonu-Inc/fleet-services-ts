@@ -1,8 +1,8 @@
+import type { InstallationVehicle } from '@auth/installation/domain/installation-order.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
-  type StoredOnboardingApplicationVehicle,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { lagosDate } from '@shared/devices';
 import {
@@ -164,16 +164,16 @@ export class InMemoryInstallationJobReader implements InstallationJobReader {
   ): Promise<Candidate> {
     const { order, assignments } = entry;
     const [application, vehicles] = await Promise.all([
-      this.applications.findById(order.applicationId),
-      this.applications.findVehiclesByApplicationId(order.applicationId),
+      order.applicationId ? this.applications.findById(order.applicationId) : null,
+      order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : order.stockInstallation?.vehicles ?? [],
     ]);
-    const byId = new Map<string, StoredOnboardingApplicationVehicle>(vehicles.map((v) => [v.id, v]));
+    const byId = new Map<string, InstallationVehicle>(vehicles.map((v) => [v.id, v]));
     const fitted = assignments.map((a) => byId.get(a.vehicleId)).filter((v) => v !== undefined);
     const first = fitted[0];
     return {
       order,
-      customerName: application?.organizationName ?? '',
-      customerEmail: application?.businessEmail ?? null,
+      customerName: application?.organizationName ?? order.stockInstallation?.customerName ?? '',
+      customerEmail: application?.businessEmail ?? order.stockInstallation?.customerEmail ?? null,
       tenantType: application?.applicantType ?? null,
       firstVehicle: first ? { registrationNumber: first.registrationNumber, make: first.make, model: first.model } : null,
       firstFleetDeviceId: assignments[0]?.fleetDeviceId ?? null,

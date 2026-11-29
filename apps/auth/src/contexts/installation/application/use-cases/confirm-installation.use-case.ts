@@ -128,7 +128,7 @@ export class ConfirmInstallationUseCase {
     const order = await this.orders.findByTenantId(actor.tenantId);
     if (!order) throw new NoInstallationOrderError();
 
-    const application = await this.applications.findById(order.applicationId);
+    const application = await (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null));
     if (!application) throw new NoInstallationOrderError();
     assertConfirmable(order, application);
 

@@ -153,7 +153,8 @@ export class InstallerJobActionsUseCases {
   }
 
   private async assertAtInstallation(order: StoredInstallationOrder): Promise<void> {
-    const application = await this.applications.findById(order.applicationId);
+    if (order.stockInstallation) return;
+    const application = await (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null));
     if (!application) throw new InstallationJobNotFoundError('The onboarding for this job no longer exists');
     assertStageAdvance(application.stage, 'connectivity_verification');
   }
@@ -161,7 +162,7 @@ export class InstallerJobActionsUseCases {
   private async handOver(order: StoredInstallationOrder): Promise<void> {
     const [units, vehicles] = await Promise.all([
       this.orders.findAssignments(order.id),
-      this.applications.findVehiclesByApplicationId(order.applicationId),
+      (order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : Promise.resolve(order.stockInstallation?.vehicles ?? [])),
     ]);
     for (const unit of units) {
       const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId);

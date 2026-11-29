@@ -62,14 +62,13 @@ export class AssignSystemDeviceSetupRequestUseCase {
     if (!canTransitionSetupRequest(request.status, 'installation_in_progress')) {
       throw new DeviceSetupRequestNotReadyError(request.status);
     }
-    await this.ensureActiveInstaller(installerId);
     if (await this.stock?.managed(requestId)) {
-      if (!(await this.stock!.setupPaidUnitsReady(requestId))) throw new DeviceSetupRequestNotReadyError('waiting for paid devices to be assigned');
-    } else {
-      const stock = await this.inventory.availability({ manufacturer: request.manufacturer, model: request.model });
-      if (stock.tracked && stock.availableQuantity < request.quantity) {
-        throw new DeviceSetupRequestOutOfStockError(request.quantity, stock.availableQuantity);
-      }
+      throw new DeviceSetupRequestNotReadyError('waiting for the customer to book; installer assignment is automatic');
+    }
+    await this.ensureActiveInstaller(installerId);
+    const stock = await this.inventory.availability({ manufacturer: request.manufacturer, model: request.model });
+    if (stock.tracked && stock.availableQuantity < request.quantity) {
+      throw new DeviceSetupRequestOutOfStockError(request.quantity, stock.availableQuantity);
     }
 
     await this.repo.assign(

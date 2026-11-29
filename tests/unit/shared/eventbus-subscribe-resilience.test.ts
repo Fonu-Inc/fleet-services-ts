@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JSONCodec } from "nats";
-import { NatsJetStreamEventBus } from "../../../libs/shared/eventbus/src/nats-jetstream.eventbus";
+import { NatsJetStreamEventBus } from "@shared/eventbus";
 
 type FakeMsg = { data: Uint8Array; subject: string; info: { redeliveryCount: number }; ack: () => void; nak: (d?: number) => void; term: () => void };
 

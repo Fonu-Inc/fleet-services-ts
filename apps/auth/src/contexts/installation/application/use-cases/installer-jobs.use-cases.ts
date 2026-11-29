@@ -178,9 +178,9 @@ export class InstallerJobsUseCases {
       jobId,
     );
     const [application, assignments, vehicles, ticks, evidence, issues, feedback] = await Promise.all([
-      this.applications.findById(order.applicationId),
+      (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
       known.assignments ?? this.orders.findAssignments(order.id),
-      this.applications.findVehiclesByApplicationId(order.applicationId),
+      (order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : Promise.resolve(order.stockInstallation?.vehicles ?? [])),
       this.orders.findTicks(order.id),
       this.orders.findEvidence(order.id),
       this.tickets.findByRelatedOrders([order.id], INSTALLATION_JOB_CONTEXT),

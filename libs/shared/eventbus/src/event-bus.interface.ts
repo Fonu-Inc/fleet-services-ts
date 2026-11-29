@@ -5,6 +5,7 @@ export interface EventBus {
   publish<TData extends Record<string, unknown>>(
     subject: string,
     envelope: EventEnvelope<TData>,
+    options?: { requireAck: boolean },
   ): Promise<void>;
   /**
    * @param consumer Names this subscriber's own durable consumer.

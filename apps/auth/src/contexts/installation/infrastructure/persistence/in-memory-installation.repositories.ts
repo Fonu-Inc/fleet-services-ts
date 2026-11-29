@@ -298,7 +298,7 @@ export class InMemoryInstallationOrderRepository
     tenantId: string,
   ): Promise<StoredInstallationOrder | null> {
     return (
-      [...this.orders.values()].find((order) => order.tenantId === tenantId) ??
+      [...this.orders.values()].find((order) => order.tenantId === tenantId && order.applicationId !== null) ??
       null
     );
   }
@@ -308,7 +308,7 @@ export class InMemoryInstallationOrderRepository
   ): Promise<StoredInstallationOrder | null> {
     return (
       [...this.orders.values()]
-        .filter((order) => order.tenantId === tenantId && !TERMINAL_JOB_STATUSES.includes(order.status))
+        .filter((order) => order.tenantId === tenantId && order.applicationId !== null && !TERMINAL_JOB_STATUSES.includes(order.status))
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null
     );
   }
@@ -408,6 +408,13 @@ export class InMemoryInstallationCompletion implements InstallationCompletion {
     from: InstallationOrderStatus,
     handOver: () => Promise<void>,
   ): Promise<boolean> {
+    if (completed.stockInstallation) {
+      const order = await this.orders.findById(completed.id);
+      if (order?.status !== from) return false;
+      await handOver();
+      return this.orders.transition(completed, from);
+    }
+    if (!completed.applicationId) return false;
     const [order, application] = await Promise.all([
       this.orders.findById(completed.id),
       this.applications.findById(completed.applicationId),

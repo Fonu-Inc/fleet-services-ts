@@ -5,10 +5,33 @@ import type {
 import type { EvidenceCategory } from './installation-evidence';
 import type { InstallerCapability } from './installer';
 
+export type InstallationVehicle = {
+  id: string;
+  registrationNumber: string;
+  vehicleType: string;
+  make: string;
+  model: string;
+  year: number | null;
+  chassisNumber: string | null;
+  color: string | null;
+  engineNumber?: string | null;
+  engineCapacity?: string | null;
+  odometerReading?: number | null;
+};
+
+export type StockInstallation = {
+  requestId: string;
+  customerName: string;
+  customerEmail: string;
+  vehicles: InstallationVehicle[];
+};
+
 export type StoredInstallationOrder = {
   id: string;
   orderNumber: string;
-  applicationId: string;
+  applicationId: string | null;
+  stockOfferId?: string | null;
+  stockInstallation?: StockInstallation | null;
   tenantId: string;
   scheduledDate: Date;
   timeSlot: InstallationTimeSlot;

@@ -20,11 +20,13 @@ describe("Postgres installation job reader", () => {
 
     expect(execute).toHaveBeenCalledTimes(1);
     const [sql, params] = execute.mock.calls[0];
-    for (const column of ["o.order_number", "app.organization_name", "o.address_line", "o.city", "o.state", "sv.registration_number"]) {
+    for (const column of ["o.order_number", "o.address_line", "o.city", "o.state", "sv.registration_number"]) {
       expect(sql).toContain(`${column} ilike ?`);
     }
+    expect(sql).toContain("coalesce(app.organization_name, o.stock_installation->>'customerName') ilike ?");
+    expect(sql).toContain("v->>'registrationNumber' ilike ?");
     expect(sql).toContain("o.installer_id = ?");
-    expect(params.filter((p) => p === "%50\\%\\_off%")).toHaveLength(6);
+    expect(params.filter((p) => p === "%50\\%\\_off%")).toHaveLength(7);
     expect(params.slice(0, 2)).toEqual(["ada", ["completed"]]);
   });
 

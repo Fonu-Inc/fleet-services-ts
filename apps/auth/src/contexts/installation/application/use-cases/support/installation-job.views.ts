@@ -1,11 +1,11 @@
 import type {
   OnboardingApplicantType,
   StoredOnboardingApplication,
-  StoredOnboardingApplicationVehicle,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { slotWindow } from '@auth/installation/domain/installation-order';
 import type { JobRow } from '@auth/installation/domain/installation-job.reader';
 import type {
+  InstallationVehicle,
   StoredChecklistTick,
   StoredDeviceAssignment,
   StoredInstallationEvidence,
@@ -114,7 +114,7 @@ export function toDashboardJob(row: JobRow) {
   };
 }
 
-function toVehicleView(vehicle: StoredOnboardingApplicationVehicle | undefined) {
+function toVehicleView(vehicle: InstallationVehicle | undefined) {
   if (!vehicle) return null;
   return {
     id: vehicle.id,
@@ -123,11 +123,11 @@ function toVehicleView(vehicle: StoredOnboardingApplicationVehicle | undefined) 
     make: vehicle.make,
     model: vehicle.model,
     year: vehicle.year,
-    engineNumber: vehicle.engineNumber,
+    engineNumber: vehicle.engineNumber ?? null,
     chassisNumber: vehicle.chassisNumber,
     colour: vehicle.color,
-    engineCapacity: vehicle.engineCapacity,
-    odometer: vehicle.odometerReading,
+    engineCapacity: vehicle.engineCapacity ?? null,
+    odometer: vehicle.odometerReading ?? null,
   };
 }
 
@@ -147,7 +147,7 @@ export type JobDetailParts = {
   order: StoredInstallationOrder;
   application: StoredOnboardingApplication | null;
   assignments: StoredDeviceAssignment[];
-  vehicles: StoredOnboardingApplicationVehicle[];
+  vehicles: InstallationVehicle[];
   devices: DeviceIndex;
   sims: StoredSim[];
   /** Null for an unassigned admin view; the installer portal always has one. */
@@ -170,7 +170,7 @@ function toUnitView(assignment: StoredDeviceAssignment, parts: JobDetailParts) {
 function completionOf(parts: JobDetailParts, units: ReturnType<typeof toUnitView>[], checklistCompleted: number) {
   return toCompletionView({
     order: parts.order,
-    customer: parts.application?.organizationName ?? '',
+    customer: parts.application?.organizationName ?? parts.order.stockInstallation?.customerName ?? '',
     installer: parts.installer?.fullName ?? '',
     vehicles: units.flatMap((unit) => (unit.vehicle ? [unit.vehicle.registrationNumber] : [])),
     devices: units.flatMap((unit) => (unit.device ? [`${unit.device.manufacturer} ${unit.device.model}`.trim()] : [])),
@@ -188,10 +188,10 @@ export function toJobDetail(parts: JobDetailParts) {
     jobNumber: order.orderNumber,
     status: order.status,
     customer: {
-      customerName: application?.organizationName ?? '',
+      customerName: application?.organizationName ?? order.stockInstallation?.customerName ?? '',
       customerType: application ? CUSTOMER_TYPES[application.applicantType] : null,
       phone: order.siteContactPhone,
-      email: application?.businessEmail ?? null,
+      email: application?.businessEmail ?? order.stockInstallation?.customerEmail ?? null,
       address: `${order.addressLine}, ${order.city}, ${order.state}`,
       ...schedule(order),
     },

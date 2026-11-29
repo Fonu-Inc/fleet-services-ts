@@ -35,6 +35,7 @@ type Row = {
   status: string;
   assigned_to: string | null;
   charges: unknown;
+  stock_managed: boolean;
   stock_review: StoredDeviceSetupRequest['stockReview'];
   decided_by: string | null;
   decided_at: Date | string | null;
@@ -83,6 +84,7 @@ const SELECT_COLUMNS = `
   r.status,
   r.assigned_to,
   r.charges,
+  exists(select 1 from device_stock_waitlist w where w.id = r.id) as stock_managed,
   (select jsonb_build_object('mix', p.reviewed_mix, 'waitForRemainder', p.wait_for_remainder)
      from device_setup_stock_reviews p where p.request_id=r.id) as stock_review,
   r.decided_by,
@@ -309,6 +311,7 @@ function toStored(row: Row): StoredDeviceSetupRequest {
     kycStatus: (row.kyc_status as StoredDeviceSetupRequest['kycStatus']) ?? null,
     assignedTo: row.assigned_to,
     charges: readSetupRequestCharges(row.charges),
+    stockManaged: row.stock_managed,
     stockReview: row.stock_review,
     decidedBy: row.decided_by,
     decidedAt: row.decided_at ? new Date(row.decided_at) : null,

@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { JSONCodec } from "nats";
-import { verifyBusEvent, type EventEnvelope } from "@shared/eventbus";
-import { NatsJetStreamEventBus } from "../../../libs/shared/eventbus/src/nats-jetstream.eventbus";
+import { connect, JSONCodec } from "nats";
+import { NatsJetStreamEventBus, verifyBusEvent, type EventEnvelope } from "@shared/eventbus";
 
-const published: Array<{ subject: string; data: Uint8Array }> = [];
+const published: Array<{ subject: string; data: Uint8Array; msgID?: string }> = [];
 
 vi.mock("nats", async (importOriginal) => {
   const original = await importOriginal<typeof import("nats")>();
-  const jetstream = { publish: vi.fn(async (subject: string, data: Uint8Array) => void published.push({ subject, data })) };
+  const jetstream = { publish: vi.fn(async (subject: string, data: Uint8Array, options?: { msgID?: string }) => void published.push({ subject, data, msgID: options?.msgID })) };
   const connection = {
     jetstream: () => jetstream,
     jetstreamManager: async () => ({ streams: { info: async () => ({}) } }),
@@ -61,4 +60,19 @@ describe("NatsJetStreamEventBus publish signing", () => {
     await bus.publish("tm.acme.tenant.suspended", { ...envelope({}), bsig: "forged" });
     expect(lastPublished().bsig).toBeUndefined();
   });
+
+  it("uses the event ID as the broker deduplication key for a required handoff", async () => {
+    const bus = new NatsJetStreamEventBus(logger(), "nats://x", "s");
+    await bus.publish("tm.acme.tenant.suspended", envelope({}), { requireAck: true });
+    expect(published[0].msgID).toBe("e1");
+  });
+
+  it("rejects a required handoff when NATS is unavailable", async () => {
+    vi.mocked(connect).mockRejectedValueOnce(new Error("broker unavailable"));
+    const bus = new NatsJetStreamEventBus(logger(), "nats://x", "s", {}, { optional: true });
+    await expect(bus.publish("tm.acme.tenant.suspended", envelope({}), { requireAck: true }))
+      .rejects.toThrow("NATS is not reachable");
+    expect(published).toHaveLength(0);
+  });
+
 });

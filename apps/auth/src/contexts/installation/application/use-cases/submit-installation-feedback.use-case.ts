@@ -91,7 +91,7 @@ export class SubmitInstallationFeedbackUseCase {
       actorEmail: actor.email,
       metadata: { rating, comment },
     });
-    const application = await this.applications.findById(order.applicationId);
+    const application = await (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null));
     await this.notifier.notify(
       { type: 'job_closed', order, stamp: now.toISOString(), customer: application?.organizationName, rating },
       now,

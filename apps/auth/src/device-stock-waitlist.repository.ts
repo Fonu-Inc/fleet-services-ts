@@ -16,13 +16,13 @@ export type WaitlistRow = {
   id: string; tenant_id: string; application_id: string | null; reference: string; organisation: string; email: string;
   catalog_id: string; replaces_request_id: string | null; manufacturer: string; model: string; requested: number; joined_at: Date | null; opted_out_at: Date | null;
   offered: number; paid: number; assigned: number; ready: number; fallback_ready: number; waiting: number; replaced: number;
-  email_status: 'Pending' | 'Sent' | 'Failed' | null; payment_pending: boolean;
+  email_status: 'Pending' | 'Queued' | 'Sent' | 'Failed' | null; payment_pending: boolean;
 };
 export type WaitlistInput = Pick<WaitlistRow, 'id'|'tenant_id'|'application_id'|'reference'|'organisation'|'email'|'catalog_id'|'requested'> & { requested_at?: Date; replaces_request_id?: string };
 export type StockOffer = {
   id: string; request_id: string; quantity: number; initial_checkout: boolean; state: 'held'|'paid'|'cancelled';
   amount_kobo: string | number | null; created_at: Date; paid_at: Date | null;
-  email_status: 'Pending'|'Sent'|'Failed'|null; email_error: string|null;
+  email_status: 'Pending'|'Queued'|'Sent'|'Failed'|null; email_error: string|null;
 };
 export type StockPayment = {
   reference: string; offer_id: string; provider: string; amount_kobo: string|number; authorization_url: string|null;
@@ -32,7 +32,7 @@ const ROWS = `select r.*, m.manufacturer, m.model,
   coalesce(q.offered,0)::int as offered, coalesce(q.paid,0)::int as paid,
   coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready, coalesce(q.fallback_ready,0)::int as fallback_ready, coalesce(repl.quantity,0)::int as replaced,
   case when r.opted_out_at is null then greatest(r.requested - coalesce(q.offered,0) - coalesce(q.paid,0) - coalesce(repl.quantity,0),0)::int else 0 end as waiting,
-  (select case when bool_or(e.state = 'Failed') then 'Failed' when bool_or(e.state = 'Pending') then 'Pending' else min(e.state) end
+  (select case when bool_or(e.state = 'Failed') then 'Failed' when bool_or(e.state = 'Pending') then 'Pending' when bool_or(e.state = 'Queued') then 'Queued' else min(e.state) end
     from device_stock_email e left join device_stock_offers o on o.id=e.offer_id where e.request_id=r.id and coalesce(o.state,'held')<>'cancelled') as email_status,
   exists(select 1 from device_stock_offer_payments p join device_stock_offers o on o.id=p.offer_id
     where o.request_id=r.id and o.state='held' and p.state in ('starting','pending')) as payment_pending

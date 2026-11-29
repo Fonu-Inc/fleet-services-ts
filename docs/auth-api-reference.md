@@ -7540,3 +7540,23 @@ string <binary>
 ```
 
 ---
+
+### Tenant device stock and installation
+
+- `GET /auth/device-stock/requests/:id/payment-offers` lists only available, unpaid
+  batches owned by the signed-in tenant. The returned links open the customer
+  checkout after sign-in; admin waitlist reads don't expose checkout URLs.
+- `GET /auth/device-stock/requests/:id/installations` returns paid batches, their
+  current jobs and eligible fleet vehicles.
+- `GET /auth/device-stock/requests/:id/installation-slots?date=YYYY-MM-DD` returns
+  available Lagos appointment slots at the request's pickup point.
+- `POST /auth/device-stock/requests/:id/installations` takes
+  `{offerId,date,timeSlot,vehicleIds,contactName,contactPhone}`. Each paid offer
+  creates at most one job with one existing tenant vehicle per device. A
+  repeat submission returns that job. The normal installer assignment,
+  acceptance, evidence and completion flow applies.
+- The stock worker sends the customer link as soon as a hold is available.
+  With the direct Auth mailer disabled it hands the email to the notification
+  service; `Queued` means the broker accepted it, not that it was delivered.
+  Installer assignment SMS and email are queued independently, with retries
+  if one handoff fails. The notification service handles provider delivery.

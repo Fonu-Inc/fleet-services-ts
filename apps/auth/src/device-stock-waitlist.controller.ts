@@ -1,15 +1,17 @@
-import { BadRequestException, Body, Controller, Get, ForbiddenException, Headers, Inject, NotFoundException, Param, Post, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, ForbiddenException, Headers, Inject, NotFoundException, Param, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { GetOnboardingApplicationUseCase } from '@auth/onboarding/application/use-cases/get-onboarding-application.use-case';
 import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from './device-model-catalog.repository';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { OnResource, Portals } from '@shared/access';
+import { OnResource, Portals, Requires } from '@shared/access';
 import { SubmitDeviceProvisioningRequestDto } from './dto/onboarding.dto';
 import { ApplicationNotFoundError } from '@auth/onboarding/domain/onboarding-application.support';
 import { ensureSystemActor } from './system-authz';
 import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { StockInstallationService } from './stock-installation.service';
+import { Role, normalizeRole } from '@shared/rbac';
 
 const response=<T>(data:T)=>({status:true,message:'success',data});
 
@@ -17,6 +19,7 @@ const response=<T>(data:T)=>({status:true,message:'success',data});
 export class DeviceStockWaitlistController {
   constructor(
     @Inject(DeviceStockWaitlistService) private readonly service:DeviceStockWaitlistService,
+    @Inject(StockInstallationService) private readonly installations:StockInstallationService,
     @Inject(TOKEN_SERVICE) private readonly tokens:TokenService,
     @Inject(USER_REPOSITORY) private readonly users:UserRepository,
     @Inject(GetOnboardingApplicationUseCase) private readonly applications:GetOnboardingApplicationUseCase,
@@ -80,6 +83,46 @@ export class DeviceStockWaitlistController {
   @Portals('public')
   @Post('device-stock/offers/:id/opt-out')
   async optOut(@Param('id') id:string,@Headers('x-application-token') token?:string) {return response(await this.service.optOut(id,token));}
+  private async tenant(header:string|undefined) {
+    const actor=header?.startsWith('Bearer ') ? this.tokens.resolveAccessToken(header.slice(7)) : null;
+    if(!actor?.tenantId||actor.tenantId===SYSTEM_TENANT_ID) throw new UnauthorizedException('Tenant authorization required');
+    const user=await this.users.findById(actor.id);
+    if(!user||user.tenantId!==actor.tenantId||user.accountStatus!=='enabled') throw new UnauthorizedException('Tenant authorization required');
+    if (![Role.ENTERPRISE_ADMIN,Role.OWNER_OPERATOR,Role.OPERATIONS_MANAGER,Role.DISPATCHER].includes(normalizeRole(user.role) as Role)) {
+      throw new ForbiddenException('You cannot manage device requests');
+    }
+    return actor.tenantId;
+  }
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Get('device-stock/requests/:id/installations')
+  async installationOptions(@Param('id') id:string,@Headers('authorization') auth?:string) {
+    return response(await this.installations.options(await this.tenant(auth),id));
+  }
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Get('device-stock/requests/:id/installation-slots')
+  async installationSlots(@Param('id') id:string,@Query('date') date:string,@Headers('authorization') auth?:string) {
+    return response(await this.installations.slots(await this.tenant(auth),id,date));
+  }
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Post('device-stock/requests/:id/installations')
+  async bookInstallation(@Param('id') id:string,@Body() input: Parameters<StockInstallationService['book']>[2],@Headers('authorization') auth?:string) {
+    return response(await this.installations.book(await this.tenant(auth),id,input));
+  }
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Get('device-stock/requests/:id/payment-offers')
+  async paymentOffers(@Param('id') id:string,@Headers('authorization') auth?:string) {
+    return response(await this.service.tenantPaymentOffers(await this.tenant(auth),id));
+  }
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Post('device-stock/requests/:id/payment-offers/:offerRequestId/open')
+  async openOffer(@Param('id') id:string,@Param('offerRequestId') offerRequestId:string,@Headers('authorization') auth?:string) {
+    return response(await this.service.tenantOfferAccess(await this.tenant(auth),id,offerRequestId));
+  }
   @Portals('tenant')
   @OnResource('tenant.onboarding')
   @Post('onboarding/devices/provision')

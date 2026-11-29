@@ -43,7 +43,7 @@ export function assignedNotice(order: StoredInstallationOrder, now: Date): Insta
   return { type: 'job_assigned', order, stamp: `${order.installerId}:${(order.assignedAt ?? now).toISOString()}` };
 }
 
-type Message = { type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string };
+type Message = { inboxOnly?: boolean; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string };
 
 /** The email copy. Job assignments also get a short SMS below. */
 function outbound(installer: StoredInstaller, copy: NotificationCopy): Pick<TenantNotification, 'channel' | 'recipient' | 'content'> {
@@ -88,7 +88,8 @@ export class InstallerNotifier {
       rating: notice.rating,
     });
     const dedupeKey = `${notice.type}:${order.id}:${notice.stamp}`;
-    await this.send(installer, { type: notice.type, copy, orderId: order.id, dedupeKey }, now);
+    await this.send(installer, { type: notice.type, copy, orderId: order.id, dedupeKey,
+      inboxOnly: Boolean(order.stockOfferId && notice.type === 'job_assigned') }, now);
   }
 
   /** Tells the installer who raised the ticket that an admin moved it or replied. Best effort; other tickets are ignored. */
@@ -109,7 +110,7 @@ export class InstallerNotifier {
     const preferences = preferencesOf(installer.notificationPreferences);
     if (!preferences[typeToggle(message.type)]) return;
     if (!(await this.addRow(installer, message, !preferences.inPlatformAlerts, now))) return;
-    if (!preferences.emailAlerts || !installer.email) return;
+    if (message.inboxOnly || !preferences.emailAlerts || !installer.email) return;
 
     await this.publisher.notify({ tenantId: SYSTEM_TENANT_ID, notificationType: message.type, ...outbound(installer, message.copy) });
 

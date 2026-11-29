@@ -43,6 +43,9 @@ const FROM = `${COUNT_FROM}
   ) fa on true
   left join onboarding_application_vehicles fv on fv.id = fa.vehicle_id
   left join lateral (
+    select v from jsonb_array_elements(o.stock_installation->'vehicles') v where v->>'id' = fa.vehicle_id
+  ) stock_vehicle on true
+  left join lateral (
     select count(*)::int as device_count, count(distinct a.vehicle_id)::int as vehicle_count
       from installation_device_assignments a where a.order_id = o.id
   ) units on true`;
@@ -78,12 +81,14 @@ function whereOf(filters: JobFilters): { sql: string; params: unknown[] } {
   if (q) {
     const pattern = escapeLike(q);
     add(
-      `(o.order_number ilike ? or app.organization_name ilike ? or o.address_line ilike ? or o.city ilike ?
+      `(o.order_number ilike ? or coalesce(app.organization_name, o.stock_installation->>'customerName') ilike ? or o.address_line ilike ? or o.city ilike ?
         or o.state ilike ?
         or exists (select 1 from installation_device_assignments sa
                      join onboarding_application_vehicles sv on sv.id = sa.vehicle_id
-                    where sa.order_id = o.id and sv.registration_number ilike ?))`,
-      ...Array(6).fill(pattern),
+                    where sa.order_id = o.id and sv.registration_number ilike ?)
+        or exists (select 1 from jsonb_array_elements(o.stock_installation->'vehicles') v
+                    where v->>'registrationNumber' ilike ?))`,
+      ...Array(7).fill(pattern),
     );
   }
 
@@ -98,7 +103,9 @@ function toOrder(row: Row): StoredInstallationOrder {
   return {
     id: String(row.id),
     orderNumber: String(row.order_number),
-    applicationId: String(row.application_id),
+    applicationId: (row.application_id as string | null) ?? null,
+    stockOfferId: (row.stock_offer_id as string | null) ?? null,
+    stockInstallation: (row.stock_installation as StoredInstallationOrder['stockInstallation']) ?? null,
     tenantId: String(row.tenant_id),
     scheduledDate: new Date(row.scheduled_date as string),
     timeSlot: row.time_slot as StoredInstallationOrder['timeSlot'],
@@ -197,9 +204,12 @@ export class MikroInstallationJobReader implements InstallationJobReader {
     const orm = await getAuthOrm(this.config.db);
     const where = whereOf(filters);
     const rows = await orm.em.getConnection().execute<Row[]>(
-      `select o.*, app.organization_name as customer_name, app.business_email as customer_email,
+      `select o.*, coalesce(app.organization_name, o.stock_installation->>'customerName') as customer_name,
+              coalesce(app.business_email, o.stock_installation->>'customerEmail') as customer_email,
               app.applicant_type as applicant_type,
-              fv.registration_number, fv.make, fv.model, fa.fleet_device_id,
+              coalesce(fv.registration_number, stock_vehicle.v->>'registrationNumber') as registration_number,
+              coalesce(fv.make, stock_vehicle.v->>'make') as make,
+              coalesce(fv.model, stock_vehicle.v->>'model') as model, fa.fleet_device_id,
               units.device_count, units.vehicle_count, count(*) over ()::int as total
          ${FROM}
          ${where.sql}

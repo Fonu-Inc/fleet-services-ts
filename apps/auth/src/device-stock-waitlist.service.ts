@@ -1,5 +1,7 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { TenantNotificationPublisher } from './tenant-notification.publisher';
 import { AppConfigService } from '@shared/config';
 import { tableExists, runIfLockFree } from '@shared/db';
 import { MailerService } from '@shared/mailer';
@@ -15,6 +17,8 @@ import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } fro
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from './contexts/payments';
 import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from './device-stock-waitlist.repository';
 import { PlatformAlertPublisher } from './platform-alert.publisher';
+import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
+import { notificationCopy } from '@auth/installation/domain/installer-notification';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { OrderQuotationService } from '@auth/onboarding/application/services/order-quotation.service';
@@ -54,6 +58,7 @@ export class DeviceStockWaitlistService {
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly onboardingPayments: OnboardingPaymentRepository,
     @Inject(OrderQuotationService) private readonly quotations: OrderQuotationService,
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmOnboarding: ConfirmApplicationPaymentUseCase,
+    @Optional() @Inject(TenantNotificationPublisher) private readonly notifications?: TenantNotificationPublisher,
   ) {}
   get enabled() { return this.repo.enabled; }
   async modelsInInventory() {
@@ -86,7 +91,7 @@ export class DeviceStockWaitlistService {
   async detail(id:string) {
     const row=await this.repo.row(id);
     return {...this.present(row), offers:(await this.repo.offers(id)).map(o=>this.presentOffer(o)),
-      paidUnits:row.fallback_ready ? await this.repo.paidUnits(id) : [], offerUrl:this.link(id)};
+      paidUnits:row.fallback_ready ? await this.repo.paidUnits(id) : []};
   }
   private presentOffer(o:StockOffer) {
     return {id:o.id,quantity:o.quantity,state:o.state,initialCheckout:o.initial_checkout,amountKobo:o.amount_kobo==null?null:number(o.amount_kobo),
@@ -106,6 +111,29 @@ export class DeviceStockWaitlistService {
     // Use a fragment so the capability isn't sent with document requests, logs, or referrers.
     url.hash=`token=${this.token(id)}`;
     return url.toString();
+  }
+  private tenantOfferPath(id: string, rootId: string) {
+    return `/stock-offer/${encodeURIComponent(id)}?request=${encodeURIComponent(rootId)}`;
+  }
+  async tenantPaymentOffers(tenantId: string, requestId: string) {
+    return this.repo.atomic(async tx => {
+      const rows = await tx.execute<{ id: string; manufacturer: string; model: string; quantity: number }[]>(`
+        select r.id, m.manufacturer, m.model, sum(o.quantity)::int quantity
+          from fleet_device_setup_requests f
+          join device_stock_waitlist r on (r.id = f.id or r.replaces_request_id = f.id) and r.tenant_id = f.tenant_id
+          join device_stock_offers o on o.request_id = r.id and o.state = 'held' and not o.initial_checkout
+          join system_device_models m on m.id = r.catalog_id
+          where f.id = ? and f.tenant_id = ? and r.application_id is null and r.opted_out_at is null
+          group by r.id, m.manufacturer, m.model order by r.id`, [requestId, tenantId]);
+      return rows.map(row => ({ ...row, path: this.tenantOfferPath(row.id, requestId) }));
+    });
+  }
+  async tenantOfferAccess(tenantId: string, requestId: string, id: string) {
+    const row = await this.repo.row(id);
+    if (row.tenant_id !== tenantId || row.application_id || (row.replaces_request_id ?? row.id) !== requestId || !row.joined_at) {
+      throw new NotFoundException('Device offer not found');
+    }
+    return { token: this.token(id) };
   }
   async customer(id:string,token:unknown) {
     this.authenticate(id,token);
@@ -179,7 +207,7 @@ export class DeviceStockWaitlistService {
       return {authorizationUrl:claim.url};
     }
     const result=await this.gateway.initiateCharge({reference:claim.reference, amountKobo:amount,customerEmail:row.email,
-      redirectUrl:this.link(id).split('#')[0],metadata:{kind:DEVICE_STOCK_PAYMENT_KIND,offerId}});
+      redirectUrl:row.application_id ? this.link(id).split('#')[0] : new URL(this.tenantOfferPath(id,row.replaces_request_id??id),this.config.app.tenantAppUrl).toString(),metadata:{kind:DEVICE_STOCK_PAYMENT_KIND,offerId}});
     if(!result.authorizationUrl) throw new ServiceUnavailableException('Checkout has not started');
     await this.repo.atomic(tx=>tx.execute("update device_stock_offer_payments set authorization_url=?,state='pending',updated_at=now() where reference=? and state='starting'",
       [result.authorizationUrl,claim.reference]));
@@ -263,8 +291,9 @@ export class DeviceStockWaitlistService {
   }
   async assign(id:string,ids:unknown,actorId:string) {
     if (!Array.isArray(ids)||!ids.length||ids.length>500||ids.some(i=>typeof i!=='string'||!i.length||i.length>64)||new Set(ids).size!==ids.length) throw new BadRequestException('Select distinct paid devices');
+    const row=await this.repo.row(id);
     const tenant=await this.repo.assign(id,ids,actorId);
-    await this.installations.autoBindUnits(tenant,null,ids).catch(e=>this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
+    if(row.application_id) await this.installations.autoBindUnits(tenant,null,ids).catch(e=>this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
     return this.detail(id);
   }
   async resend(id:string, emailId:unknown) {
@@ -359,7 +388,7 @@ export class DeviceStockWaitlistService {
     await tx.execute(`update fleet_device_setup_requests f set status='ready_for_installation',updated_at=now(),
       timeline=coalesce(f.timeline,'[]'::jsonb)||jsonb_build_array(jsonb_build_object(
         'status','ready_for_installation','at',now(),'note',?::text))
-      where f.id=? and f.status='awaiting_payment' and exists(
+      where f.id=? and f.status in ('awaiting_payment','completed') and exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
         where (r.id=f.id or r.replaces_request_id=f.id) and o.state='paid')
       and not exists(
@@ -417,9 +446,10 @@ export class DeviceStockWaitlistService {
     if(!this.enabled) return;
     const orm=await getAuthOrm(this.config.db);
     await runIfLockFree(orm,EMAIL_LOCK,async()=>{
+      await this.repo.atomic(tx=>this.repo.allocate(tx)).catch(error=>this.logger.warn(`stock_allocation_retry:${String(error)}`));
+      await this.sendPending().catch(error=>this.logger.warn(`stock_offer_email_retry:${String(error)}`));
+      await this.sendInstallerNotices().catch(error=>this.logger.warn(`stock_installation_notices_retry:${String(error)}`));
       await this.assignPending();
-      await this.repo.atomic(tx=>this.repo.allocate(tx));
-      await this.sendPending();
       if (this.gateway.isConfigured() && !this.gateway.demo) {
         for(const {reference} of await this.repo.abandonedCandidates()) {
           try {
@@ -442,29 +472,80 @@ export class DeviceStockWaitlistService {
         if(failed) this.logger.warn(`stock_auto_assignment_needs_review:${id}:${failed}`);
         // Binding to a specific installation unit is separate from assigning
         // the device to its tenant. Scheduling can bind it if no job exists yet.
-        if(moved.length) await this.installations.autoBindUnits(tenantId,null,moved)
+        if(moved.length && (await this.repo.row(id)).application_id) await this.installations.autoBindUnits(tenantId,null,moved)
           .catch(e=>this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
       } catch(error) {
         this.logger.warn(`stock_auto_assignment_retry:${id}:${String(error)}`);
       }
     }
   }
+  /** Stock jobs use two independent, retryable notification-service handoffs. */
+  async sendInstallerNotices() {
+    if (!this.notifications) return;
+    const publisher = this.notifications;
+    const notices = await this.repo.atomic(tx => tx.execute<{
+      id: string; installer_id: string; notice_key: string; order_number: string; scheduled_date: Date | string;
+      time_slot: InstallationTimeSlot; email: string; phone_number: string;
+      stock_email_notice_key: string | null; stock_sms_notice_key: string | null;
+    }[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, i.email, i.phone_number,
+      j.stock_email_notice_key, j.stock_sms_notice_key, n.notice_key
+      from installation_orders j join installers i on i.id = j.installer_id
+      cross join lateral (select j.installer_id || ':' || extract(epoch from j.assigned_at)::text notice_key) n
+      where j.stock_offer_id is not null and j.status in (?) and j.assigned_at is not null
+        and (j.stock_email_notice_key is distinct from n.notice_key or j.stock_sms_notice_key is distinct from n.notice_key)
+      order by j.updated_at, j.id limit 30`, [[...ACTIVE_JOB_STATUSES]]));
+    for (const job of notices) {
+      const copy = notificationCopy('job_assigned', {
+        jobNumber: job.order_number, scheduledDate: new Date(job.scheduled_date), timeSlot: job.time_slot,
+      });
+      await Promise.allSettled((['email','sms'] as const).map(async channel => {
+        const column = channel === 'email' ? 'stock_email_notice_key' : 'stock_sms_notice_key';
+        if (job[column] === job.notice_key) return;
+        const recipient = channel === 'email' ? job.email : job.phone_number;
+        try {
+          const eventId = createHash('sha256').update(`stock-installation:${job.id}:${job.notice_key}:${channel}`).digest('hex');
+          await publisher.publish({
+            tenantId:SYSTEM_TENANT_ID, recipient, channel, notificationType:'job_assigned',
+            content:channel === 'email' ? `${copy.title}\n\n${copy.body}` : `${copy.title}. ${copy.body}`,
+          }, eventId);
+          await this.repo.atomic(tx => tx.execute(`update installation_orders set ${column} = ?
+            where id = ? and installer_id || ':' || extract(epoch from assigned_at)::text = ?`, [job.notice_key, job.id, job.notice_key]));
+        } catch (error) {
+          this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`);
+        }
+      }));
+    }
+  }
   async sendPending() {
     const queue=await this.repo.atomic(tx=>tx.execute<{id:string;request_id:string;offer_id:string|null}[]>(`select e.id,e.request_id,e.offer_id
       from device_stock_email e join device_stock_waitlist r on r.id=e.request_id
-      left join device_stock_offers o on o.id=e.offer_id where e.state='Pending' and r.opted_out_at is null
+      left join device_stock_offers o on o.id=e.offer_id where (e.state='Pending' or (e.state='Failed' and e.attempts < 5
+        and e.updated_at < now() - (interval '1 minute' * power(2, e.attempts)))) and r.opted_out_at is null
       and (e.offer_id is null or o.state='held') order by e.updated_at,e.id limit 30`));
     for(const e of queue){
       try{
         const r=await this.repo.row(e.request_id);
         const o=e.offer_id?(await this.repo.offers(r.id)).find(o=>o.id===e.offer_id):null;
         if(r.opted_out_at||e.offer_id&&o?.state!=='held') continue;
-        const model=html(`${r.manufacturer} ${r.model}`);
-        if(this.config.mail.transport==='null') throw new Error('Email delivery is not configured');
-        await this.mailer.send({to:r.email,subject:o?emailSubject:'You joined the TruckMoov device stock waitlist',
-          template:o?`<p>${model}: ${o.quantity} available for this offer. ${r.waiting} still waitlisted.</p><a href="${html(this.link(r.id))}">Review offer and pay</a>`
-            :`<p>You are on the waitlist for ${model}. We will email you when there are units available to offer.</p>`});
-        await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
+        const model=`${r.manufacturer} ${r.model}`;
+        const subject=o?emailSubject:'You joined the TruckMoov device stock waitlist';
+        const waiting=r.replaces_request_id?(await this.repo.row(r.replaces_request_id)).waiting:r.waiting;
+        const text=o?`${model}: ${o.quantity} available for this offer. ${waiting} still waitlisted.`
+          :`You are on the waitlist for ${model}. We will email you when there are units available to offer.`;
+        const url=o ? (r.application_id ? this.link(r.id)
+          : new URL(this.tenantOfferPath(r.id,r.replaces_request_id??r.id),this.config.app.tenantAppUrl).toString()) : null;
+        if(this.config.mail.transport==='null'){
+          if(!this.notifications) throw new Error('Email delivery is not configured');
+          await this.notifications.publish({
+            tenantId:SYSTEM_TENANT_ID,recipient:r.email,channel:'email',
+            notificationType:o?'device_stock_offer':'device_stock_waitlist_joined',
+            content:`${subject}\n\n${text}${url ? `\n\nReview offer and pay:\n${url}` : ''}`,
+          },e.id);
+          await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Queued',attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
+        } else {
+          await this.mailer.send({to:r.email,subject,template:`<p>${html(text)}</p>${url ? `<a href="${html(url)}">Review offer and pay</a>` : ''}`});
+          await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
+        }
       } catch(err){
         const m=err instanceof Error?err.message:'Delivery failed';
         await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Failed',last_error=?,attempts=attempts+1,updated_at=now() where id=?",[m.slice(0,500),e.id]));

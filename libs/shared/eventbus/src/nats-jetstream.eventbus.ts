@@ -62,16 +62,20 @@ export class NatsJetStreamEventBus implements EventBus {
   async publish<TData extends Record<string, unknown>>(
     subject: string,
     envelope: EventEnvelope<TData>,
+    options?: { requireAck: boolean },
   ): Promise<void> {
     const js = await this.getJetStream();
     if (!js) {
+      if (options?.requireAck) throw new Error("NATS is not reachable");
       this.logger.warn("Skipping publish because NATS is not reachable", {
         subject,
       });
       return;
     }
 
-    await js.publish(subject, this.jsonCodec.encode(this.sign(subject, envelope)));
+    const data = this.jsonCodec.encode(this.sign(subject, envelope));
+    if (options?.requireAck) await js.publish(subject, data, { msgID: envelope.id });
+    else await js.publish(subject, data);
   }
 
   private sign(subject: string, envelope: EventEnvelope): EventEnvelope {

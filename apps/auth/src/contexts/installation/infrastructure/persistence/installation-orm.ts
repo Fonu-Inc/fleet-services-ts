@@ -61,7 +61,11 @@ export const InstallerRecordSchema = new EntitySchema<InstallerRecord>({
 export class InstallationOrderRecord {
   id!: string;
   orderNumber!: string;
-  applicationId!: string;
+  applicationId!: string | null;
+  stockOfferId?: string | null;
+  stockInstallation?: import('../../domain/installation-order.repository').StockInstallation | null;
+  stockEmailNoticeKey?: string | null;
+  stockSmsNoticeKey?: string | null;
   tenantId!: string;
   scheduledDate!: Date;
   timeSlot!: string;
@@ -94,7 +98,11 @@ export const InstallationOrderRecordSchema =
     properties: {
       id: { type: 'string', primary: true },
       orderNumber: { fieldName: 'order_number', type: 'string', length: 32, unique: true },
-      applicationId: { fieldName: 'application_id', type: 'string', length: 64, unique: true },
+      applicationId: { fieldName: 'application_id', type: 'string', length: 64, unique: true, nullable: true },
+      stockOfferId: { fieldName: 'stock_offer_id', type: 'string', length: 64, unique: true, nullable: true },
+      stockInstallation: { fieldName: 'stock_installation', type: 'json', nullable: true },
+      stockEmailNoticeKey: { fieldName: 'stock_email_notice_key', type: 'text', nullable: true },
+      stockSmsNoticeKey: { fieldName: 'stock_sms_notice_key', type: 'text', nullable: true },
       tenantId: { fieldName: 'tenant_id', type: 'string', length: 64, index: true },
       scheduledDate: { fieldName: 'scheduled_date', type: 'datetime' },
       timeSlot: { fieldName: 'time_slot', type: 'string', length: 16 },

@@ -29,29 +29,34 @@ export class TenantNotificationPublisher {
 
   async notify(notification: TenantNotification): Promise<void> {
     try {
-      const secret = this.config.eventSigningSecret;
-      if (!secret) throw new Error('EVENT_SIGNING_SECRET is not set');
-      const envelope = {
-        id: randomUUID(),
-        type: 'notification.send',
-        version: 1,
-        occurred_at: new Date().toISOString(),
-        tenant_id: notification.tenantId,
-        data: {
-          recipient: notification.recipient,
-          channel: notification.channel,
-          content: notification.content,
-          notification_type: notification.notificationType,
-        },
-      };
-      await this.bus.publish(
-        `tm.${notification.tenantId}.notification.send`,
-        signNotification(secret, envelope),
-      );
+      await this.publish(notification);
     } catch (error) {
       this.logger.warn(
         `tenant_notification_failed:${notification.tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
       );
     }
+  }
+
+  /** Surfaces broker errors to callers that persist and retry the dispatch. */
+  async publish(notification: TenantNotification, eventId?: string): Promise<void> {
+    const secret = this.config.eventSigningSecret;
+    if (!secret) throw new Error('EVENT_SIGNING_SECRET is not set');
+    const envelope = {
+      id: eventId ?? randomUUID(),
+      type: 'notification.send',
+      version: 1,
+      occurred_at: new Date().toISOString(),
+      tenant_id: notification.tenantId,
+      data: {
+        recipient: notification.recipient,
+        channel: notification.channel,
+        content: notification.content,
+        notification_type: notification.notificationType,
+      },
+    };
+    const subject = `tm.${notification.tenantId}.notification.send`;
+    const signed = signNotification(secret, envelope);
+    if (eventId) await this.bus.publish(subject, signed, { requireAck: true });
+    else await this.bus.publish(subject, signed);
   }
 }
