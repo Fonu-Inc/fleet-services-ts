@@ -27,8 +27,15 @@ export class MikroRenewalFactsReader implements RenewalFactsReader {
                 where u.tenant_id = ? and u.role_id in (${roleIds})
                 order by u.created_at, u.id limit 1) as admin_email,
               exists (select 1 from tenant_terminations t where t.tenant_id = ?) as terminated
-         from onboarding_applications a where a.id = ?`,
-      [tenantId, tenantId, tenantId, applicationId],
+         from (
+           select id, m2m_plan_code, organization_name, applicant_type, billing_email, 0 as source
+             from onboarding_applications where id=? and tenant_id=?
+           union all
+           select id, m2m_plan_code, company->>'companyName', organization_type,
+                  company->>'billingEmail', 1
+             from system_tenant_onboardings where id=? and tenant_id=? and m2m_plan_code is not null
+         ) a order by a.source limit 1`,
+      [tenantId, tenantId, tenantId, applicationId, tenantId, applicationId, tenantId],
     );
     const row = rows[0];
     if (!row) return null;

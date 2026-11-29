@@ -356,6 +356,7 @@ export class SystemSupportController extends BaseAuthController {
         accessToken,
         requestId,
         payload?.note,
+        payload?.m2mPlanCode,
       );
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -363,6 +364,7 @@ export class SystemSupportController extends BaseAuthController {
         entityType: 'device_setup_request',
         entityId: requestId,
         summary: 'Device setup request approved',
+        metadata: payload?.m2mPlanCode ? { m2mPlanCode: payload.m2mPlanCode } : undefined,
       });
       return result;
     } catch (error) {
@@ -736,6 +738,9 @@ export class SystemSupportController extends BaseAuthController {
     if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
     if (error instanceof DeviceSetupRequestNotFoundError || error instanceof InstallerNotFoundError) {
       throw new NotFoundException(error.message);
+    }
+    if (error instanceof DeviceSetupRequestUnpricedError && error.code) {
+      throw new ConflictException({ message: error.message, code: error.code });
     }
     if (error instanceof DeviceSetupRequestUnpricedError || error instanceof InstallerStateError
       || error instanceof DeviceSetupRequestOutOfStockError) {

@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DEVICE_REQUEST_STOCK_LINE, buildSetupRequestCharges } from '@shared/devices';
 import { getAuthOrm } from '../../apps/auth/src/contexts/auth/session/infrastructure/persistence/auth-orm';
+import { DeviceSetupRequestPricingService, FIRST_M2M_PLAN_REQUIRED } from '../../apps/auth/src/device-setup-request-pricing.service';
+import { MikroLicencePeriodRepository } from '@auth/onboarding/infrastructure/persistence/mikro-licence-period.repository';
+import { MikroRenewalFactsReader } from '@auth/onboarding/infrastructure/persistence/mikro-renewal-facts.reader';
 import { DeviceStockWaitlistRepository } from '../../apps/auth/src/device-stock-waitlist.repository';
 import { DeviceStockWaitlistService } from '../../apps/auth/src/device-stock-waitlist.service';
 import { MikroDeviceSetupRequestRepository as AdminRequests } from '../../apps/auth/src/mikro-device-setup-request.repository';
@@ -31,6 +34,9 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let repo: DeviceStockWaitlistRepository;
   let service: DeviceStockWaitlistService;
   let demoService: DeviceStockWaitlistService;
+  let legacyService: DeviceStockWaitlistService;
+  let facts: MikroRenewalFactsReader;
+  let legacyPricing: DeviceSetupRequestPricingService;
   const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
   const initiateCharge = vi.fn(async ({ reference }: { reference: string }) => ({ reference, authorizationUrl: 'https://payments.example.test/' + reference }));
   const verifyCharge = vi.fn(async (_reference: string): Promise<{ paid: boolean; amountKobo?: number; currency?: string }> => ({ paid: false }));
@@ -67,17 +73,27 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     requests = new AdminRequests(settings as never);
     fleetRequests = new FleetRequests(settings as never);
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);
-    const createService = (gateway: unknown) => new DeviceStockWaitlistService(repo, settings as never, {} as never,
+    const mockPricing = { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
+      quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
+    }), activateFirstStockPurchase:vi.fn() };
+    const createService = (gateway: unknown, pricing: unknown = mockPricing) => new DeviceStockWaitlistService(repo, settings as never, {} as never,
       gateway as never,
       {} as never, {} as never, {} as never,
-      { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
-        quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
-      }) } as never,
+      pricing as never,
       { raise:vi.fn() } as never,{ autoBindUnits:async()=>[] } as never,
       {} as never,{} as never,{} as never);
     service = createService({ name:'test-payments', isConfigured:()=>true,initiateCharge,verifyCharge });
-    demoService = createService({ name:'paystack', demo:true, isConfigured:()=>false,
-      initiateCharge:disabledGatewayCall, verifyCharge:disabledGatewayCall });
+    const demoGateway = { name:'paystack', demo:true, isConfigured:()=>false,
+      initiateCharge:disabledGatewayCall, verifyCharge:disabledGatewayCall };
+    demoService = createService(demoGateway);
+    facts = new MikroRenewalFactsReader(settings as never);
+    legacyPricing = new DeviceSetupRequestPricingService(
+      new MikroLicencePeriodRepository(settings as never), facts,
+      {findByCode:async (code:string)=>code==='m2m_standard'
+        ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
+      {getAll:async()=>({})} as never,
+    );
+    legacyService = createService(demoGateway, legacyPricing);
   });
 
   afterAll(async () => {
@@ -189,6 +205,59 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     expect(initiateCharge).toHaveBeenCalledTimes(before);
   });
 
+
+  it('records a confirmed legacy plan without changing the subscription and activates only paid stock', async () => {
+    const device = await model('Legacy-'+randomUUID().slice(0,8),'device',[],'asset');
+    await unit(device);
+    const cmd = command(device.id,2);
+    const sourceId = randomUUID();
+    await run(`insert into system_tenant_onboardings
+      (id,tenant_id,invited_email,organization_type,bootstrap_role,status,company,subscription,device_provisioning,sim_assignment,features,created_by_user_id)
+      values(?,?,?,'enterprise','ENTERPRISE_ADMIN','managed','{"companyName":"Legacy Transport"}',
+      '{"planCode":"professional","billingCycle":"monthly"}','{}','{}','{}','staff')`,[sourceId,cmd.tenantId,cmd.requestingEmail]);
+    const reviewed = await submit.review(device.id,cmd.quantity,cmd.useCase,[]);
+    const { id } = await submit.execute({...cmd,stockFingerprint:reviewed.fingerprint,waitForRemainder:true});
+    const request = (await requests.findById(id))!;
+    await expect(legacyService.approveSetupStock(request,'staff',null)).rejects.toMatchObject({ code:FIRST_M2M_PLAN_REQUIRED });
+    await expect(legacyService.approveSetupStock(request,'staff',null,'invalid')).rejects.toThrow(/available M2M licence plan/);
+    expect(await repo.managed(id)).toBe(false);
+    expect(await run('select m2m_plan_code from system_tenant_onboardings where id=?',[sourceId])).toEqual([{m2m_plan_code:null}]);
+
+    await legacyService.approveSetupStock(request,'staff',null,'m2m_standard');
+    expect(await run('select m2m_plan_code,subscription from system_tenant_onboardings where id=?',[sourceId])).toEqual([
+      {m2m_plan_code:'m2m_standard',subscription:{planCode:'professional',billingCycle:'monthly'}},
+    ]);
+    expect(await run('select id from tenant_licence_periods where tenant_id=?',[cmd.tenantId])).toEqual([]);
+    expect(await repo.atomic(tx=>legacyPricing.chargesFor(cmd.tenantId,1,tx))).toMatchObject({planCode:'m2m_standard'});
+    const [offer] = (await legacyService.customer(id,token(id))).offers;
+    expect(offer).toMatchObject({quantity:1,state:'held'});
+    expect(offer!.amountKobo).toBeGreaterThanOrEqual(7700000);
+    await Promise.all([
+      legacyService.checkout(id,offer!.id,token(id),offer!.amountKobo),
+      legacyService.checkout(id,offer!.id,token(id),offer!.amountKobo),
+    ]);
+    const period = () => run('select plan_code,device_count,status,application_id from tenant_licence_periods where tenant_id=?',[cmd.tenantId]);
+    expect(await period()).toEqual([{plan_code:'m2m_standard',device_count:1,status:'active',application_id:sourceId}]);
+    expect(await repo.row(id)).toMatchObject({paid:1,waiting:1});
+    expect(await facts.facts(cmd.tenantId,sourceId)).toMatchObject({
+      applicationPlanCode:'m2m_standard',customerName:'Legacy Transport',customerType:'enterprise',
+    });
+
+    await unit(device);
+    await repo.atomic(tx=>repo.allocate(tx));
+    const newOffer=(await legacyService.customer(id,token(id))).offers.find(row=>row.state==='held')!;
+    await legacyService.checkout(id,newOffer.id,token(id),newOffer.amountKobo);
+    expect(await period()).toEqual([{plan_code:'m2m_standard',device_count:2,status:'active',application_id:sourceId}]);
+    expect(await repo.row(id)).toMatchObject({paid:2,waiting:0});
+
+    await run("update tenant_licence_periods set status='ended' where tenant_id=?",[cmd.tenantId]);
+    await unit(device);
+    const nextReview = await submit.review(device.id,1,cmd.useCase,[]);
+    const next = await submit.execute({...cmd,quantity:1,stockFingerprint:nextReview.fingerprint});
+    await expect(legacyService.approveSetupStock((await requests.findById(next.id))!,'staff',null,'m2m_standard'))
+      .rejects.toThrow(/no active licence plan/);
+    expect(await repo.managed(next.id)).toBe(false);
+  });
 
   it('auto-pays just the held offer once in demo mode without a gateway', async () => {
     const device = await model('Demo-'+randomUUID().slice(0,8),'device',['fuel','sos'],'asset');

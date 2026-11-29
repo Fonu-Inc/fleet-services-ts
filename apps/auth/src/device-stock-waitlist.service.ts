@@ -124,7 +124,7 @@ export class DeviceStockWaitlistService {
     return { ...this.present(row), offers };
   }
   private async price(row:WaitlistRow,quantity:number) {
-    if(!row.application_id) return (await this.tenantPricing.chargesFor(row.tenant_id,quantity)).totalKobo;
+    if(!row.application_id) return this.repo.atomic(async tx => (await this.tenantPricing.chargesFor(row.tenant_id,quantity,tx)).totalKobo);
     return toKobo((await this.onboardingQuote(row.application_id,quantity)).totalNgn);
   }
   private async onboardingQuote(applicationId:string,quantity:number) {
@@ -276,7 +276,7 @@ export class DeviceStockWaitlistService {
     });
   }
   /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
-  async approveSetupStock(request:StoredDeviceSetupRequest, actorId:string, note:string|null) {
+  async approveSetupStock(request:StoredDeviceSetupRequest, actorId:string, note:string|null, confirmedPlanCode?:string) {
     return this.repo.atomic(async tx=>{
       const [current]=await tx.execute<{status:string}[]>('select status from fleet_device_setup_requests where id=? for update',[request.id]);
       if(current?.status!=='under_review') throw new ConflictException('This device request is no longer under review.');
@@ -291,8 +291,8 @@ export class DeviceStockWaitlistService {
       }
       if(!request.requestingEmail) throw new ConflictException('The customer needs a valid email to receive stock offers.');
       // Check pricing even when everything goes on the waitlist. If there is
-      // no active plan, don't reserve stock that cannot be paid for.
-      await this.tenantPricing.chargesFor(request.tenantId,1);
+      // no approved plan selection, do not reserve stock that cannot be paid for.
+      await this.tenantPricing.chargesFor(request.tenantId,1,tx,confirmedPlanCode);
       await this.repo.allocate(tx);
       const base={tenant_id:request.tenantId,application_id:null,reference:request.referenceNumber,
         organisation:request.organisationName??request.tenantId,email:request.requestingEmail};
@@ -310,7 +310,7 @@ export class DeviceStockWaitlistService {
       }
       if(reserved<request.quantity&&!plan.wait_for_remainder)
         throw new ConflictException('Stock changed since the customer reviewed it. Do not approve this quantity; ask the customer to review and submit again.');
-      const charges=reserved?await this.tenantPricing.chargesFor(request.tenantId,reserved):null;
+      const charges=reserved?await this.tenantPricing.chargesFor(request.tenantId,reserved,tx):null;
       if(charges){
         const perUnit=charges.totalKobo/reserved;
         await tx.execute(`update device_stock_offers o set amount_kobo=o.quantity*?::bigint
@@ -346,10 +346,12 @@ export class DeviceStockWaitlistService {
     return {verified: row?.paid===true};
   }
   private async advancePaidSetup(offerId:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note?:string) {
-    if(!(await tableExists(tx.getConnection(),'fleet_device_setup_requests'))) return;
-    const [root]=await tx.execute<{id:string}[]>(`select coalesce(r.replaces_request_id,r.id) id from device_stock_offers o
-      join device_stock_waitlist r on r.id=o.request_id where o.id=? and r.application_id is null`,[offerId]);
-    if(root) await this.syncPaidSetup(root.id,tx,note);
+    const [root]=await tx.execute<{id:string;tenant_id:string;quantity:number;paid_at:Date}[]>(`select
+      coalesce(r.replaces_request_id,r.id) id,r.tenant_id,o.quantity,o.paid_at from device_stock_offers o
+      join device_stock_waitlist r on r.id=o.request_id where o.id=? and r.application_id is null and o.state='paid'`,[offerId]);
+    if (!root) return;
+    await this.tenantPricing.activateFirstStockPurchase(tx,root.tenant_id,root.quantity,new Date(root.paid_at));
+    if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(root.id,tx,note);
   }
   private async syncPaidSetup(id:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note='Payment verified by provider') {
     // Mark the request ready once the payable offers in this batch are cleared.
@@ -365,8 +367,8 @@ export class DeviceStockWaitlistService {
         where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[note,id]);
   }
   async tenantActivationRequest(tenantId:string,email:string,catalogId:string,quantity:number) {
-    await this.tenantPricing.chargesFor(tenantId,1);
     return this.repo.atomic(async tx=>{
+      await this.tenantPricing.chargesFor(tenantId,1,tx);
       const id=randomUUID();
       const reference=`DSR-${id.slice(0,8).toUpperCase()}`;
       const [name]=await tx.execute<{name:string|null}[]>("select branding->>'organizationName' name from auth_organization_settings where tenant_id=?",[tenantId]);

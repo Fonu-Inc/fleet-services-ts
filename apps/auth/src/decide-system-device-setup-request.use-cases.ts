@@ -55,11 +55,11 @@ abstract class DecideDeviceSetupRequestUseCase {
     private readonly repo: DeviceSetupRequestRepository,
   ) {}
 
-  protected async applyStockApproval(_request: StoredDeviceSetupRequest, _actor: string, _note: string | null) { return false; }
+  protected async applyStockApproval(_request: StoredDeviceSetupRequest, _actor: string, _note: string | null, _planCode?: string) { return false; }
 
   protected abstract outcome(request: StoredDeviceSetupRequest, note: string | null): Promise<DecisionOutcome>;
 
-  protected async decide(accessToken: string, requestId: string, reason: string | null) {
+  protected async decide(accessToken: string, requestId: string, reason: string | null, planCode?: string) {
     const actor = await ensureSystemActor(
       accessToken,
       this.tokenService,
@@ -74,7 +74,7 @@ abstract class DecideDeviceSetupRequestUseCase {
     }
 
     const trimmed = reason?.trim() || null;
-    if (!(await this.applyStockApproval(request, actor.id, trimmed))) await this.repo.recordDecision({
+    if (!(await this.applyStockApproval(request, actor.id, trimmed, planCode))) await this.repo.recordDecision({
       id: requestId,
       decidedBy: actor.id,
       reason: trimmed,
@@ -113,12 +113,12 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
     super(tokenService, userRepository, repo);
   }
 
-  async execute(accessToken: string, requestId: string, note?: string) {
-    return this.decide(accessToken, requestId, note ?? null);
+  async execute(accessToken: string, requestId: string, note?: string, planCode?: string) {
+    return this.decide(accessToken, requestId, note ?? null, planCode?.trim());
   }
 
-  protected override async applyStockApproval(request: StoredDeviceSetupRequest, actor: string, note: string | null) {
-    return this.stock?.enabled ? this.stock.approveSetupStock(request, actor, note) : false;
+  protected override async applyStockApproval(request: StoredDeviceSetupRequest, actor: string, note: string | null, planCode?: string) {
+    return this.stock?.enabled ? this.stock.approveSetupStock(request, actor, note, planCode) : false;
   }
 
   // Priced before anything is written, so an unpriceable request stays under review.

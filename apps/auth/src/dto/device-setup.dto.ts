@@ -7,6 +7,13 @@ export class ApproveDeviceSetupRequestDto {
   @IsString()
   @MaxLength(1000)
   note?: string;
+
+  @ApiPropertyOptional({ description: 'M2M plan confirmed by a legacy customer during first-device setup' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  m2mPlanCode?: string;
 }
 
 export class AssignDeviceSetupRequestDto {
