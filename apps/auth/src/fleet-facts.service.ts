@@ -604,6 +604,7 @@ export class FleetFactsService {
   async beginDeviceVerification(
     tenantId: string,
     deviceIds: string[],
+    reconcile = false,
   ): Promise<Array<Record<string, unknown>> | null> {
     const ids = deviceIds.filter(isSafePathId);
     if (!isSafePathId(tenantId)) return null;
@@ -615,7 +616,7 @@ export class FleetFactsService {
     try {
       const response = await axios.post<{ data?: { items?: Array<Record<string, unknown>> } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/devices/verification`,
-        { deviceIds: ids },
+        { deviceIds: ids, ...(reconcile ? { reconcile: true } : {}) },
         { headers, timeout: 15000, validateStatus: () => true },
       );
 

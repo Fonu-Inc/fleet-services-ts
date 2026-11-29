@@ -1,3 +1,4 @@
+import { InstallationVerificationSweep } from "./contexts/installation/infrastructure/scheduling/installation-verification.sweep";
 import { StockInstallationService } from './stock-installation.service';
 import { ManufacturerStockImportController } from './manufacturer-stock-import.controller';
 import { ManufacturerStockImportService } from './manufacturer-stock-import.service';
@@ -2300,6 +2301,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ScheduleInstallationUseCase,
     SweepInstallationOrdersUseCase,
     InstallationSweepScheduler,
+    InstallationVerificationSweep,
     InstallerLoginUseCase,
     ManageInstallersUseCases,
     ManageInstallationOrdersUseCases,

@@ -646,7 +646,7 @@ export class Device {
    * is on the network.
    */
   recordFirstTelemetry(at: string, reportedProtocol?: string | null): Device {
-    if (this.verificationStatus !== "waiting") {
+    if (this.verificationStatus !== "waiting" && !this.canRecoverVerificationTimeout()) {
       throw new FleetRuleError("device is not waiting for verification");
     }
 
@@ -679,6 +679,11 @@ export class Device {
       verificationError: reason.trim() || "verification failed",
       updatedAt: failedAt,
     });
+  }
+
+  canRecoverVerificationTimeout(): boolean {
+    return this.verificationStatus === "failed" && this.verificationError === "timeout" &&
+      !!this.traccarDeviceId && VERIFIABLE_LIFECYCLE_STATUSES.includes(this.lifecycleStatus);
   }
 
   /** True once the deadline has passed with no telemetry. */

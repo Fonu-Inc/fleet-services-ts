@@ -8,7 +8,7 @@ export type InstalledUnit = { deviceId: string; vehicle: InstallationVehicle };
 
 export interface InstallationFleet {
   /** Skips devices already waiting or verified. Null when fleet could not be asked. */
-  beginVerification(tenantId: string, deviceIds: string[]): Promise<VerificationStart[] | null>;
+  beginVerification(tenantId: string, deviceIds: string[], reconcile?: boolean): Promise<VerificationStart[] | null>;
   /** Idempotent per registration. Throws FleetDeviceRefusedError or FleetUnavailableError. */
   handOver(tenantId: string, unit: InstalledUnit): Promise<void>;
 }

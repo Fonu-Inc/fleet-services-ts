@@ -58,12 +58,20 @@ export class RecordDeviceTelemetryUseCase {
       return settled ? this.touch(settled, command) : null;
     }
 
+    const window = command.verificationWindowMs ?? 0;
+    if (command.heartbeat && device.canRecoverVerificationTimeout() && window > 0 &&
+        receivedAt >= Date.parse(device.updatedAt) && receivedAt >= Date.now() - window) {
+      const verified = await this.verify(device, command, device);
+      if (verified) return verified;
+      const settled = await this.resolveDevice(command);
+      return settled ? this.touch(settled, command) : null;
+    }
     return this.touch(device, command);
   }
 
-  private async verify(device: Device, command: RecordDeviceTelemetryCommand): Promise<Device | null> {
+  private async verify(device: Device, command: RecordDeviceTelemetryCommand, afterTimeout?: Device): Promise<Device | null> {
     const verified = device.recordFirstTelemetry(command.reportedAt, command.reportedProtocol);
-    if (!(await this.devices.saveIfWaitingForVerification(verified))) return null;
+    if (!(await this.devices.saveVerificationOutcome(verified, afterTimeout))) return null;
     this.logger.log(`device_verified:${device.tenantId}:${device.id}`);
     await this.events.verified(verified, command.reportedAt);
     return verified;

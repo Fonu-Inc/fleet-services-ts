@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -78,6 +79,11 @@ export class BeginJobVerificationDto {
   @ArrayMaxSize(MAX_JOB_DEVICES)
   @Matches(DEVICE_ID, { each: true })
   deviceIds!: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  reconcile?: boolean;
 }
 
 export class InstalledUnitVehicleDto {

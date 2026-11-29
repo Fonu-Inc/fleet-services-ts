@@ -47,9 +47,13 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     return stored;
   }
 
-  async saveIfWaitingForVerification(device: Device): Promise<boolean> {
+  async saveVerificationOutcome(device: Device, afterTimeout?: Device): Promise<boolean> {
     const stored = this.data.get(device.id);
-    if (stored?.tenantId !== device.tenantId || stored.verificationStatus !== "waiting") return false;
+    if (!stored || stored.tenantId !== device.tenantId) return false;
+    if (afterTimeout) {
+      if (stored.verificationStatus !== "failed" || stored.verificationError !== "timeout" ||
+          stored.lifecycleStatus !== afterTimeout.lifecycleStatus || stored.updatedAt !== afterTimeout.updatedAt) return false;
+    } else if (stored.verificationStatus !== "waiting") return false;
     const { status, lifecycleStatus, verificationStatus, verificationDeadline, verificationError,
       verifiedAt, lastSeen, reportedProtocol, updatedAt } = device.toPrimitives();
     this.data.set(device.id, Device.create({

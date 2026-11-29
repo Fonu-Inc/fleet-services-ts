@@ -526,6 +526,23 @@ describe("Verifying an allocated device", () => {
     expect(retried.verificationStatus).toBe("waiting");
   });
 
+  it("accepts a fresh matching heartbeat after a timeout without an installer retry", async () => {
+    const kit = harness();
+    const at = new Date(Date.now() - 30_000).toISOString();
+    const device = makeDevice({ lifecycleStatus: "assignable", traccarDeviceId: "123" }).failVerification("timeout", at);
+    await kit.devices.save(device);
+    const signal = {
+      tenantId: TENANT, deviceId: device.id, imei: device.imei,
+      heartbeat: true, verificationWindowMs: 30 * 60_000,
+    };
+    await kit.telemetry.execute({ ...signal, reportedAt: new Date(Date.now() - 31_000).toISOString() });
+    await kit.telemetry.execute({ ...signal, imei: "359779090098765", reportedAt: new Date().toISOString() });
+    expect((await kit.devices.findById(device.id, TENANT))?.verificationStatus).toBe("failed");
+    const verified = await kit.telemetry.execute({ ...signal, reportedAt: new Date().toISOString() });
+    expect(verified?.verificationStatus).toBe("verified");
+    expect(kit.events.verified).toHaveBeenCalledTimes(1);
+  });
+
   it("still refuses devices that cannot be verified", async () => {
     for (const lifecycleStatus of ["registered", "config_pending", "verified_online", "faulty", "suspended", "decommissioned"] as const) {
       const kit = harness();

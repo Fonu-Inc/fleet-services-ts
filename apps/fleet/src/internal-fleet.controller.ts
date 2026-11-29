@@ -502,7 +502,7 @@ export class InternalFleetController extends BaseFleetController {
   @Post("tenants/:tenantId/devices/verification")
   @UseGuards(PlatformActorGuard)
   async beginJobVerification(@Param("tenantId") tenantId: string, @Body() payload: BeginJobVerificationDto) {
-    const items = await this.handover.beginVerification(tenantId, payload.deviceIds);
+    const items = await this.handover.beginVerification(tenantId, payload.deviceIds, payload.reconcile);
     return { status: true, message: "success", data: { items } };
   }
 

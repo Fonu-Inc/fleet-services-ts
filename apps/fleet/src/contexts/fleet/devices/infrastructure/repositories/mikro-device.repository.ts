@@ -62,11 +62,19 @@ export class MikroDeviceRepository implements DeviceRepository {
     return stored;
   }
 
-  async saveIfWaitingForVerification(device: Device): Promise<boolean> {
+  async saveVerificationOutcome(device: Device, afterTimeout?: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
     const { id, tenantId, status, lifecycleStatus, verificationStatus, verificationDeadline,
       verificationError, verifiedAt, lastSeen, reportedProtocol, updatedAt } = toRecord(device);
-    const updated = await orm.em.fork().nativeUpdate(DeviceRecord, { id, tenantId, verificationStatus: "waiting" }, {
+    const expected = afterTimeout
+      ? {
+        verificationStatus: "failed",
+        verificationError: "timeout",
+        lifecycleStatus: afterTimeout.lifecycleStatus,
+        updatedAt: new Date(afterTimeout.updatedAt),
+      }
+      : { verificationStatus: "waiting" };
+    const updated = await orm.em.fork().nativeUpdate(DeviceRecord, { id, tenantId, ...expected }, {
       status, lifecycleStatus, verificationStatus, verificationDeadline, verificationError, updatedAt,
       ...(verificationStatus === "verified" ? { verifiedAt, lastSeen, reportedProtocol } : {}),
     });

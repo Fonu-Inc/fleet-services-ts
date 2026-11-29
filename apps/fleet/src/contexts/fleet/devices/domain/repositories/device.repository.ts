@@ -37,7 +37,7 @@ export interface DeviceRepository {
    */
   insertMany(devices: Device[]): Promise<number>;
   /** Saves only while the stored device is still waiting, so one pod wins each verification outcome. */
-  saveIfWaitingForVerification(device: Device): Promise<boolean>;
+  saveVerificationOutcome(device: Device, afterTimeout?: Device): Promise<boolean>;
   /** Advance telemetry only while the device is still in the reporting tenant. */
   saveTelemetry(device: Device): Promise<boolean>;
   findAll(filters: DeviceFilters): Promise<Device[]>;

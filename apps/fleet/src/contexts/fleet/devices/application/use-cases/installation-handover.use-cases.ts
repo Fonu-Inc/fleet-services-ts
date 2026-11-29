@@ -53,10 +53,10 @@ export class InstallationHandoverUseCases {
     @Optional() @Inject(DEVICE_IDENTITY_EVENT_PUBLISHER) private readonly identities?: DeviceIdentityEventPublisher,
   ) {}
 
-  async beginVerification(tenantId: string, deviceIds: string[]): Promise<VerificationStart[]> {
+  async beginVerification(tenantId: string, deviceIds: string[], reconcile = false): Promise<VerificationStart[]> {
     const found = new Map((await this.devices.findByIds(tenantId, deviceIds)).map((device) => [device.id, device]));
     const results: VerificationStart[] = [];
-    for (const deviceId of deviceIds) results.push(await this.beginOne(tenantId, deviceId, found.get(deviceId)));
+    for (const deviceId of deviceIds) results.push(await this.beginOne(tenantId, deviceId, found.get(deviceId), reconcile));
     return results;
   }
 
@@ -67,8 +67,15 @@ export class InstallationHandoverUseCases {
     return { vehicleId, deviceId: device.id, lifecycleStatus: device.lifecycleStatus };
   }
 
-  private async beginOne(tenantId: string, deviceId: string, device?: Device): Promise<VerificationStart> {
+  private async beginOne(tenantId: string, deviceId: string, device: Device | undefined, reconcile: boolean): Promise<VerificationStart> {
     if (!device) return { deviceId, outcome: "missing" };
+    if (reconcile) {
+      const waitingOrFailed = device.verificationStatus === "waiting" || device.verificationStatus === "failed";
+      const settled = device.verificationStatus === "verified" || (!!device.traccarDeviceId && waitingOrFailed);
+      const deferred = !device.traccarDeviceId && device.provisionStatus === "failed"
+        && (!device.provisionNextAttemptAt || Date.parse(device.provisionNextAttemptAt) > Date.now());
+      if (settled || deferred) return { deviceId, outcome: "skipped" };
+    }
     try {
       const needsRegistration = !device.traccarDeviceId && device.verificationStatus !== "verified";
       if (needsRegistration) {

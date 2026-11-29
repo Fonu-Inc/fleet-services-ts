@@ -14,8 +14,8 @@ import type {
 export class FleetInstallationAdapter implements InstallationFleet {
   constructor(@Inject(FleetFactsService) private readonly fleet: FleetFactsService) {}
 
-  async beginVerification(tenantId: string, deviceIds: string[]): Promise<VerificationStart[] | null> {
-    const items = await this.fleet.beginDeviceVerification(tenantId, deviceIds);
+  async beginVerification(tenantId: string, deviceIds: string[], reconcile = false): Promise<VerificationStart[] | null> {
+    const items = await this.fleet.beginDeviceVerification(tenantId, deviceIds, reconcile);
     if (!items) return null;
     return items.map((item) => ({
       deviceId: String(item.deviceId ?? ''),

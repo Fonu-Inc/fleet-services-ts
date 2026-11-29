@@ -119,6 +119,29 @@ describe("installation handover", () => {
     expect((await devices.findById("dev-1", TENANT))?.traccarDeviceId).toBe("123");
   });
 
+  it("automatically recovers an old job without reopening an already registered timeout", async () => {
+    await devices.save(device("dev-1", { lifecycleStatus: "assignable", verificationStatus: "failed", verificationError: "timeout" }));
+    await devices.save(device("dev-2", {
+      imei: "359779090012346", lifecycleStatus: "assignable", traccarDeviceId: "222",
+      verificationStatus: "failed", verificationError: "timeout",
+    }));
+    expect(await handover.beginVerification(TENANT, ["dev-1", "dev-2"], true)).toEqual([
+      { deviceId: "dev-1", outcome: "started" },
+      { deviceId: "dev-2", outcome: "skipped" },
+    ]);
+    expect(register).toHaveBeenCalledTimes(1);
+    expect((await devices.findById("dev-1", TENANT))?.verificationStatus).toBe("waiting");
+    expect((await devices.findById("dev-2", TENANT))?.verificationStatus).toBe("failed");
+  });
+
+  it("honors the Traccar retry delay during automatic reconciliation", async () => {
+    await devices.save(device("dev-1", {
+      provisionStatus: "failed", provisionAttempts: 1, provisionNextAttemptAt: new Date(Date.now() + 300_000).toISOString(),
+    }));
+    expect(await handover.beginVerification(TENANT, ["dev-1"], true)).toEqual([{ deviceId: "dev-1", outcome: "skipped" }]);
+    expect(register).not.toHaveBeenCalled();
+  });
+
   it("creates the vehicle once per registration and assigns the verified device", async () => {
     await devices.save(device("dev-1", { lifecycleStatus: "verified_online", verificationStatus: "verified" }));
 

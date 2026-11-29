@@ -72,7 +72,7 @@ export class RecordVerificationFailureUseCase {
   async expire(command: RecordVerificationFailureCommand): Promise<Device | null> {
     const at = command.at ?? new Date().toISOString();
     const failed = command.device.failVerification(command.reason, at);
-    if (!(await this.devices.saveIfWaitingForVerification(failed))) return null;
+    if (!(await this.devices.saveVerificationOutcome(failed))) return null;
     await this.recordOutcome(failed, command, at);
     return failed;
   }
