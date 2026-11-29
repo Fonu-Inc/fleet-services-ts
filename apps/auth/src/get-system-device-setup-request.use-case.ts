@@ -3,6 +3,7 @@ import { setupRequestChargesView } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
+import { INSTALLER_REPOSITORY, type InstallerRepository } from './contexts/installation/domain/installer.repository';
 import { ensureSystemActor } from './system-authz';
 import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
@@ -34,6 +35,7 @@ export class GetSystemDeviceSetupRequestUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
+    @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
   ) {}
 
   async execute(accessToken: string, requestId: string) {
@@ -44,10 +46,19 @@ export class GetSystemDeviceSetupRequestUseCase {
     const request = await this.repo.findById(requestId);
     if (!request) throw new DeviceSetupRequestNotFoundError(requestId);
 
+    const [decider, installer] = await Promise.all([
+      request.decidedBy ? this.userRepository.findById(request.decidedBy) : null,
+      request.assignedTo ? this.installers.findById(request.assignedTo) : null,
+    ]);
+
     return {
       status: true,
       message: 'Device setup request retrieved',
-      data: serializeDeviceSetupRequest(request),
+      data: {
+        ...serializeDeviceSetupRequest(request),
+        decidedByName: decider?.profile?.fullName?.trim() || null,
+        assignedToName: installer?.fullName.trim() || null,
+      },
     };
   }
 }

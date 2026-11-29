@@ -2004,6 +2004,7 @@ export class SystemDeviceSetupRequestSchema {
   @ApiProperty({ enum: DEVICE_SETUP_REQUEST_STATUSES }) status!: string;
   @ApiProperty({ nullable: true, enum: ['verified', 'pending', 'rejected'] }) kycStatus!: string | null;
   @ApiProperty({ nullable: true, description: 'Id of the installer fitting the devices' }) assignedTo!: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'Installer name, included when retrieving request details' }) assignedToName?: string | null;
   @ApiProperty({
     type: SystemDeviceSetupRequestChargesSchema,
     nullable: true,
@@ -2011,6 +2012,7 @@ export class SystemDeviceSetupRequestSchema {
   })
   charges!: SystemDeviceSetupRequestChargesSchema | null;
   @ApiProperty({ nullable: true }) decidedBy!: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'Decision maker name, included when retrieving request details' }) decidedByName?: string | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) decidedAt!: string | null;
   @ApiProperty({ nullable: true }) decisionReason!: string | null;
   @ApiProperty({ type: SystemDeviceSetupRequestTimelineEntrySchema, isArray: true })

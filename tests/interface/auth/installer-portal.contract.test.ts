@@ -169,6 +169,20 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(assigned.status).toBe(200);
     expect(assigned.body.data).toMatchObject({ status: 'installation_in_progress', assignedTo: installerId });
 
+    const details = (id: string) => http().get(`/auth/system/support/device-setup/${id}`).set(staff);
+    const named = await details('dsr-001');
+    expect(named.status).toBe(200);
+    expect(named.body.data).toMatchObject({
+      decidedBy: approved.body.data.decidedBy,
+      decidedByName: 'Truckmoov Super Admin',
+      assignedTo: installerId,
+      assignedToName: 'Tunde Installer',
+    });
+
+    const unassigned = await details('dsr-002');
+    expect(unassigned.status).toBe(200);
+    expect(unassigned.body.data).toMatchObject({ decidedByName: null, assignedToName: null });
+
     const mine = await http().get('/auth/installer/device-requests').set(installer);
     expect(mine.body.data.map((r: { id: string }) => r.id)).toEqual(['dsr-001']);
     expect(mine.body.data[0]).not.toHaveProperty('charges');
