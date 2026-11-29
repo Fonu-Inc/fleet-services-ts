@@ -498,7 +498,7 @@ export class InternalFleetController extends BaseFleetController {
     return { status: true, message: "success", data };
   }
 
-  /** An installer started a job. Devices already waiting or verified are left alone. */
+  /** Register bound trackers on demand, then start device verification for the install job. */
   @Post("tenants/:tenantId/devices/verification")
   @UseGuards(PlatformActorGuard)
   async beginJobVerification(@Param("tenantId") tenantId: string, @Body() payload: BeginJobVerificationDto) {

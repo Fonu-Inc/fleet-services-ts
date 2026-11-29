@@ -8,6 +8,7 @@ import { emitDeviceIdentity } from "./device-identity-emit";
 import type { Device } from "../../domain/entities/device.entity";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { AssignDeviceToVehicleUseCase } from "./assign-device-to-vehicle.use-case";
+import { RetryTraccarRegistrationsUseCase } from "./retry-traccar-registrations.use-case";
 import { StartDeviceVerificationUseCase } from "./start-device-verification.use-case";
 
 export type VerificationStartOutcome = "started" | "skipped" | "refused" | "missing";
@@ -48,6 +49,7 @@ export class InstallationHandoverUseCases {
     @Inject(StartDeviceVerificationUseCase) private readonly startVerification: StartDeviceVerificationUseCase,
     @Inject(CreateVehicleUseCase) private readonly createVehicle: CreateVehicleUseCase,
     @Inject(AssignDeviceToVehicleUseCase) private readonly assignDevice: AssignDeviceToVehicleUseCase,
+    @Inject(RetryTraccarRegistrationsUseCase) private readonly registration: RetryTraccarRegistrationsUseCase,
     @Optional() @Inject(DEVICE_IDENTITY_EVENT_PUBLISHER) private readonly identities?: DeviceIdentityEventPublisher,
   ) {}
 
@@ -67,11 +69,27 @@ export class InstallationHandoverUseCases {
 
   private async beginOne(tenantId: string, deviceId: string, device?: Device): Promise<VerificationStart> {
     if (!device) return { deviceId, outcome: "missing" };
-    // Allocation can move stock to a different tenant before Tracking refreshes
-    // its IMEI cache. Publish the current owner before waiting for telemetry.
-    if (this.identities) await emitDeviceIdentity(this.identities, device, "updated");
-    if (alreadyVerifying(device)) return { deviceId, outcome: "skipped" };
     try {
+      const needsRegistration = !device.traccarDeviceId && device.verificationStatus !== "verified";
+      if (needsRegistration) {
+        device.assertCanBeginVerification();
+        await this.registration.registerOne(device);
+        // The sweep may have won the race. Trust the persisted tenant-scoped
+        // record, not which caller wrote it.
+        device = (await this.devices.findById(deviceId, tenantId)) ?? undefined;
+        if (!device) return { deviceId, outcome: "missing" };
+        if (!device.traccarDeviceId) {
+          return { deviceId, outcome: "refused", reason: "Traccar registration did not complete. Retry device verification." };
+        }
+      }
+      // Allocation can move stock to a different tenant before Tracking refreshes
+      // its IMEI cache. Publish the current owner before waiting for telemetry.
+      if (this.identities) await emitDeviceIdentity(this.identities, device, "updated");
+      if (alreadyVerifying(device) && (!needsRegistration || device.verificationStatus === "verified")) {
+        return { deviceId, outcome: "skipped" };
+      }
+      // A previous window without a Traccar record could not receive telemetry.
+      // Open a fresh window only after registration is confirmed.
       await this.startVerification.execute({ tenantId, deviceId });
       return { deviceId, outcome: "started" };
     } catch (error) {

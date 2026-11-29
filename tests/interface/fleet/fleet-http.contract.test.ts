@@ -8,6 +8,7 @@ import { createCorsOptions } from "@shared/http";
 
 process.env.PERSISTENCE_BACKEND = "in-memory";
 const TEST_JWT_SECRET = "fleet-contract-test-secret";
+const INSTALL_TEST_IMEI = "359779090032501";
 
 function signFleetToken(
   payload: Record<string, unknown>,
@@ -32,6 +33,9 @@ function authToken(role: string, tenantId = "default") {
 
 describe("Fleet HTTP contract", () => {
   let app: INestApplication;
+  const registerTracker = vi.fn(async ({ imei }: { imei: string }) =>
+    imei === INSTALL_TEST_IMEI ? { traccarDeviceId: "732" } : null,
+  );
   const previousBackend = process.env.PERSISTENCE_BACKEND;
   const previousJwtSecret = process.env.JWT_SECRET;
 
@@ -41,8 +45,12 @@ describe("Fleet HTTP contract", () => {
     vi.resetModules();
     const { AppModule } = await import("../../../apps/fleet/src/app.module");
 
+    const { TRACCAR_DEVICE_PROVISIONER } = await import("../../../apps/fleet/src/contexts/fleet/devices/domain/ports/traccar-device.port");
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
+    }).overrideProvider(TRACCAR_DEVICE_PROVISIONER).useValue({
+      register: registerTracker,
+      deregister: async () => {},
     }).compile();
 
     app = moduleRef.createNestApplication();
@@ -76,6 +84,31 @@ describe("Fleet HTTP contract", () => {
       message: "success",
       data: { service: "fleet" },
     });
+  });
+
+  it("provisions the bound IMEI through the installer verification endpoint before it waits for telemetry", async () => {
+    const { Device } = await import("../../../apps/fleet/src/contexts/fleet/devices/domain/entities/device.entity");
+    const { DEVICE_REPOSITORY } = await import("../../../apps/fleet/src/contexts/fleet/devices/domain/repositories/device.repository");
+    const repo = app.get(DEVICE_REPOSITORY);
+    await repo.save(Device.create({
+      id: "install-contract-device", imei: INSTALL_TEST_IMEI, manufacturer: "TrackerKing", model: "EC33B",
+      firmwareVersion: "test-fixture", tenantId: "install-contract-tenant", lifecycleStatus: "assignable", provisionStatus: "pending",
+      vehicleId: null, signalStrength: null, batteryLevel: null, lastSeen: null, assignedAt: null,
+    }));
+    const begin = () => request(app.getHttpServer())
+      .post("/fleet/internal/tenants/install-contract-tenant/devices/verification")
+      .set("Authorization", authToken("PLATFORM_ADMIN", "system"))
+      .send({ deviceIds: ["install-contract-device"] });
+
+    const started = await begin();
+    expect(started.status).toBe(201);
+    expect(started.body.data.items).toEqual([{ deviceId: "install-contract-device", outcome: "started" }]);
+    const stored = await repo.findById("install-contract-device", "install-contract-tenant");
+    expect(stored.toPrimitives()).toMatchObject({ traccarDeviceId: "732", verificationStatus: "waiting", lastSeen: null });
+
+    const repeated = await begin();
+    expect(repeated.body.data.items).toEqual([{ deviceId: "install-contract-device", outcome: "skipped" }]);
+    expect(registerTracker.mock.calls.filter(([arg]) => arg.imei === INSTALL_TEST_IMEI)).toHaveLength(1);
   });
 
   it("GET /fleet/test-sentry returns 500", async () => {

@@ -614,14 +614,18 @@ export class Device {
     });
   }
 
+  assertCanBeginVerification(): void {
+    if (!VERIFIABLE_LIFECYCLE_STATUSES.includes(this.lifecycleStatus)) {
+      throw new FleetRuleError("only a configured or assignable device can be verified");
+    }
+  }
+
   /**
    * Opens the waiting window. Nothing is checked here — the device reports or
    * it does not, and the deadline is what turns silence into a failure.
    */
   beginVerification(values: { deadline: string; at?: string }): Device {
-    if (!VERIFIABLE_LIFECYCLE_STATUSES.includes(this.lifecycleStatus)) {
-      throw new FleetRuleError("only a configured or assignable device can be verified");
-    }
+    this.assertCanBeginVerification();
     if (Number.isNaN(Date.parse(values.deadline))) {
       throw new Error("deadline must be a valid ISO date");
     }

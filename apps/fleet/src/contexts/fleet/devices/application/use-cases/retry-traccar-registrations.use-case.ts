@@ -30,7 +30,7 @@ export class RetryTraccarRegistrationsUseCase {
     const summary: ProvisionRetrySummary = { retried: due.length, registered: 0, failed: 0 };
 
     for (const device of due) {
-      const registered = await this.retryOne(device, now);
+      const registered = await this.registerOne(device, now);
       if (registered) summary.registered += 1;
       else summary.failed += 1;
     }
@@ -41,7 +41,8 @@ export class RetryTraccarRegistrationsUseCase {
     return summary;
   }
 
-  private async retryOne(device: Device, now: Date): Promise<boolean> {
+  /** Attempt a specific device now, without waiting for its place in the sweep. */
+  async registerOne(device: Device, now = new Date()): Promise<boolean> {
     let registered: Device;
     try {
       const result = await this.traccar.register({

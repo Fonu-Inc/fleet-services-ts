@@ -537,7 +537,7 @@ describe("starting device verification", () => {
   it("surfaces a fleet refusal and an unreachable fleet", async () => {
     await h.givenJob({ status: "in_progress" });
     h.fleet.beginVerification.mockResolvedValueOnce([{ deviceId: "dev-1", outcome: "refused" as const, reason: "only a configured device can be verified" }]);
-    await expect(h.actions.verifyDevices("user-ada", "job-1")).rejects.toThrow(/not configured yet.*only a configured device/);
+    await expect(h.actions.verifyDevices("user-ada", "job-1")).rejects.toThrow(/verification could not start.*only a configured device/);
     h.fleet.beginVerification.mockResolvedValueOnce(null as never);
     await expect(h.actions.verifyDevices("user-ada", "job-1")).rejects.toThrow("The device service could not be reached");
   });

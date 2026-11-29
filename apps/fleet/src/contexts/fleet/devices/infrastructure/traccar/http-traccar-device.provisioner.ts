@@ -70,9 +70,8 @@ export class HttpTraccarDeviceProvisioner implements TraccarDeviceProvisioner {
       validateStatus: () => true,
       timeout: REQUEST_TIMEOUT_MS,
     });
-    if (res.status >= 200 && res.status < 300 && Array.isArray(res.data) && res.data.length > 0) {
-      return String(res.data[0].id);
-    }
-    return null;
+    if (res.status < 200 || res.status >= 300 || !Array.isArray(res.data)) return null;
+    const device = res.data.find((row) => row?.uniqueId === imei && row.id != null);
+    return device ? String(device.id) : null;
   }
 }

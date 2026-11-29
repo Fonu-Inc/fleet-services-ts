@@ -616,7 +616,7 @@ export class FleetFactsService {
       const response = await axios.post<{ data?: { items?: Array<Record<string, unknown>> } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/devices/verification`,
         { deviceIds: ids },
-        { headers, timeout: 5000, validateStatus: () => true },
+        { headers, timeout: 15000, validateStatus: () => true },
       );
 
       if (response.status < 200 || response.status >= 300) return null;

@@ -107,7 +107,7 @@ export class InstallerJobActionsUseCases {
     if (refused.length > 0) {
       const reasons = [...new Set(refused.flatMap((entry) => (entry.reason ? [entry.reason] : [])))];
       throw new InstallationJobConflictError(
-        `This device is not configured yet, so verification cannot start. Contact support.${reasons.length ? ` (${reasons.join('; ')})` : ''}`,
+        `Device verification could not start. ${reasons.length ? reasons.join('; ') : 'Check the device setup and try again.'}`,
       );
     }
   }
