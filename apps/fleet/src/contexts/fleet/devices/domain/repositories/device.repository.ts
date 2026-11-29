@@ -38,6 +38,8 @@ export interface DeviceRepository {
   insertMany(devices: Device[]): Promise<number>;
   /** Saves only while the stored device is still waiting, so one pod wins each verification outcome. */
   saveIfWaitingForVerification(device: Device): Promise<boolean>;
+  /** Advance telemetry only while the device is still in the reporting tenant. */
+  saveTelemetry(device: Device): Promise<boolean>;
   findAll(filters: DeviceFilters): Promise<Device[]>;
   findById(id: string, tenantId: string): Promise<Device | null>;
   /** One query for the exact (tenant, device) pairs given; a device held by another tenant is left out. */
@@ -65,10 +67,12 @@ export interface DeviceRepository {
    */
   findAwaitingVerificationPastDeadline(now: Date, limit: number): Promise<Device[]>;
   /**
-   * Devices whose Traccar registration failed and whose next attempt is due,
+   * Devices awaiting initial Traccar registration or a retry that is due,
    * across every tenant. Decommissioned devices are left out.
    */
   findProvisionRetryDue(now: Date, limit: number): Promise<Device[]>;
+  /** Updates only Traccar provisioning fields without overwriting ownership or telemetry. */
+  saveProvisioning(before: Device, result: Device): Promise<boolean>;
   /**
    * Makes failed-provisioning devices due again with a fresh attempt budget, across tenants,
    * touching only the retry fields. `ids` null means all; decommissioned ones are left out.

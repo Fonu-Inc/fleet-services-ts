@@ -19,6 +19,8 @@ export type RecordDeviceTelemetryCommand = {
   reportedAt: string;
   /** The wire-protocol/vendor identity the ingest adapter actually observed, when it reported one. */
   reportedProtocol?: string | null;
+  heartbeat?: boolean;
+  verificationWindowMs?: number;
 };
 
 /**
@@ -39,10 +41,17 @@ export class RecordDeviceTelemetryUseCase {
   ) {}
 
   async execute(command: RecordDeviceTelemetryCommand): Promise<Device | null> {
+    const receivedAt = Date.parse(command.reportedAt);
+    if (!Number.isFinite(receivedAt) || receivedAt > Date.now() + 60_000) return null;
     const device = await this.resolveDevice(command);
     if (!device) return null;
 
     if (device.verificationStatus === "waiting") {
+      const deadline = Date.parse(device.verificationDeadline ?? "");
+      const window = command.verificationWindowMs ?? 0;
+      if (Number.isFinite(deadline) && (receivedAt > deadline || (window > 0 && receivedAt < deadline - window))) {
+        return device;
+      }
       const verified = await this.verify(device, command);
       if (verified) return verified;
       const settled = await this.resolveDevice(command);
@@ -61,18 +70,18 @@ export class RecordDeviceTelemetryUseCase {
   }
 
   private async touch(device: Device, command: RecordDeviceTelemetryCommand): Promise<Device> {
-    if (isDebounced(device, command)) return device;
+    if ((device.lastSeen && Date.parse(command.reportedAt) <= Date.parse(device.lastSeen)) || isDebounced(device, command)) return device;
     const touched = device.update({
       lastSeen: command.reportedAt,
       reportedProtocol: command.reportedProtocol,
     });
-    await this.devices.save(touched);
-    return touched;
+    return await this.devices.saveTelemetry(touched) ? touched : device;
   }
 
   private async resolveDevice(command: RecordDeviceTelemetryCommand): Promise<Device | null> {
     if (command.deviceId?.trim()) {
       const byId = await this.devices.findById(command.deviceId.trim(), command.tenantId);
+      if (command.heartbeat) return byId && byId.imei === command.imei?.trim() ? byId : null;
       if (byId) return byId;
     }
     if (command.imei?.trim()) {

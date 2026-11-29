@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { scopeKey } from "../../domain/ports/installer-device-scope.port";
-import type { Device } from "../../domain/entities/device.entity";
+import { Device } from "../../domain/entities/device.entity";
 import type { DeviceFilters, DeviceRepository } from "../../domain/repositories/device.repository";
 
 @Injectable()
@@ -22,7 +22,10 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     ) {
       return false;
     }
-    this.data.set(moved.id, moved);
+    this.data.set(moved.id, stored.update({
+      tenantId: moved.tenantId, lifecycleStatus: moved.lifecycleStatus, status: moved.status,
+      assignedAt: moved.assignedAt,
+    }));
     return true;
   }
 
@@ -47,7 +50,20 @@ export class InMemoryDeviceRepository implements DeviceRepository {
   async saveIfWaitingForVerification(device: Device): Promise<boolean> {
     const stored = this.data.get(device.id);
     if (stored?.tenantId !== device.tenantId || stored.verificationStatus !== "waiting") return false;
-    this.data.set(device.id, device);
+    const { status, lifecycleStatus, verificationStatus, verificationDeadline, verificationError,
+      verifiedAt, lastSeen, reportedProtocol, updatedAt } = device.toPrimitives();
+    this.data.set(device.id, Device.create({
+      ...stored.toPrimitives(), status, lifecycleStatus, verificationStatus, verificationDeadline, verificationError, updatedAt,
+      ...(verificationStatus === "verified" ? { verifiedAt, lastSeen, reportedProtocol } : {}),
+    }));
+    return true;
+  }
+
+  async saveTelemetry(device: Device): Promise<boolean> {
+    const stored = this.data.get(device.id);
+    if (!stored || stored.tenantId !== device.tenantId || stored.lifecycleStatus === "decommissioned" || !device.lastSeen
+      || (stored.lastSeen && Date.parse(device.lastSeen) <= Date.parse(stored.lastSeen))) return false;
+    this.data.set(device.id, stored.update({ lastSeen: device.lastSeen, reportedProtocol: device.reportedProtocol }));
     return true;
   }
 
@@ -190,13 +206,27 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     return Array.from(this.data.values())
       .filter(
         (device) =>
-          device.provisionStatus === "failed"
-          && device.lifecycleStatus !== "decommissioned"
-          && device.provisionNextAttemptAt !== null
-          && Date.parse(device.provisionNextAttemptAt) <= now.getTime(),
+          !device.traccarDeviceId && device.lifecycleStatus !== "decommissioned"
+          && (device.provisionStatus === "pending" || (device.provisionStatus === "failed"
+            && device.provisionNextAttemptAt !== null
+            && Date.parse(device.provisionNextAttemptAt) <= now.getTime())),
       )
-      .sort((a, b) => Date.parse(a.provisionNextAttemptAt ?? "") - Date.parse(b.provisionNextAttemptAt ?? ""))
+      .sort((a, b) => (a.provisionNextAttemptAt ?? "z").localeCompare(b.provisionNextAttemptAt ?? "z")
+        || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
       .slice(0, limit);
+  }
+
+  async saveProvisioning(before: Device, result: Device): Promise<boolean> {
+    const stored = this.data.get(before.id);
+    if (!stored || stored.imei !== before.imei || stored.traccarDeviceId || stored.lifecycleStatus === "decommissioned"
+      || stored.provisionStatus !== before.provisionStatus || stored.provisionAttempts !== before.provisionAttempts
+      || stored.provisionNextAttemptAt !== before.provisionNextAttemptAt) return false;
+    this.data.set(stored.id, stored.withProvisioning({
+      traccarDeviceId: result.traccarDeviceId, provisionStatus: result.provisionStatus,
+      provisionAttempts: result.provisionAttempts, provisionNextAttemptAt: result.provisionNextAttemptAt,
+      provisionError: result.provisionError,
+    }));
+    return true;
   }
 
   async requeueFailedProvisioning(ids: string[] | null, now: Date): Promise<number> {

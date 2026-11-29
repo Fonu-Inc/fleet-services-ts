@@ -90,11 +90,11 @@ export class CreateDeviceUseCase {
         return device;
       }
       const registered = withRegisteredProvisioning(device, result.traccarDeviceId);
-      await this.deviceRepository.save(registered);
+      await this.deviceRepository.saveProvisioning(device, registered);
       return registered;
     } catch (error) {
       const failed = withFailedProvisioning(device, error, new Date());
-      await this.deviceRepository.save(failed);
+      await this.deviceRepository.saveProvisioning(device, failed);
       return failed;
     }
   }

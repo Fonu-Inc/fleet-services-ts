@@ -7,7 +7,7 @@ import { RecordDeviceTelemetryUseCase } from "../../../apps/fleet/src/contexts/f
 
 const TENANT = "tenant-1";
 const SECRET = "bus-secret";
-const config = { eventSigningSecret: SECRET, eventAcceptUnsigned: false } as never;
+const config = { eventSigningSecret: SECRET, eventAcceptUnsigned: false, fleet: { deviceVerificationWindowMinutes: 180 } } as never;
 
 function makeDevice(overrides: Partial<Parameters<typeof Device.create>[0]> = {}) {
   return Device.create({
@@ -30,7 +30,7 @@ function makeDevice(overrides: Partial<Parameters<typeof Device.create>[0]> = {}
 }
 
 class FakeEventBus implements EventBus {
-  private handler?: BusHandler;
+  private handlers = new Map<string, BusHandler>();
 
   async publish(): Promise<void> {}
 
@@ -38,14 +38,15 @@ class FakeEventBus implements EventBus {
     return true;
   }
 
-  async subscribe(_subject: string, handler: BusHandler) {
-    this.handler = handler;
+  async subscribe(subject: string, handler: BusHandler) {
+    this.handlers.set(subject, handler);
     return async () => {};
   }
 
   async emit(envelope: EventEnvelope, signed = true) {
-    const subject = `tm.${envelope.tenant_id}.vehicle.location.updated`;
-    if (this.handler) await this.handler(signed ? signBusEvent(SECRET, subject, envelope) : envelope, { subject });
+    const subject = `tm.${envelope.tenant_id}.${envelope.type}`;
+    const handler = this.handlers.get(`tm.*.${envelope.type}`);
+    if (handler) await handler(signed ? signBusEvent(SECRET, subject, envelope) : envelope, { subject });
   }
 }
 
@@ -61,6 +62,29 @@ function makeEnvelope(tenantId: string, data: Record<string, unknown>): EventEnv
 }
 
 describe("DeviceTelemetryListener", () => {
+  it("verifies a fresh signed heartbeat without GPS, not a stale or mismatched report", async () => {
+    const devices = new InMemoryDeviceRepository();
+    const device = makeDevice();
+    await devices.save(device);
+    const bus = new FakeEventBus();
+    const verified = vi.fn();
+    await new DeviceTelemetryListener(bus, new RecordDeviceTelemetryUseCase(devices, { verified, failed: async () => {} }), config)
+      .onApplicationBootstrap();
+
+    const frame = { ...makeEnvelope(TENANT, { device_id: device.id, imei: device.imei, protocol: "gt06" }),
+      type: "device.heartbeat.received" };
+    await bus.emit({ ...frame, occurred_at: "2026-08-25T08:59:59.000Z" });
+    await bus.emit({ ...frame, data: { ...frame.data, imei: "359779090012346" } });
+    await bus.emit(frame, false);
+    expect((await devices.findById(device.id, TENANT))?.verificationStatus).toBe("waiting");
+
+    await bus.emit(frame);
+    expect((await devices.findById(device.id, TENANT))?.toPrimitives()).toMatchObject({
+      verificationStatus: "verified", lastSeen: frame.occurred_at, reportedProtocol: "gt06",
+    });
+    expect(verified).toHaveBeenCalledTimes(1);
+  });
+
   it("records the reported protocol from the event onto the device", async () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(makeDevice());
@@ -122,7 +146,7 @@ describe("RecordDeviceTelemetryUseCase last-seen debounce", () => {
   it("skips the write inside 30 s for a verified device and writes after", async () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(makeDevice({ verificationStatus: "verified", lastSeen: at(0) }));
-    const save = vi.spyOn(devices, "save");
+    const save = vi.spyOn(devices, "saveTelemetry");
     const useCase = new RecordDeviceTelemetryUseCase(devices, events);
 
     await useCase.execute({ tenantId: TENANT, deviceId: "dev-1", reportedAt: at(29) });

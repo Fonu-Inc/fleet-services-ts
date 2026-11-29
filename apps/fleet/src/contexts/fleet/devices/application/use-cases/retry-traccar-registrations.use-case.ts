@@ -42,21 +42,22 @@ export class RetryTraccarRegistrationsUseCase {
   }
 
   private async retryOne(device: Device, now: Date): Promise<boolean> {
+    let registered: Device;
     try {
       const result = await this.traccar.register({
         imei: device.imei,
         name: `${device.manufacturer} ${device.model} (${device.imei})`,
       });
       if (!result) throw new Error("traccar registration is not configured");
-      await this.devices.save(withRegisteredProvisioning(device, result.traccarDeviceId));
-      return true;
+      registered = withRegisteredProvisioning(device, result.traccarDeviceId);
     } catch (error) {
       const failed = withFailedProvisioning(device, error, now);
-      await this.devices.save(failed);
-      if (failed.provisionNextAttemptAt === null) {
+      const saved = await this.devices.saveProvisioning(device, failed);
+      if (saved && failed.provisionNextAttemptAt === null) {
         this.logger.error(`traccar_registration_gave_up:${device.id}:${failed.provisionAttempts}`);
       }
       return false;
     }
+    return this.devices.saveProvisioning(device, registered);
   }
 }

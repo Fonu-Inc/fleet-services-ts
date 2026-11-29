@@ -24,11 +24,11 @@ export class MikroDeviceRepository implements DeviceRepository {
 
   async claimStockDevice(before: Device, moved: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
-    const { id, createdAt: _createdAt, ...changes } = toRecord(moved);
+    const { id, tenantId, lifecycleStatus, status, assignedAt, updatedAt } = toRecord(moved);
     const updated = await orm.em.fork().nativeUpdate(
       DeviceRecord,
       { id, tenantId: before.tenantId, vehicleId: null, holdCause: null, lifecycleStatus: before.lifecycleStatus },
-      changes,
+      { tenantId, lifecycleStatus, status, assignedAt, updatedAt },
     );
     return updated > 0;
   }
@@ -64,11 +64,23 @@ export class MikroDeviceRepository implements DeviceRepository {
 
   async saveIfWaitingForVerification(device: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
-    const { id, tenantId, createdAt: _createdAt, ...changes } = toRecord(device);
-    const updated = await orm.em
-      .fork()
-      .nativeUpdate(DeviceRecord, { id, tenantId, verificationStatus: "waiting" }, changes);
+    const { id, tenantId, status, lifecycleStatus, verificationStatus, verificationDeadline,
+      verificationError, verifiedAt, lastSeen, reportedProtocol, updatedAt } = toRecord(device);
+    const updated = await orm.em.fork().nativeUpdate(DeviceRecord, { id, tenantId, verificationStatus: "waiting" }, {
+      status, lifecycleStatus, verificationStatus, verificationDeadline, verificationError, updatedAt,
+      ...(verificationStatus === "verified" ? { verifiedAt, lastSeen, reportedProtocol } : {}),
+    });
     return updated > 0;
+  }
+
+  async saveTelemetry(device: Device): Promise<boolean> {
+    const orm = await getFleetOrm(this.config.db);
+    const { id, tenantId, lastSeen, reportedProtocol } = toRecord(device);
+    if (!lastSeen) return false;
+    return (await orm.em.fork().nativeUpdate(DeviceRecord, {
+      id, tenantId, lifecycleStatus: { $ne: "decommissioned" },
+      $or: [{ lastSeen: null }, { lastSeen: { $lt: lastSeen } }],
+    }, { lastSeen, reportedProtocol })) > 0;
   }
 
   async findAll(filters: DeviceFilters): Promise<Device[]> {
@@ -212,13 +224,33 @@ export class MikroDeviceRepository implements DeviceRepository {
     const records = await em.find(
       DeviceRecord,
       {
-        provisionStatus: "failed",
+        traccarDeviceId: null,
         lifecycleStatus: { $ne: "decommissioned" },
-        provisionNextAttemptAt: { $lte: now },
+        $or: [
+          { provisionStatus: null },
+          { provisionStatus: "pending" },
+          { provisionStatus: "failed", provisionNextAttemptAt: { $lte: now } },
+        ],
       },
-      { orderBy: { provisionNextAttemptAt: "asc" }, limit },
+      { orderBy: { provisionNextAttemptAt: "asc nulls last", createdAt: "asc", id: "asc" }, limit },
     );
     return records.map((record) => this.toDomain(record));
+  }
+
+  async saveProvisioning(before: Device, result: Device): Promise<boolean> {
+    const orm = await getFleetOrm(this.config.db);
+    const { traccarDeviceId, provisionStatus, provisionAttempts, provisionNextAttemptAt, provisionError } = toRecord(result);
+    return (await orm.em.fork().nativeUpdate(
+      DeviceRecord,
+      {
+        id: before.id, imei: before.imei, traccarDeviceId: null,
+        lifecycleStatus: { $ne: "decommissioned" },
+        $or: [{ provisionStatus: before.provisionStatus }, ...(before.provisionStatus === "pending" ? [{ provisionStatus: null }] : [])],
+        provisionAttempts: before.provisionAttempts,
+        provisionNextAttemptAt: before.provisionNextAttemptAt ? new Date(before.provisionNextAttemptAt) : null,
+      },
+      { traccarDeviceId, provisionStatus, provisionAttempts, provisionNextAttemptAt, provisionError },
+    )) > 0;
   }
 
   async requeueFailedProvisioning(ids: string[] | null, now: Date): Promise<number> {

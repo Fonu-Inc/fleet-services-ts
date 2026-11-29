@@ -1,8 +1,10 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import { CreateVehicleUseCase } from "../../../vehicles/application/use-cases/create-vehicle.use-case";
 import type { FleetVehicleType } from "../../../vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../../vehicles/domain/repositories/vehicle.repository";
+import { DEVICE_IDENTITY_EVENT_PUBLISHER, type DeviceIdentityEventPublisher } from "../../domain/ports/device-identity-event.publisher";
+import { emitDeviceIdentity } from "./device-identity-emit";
 import type { Device } from "../../domain/entities/device.entity";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { AssignDeviceToVehicleUseCase } from "./assign-device-to-vehicle.use-case";
@@ -46,6 +48,7 @@ export class InstallationHandoverUseCases {
     @Inject(StartDeviceVerificationUseCase) private readonly startVerification: StartDeviceVerificationUseCase,
     @Inject(CreateVehicleUseCase) private readonly createVehicle: CreateVehicleUseCase,
     @Inject(AssignDeviceToVehicleUseCase) private readonly assignDevice: AssignDeviceToVehicleUseCase,
+    @Optional() @Inject(DEVICE_IDENTITY_EVENT_PUBLISHER) private readonly identities?: DeviceIdentityEventPublisher,
   ) {}
 
   async beginVerification(tenantId: string, deviceIds: string[]): Promise<VerificationStart[]> {
@@ -64,6 +67,9 @@ export class InstallationHandoverUseCases {
 
   private async beginOne(tenantId: string, deviceId: string, device?: Device): Promise<VerificationStart> {
     if (!device) return { deviceId, outcome: "missing" };
+    // Allocation can move stock to a different tenant before Tracking refreshes
+    // its IMEI cache. Publish the current owner before waiting for telemetry.
+    if (this.identities) await emitDeviceIdentity(this.identities, device, "updated");
     if (alreadyVerifying(device)) return { deviceId, outcome: "skipped" };
     try {
       await this.startVerification.execute({ tenantId, deviceId });

@@ -1,6 +1,6 @@
 import { EntitySchema } from "@mikro-orm/core";
 import { MikroORM } from "@mikro-orm/postgresql";
-import { retryDbConnect, runMigrationsExclusively } from "@shared/db";
+import { retryDbConnect, runMigrationsExclusively, slowQueryLogger } from "@shared/db";
 import type { DeviceSetupRequestCharges } from "@shared/devices";
 
 export type DbConfig = {
@@ -1290,6 +1290,7 @@ export async function getFleetOrm(cfg: DbConfig) {
 
 async function initFleetOrm(cfg: DbConfig) {
   const orm = await MikroORM.init({
+    loggerFactory: slowQueryLogger("fleet"),
     entities: [
       VehicleRecordSchema,
       DriverRecordSchema,

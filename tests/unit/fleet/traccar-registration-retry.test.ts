@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CreateDeviceUseCase } from "../../../apps/fleet/src/contexts/fleet/devices/application/use-cases/create-device.use-case";
 import { RetryTraccarRegistrationsUseCase } from "../../../apps/fleet/src/contexts/fleet/devices/application/use-cases/retry-traccar-registrations.use-case";
 import {
@@ -8,6 +8,9 @@ import {
 } from "../../../apps/fleet/src/contexts/fleet/devices/domain/provision-retry";
 import { InMemoryDeviceRepository } from "../../../apps/fleet/src/contexts/fleet/devices/infrastructure/repositories/in-memory-device.repository";
 import type { TraccarDeviceProvisioner } from "../../../apps/fleet/src/contexts/fleet/devices/domain/ports/traccar-device.port";
+
+import { Device } from "../../../apps/fleet/src/contexts/fleet/devices/domain/entities/device.entity";
+import { DeviceProvisionRetryService } from "../../../apps/fleet/src/device-provision-retry.service";
 
 const runtime = { generateId: () => "dev-1", getDefaultTenantId: () => "t1" } as never;
 const quota = { assertWithinQuota: async () => {} } as never;
@@ -31,6 +34,46 @@ async function failedDevice(repo: InMemoryDeviceRepository) {
 }
 
 describe("Traccar registration retry", () => {
+  it("starts its first sweep at bootstrap and repeats once a minute", async () => {
+    vi.useFakeTimers();
+    const worker = new DeviceProvisionRetryService({ persistence: { backend: "mikro-orm" } } as never, {} as never);
+    const run = vi.spyOn(worker, "run").mockResolvedValue();
+    try {
+      worker.onApplicationBootstrap();
+      expect(run).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(run).toHaveBeenCalledTimes(2);
+      worker.onApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      worker.onApplicationShutdown();
+      vi.useRealTimers();
+    }
+  });
+
+  it("backfills pending stock and assigned devices once, preserving ownership during a concurrent allocation", async () => {
+    const repo = new InMemoryDeviceRepository();
+    const stock = Device.create({ ...command, id: "stock", tenantId: "system", lifecycleStatus: "assignable" });
+    const alreadyAssigned = Device.create({ ...command, imei: "359779090012346", id: "assigned", tenantId: "t2", lifecycleStatus: "assignable" });
+    await repo.insertMany([stock, alreadyAssigned]);
+    const register = vi.fn(async ({ imei }) => {
+      if (imei === stock.imei) {
+        await repo.claimStockDevice(stock, stock.update({ tenantId: "t1", status: "assigned" }));
+      }
+      return { traccarDeviceId: "tc-" + imei };
+    });
+    const retry = new RetryTraccarRegistrationsUseCase(repo, { register, deregister: async () => {} });
+
+    expect(await retry.execute()).toEqual({ retried: 2, registered: 2, failed: 0 });
+    expect((await repo.findById("stock", "t1"))?.toPrimitives()).toMatchObject({
+      provisionStatus: "registered", traccarDeviceId: "tc-" + stock.imei, lastSeen: null,
+    });
+    expect((await repo.findById("assigned", "t2"))?.provisionStatus).toBe("registered");
+    expect(await retry.execute()).toEqual({ retried: 0, registered: 0, failed: 0 });
+    expect(register).toHaveBeenCalledTimes(2);
+  });
+
   it("records the first failure with an attempt count, a reason and a next attempt", async () => {
     const created = await failedDevice(new InMemoryDeviceRepository());
     expect(created.provisionStatus).toBe("failed");

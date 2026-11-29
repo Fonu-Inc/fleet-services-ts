@@ -1,7 +1,7 @@
 import { EntitySchema } from '@mikro-orm/core';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { ROLE_SEED_ROWS, roleFromId, roleToId } from '@shared/rbac';
-import { retryDbConnect, runMigrationsExclusively } from "@shared/db";
+import { retryDbConnect, runMigrationsExclusively, slowQueryLogger } from "@shared/db";
 import {
   InstallationChecklistTickRecordSchema,
   InstallationDeviceAssignmentRecordSchema,
@@ -2330,6 +2330,7 @@ export async function getAuthOrm(cfg: DbConfig) {
 
 async function initAuthOrm(cfg: DbConfig) {
   const orm = await MikroORM.init({
+    loggerFactory: slowQueryLogger("auth"),
     entities: [
       AuthRoleRecordSchema,
       OrganisationUpgradeRequestRecordSchema,

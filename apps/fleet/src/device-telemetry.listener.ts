@@ -26,32 +26,29 @@ export class DeviceTelemetryListener implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    await this.bus.subscribe(
-      "tm.*.vehicle.location.updated",
+    const subscribe = (topic: "vehicle.location.updated" | "device.heartbeat.received", durable: string) => this.bus.subscribe(
+      `tm.*.${topic}`,
       busVerifier(this.config, this.logger)(async (envelope) => {
-        const deviceId = (envelope.data["device_id"] as string) || null;
-        const imei = (envelope.data["imei"] as string) || null;
-        if (!deviceId && !imei) return;
+        if (envelope.type !== topic) return;
+        const deviceId = typeof envelope.data["device_id"] === "string" ? envelope.data["device_id"] : null;
+        const imei = typeof envelope.data["imei"] === "string" ? envelope.data["imei"] : null;
+        const heartbeat = topic === "device.heartbeat.received";
+        if (heartbeat ? !deviceId || !imei : !deviceId && !imei) return;
+        const protocol = envelope.data["protocol"];
 
-        const reportedProtocol = (envelope.data["protocol"] as string) || undefined;
-
-        try {
-          await this.recordTelemetry.execute({
-            tenantId: envelope.tenant_id,
-            deviceId,
-            imei,
-            reportedAt: envelope.occurred_at,
-            reportedProtocol,
-          });
-        } catch (error) {
-          this.logger.warn(
-            `device_telemetry_record_failed:${deviceId ?? imei}:${
-              error instanceof Error ? error.message : "unknown"
-            }`,
-          );
-        }
+        await this.recordTelemetry.execute({
+          tenantId: envelope.tenant_id,
+          deviceId,
+          imei,
+          reportedAt: envelope.occurred_at,
+          reportedProtocol: typeof protocol === "string" && protocol ? protocol : undefined,
+          heartbeat,
+          verificationWindowMs: this.config.fleet?.deviceVerificationWindowMinutes * 60_000,
+        });
       }),
-      "device-verification",
+      durable,
     );
+    await subscribe("vehicle.location.updated", "device-verification");
+    await subscribe("device.heartbeat.received", "device-heartbeat-verification");
   }
 }

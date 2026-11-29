@@ -14,7 +14,7 @@ import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/
 const SWEEP_INTERVAL_MS = 60_000;
 const PROVISION_RETRY_LOCK_ID = 8_246_113_070_011;
 
-/** One replica at a time retries failed Traccar registrations. */
+/** One replica at a time provisions pending devices and retries failed registrations. */
 @Injectable()
 export class DeviceProvisionRetryService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(DeviceProvisionRetryService.name);
@@ -28,10 +28,9 @@ export class DeviceProvisionRetryService implements OnApplicationBootstrap, OnAp
 
   onApplicationBootstrap(): void {
     if (this.config.persistence.backend !== "mikro-orm") return;
-    this.timer = setInterval(
-      () => sweepSafely(this.logger, "device_provision_retry", () => this.run()),
-      SWEEP_INTERVAL_MS,
-    );
+    const sweep = () => sweepSafely(this.logger, "device_provision_retry", () => this.run());
+    void sweep();
+    this.timer = setInterval(sweep, SWEEP_INTERVAL_MS);
     this.timer.unref?.();
   }
 
