@@ -3,7 +3,7 @@ import type {
   StoredSystemDeviceModel,
 } from './device-model-catalog.repository';
 import { InvalidSystemDeviceProvisioningError } from './system-device-model.errors';
-import { DEFAULT_DEVICE_MANUFACTURERS } from './tenant-onboarding.repository';
+import { DEFAULT_DEVICE_MANUFACTURERS } from '../../../tenant-onboarding.repository';
 
 export type SupportedOnboardingDeviceCatalog = Array<{
   manufacturer: string;

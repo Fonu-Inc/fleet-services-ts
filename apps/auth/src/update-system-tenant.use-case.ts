@@ -15,7 +15,7 @@ import { buildDefaultOrganizationSettings } from './contexts/auth/session/domain
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
-} from './device-model-catalog.repository';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
 import type { AuthNotifier } from './contexts/auth/session/domain/ports/auth-notifier.port';
 import { ForbiddenError } from './contexts/auth/session/domain/errors/forbidden.error';
 import type { IdGenerator } from './contexts/auth/session/domain/ports/id-generator.port';
@@ -37,7 +37,7 @@ import {
   SUBSCRIPTION_PLAN_REPOSITORY,
   type SubscriptionPlanRepository,
 } from './subscription-plan.repository';
-import { validateTenantDeviceProvisioningSelection } from './system-device-catalog.validation';
+import { validateTenantDeviceProvisioningSelection } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 
 const SYSTEM_MUTATOR_ROLES = new Set<string>([

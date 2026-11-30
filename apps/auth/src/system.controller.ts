@@ -101,7 +101,7 @@ import { IpBlockGuard } from './ip-block.guard';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use-case';
-import { InvalidSystemDeviceProvisioningError } from './system-device-model.errors';
+import { InvalidSystemDeviceProvisioningError } from '@auth/device-catalog/domain/system-device-model.errors';
 import { SystemFeatureFlagNotFoundError, UpdateSystemFeatureFlagUseCase } from './update-system-feature-flag.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { UnsupportedPlatformCurrencyError } from './platform-currency.errors';

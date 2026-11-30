@@ -4,18 +4,18 @@ import {
   type DeviceModelCatalogRepository,
   type SystemDeviceFeatureKey,
   type SystemDeviceProtocolType,
-} from './device-model-catalog.repository';
+} from '../../domain/device-model-catalog.repository';
 import {
   ID_GENERATOR,
   TOKEN_SERVICE,
   USER_REPOSITORY,
-} from './contexts/auth/session';
-import type { IdGenerator } from './contexts/auth/session/domain/ports/id-generator.port';
-import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
-import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
-import { SystemDeviceModelConflictError } from './system-device-model.errors';
-import { ensureSystemActor } from './system-authz';
-import { toSystemDeviceModelResponse } from './system-device-model.presenter';
+} from '@auth/session';
+import type { IdGenerator } from '@auth/session/domain/ports/id-generator.port';
+import type { TokenService } from '@auth/session/domain/ports/token-service.port';
+import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import { SystemDeviceModelConflictError } from '../../domain/system-device-model.errors';
+import { ensureSystemActor } from '../../../../system-authz';
+import { toSystemDeviceModelResponse } from '../support/system-device-model.presenter';
 
 export type CreateSystemDeviceModelCommand = {
   accessToken: string;

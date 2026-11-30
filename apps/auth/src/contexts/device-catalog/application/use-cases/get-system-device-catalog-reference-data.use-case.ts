@@ -3,11 +3,11 @@ import {
   SYSTEM_DEVICE_CATALOG_STATUSES,
   SYSTEM_DEVICE_FEATURE_KEYS,
   SYSTEM_DEVICE_PROTOCOL_TYPES,
-} from './device-model-catalog.repository';
-import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
-import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
-import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor } from './system-authz';
+} from '../../domain/device-model-catalog.repository';
+import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
+import type { TokenService } from '@auth/session/domain/ports/token-service.port';
+import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import { ensureSystemActor } from '../../../../system-authz';
 
 @Injectable()
 export class GetSystemDeviceCatalogReferenceDataUseCase {

@@ -128,6 +128,7 @@ import {
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
+import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
 import { ApplicationDeviceAllocationService } from '@auth/onboarding/application/services/application-device-allocation.service';
 import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/application/services/application-device-allocation.ledger';
@@ -352,10 +353,7 @@ import {
   UpdateAiGovernanceUseCase,
 } from './ai-governance.use-cases';
 import { CreateSystemTenantUseCase } from './create-system-tenant.use-case';
-import { CreateSystemDeviceModelUseCase } from './create-system-device-model.use-case';
 import { DeleteSystemTenantUseCase } from './delete-system-tenant.use-case';
-import { DeleteSystemDeviceModelUseCase } from './delete-system-device-model.use-case';
-import { DEVICE_MODEL_CATALOG_REPOSITORY } from './device-model-catalog.repository';
 import { SUBSCRIPTION_PLAN_REPOSITORY } from './subscription-plan.repository';
 import { InMemorySubscriptionPlanRepository } from './in-memory-subscription-plan.repository';
 import { MikroSubscriptionPlanRepository } from './mikro-subscription-plan.repository';
@@ -522,7 +520,6 @@ import { MikroMailCredentialsRepository } from './mikro-mail-credentials.reposit
 import { SaveMailCredentialsUseCase } from './save-mail-credentials.use-case';
 import { GetMailCredentialsUseCase } from './get-mail-credentials.use-case';
 import { DeleteMailCredentialsUseCase } from './delete-mail-credentials.use-case';
-import { GetSystemDeviceCatalogReferenceDataUseCase } from './get-system-device-catalog-reference-data.use-case';
 import { GetSystemDeviceSummaryUseCase } from './get-system-device-summary.use-case';
 import { GetSystemDashboardUseCase } from './get-system-dashboard.use-case';
 import { GetSystemSubscriptionPlansUseCase } from './get-system-subscription-plans.use-case';
@@ -566,7 +563,6 @@ import { MikroTenantGrowthRepository } from './mikro-tenant-growth.repository';
 import { GetSystemTenantUseCase } from './get-system-tenant.use-case';
 import { GetSystemTenantOnboardingReferenceDataUseCase } from './get-system-tenant-onboarding-reference-data.use-case';
 import { InMemoryActivityLogRepository } from './in-memory-activity-log.repository';
-import { InMemoryDeviceModelCatalogRepository } from './in-memory-device-model-catalog.repository';
 import { InMemoryTenantOnboardingRepository } from './in-memory-tenant-onboarding.repository';
 import { InMemorySimRepository } from './in-memory-sim.repository';
 import { InMemorySupportTicketRepository } from './in-memory-support-ticket.repository';
@@ -599,7 +595,6 @@ import { MikroPermissionRemovalRepository } from './mikro-permission-removal.rep
 import { GRANT_CHECK } from './contexts/auth/session/domain/ports/grant-check.port';
 import { accessProviders } from '@shared/access';
 import { AccessRefusedListener, AuthCallerAudience, AuthPermissions, AuthRefusalReporter } from './access-refusals';
-import { ListSystemDeviceCatalogUseCase } from './list-system-device-catalog.use-case';
 import { ListSystemDeviceInventoryUseCase } from './list-system-device-inventory.use-case';
 import { ListStillReportingDevicesUseCase } from './list-still-reporting-devices.use-case';
 import { ListUnrecognisedDevicesUseCase } from './list-unrecognised-devices.use-case';
@@ -608,7 +603,6 @@ import { TrackingGateClient } from './tracking-gate.client';
 import { GetSystemDeviceDetailUseCase } from './get-system-device-detail.use-case';
 import { ListSystemFeatureFlagsUseCase } from './list-system-feature-flags.use-case';
 import { MikroActivityLogRepository } from './mikro-activity-log.repository';
-import { MikroDeviceModelCatalogRepository } from './mikro-device-model-catalog.repository';
 import { MikroSimRepository } from './mikro-sim.repository';
 import { MikroSupportTicketRepository } from './mikro-support-ticket.repository';
 import { MikroSupportTicketAttachmentRepository } from './mikro-support-ticket-attachment.repository';
@@ -644,7 +638,6 @@ import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use
 import { ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
 import { SYSTEM_FEATURE_FLAG_REPOSITORY } from './system-feature-flag.repository';
 import { SYSTEM_SETTINGS_REPOSITORY } from './system-settings.repository';
-import { UpdateSystemDeviceModelUseCase } from './update-system-device-model.use-case';
 import { UpdateSystemFeatureFlagUseCase } from './update-system-feature-flag.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { SystemSettingsChangedPublisher } from './system-settings-changed.publisher';
@@ -652,7 +645,6 @@ import { UpdateSystemTenantUseCase } from './update-system-tenant.use-case';
 import { UpdateSystemTenantStatusUseCase } from './update-system-tenant-status.use-case';
 import { SuperAdminBootstrapService } from './superadmin-bootstrap.service';
 import { TENANT_ONBOARDING_REPOSITORY } from './tenant-onboarding.repository';
-import { ExportSystemDeviceCatalogUseCase } from './export-system-device-catalog.use-case';
 import { GetSystemHealthUseCase } from './get-system-health.use-case';
 import { ExportSystemSupportTicketsUseCase } from './export-system-support-tickets.use-case';
 import { ListSystemEscalatedTicketsUseCase } from './list-system-escalated-tickets.use-case';
@@ -1379,21 +1371,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
         config: AppConfigService,
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
-    InMemoryDeviceModelCatalogRepository,
-    MikroDeviceModelCatalogRepository,
-    {
-      provide: DEVICE_MODEL_CATALOG_REPOSITORY,
-      inject: [
-        InMemoryDeviceModelCatalogRepository,
-        MikroDeviceModelCatalogRepository,
-        AppConfigService,
-      ],
-      useFactory: (
-        inMemory: InMemoryDeviceModelCatalogRepository,
-        mikro: MikroDeviceModelCatalogRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
+    ...deviceCatalogProviders,
     InMemorySubscriptionPlanRepository,
     MikroSubscriptionPlanRepository,
     {
@@ -1581,10 +1559,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     CreateSystemAdminInviteUseCase,
     CreateSystemTenantUseCase,
     TrialDaysResolver,
-    CreateSystemDeviceModelUseCase,
     CancelSystemAdminInviteUseCase,
     DeleteSystemTenantUseCase,
-    DeleteSystemDeviceModelUseCase,
     ExportSystemDeviceInventoryUseCase,
     ExportSystemTenantsUseCase,
     RefreshUseCase,
@@ -1801,7 +1777,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetActivityLogUseCase,
     GetSystemSettingsUseCase,
     GetSystemDashboardUseCase,
-    GetSystemDeviceCatalogReferenceDataUseCase,
     GetSystemDeviceSummaryUseCase,
     GetSystemSubscriptionPlansUseCase,
     UpdateSubscriptionPlanPriceUseCase,
@@ -1814,7 +1789,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     AuthRefusalReporter,
     AccessRefusedListener,
     ...accessProviders({ callers: AuthCallerAudience, reporter: AuthRefusalReporter, permissions: AuthPermissions }),
-    ListSystemDeviceCatalogUseCase,
     ListSystemDeviceInventoryUseCase,
     ListStillReportingDevicesUseCase,
     ListUnrecognisedDevicesUseCase,
@@ -1919,7 +1893,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetSystemTenantOnboardingReferenceDataUseCase,
     ResendSystemAdminInviteUseCase,
     ResendSystemTenantInviteUseCase,
-    UpdateSystemDeviceModelUseCase,
     UpdateSystemFeatureFlagUseCase,
     UpdateSystemSettingsUseCase,
     SystemSettingsChangedPublisher,
@@ -1939,7 +1912,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     EscalateSystemSupportTicketUseCase,
     ListSystemSupportTicketMessagesUseCase,
     SendSystemSupportMessageUseCase,
-    ExportSystemDeviceCatalogUseCase,
     GetSystemHealthUseCase,
     ExportSystemSupportTicketsUseCase,
     ListSystemEscalatedTicketsUseCase,

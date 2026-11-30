@@ -4,7 +4,7 @@ import { tableExists } from '@shared/db';
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
-} from './device-model-catalog.repository';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';

@@ -29,6 +29,7 @@ export default defineConfig({
       "@auth/session": path.resolve(__dirname, "apps/auth/src/contexts/auth/session"),
       "@auth/installation": path.resolve(__dirname, "apps/auth/src/contexts/installation"),
       "@auth/onboarding": path.resolve(__dirname, "apps/auth/src/contexts/onboarding"),
+      "@auth/device-catalog": path.resolve(__dirname, "apps/auth/src/contexts/device-catalog"),
       "@fleet/shared": path.resolve(__dirname, "apps/fleet/src/contexts/fleet/shared"),
       "@auth/templates": path.resolve(__dirname, "apps/auth/src/templates"),
     },

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type DeviceModelCatalogRepository,
   type StoredSystemDeviceModel,
-} from './device-model-catalog.repository';
+} from '../../domain/device-model-catalog.repository';
 
 @Injectable()
 export class InMemoryDeviceModelCatalogRepository implements DeviceModelCatalogRepository {

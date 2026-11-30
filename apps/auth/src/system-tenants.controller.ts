@@ -91,7 +91,7 @@ import { GetSystemTenantGrowthUseCase } from './get-system-tenant-growth.use-cas
 import { GetSystemTenantsSummaryUseCase } from './get-system-tenants-summary.use-case';
 import { ListSystemTenantsUseCase } from './list-system-tenants.use-case';
 import { SystemTenantInviteResendConflictError, ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
-import { InvalidSystemDeviceProvisioningError } from './system-device-model.errors';
+import { InvalidSystemDeviceProvisioningError } from '@auth/device-catalog/domain/system-device-model.errors';
 import {
   SystemTenantStatusConflictError,
   SystemTenantStatusReasonRequiredError,

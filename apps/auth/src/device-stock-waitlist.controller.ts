@@ -3,7 +3,7 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { GetOnboardingApplicationUseCase } from '@auth/onboarding/application/use-cases/get-onboarding-application.use-case';
-import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from './device-model-catalog.repository';
+import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { OnResource, Portals, Requires } from '@shared/access';
 import { SubmitDeviceProvisioningRequestDto } from './dto/onboarding.dto';

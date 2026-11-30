@@ -4,13 +4,13 @@ import { AppConfigService } from '@shared/config';
 import {
   getAuthOrm,
   SystemDeviceModelRecord,
-} from './contexts/auth/session/infrastructure/persistence/auth-orm';
+} from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   type DeviceModelCatalogRepository,
   type StoredSystemDeviceModel,
-} from './device-model-catalog.repository';
+} from '../../domain/device-model-catalog.repository';
 
-import { SystemDeviceModelConflictError } from './system-device-model.errors';
+import { SystemDeviceModelConflictError } from '../../domain/system-device-model.errors';
 
 function toStored(record: SystemDeviceModelRecord): StoredSystemDeviceModel {
   return {

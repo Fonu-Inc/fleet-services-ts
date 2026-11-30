@@ -1,4 +1,4 @@
-import type { StoredSystemDeviceModel } from './device-model-catalog.repository';
+import type { StoredSystemDeviceModel } from '../../domain/device-model-catalog.repository';
 
 /**
  * One shape for a catalogue model wherever it is returned. The installer guide

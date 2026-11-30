@@ -96,7 +96,7 @@ describe('Auth HTTP contract', () => {
       .useValue({ canActivate: () => true })
       .compile();
 
-    const { DEVICE_MODEL_CATALOG_REPOSITORY } = await import('../../../apps/auth/src/device-model-catalog.repository');
+    const { DEVICE_MODEL_CATALOG_REPOSITORY } = await import('@auth/device-catalog/domain/device-model-catalog.repository');
     deviceCatalogRepo = moduleRef.get(DEVICE_MODEL_CATALOG_REPOSITORY);
     app = moduleRef.createNestApplication();
     // mirrors main.ts: this service owns the /auth namespace

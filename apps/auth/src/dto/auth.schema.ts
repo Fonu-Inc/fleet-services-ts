@@ -5,7 +5,7 @@ import {
   SYSTEM_DEVICE_CATALOG_STATUSES,
   SYSTEM_DEVICE_FEATURE_KEYS,
   SYSTEM_DEVICE_PROTOCOL_TYPES,
-} from '../device-model-catalog.repository';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
 import {
   SIM_CARRIERS,
   SIM_DATA_PACKAGES,

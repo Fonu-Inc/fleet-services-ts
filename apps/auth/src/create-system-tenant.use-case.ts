@@ -22,7 +22,7 @@ import { buildDefaultOrganizationSettings } from './contexts/auth/session/domain
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
-} from './device-model-catalog.repository';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
 import {
   SUBSCRIPTION_PLAN_REPOSITORY,
   type SubscriptionPlanRepository,
@@ -36,7 +36,7 @@ import {
   type TenantOnboardingRepository,
   type TenantOrganizationType,
 } from './tenant-onboarding.repository';
-import { validateTenantDeviceProvisioningSelection } from './system-device-catalog.validation';
+import { validateTenantDeviceProvisioningSelection } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { trialEndsAfter } from './tenant-trial';
 import { TrialDaysResolver } from './trial-days.resolver';

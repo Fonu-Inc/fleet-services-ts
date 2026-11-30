@@ -65,7 +65,7 @@ import {
 } from './update-system-device.use-cases';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { UserNotFoundError, ForbiddenError } from './contexts/auth/session';
-import { DeleteSystemDeviceModelUseCase } from './delete-system-device-model.use-case';
+import { DeleteSystemDeviceModelUseCase } from '@auth/device-catalog/application/use-cases/delete-system-device-model.use-case';
 import {
   SystemDeviceCatalogModelResponse,
   SystemDeviceCatalogListResponse,
@@ -77,7 +77,7 @@ import {
   SystemDeviceDetailResponse,
 } from './dto/auth.schema';
 import { UpdateSystemDeviceModelDto } from './dto/update-system-device-model.dto';
-import { ExportSystemDeviceCatalogUseCase } from './export-system-device-catalog.use-case';
+import { ExportSystemDeviceCatalogUseCase } from '@auth/device-catalog/application/use-cases/export-system-device-catalog.use-case';
 import { ExportSystemDeviceInventoryUseCase } from './export-system-device-inventory.use-case';
 import { GetSystemDeviceDetailUseCase, SystemDeviceNotFoundError } from './get-system-device-detail.use-case';
 import { parseSnapshotPeriod } from './system-snapshot-period';
@@ -88,15 +88,15 @@ import {
 import { GetSystemDeviceManufacturersUseCase } from './get-system-device-manufacturers.use-case';
 import { GetSystemDeviceMessageRateUseCase } from './get-system-device-message-rate.use-case';
 import { GetSystemDeviceSummaryUseCase } from './get-system-device-summary.use-case';
-import { ListSystemDeviceCatalogUseCase } from './list-system-device-catalog.use-case';
+import { ListSystemDeviceCatalogUseCase } from '@auth/device-catalog/application/use-cases/list-system-device-catalog.use-case';
 import { ListSystemDeviceInventoryUseCase } from './list-system-device-inventory.use-case';
 import { ListStillReportingDevicesUseCase } from './list-still-reporting-devices.use-case';
 import { ListUnrecognisedDevicesUseCase } from './list-unrecognised-devices.use-case';
 import { ManageUnrecognisedDeviceUseCase } from './manage-unrecognised-device.use-case';
 import { UnrecognisedDeviceActionDto } from './dto/unrecognised-device-action.dto';
 import type { QuarantineAction } from './tracking-gate.client';
-import { SystemDeviceModelConflictError, SystemDeviceModelNotFoundError } from './system-device-model.errors';
-import { UpdateSystemDeviceModelUseCase } from './update-system-device-model.use-case';
+import { SystemDeviceModelConflictError, SystemDeviceModelNotFoundError } from '@auth/device-catalog/domain/system-device-model.errors';
+import { UpdateSystemDeviceModelUseCase } from '@auth/device-catalog/application/use-cases/update-system-device-model.use-case';
 import { Portals, OnResource } from '@shared/access';
 import { StockCsvError } from './system-device-stock-csv';
 

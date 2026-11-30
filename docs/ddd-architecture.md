@@ -4,6 +4,12 @@
 - `auth`: identity, session, token lifecycle.
 - `fleet`: vehicles, drivers, fleet operations.
 
+Auth contexts for devices, stock and SIMs (moved out of the auth root; controllers stay at the root, and each context's providers are spread into `AppModule` from its `<context>.module.ts`):
+- `auth/device-catalog` (`@auth/device-catalog`): device models and SMS setup commands.
+- `auth/device-stock` (`@auth/device-stock`): platform stock, waitlist, stock offers and manufacturer stock import. Device rows stay in fleet.
+- `auth/sims` (`@auth/sims`): SIMs, SIM requests and batches, SIM usage, telecom master.
+- `auth/partners`: partner companies. Agreed, not built yet.
+
 ## Layering convention
 Each bounded context should follow:
 - `domain`: entities, value objects, domain errors, repository interfaces.

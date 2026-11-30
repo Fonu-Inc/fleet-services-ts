@@ -3,12 +3,12 @@ import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
   type StoredSystemDeviceModel,
-} from './device-model-catalog.repository';
-import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
-import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
-import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor } from './system-authz';
-import { toSystemDeviceModelResponse } from './system-device-model.presenter';
+} from '../../domain/device-model-catalog.repository';
+import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
+import type { TokenService } from '@auth/session/domain/ports/token-service.port';
+import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import { ensureSystemActor } from '../../../../system-authz';
+import { toSystemDeviceModelResponse } from '../support/system-device-model.presenter';
 
 export type SystemDeviceCatalogFilters = {
   search?: string;

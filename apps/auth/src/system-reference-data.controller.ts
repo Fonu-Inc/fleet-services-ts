@@ -19,7 +19,7 @@ import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { UserNotFoundError, ForbiddenError } from './contexts/auth/session';
 import { SystemDeviceCatalogReferenceDataResponse, SystemTenantOnboardingReferenceDataResponse } from './dto/auth.schema';
-import { GetSystemDeviceCatalogReferenceDataUseCase } from './get-system-device-catalog-reference-data.use-case';
+import { GetSystemDeviceCatalogReferenceDataUseCase } from '@auth/device-catalog/application/use-cases/get-system-device-catalog-reference-data.use-case';
 import { GetSystemTenantOnboardingReferenceDataUseCase } from './get-system-tenant-onboarding-reference-data.use-case';
 import { Portals, OnResource } from '@shared/access';
 

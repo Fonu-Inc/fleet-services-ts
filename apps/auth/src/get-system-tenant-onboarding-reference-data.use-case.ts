@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
-} from './device-model-catalog.repository';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
@@ -13,7 +13,7 @@ import {
   TENANT_BILLING_CYCLES,
   TENANT_ORGANIZATION_TYPES,
 } from './tenant-onboarding.repository';
-import { getSupportedOnboardingDeviceCatalog } from './system-device-catalog.validation';
+import { getSupportedOnboardingDeviceCatalog } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { ensureSystemActor } from './system-authz';
 
 @Injectable()

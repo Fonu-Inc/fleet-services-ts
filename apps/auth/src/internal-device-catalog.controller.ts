@@ -13,8 +13,8 @@ import { InternalCallerService, type IncomingHeaders } from './internal-caller.s
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
-} from './device-model-catalog.repository';
-import { toSystemDeviceModelResponse } from './system-device-model.presenter';
+} from '@auth/device-catalog/domain/device-model-catalog.repository';
+import { toSystemDeviceModelResponse } from '@auth/device-catalog/application/support/system-device-model.presenter';
 import { Portals } from '@shared/access';
 
 /**
