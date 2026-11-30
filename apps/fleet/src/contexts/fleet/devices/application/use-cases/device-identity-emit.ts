@@ -13,6 +13,8 @@ export async function emitDeviceIdentity(
   device: Device,
   action: DeviceIdentityAction,
 ): Promise<void> {
+  // A stock-offer reservation is not a suspension.
+  const suspension = device.holdCause === "stock_offer" ? null : device.holdCause;
   try {
     await publisher.publish({
       tenant_id: device.tenantId,
@@ -22,8 +24,8 @@ export async function emitDeviceIdentity(
       model: device.model,
       vehicle_id: device.vehicleId,
       action,
-      suspended: device.holdCause !== null,
-      suspension_cause: device.holdCause,
+      suspended: suspension !== null,
+      suspension_cause: suspension,
     });
   } catch {
     // swallow — identity propagation is eventually reconciled, not transactional.

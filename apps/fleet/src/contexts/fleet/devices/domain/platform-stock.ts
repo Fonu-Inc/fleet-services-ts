@@ -1,6 +1,6 @@
 import type { Device } from "./entities/device.entity";
 
-const UNHEALTHY_LIFECYCLE: readonly string[] = ["faulty", "suspended", "decommissioned"];
+export const UNHEALTHY_LIFECYCLE: readonly string[] = ["faulty", "suspended", "decommissioned"];
 
 type StockCandidate = Pick<Device, "id" | "lifecycleStatus" | "vehicleId" | "holdCause" | "createdAt">;
 

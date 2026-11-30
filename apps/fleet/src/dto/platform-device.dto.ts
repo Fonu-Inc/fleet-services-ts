@@ -147,3 +147,38 @@ export class PlatformStockImportDto {
   @Type(() => PlatformStockRowDto)
   rows!: PlatformStockRowDto[];
 }
+
+/** Holds up to `quantity` free platform units of one model for a stock offer. */
+export class StockOfferHoldDto {
+  @ApiProperty({ maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  manufacturer!: string;
+
+  @ApiProperty({ maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  model!: string;
+
+  @ApiProperty({ minimum: 1, maximum: 5000 })
+  @IsInt()
+  @Min(1)
+  @Max(5000)
+  quantity!: number;
+}
+
+export class StockOfferReleaseDto {
+  @ApiProperty({ type: [String], maxItems: 5000 })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(5000)
+  @Matches(/^[A-Za-z0-9_-]{1,64}$/, { each: true })
+  deviceIds!: string[];
+}
+
+export class StockOfferTransferDto extends StockOfferReleaseDto {
+  @ApiProperty({ maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  tenantId!: string;
+}

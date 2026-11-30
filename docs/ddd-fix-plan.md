@@ -64,6 +64,7 @@ This is where the real risk is. Do it one writer at a time. After each step, che
 7. **Backend 1b — stock holds go through fleet.**
    `device-stock-waitlist.repository.ts` stops running `update fleet_devices`. Add a fleet internal endpoint that holds and releases N free units of a model. Fleet already has `allocate-from-stock` to model it on.
    Done when: auth has no `update fleet_devices`.
+   Status (30 Nov 2026): done. Fleet has `POST /fleet/internal/devices/stock-offers/{hold,release,transfer}` (`StockOfferHoldUseCases`, through the `Device` entity and repository; `stock_offer` is now a `DeviceHoldCause`). The waitlist repository calls them through `FleetStockPort`. Holds made in a transaction that rolls back are released again; releases are sent only after the transaction commits, then allocation re-runs. A failed release after commit leaves the unit held until someone clears it.
 8. **Backend 1c — fleet stops writing auth tables.**
    The fleet `device-setup-requests` repository stops writing `device_setup_stock_reviews` and reading `device_stock_waitlist`. It calls the auth `device-stock` context instead.
    Done when: fleet's device-setup-requests infrastructure touches only `fleet_*` tables.

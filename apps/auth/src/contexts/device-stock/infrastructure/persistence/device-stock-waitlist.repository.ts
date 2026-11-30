@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { activeStockModelsSql, DEVICE_STOCK_TRANSACTION_LOCK } from '@shared/devices';
@@ -8,6 +8,7 @@ import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { freePlatformStockSql } from './free-platform-stock.sql';
+import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
 import { reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest, type StockSelection } from '../../domain/onboarding-stock-alternatives';
 
 type Orm = Awaited<ReturnType<typeof getAuthOrm>>;
@@ -49,18 +50,41 @@ const ROWS = `select r.*, m.manufacturer, m.model,
 
 @Injectable()
 export class DeviceStockWaitlistRepository {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  private readonly logger = new Logger(DeviceStockWaitlistRepository.name);
+  // Fleet commits holds and releases on its own; each transaction records what it asked for.
+  private readonly fleetChanges = new WeakMap<Tx, { held: string[]; released: string[] }>();
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(FLEET_STOCK_PORT) private readonly fleet: FleetStockPort,
+  ) {}
   get enabled() { return this.config.persistence.backend === 'mikro-orm'; }
 
   private async em() {
     if (!this.enabled) throw new ServiceUnavailableException('Persistent inventory is not configured');
     return (await getAuthOrm(this.config.db)).em.fork();
   }
-  async atomic<T>(fn: (tx: Tx) => Promise<T>) {
-    return (await this.em()).transactional(async (tx) => {
+  async atomic<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+    const changes = { held: [] as string[], released: [] as string[] };
+    const result = await (await this.em()).transactional(async (tx) => {
       await tx.execute('select pg_advisory_xact_lock(?)', [DEVICE_STOCK_TRANSACTION_LOCK]);
+      this.fleetChanges.set(tx, changes);
       return fn(tx);
+    }).catch(async (error: unknown) => {
+      // The offers that would own these holds rolled back.
+      await this.fleet.releaseUnits(changes.held).catch(e => this.logger.warn(`stock_hold_undo_failed:${String(e)}`));
+      throw error;
     });
+    if (changes.released.length) {
+      // Released only once the offers are committed as released, then offered to the next request in line.
+      await this.fleet.releaseUnits(changes.released).catch(e => this.logger.warn(`stock_release_failed:${String(e)}`));
+      await this.atomic(tx => this.allocate(tx)).catch(e => this.logger.warn(`stock_allocation_retry:${String(e)}`));
+    }
+    return result;
+  }
+  private changes(tx: Tx) {
+    const changes = this.fleetChanges.get(tx);
+    if (!changes) throw new Error('Stock holds must run inside atomic()');
+    return changes;
   }
   async row(id: string, tx?: Tx) {
     const [r] = await (tx ?? await this.em()).execute<WaitlistRow[]>(ROWS + ' where r.id=?', [id]);
@@ -129,20 +153,19 @@ export class DeviceStockWaitlistRepository {
   }
   async hold(row: WaitlistRow, initial: boolean, tx: Tx, quantity = row.waiting) {
     if (!quantity || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
-    const units = await tx.execute<{id:string}[]>(`with candidate as (
-      select d.id from fleet_devices d where ${freePlatformStockSql('d')}
+    const [stock] = await tx.execute<{free:number}[]>(`select count(*)::int free from fleet_devices d where ${freePlatformStockSql('d')}
       and lower(trim(d.manufacturer))=lower(?) and lower(trim(d.model))=lower(?)
-      and exists(select 1 from system_device_models where id=? and status='supported')
-      order by d.created_at,d.id limit ? for update skip locked
-    ) update fleet_devices d set hold_cause='stock_offer',held_at=now(),updated_at=now()
-      from candidate where d.id=candidate.id returning d.id`,
-    [SYSTEM_TENANT_ID,row.manufacturer,row.model,row.catalog_id,quantity]);
+      and exists(select 1 from system_device_models where id=? and status='supported')`,
+    [SYSTEM_TENANT_ID,row.manufacturer,row.model,row.catalog_id]);
+    if (!stock?.free) return 0;
+    const units = await this.fleet.holdUnits(row.manufacturer,row.model,Math.min(quantity,stock.free));
+    this.changes(tx).held.push(...units);
     if (!units.length) return 0;
     const id = randomUUID();
     await tx.execute("insert into device_stock_offers(id,request_id,quantity,initial_checkout,state) values(?,?,?,?,'held')",
       [id,row.id,units.length,initial]);
     await tx.execute("insert into device_stock_offer_units(offer_id,device_id,state) select ?,jsonb_array_elements_text(?::jsonb),'held'",
-      [id, JSON.stringify(units.map(u=>u.id))]);
+      [id, JSON.stringify(units)]);
     if (!initial) await this.enqueue(row.id,id,tx);
     return units.length;
   }
@@ -196,11 +219,11 @@ export class DeviceStockWaitlistRepository {
     const ids=JSON.stringify(broken.map(r=>r.id));
     const units=await tx.execute<{device_id:string}[]>(`update device_stock_offer_units set state='released'
       where offer_id in (select jsonb_array_elements_text(?::jsonb)) and state='held' returning device_id`,[ids]);
-    await this.clearFleetHolds(units,tx);
+    this.clearFleetHolds(units,tx);
     await tx.execute("update device_stock_offers set state='cancelled' where id in (select jsonb_array_elements_text(?::jsonb))",[ids]);
   }
-  private async clearFleetHolds(units:{device_id:string}[],tx:Tx) {
-    if(units.length) await tx.execute("update fleet_devices set hold_cause=null,held_at=null,updated_at=now() where id in (select jsonb_array_elements_text(?::jsonb)) and tenant_id=? and hold_cause='stock_offer'",[JSON.stringify(units.map(u=>u.device_id)),SYSTEM_TENANT_ID]);
+  private clearFleetHolds(units:{device_id:string}[],tx:Tx) {
+    this.changes(tx).released.push(...units.map(u=>u.device_id));
   }
   async reserveReviewed(applicationId:string,review:NonNullable<Awaited<ReturnType<DeviceStockWaitlistRepository['reviewInitial']>>>,reference:string,tx:Tx) {
     for (const line of review.mix) {
@@ -248,7 +271,7 @@ export class DeviceStockWaitlistRepository {
       const units=await tx.execute<{device_id:string}[]>(`
         update device_stock_offer_units u set state='released' from device_stock_offers o
         where o.id=u.offer_id and o.initial_payment_reference=? and o.state='held' and u.state='held' returning u.device_id`,[reference]);
-      await this.clearFleetHolds(units,tx);
+      this.clearFleetHolds(units,tx);
       await tx.execute("update device_stock_offers set state='cancelled' where initial_payment_reference=? and state='held'",[reference]);
       await this.allocate(tx);
     });
@@ -322,7 +345,7 @@ export class DeviceStockWaitlistRepository {
       await tx.execute('update device_stock_waitlist set opted_out_at=coalesce(opted_out_at,now()) where id=?',[id]);
       const units = await tx.execute<{device_id:string}[]>(`update device_stock_offer_units u set state='released'
         from device_stock_offers o where u.offer_id=o.id and o.request_id=? and u.state='held' returning u.device_id`,[id]);
-      if (units.length) await tx.execute("update fleet_devices set hold_cause=null,held_at=null,updated_at=now() where id in (select jsonb_array_elements_text(?::jsonb)) and tenant_id=? and hold_cause='stock_offer'",[JSON.stringify(units.map(u=>u.device_id)),SYSTEM_TENANT_ID]);
+      this.clearFleetHolds(units,tx);
       await tx.execute("update device_stock_offers set state='cancelled' where request_id=? and state='held'",[id]);
       await this.allocate(tx);
     });
@@ -377,16 +400,17 @@ export class DeviceStockWaitlistRepository {
   }
 
   private async movePaidUnits(row:WaitlistRow,devices:string[],actorId:string|null,tx:Tx) {
-    const moved=await tx.execute<{id:string}[]>(`update fleet_devices d
-      set tenant_id=?,hold_cause=null,held_at=null,assigned_at=now(),updated_at=now(),status='assigned',lifecycle_status='assignable'
-      from device_stock_offer_units u join device_stock_offers o on o.id=u.offer_id
-      where d.id=u.device_id and d.id in (select jsonb_array_elements_text(?::jsonb)) and o.request_id=? and o.state='paid' and u.state='paid'
+    // A unit already with the tenant was moved by an earlier attempt whose offer update rolled back.
+    const eligible=await tx.execute<{id:string}[]>(`select d.id from fleet_devices d
+      join device_stock_offer_units u on u.device_id=d.id join device_stock_offers o on o.id=u.offer_id
+      where d.id in (select jsonb_array_elements_text(?::jsonb)) and o.request_id=? and o.state='paid' and u.state='paid'
       and ((u.auto_assignment_failed_at is not null)=?)
-      and d.tenant_id=? and d.hold_cause='stock_offer' and d.vehicle_id is null
       and lower(trim(d.manufacturer))=lower(trim(?)) and lower(trim(d.model))=lower(trim(?))
-      and d.lifecycle_status not in ('faulty','suspended','decommissioned') returning d.id`,
-      [row.tenant_id,JSON.stringify(devices),row.id,actorId!==null,SYSTEM_TENANT_ID,row.manufacturer,row.model]);
-    const ids=moved.map(device=>device.id);
+      and (d.tenant_id=? or (d.tenant_id=? and d.hold_cause='stock_offer' and d.vehicle_id is null
+        and d.lifecycle_status not in ('faulty','suspended','decommissioned')))`,
+      [JSON.stringify(devices),row.id,actorId!==null,row.manufacturer,row.model,row.tenant_id,SYSTEM_TENANT_ID]);
+    if(actorId!==null&&eligible.length!==devices.length) return [];
+    const ids=await this.fleet.transferUnits(row.tenant_id,eligible.map(device=>device.id));
     if(ids.length) await tx.execute(`update device_stock_offer_units u set state='assigned',assigned_at=now(),assigned_by=?
       from device_stock_offers o where u.offer_id=o.id and o.request_id=? and o.state='paid'
         and u.device_id in (select jsonb_array_elements_text(?::jsonb)) and u.state='paid'`,[actorId??SYSTEM_TENANT_ID,row.id,JSON.stringify(ids)]);

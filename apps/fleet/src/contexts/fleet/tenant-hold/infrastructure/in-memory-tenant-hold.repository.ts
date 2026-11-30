@@ -42,7 +42,7 @@ export class InMemoryTenantHoldRepository implements TenantHoldRepository {
 
   async release(tenantId: string, causes: FleetHoldCause[], onDevices: DeviceChunkHandler): Promise<HoldCounts> {
     const held = (await this.devices.findAll({ tenantId })).filter(
-      (device) => device.holdCause !== null && causes.includes(device.holdCause),
+      (device) => device.holdCause !== null && causes.includes(device.holdCause as FleetHoldCause),
     );
     await this.setCause(held, null);
     if (held.length) await onDevices(held.map((device) => toHeld(device, null)));
@@ -77,7 +77,7 @@ export class InMemoryTenantHoldRepository implements TenantHoldRepository {
       .filter((device) => device.holdCause !== null && device.id > (afterId ?? ""))
       .sort((a, b) => a.id.localeCompare(b.id))
       .slice(0, limit)
-      .map((device) => toHeld(device, device.holdCause));
+      .map((device) => toHeld(device, device.holdCause as FleetHoldCause));
   }
 
   private async setCause(devices: Device[], cause: FleetHoldCause | null): Promise<void> {

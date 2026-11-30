@@ -85,7 +85,8 @@ const CONFIGURABLE_LIFECYCLE_STATUSES: readonly DeviceLifecycleStatus[] = [
   "faulty",
 ];
 
-export type DeviceHoldCause = "non_payment" | "tenant_manual";
+/** `stock_offer`: platform stock reserved for a customer's stock offer until it is paid and moved or released. */
+export type DeviceHoldCause = "non_payment" | "tenant_manual" | "stock_offer";
 
 export type DeviceProps = {
   id: string;

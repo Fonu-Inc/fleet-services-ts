@@ -10,6 +10,7 @@ import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
+import { sqlFleetStock } from './fleet-stock.fake';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -23,7 +24,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const email = 'device-buyer@example.test';
   const installerEmail = 'test-installer@example.test';
   const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute<T>(sql, params);
-  const repo = new DeviceStockWaitlistRepository(config as never);
+  const repo = new DeviceStockWaitlistRepository(config as never, sqlFleetStock(run));
   const orders = new MikroInstallationOrderRepository(config as never);
   const installers = new MikroInstallerRepository(config as never);
   const ready = vi.fn();

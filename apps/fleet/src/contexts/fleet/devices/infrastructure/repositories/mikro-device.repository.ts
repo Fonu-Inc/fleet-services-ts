@@ -25,10 +25,26 @@ export class MikroDeviceRepository implements DeviceRepository {
   async claimStockDevice(before: Device, moved: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
     const { id, tenantId, lifecycleStatus, status, assignedAt, updatedAt } = toRecord(moved);
+    try {
+      const updated = await orm.em.fork().nativeUpdate(
+        DeviceRecord,
+        { id, tenantId: before.tenantId, vehicleId: null, holdCause: before.holdCause, lifecycleStatus: before.lifecycleStatus },
+        { tenantId, lifecycleStatus, status, assignedAt, updatedAt, holdCause: moved.holdCause, ...(moved.holdCause ? {} : { heldAt: null }) },
+      );
+      return updated > 0;
+    } catch (error) {
+      // The receiving tenant already holds this IMEI.
+      if (error instanceof UniqueConstraintViolationException) return false;
+      throw error;
+    }
+  }
+
+  async saveStockOfferHold(before: Device, after: Device): Promise<boolean> {
+    const orm = await getFleetOrm(this.config.db);
     const updated = await orm.em.fork().nativeUpdate(
       DeviceRecord,
-      { id, tenantId: before.tenantId, vehicleId: null, holdCause: null, lifecycleStatus: before.lifecycleStatus },
-      { tenantId, lifecycleStatus, status, assignedAt, updatedAt },
+      { id: before.id, tenantId: before.tenantId, vehicleId: before.vehicleId, holdCause: before.holdCause, lifecycleStatus: before.lifecycleStatus },
+      { holdCause: after.holdCause, heldAt: after.holdCause ? new Date() : null, updatedAt: new Date(after.updatedAt) },
     );
     return updated > 0;
   }
@@ -318,7 +334,9 @@ export class MikroDeviceRepository implements DeviceRepository {
       suspendedAt: record.suspendedAt?.toISOString() ?? null,
       suspensionReason: record.suspensionReason ?? null,
       suspendedBy: record.suspendedBy === "tenant" || record.suspendedBy === "platform" ? record.suspendedBy : null,
-      holdCause: record.holdCause === "non_payment" || record.holdCause === "tenant_manual" ? record.holdCause : null,
+      holdCause: record.holdCause === "non_payment" || record.holdCause === "tenant_manual" || record.holdCause === "stock_offer"
+        ? record.holdCause
+        : null,
       traccarDeviceId: record.traccarDeviceId ?? null,
       provisionStatus:
         record.provisionStatus && isDeviceProvisionStatus(record.provisionStatus)

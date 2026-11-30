@@ -24,10 +24,13 @@ export interface DeviceRepository {
   save(device: Device): Promise<void>;
   /**
    * Moves a stock device only while it is still as `before` read it: held by the
-   * same tenant, unfitted, unheld and in the same lifecycle state, so a
-   * concurrent claim, suspension or hold is never overwritten.
+   * same tenant, unfitted, with the same hold and in the same lifecycle state, so a
+   * concurrent claim, suspension or hold is never overwritten. False when the
+   * receiving tenant already holds the IMEI.
    */
   claimStockDevice(before: Device, moved: Device): Promise<boolean>;
+  /** Sets or clears a stock-offer hold only while the device is still as `before` read it. */
+  saveStockOfferHold(before: Device, after: Device): Promise<boolean>;
   /** Which of these IMEIs any device already holds, whatever tenant or lifecycle state. */
   findExistingImeis(imeis: string[]): Promise<Set<string>>;
   /**

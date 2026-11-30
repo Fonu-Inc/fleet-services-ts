@@ -17,15 +17,30 @@ export class InMemoryDeviceRepository implements DeviceRepository {
       !stored
       || stored.tenantId !== before.tenantId
       || stored.vehicleId
-      || stored.holdCause
+      || stored.holdCause !== before.holdCause
       || stored.lifecycleStatus !== before.lifecycleStatus
     ) {
       return false;
     }
     this.data.set(moved.id, stored.update({
       tenantId: moved.tenantId, lifecycleStatus: moved.lifecycleStatus, status: moved.status,
-      assignedAt: moved.assignedAt,
+      assignedAt: moved.assignedAt, holdCause: moved.holdCause,
     }));
+    return true;
+  }
+
+  async saveStockOfferHold(before: Device, after: Device): Promise<boolean> {
+    const stored = this.data.get(before.id);
+    if (
+      !stored
+      || stored.tenantId !== before.tenantId
+      || stored.vehicleId !== before.vehicleId
+      || stored.holdCause !== before.holdCause
+      || stored.lifecycleStatus !== before.lifecycleStatus
+    ) {
+      return false;
+    }
+    this.data.set(before.id, stored.update({ holdCause: after.holdCause }));
     return true;
   }
 

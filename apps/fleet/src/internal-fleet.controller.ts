@@ -38,6 +38,7 @@ import {
   DecommissionDeviceUseCase,
   DeviceIdentityDirectory,
   ImportPlatformStockUseCase,
+  StockOfferHoldUseCases,
   SuspendDeviceUseCase,
   deviceHeartbeat,
   heartbeatWindow,
@@ -57,6 +58,9 @@ import {
   PlatformRetryProvisioningDto,
   PlatformStockImportDto,
   PlatformUpdateDeviceDto,
+  StockOfferHoldDto,
+  StockOfferReleaseDto,
+  StockOfferTransferDto,
 } from "./dto/platform-device.dto";
 import {
   DEVICE_CATALOG_PORT,
@@ -139,6 +143,7 @@ export class InternalFleetController extends BaseFleetController {
     @Optional() @Inject(ImportPlatformStockUseCase) private readonly importPlatformStock?: ImportPlatformStockUseCase,
     @Optional() @Inject(RecordDeviceTelemetryUseCase) private readonly recordTelemetry?: RecordDeviceTelemetryUseCase,
     @Optional() @Inject(RequeueTraccarRegistrationsUseCase) private readonly requeueRegistrations?: RequeueTraccarRegistrationsUseCase,
+    @Optional() @Inject(StockOfferHoldUseCases) private readonly stockOffers?: StockOfferHoldUseCases,
   ) {
     super(auditLog, bus);
   }
@@ -384,6 +389,33 @@ export class InternalFleetController extends BaseFleetController {
     if (!this.importPlatformStock) throw new ServiceUnavailableException("Stock import is not available");
     const data = await this.importPlatformStock.execute(payload.rows);
     return { status: true, message: "Stock imported", data };
+  }
+
+  /** Auth's stock offers reserve platform units here; fleet stays the only writer of device rows. */
+  @Post("devices/stock-offers/hold")
+  @UseGuards(PlatformActorGuard)
+  async holdForStockOffer(@Body() payload: StockOfferHoldDto) {
+    const deviceIds = await this.requireStockOffers().hold(payload.manufacturer, payload.model, payload.quantity);
+    return { status: true, message: "Stock held", data: { deviceIds } };
+  }
+
+  @Post("devices/stock-offers/release")
+  @UseGuards(PlatformActorGuard)
+  async releaseStockOfferHolds(@Body() payload: StockOfferReleaseDto) {
+    const released = await this.requireStockOffers().release(payload.deviceIds);
+    return { status: true, message: "Stock released", data: { released } };
+  }
+
+  @Post("devices/stock-offers/transfer")
+  @UseGuards(PlatformActorGuard)
+  async transferStockOfferUnits(@Body() payload: StockOfferTransferDto) {
+    const deviceIds = await this.requireStockOffers().transfer(payload.tenantId, payload.deviceIds);
+    return { status: true, message: "Stock transferred", data: { deviceIds } };
+  }
+
+  private requireStockOffers() {
+    if (!this.stockOffers) throw new ServiceUnavailableException("Stock offers are not available");
+    return this.stockOffers;
   }
 
   /** Gives failed Traccar registrations fresh attempts; the sweeper retries them on its next tick. */
