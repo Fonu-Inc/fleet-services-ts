@@ -81,6 +81,8 @@ This is where the real risk is. Do it one writer at a time. After each step, che
 
 Final check for Phase 2: `grep -rE "(update|insert into|delete from) +fleet_" apps/auth/src --exclude-dir=migrations` returns nothing. Reads may stay until they are touched.
 
+After-commit calls to fleet (30 Nov 2026): stock releases, payment confirmation and installation steps no longer just log a failure. `FleetSyncRetries` (`apps/auth/src/contexts/fleet-sync`) sends the call, and on an outage queues it in `fleet_sync_retries`; a worker re-sends every minute with backoff. A refusal (409/404) is dropped because fleet has moved on, and a row that fails 12 times is parked with `next_attempt_at` null for someone to look at. Not covered: a crash between auth's commit and the call (no transactional outbox).
+
 ## Phase 3 — Bugs on the web (separate from the structure work)
 
 These are user-visible, so they run alongside, not after.

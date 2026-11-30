@@ -394,7 +394,7 @@ export class DeviceStockWaitlistService {
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
         where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[id]);
     // After commit: the payment stands even if fleet is down; verifying the payment again retries.
-    if(ready) this.repo.afterCommit(tx,()=>this.repo.setupRequests.confirmPayment({id,tenantId:ready.tenant_id},note));
+    if(ready) this.repo.afterCommit(tx,{kind:'confirm-payment',requestId:id,tenantId:ready.tenant_id,note});
   }
   async tenantActivationRequest(tenantId:string,email:string,catalogId:string,quantity:number) {
     return this.repo.atomic(async tx=>{

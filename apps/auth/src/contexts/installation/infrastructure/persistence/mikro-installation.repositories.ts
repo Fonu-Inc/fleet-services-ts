@@ -41,7 +41,8 @@ import type {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
-import { INSTALLATION_FLEET, type InstallationFleet, type SetupRequestStep } from '@auth/installation/domain/ports/installation-fleet.port';
+import type { SetupRequestStep } from '@auth/installation/domain/ports/installation-fleet.port';
+import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
 import { OnboardingApplicationRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import {
   InstallationChecklistTickRecord,
@@ -196,22 +197,19 @@ abstract class MikroBase {
   }
 }
 
-/** Fleet owns the setup request row; it is told after the job change commits. */
+/** Fleet owns the setup request row; it is told after the job change commits, and a failed call is retried. */
 abstract class MikroSetupRequestBase extends MikroBase {
-  private readonly logger = new Logger('InstallationSetupRequests');
   constructor(
     @Inject(AppConfigService) config: AppConfigService,
-    @Inject(INSTALLATION_FLEET) private readonly fleet: InstallationFleet,
+    @Inject(FleetSyncRetries) private readonly sync: FleetSyncRetries,
   ) {
     super(config);
   }
 
-  // shortcut: a failed call is only logged, so the request status lags the job until fixed by hand; add a retry sweep if it shows up.
   protected async advanceSetupRequest(order: StoredInstallationOrder, step: SetupRequestStep, note: string) {
     const requestId = order.stockInstallation?.requestId;
     if (!requestId) return;
-    await this.fleet.advanceSetupRequest(order.tenantId, requestId, step, note)
-      .catch((e: unknown) => this.logger.warn(`setup_request_${step}_failed:${requestId}:${e instanceof Error ? e.message : String(e)}`));
+    await this.sync.run({ kind: 'setup-request-step', tenantId: order.tenantId, requestId, step, note });
   }
 }
 

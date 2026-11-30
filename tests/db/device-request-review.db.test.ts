@@ -15,7 +15,7 @@ import { CreateDeviceSetupRequestUseCase } from '../../apps/fleet/src/contexts/f
 import { MikroDeviceSetupRequestRepository as FleetRequests } from '../../apps/fleet/src/contexts/fleet/device-setup-requests/infrastructure/repositories/mikro-device-setup-request.repository';
 import { DeviceRecordSchema, DeviceSetupRequestRecordSchema, getFleetOrm } from '../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm';
 import { dbEnabled, getConfig } from './helper';
-import { sqlAuthDeviceStock, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
+import { fleetSync, sqlAuthDeviceStock, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 
 // Keep this test independent of unrelated fleet migrations that require PostGIS.
 vi.mock('../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm', async (importOriginal) => ({
@@ -71,7 +71,8 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     vi.mocked(getFleetOrm).mockResolvedValue(fleet);
     const settings = { db, persistence: { backend:'mikro-orm' }, auth: { jwtSecret:key }, app: { tenantAppUrl:'https://example.test' } };
     const authRun = (sql: string, params?: unknown[]) => auth.em.getConnection().execute(sql, params ?? []);
-    repo = new DeviceStockWaitlistRepository(settings as never, sqlFleetStock(authRun), sqlFleetSetupRequests(authRun));
+    repo = new DeviceStockWaitlistRepository(settings as never, sqlFleetStock(authRun), sqlFleetSetupRequests(authRun),
+      fleetSync(settings, sqlFleetStock(authRun), sqlFleetSetupRequests(authRun)));
     requests = new AdminRequests(settings as never, sqlFleetSetupRequests(authRun));
     fleetRequests = new FleetRequests(settings as never, sqlAuthDeviceStock(authRun));
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);

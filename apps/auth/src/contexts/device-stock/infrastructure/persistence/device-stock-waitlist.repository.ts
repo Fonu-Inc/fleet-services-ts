@@ -9,6 +9,8 @@ import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { freePlatformStockSql } from './free-platform-stock.sql';
+import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
+import type { FleetSyncCall } from '@auth/fleet-sync/domain/fleet-sync-call';
 import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
 import { FLEET_SETUP_REQUEST_PORT, type FleetSetupRequestPort } from '../../domain/fleet-setup-request.port';
 import { reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest, type StockSelection } from '../../domain/onboarding-stock-alternatives';
@@ -54,11 +56,12 @@ const ROWS = `select r.*, m.manufacturer, m.model,
 export class DeviceStockWaitlistRepository {
   private readonly logger = new Logger(DeviceStockWaitlistRepository.name);
   // Fleet commits holds and releases on its own; each transaction records what it asked for.
-  private readonly fleetChanges = new WeakMap<Tx, { held: string[]; released: string[]; after: Array<() => Promise<void>> }>();
+  private readonly fleetChanges = new WeakMap<Tx, { held: string[]; released: string[]; after: FleetSyncCall[] }>();
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(FLEET_STOCK_PORT) private readonly fleet: FleetStockPort,
     @Inject(FLEET_SETUP_REQUEST_PORT) readonly setupRequests: FleetSetupRequestPort,
+    @Inject(FleetSyncRetries) private readonly sync: FleetSyncRetries,
   ) {}
   get enabled() { return this.config.persistence.backend === 'mikro-orm'; }
 
@@ -67,27 +70,27 @@ export class DeviceStockWaitlistRepository {
     return (await getAuthOrm(this.config.db)).em.fork();
   }
   async atomic<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-    const changes = { held: [] as string[], released: [] as string[], after: [] as Array<() => Promise<void>> };
+    const changes = { held: [] as string[], released: [] as string[], after: [] as FleetSyncCall[] };
     const result = await (await this.em()).transactional(async (tx) => {
       await tx.execute('select pg_advisory_xact_lock(?)', [DEVICE_STOCK_TRANSACTION_LOCK]);
       this.fleetChanges.set(tx, changes);
       return fn(tx);
     }).catch(async (error: unknown) => {
       // The offers that would own these holds rolled back.
-      await this.fleet.releaseUnits(changes.held).catch(e => this.logger.warn(`stock_hold_undo_failed:${String(e)}`));
+      await this.sync.run({ kind: 'release-units', deviceIds: changes.held });
       throw error;
     });
     if (changes.released.length) {
       // Released only once the offers are committed as released, then offered to the next request in line.
-      await this.fleet.releaseUnits(changes.released).catch(e => this.logger.warn(`stock_release_failed:${String(e)}`));
+      await this.sync.run({ kind: 'release-units', deviceIds: changes.released });
       await this.atomic(tx => this.allocate(tx)).catch(e => this.logger.warn(`stock_allocation_retry:${String(e)}`));
     }
-    for (const step of changes.after) await step().catch(e => this.logger.warn(`after_commit_failed:${String(e)}`));
+    for (const call of changes.after) await this.sync.run(call);
     return result;
   }
-  /** Runs once the transaction commits; a failure is logged, not thrown, because the commit already stands. */
-  afterCommit(tx: Tx, step: () => Promise<void>) {
-    this.changes(tx).after.push(step);
+  /** Sent once the transaction commits; a failure is queued for retry, not thrown, because the commit already stands. */
+  afterCommit(tx: Tx, call: FleetSyncCall) {
+    this.changes(tx).after.push(call);
   }
   private changes(tx: Tx) {
     const changes = this.fleetChanges.get(tx);

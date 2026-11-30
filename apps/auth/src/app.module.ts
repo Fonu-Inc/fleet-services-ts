@@ -125,6 +125,7 @@ import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
+import { fleetSyncProviders } from '@auth/fleet-sync/fleet-sync.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
 import { ApplicationDeviceAllocationService } from '@auth/onboarding/application/services/application-device-allocation.service';
@@ -981,6 +982,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   ],
   providers: [
     ...deviceStockProviders,
+    ...fleetSyncProviders,
     {
       provide: APP_FILTER,
       inject: [HttpAdapterHost],

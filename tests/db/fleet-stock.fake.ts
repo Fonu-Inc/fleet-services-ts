@@ -5,6 +5,7 @@ import { SYSTEM_TENANT_ID } from "@shared/identity";
 import type { FleetStockPort, StockUnit } from "@auth/device-stock/domain/fleet-stock.port";
 import type { FleetSetupRequestPort } from "@auth/device-stock/domain/fleet-setup-request.port";
 import type { InstallationFleet } from "@auth/installation/domain/ports/installation-fleet.port";
+import { FleetSyncRetries } from "@auth/fleet-sync/infrastructure/fleet-sync-retries";
 import type { DeviceStockPort } from "../../apps/fleet/src/contexts/fleet/device-setup-requests/domain/ports/device-stock.port";
 
 type Run = (sql: string, params?: unknown[]) => Promise<unknown>;
@@ -101,4 +102,9 @@ export function sqlAuthDeviceStock(run: Run): DeviceStockPort {
       return ((await run("select id from device_stock_waitlist where id=?", [requestId])) as unknown[]).length > 0;
     },
   };
+}
+
+/** The real retry queue over the fakes, so after-commit calls reach the test database. */
+export function fleetSync(config: unknown, stock: FleetStockPort, setupRequests: FleetSetupRequestPort & Pick<InstallationFleet, "advanceSetupRequest">) {
+  return new FleetSyncRetries(config as never, stock, setupRequests, setupRequests as never);
 }

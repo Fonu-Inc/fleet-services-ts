@@ -10,7 +10,7 @@ import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
-import { sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
+import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -25,8 +25,9 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const installerEmail = 'test-installer@example.test';
   const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute<T>(sql, params);
   const setupRequests = sqlFleetSetupRequests(run);
-  const repo = new DeviceStockWaitlistRepository(config as never, sqlFleetStock(run), setupRequests);
-  const orders = new MikroInstallationOrderRepository(config as never, setupRequests as never);
+  const sync = fleetSync(config, sqlFleetStock(run), setupRequests);
+  const repo = new DeviceStockWaitlistRepository(config as never, sqlFleetStock(run), setupRequests, sync);
+  const orders = new MikroInstallationOrderRepository(config as never, sync);
   const installers = new MikroInstallerRepository(config as never);
   const ready = vi.fn();
   const publish = vi.fn(async (_msg: { recipient: string; channel: string; content: string }, _messageId?: string) => {});
@@ -158,7 +159,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     expect(await stock.tenantPaymentOffers(tenant,request)).toEqual([]);
 
     const handOver = vi.fn(async () => {});
-    const completion = new MikroInstallationCompletion(config as never, setupRequests as never);
+    const completion = new MikroInstallationCompletion(config as never, sync);
     for (const id of [one.id,two.id]) {
       const assigned = (await orders.findById(id))!;
       const now = new Date();
