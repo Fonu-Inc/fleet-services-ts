@@ -23,6 +23,7 @@ type OverviewRequestUser = {
   role?: string;
   tenantId?: string;
   organizationType?: string | null;
+  service?: string;
 };
 
 export function resolveOverviewScope(user?: OverviewRequestUser): OverviewScope {
@@ -36,7 +37,7 @@ export function resolveOverviewScope(user?: OverviewRequestUser): OverviewScope 
     throw new ForbiddenException("This overview is available to enterprise admins and owner operators only");
   }
 
-  if (role !== Role.OWNER_OPERATOR || user?.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) {
+  if (role !== Role.OWNER_OPERATOR || user?.service || user?.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) {
     return { tenantId, ownerOperatorId: null };
   }
 

@@ -43,6 +43,11 @@ describe("who an owner operator is limited to, by kind of organisation", () => {
       expect(ownerIdFor(req)).toBeUndefined();
     }
   });
+
+  it("does not limit a service calling with the owner operator role", () => {
+    const req = { user: { tenantId: "t1", userId: "service:dispatch", role: Role.OWNER_OPERATOR, service: "dispatch" } } as never;
+    expect(ownerIdFor(req)).toBeUndefined();
+  });
 });
 
 const lister = (rows: Array<Record<string, unknown>>) => ({

@@ -57,6 +57,12 @@ describe("Overview scope", () => {
     ).toThrow(UnauthorizedException);
   });
 
+  it("gives a service calling with the owner operator role the whole tenant", () => {
+    expect(
+      resolveOverviewScope({ userId: "service:dispatch", role: Role.OWNER_OPERATOR, tenantId: "tenant-a", service: "dispatch" }),
+    ).toEqual({ tenantId: "tenant-a", ownerOperatorId: null });
+  });
+
   it("matches ownership only for the operator that owns the record", () => {
     const operator = { tenantId: "tenant-a", ownerOperatorId: "operator-7" };
     expect(scopeMatchesOwnerOperator(operator, "operator-7")).toBe(true);

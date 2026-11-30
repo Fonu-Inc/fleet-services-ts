@@ -61,6 +61,8 @@ export abstract class BaseFleetController {
    */
   protected ownerOperatorIdFromRequest(req: FleetRequestContext): string | undefined {
     if (req.user?.role !== Role.OWNER_OPERATOR) return undefined;
+    // A service holds the role only to pass role checks; it acts for the whole tenant.
+    if (req.user.service) return undefined;
     if (req.user.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) return undefined;
     return req.user?.userId ?? "__no_owner_operator__";
   }
