@@ -35,7 +35,7 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
     stock=new DeviceStockWaitlistRepository({db:getConfig(),persistence:{backend:'mikro-orm'}} as never,fleet,{} as never,
       fleetSync({db:getConfig(),persistence:{backend:'mikro-orm'}},fleet,{} as never));
     const config={db:getConfig(),persistence:{backend:'mikro-orm'}} as never;
-    service=new ManufacturerStockImportService(stock,{importUnits:units=>fleet.importUnits(units)},new MikroDeviceModelCatalogRepository(config));
+    service=new ManufacturerStockImportService(stock,fleet,new MikroDeviceModelCatalogRepository(config));
   });
   afterAll(async()=>{await orm?.close();});
   const run=(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
