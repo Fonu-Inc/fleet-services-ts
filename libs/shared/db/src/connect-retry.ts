@@ -55,7 +55,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 export async function retryDbConnect<T>(
   operation: () => Promise<T>,
-  { label, attempts = 14, baseDelayMs = 1_000, maxDelayMs = 15_000 }: ConnectRetryOptions,
+  { label, attempts = Number(process.env.DB_CONNECT_ATTEMPTS) || 14, baseDelayMs = 1_000, maxDelayMs = 15_000 }: ConnectRetryOptions,
 ): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {

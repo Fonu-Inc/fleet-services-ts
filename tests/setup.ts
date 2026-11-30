@@ -6,3 +6,6 @@ process.env.NODE_ENV = "development";
 
 // The tests have no shared Redis; counters there would also outlive a run.
 process.env.REDIS_ENABLED = "false";
+
+// Contract tests boot without a database; the production retry would outlast their 120s timeout.
+process.env.DB_CONNECT_ATTEMPTS = "8";
