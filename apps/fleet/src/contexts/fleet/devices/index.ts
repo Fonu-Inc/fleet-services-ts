@@ -65,6 +65,7 @@ export { UpdateDeviceUseCase } from "./application/use-cases/update-device.use-c
 export { DeleteDeviceUseCase } from "./application/use-cases/delete-device.use-case";
 export { ImportPlatformStockUseCase } from "./application/use-cases/import-platform-stock.use-case";
 export { StockOfferHoldUseCases } from "./application/use-cases/stock-offer-holds.use-cases";
+export { DeviceCountsUseCases } from "./application/use-cases/device-counts.use-cases";
 export { BulkImportDevicesUseCase } from "./application/use-cases/bulk-import-devices.use-case";
 export { AssignDeviceToVehicleUseCase } from "./application/use-cases/assign-device-to-vehicle.use-case";
 export { UnassignDeviceFromVehicleUseCase } from "./application/use-cases/unassign-device-from-vehicle.use-case";

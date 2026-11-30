@@ -128,7 +128,9 @@ import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
 import { ApplicationDeviceAllocationService } from '@auth/onboarding/application/services/application-device-allocation.service';
-import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/application/services/application-device-allocation.ledger';
+import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/infrastructure/persistence/application-device-allocation.ledger';
+import { FLEET_DEVICE_COUNTS } from '@auth/onboarding/domain/ports/fleet-device-counts.port';
+import { HttpFleetDeviceCountsAdapter } from '@auth/onboarding/infrastructure/fleet/http-fleet-device-counts.adapter';
 import { DeviceAllocationSweepService } from '@auth/onboarding/infrastructure/sweeps/device-allocation-sweep.service';
 import { SettleRenewalPaymentUseCase } from '@auth/onboarding/application/settle-renewal-payment.use-case';
 import {
@@ -2253,6 +2255,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ImportApplicationVehiclesUseCase,
     RequestApplicationDevicesUseCase,
     OnboardingDeviceInventoryService,
+    { provide: FLEET_DEVICE_COUNTS, useClass: HttpFleetDeviceCountsAdapter },
     RemoveApplicationDeviceRequestUseCase,
     MailerOnboardingAdminNotifier,
     {

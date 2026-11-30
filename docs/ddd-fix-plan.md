@@ -73,6 +73,7 @@ This is where the real risk is. Do it one writer at a time. After each step, che
 9. **Backend 6 — onboarding stock check behind a port.**
    `onboarding-device-inventory.service.ts` and `application-device-allocation.ledger.ts` use a port. The adapter calls fleet's existing internal device endpoints.
    Done when: no `getAuthOrm` or `fleet_` SQL is left in `onboarding/application`.
+   Status (30 Nov 2026): done. `OnboardingDeviceInventoryService` reads counts through `FleetDeviceCountsPort` (`onboarding/domain/ports/fleet-device-counts.port.ts`) → `GET /fleet/internal/devices/stock/available` and `GET /fleet/internal/tenants/:tenantId/device-counts` (`DeviceCountsUseCases`). The ledger only touches onboarding's own table, so it moved to `onboarding/infrastructure/persistence`. When fleet cannot answer, onboarding stock checks now fail with a 503 instead of reading the table.
 10. **Backend 4 — installation split.**
     Put the Phase 0 ownership into code. Fleet's queue and handover read jobs through a port, and `libs/shared/devices` keeps only shared types and pure helpers.
     Done when: no workflow rule exists in two places.

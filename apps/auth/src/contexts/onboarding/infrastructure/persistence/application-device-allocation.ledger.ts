@@ -35,6 +35,16 @@ export class ApplicationDeviceAllocationLedger {
     );
   }
 
+  async initialBillable(applicationId: string, tenantId: string): Promise<number | null> {
+    const connection = await this.connection();
+    if (!connection) return null;
+    const [row] = await connection.execute<{ initial_billable: number | null }[]>(
+      'select initial_billable from onboarding_device_allocations where application_id = ? and tenant_id = ?',
+      [applicationId, tenantId],
+    );
+    return row?.initial_billable ?? null;
+  }
+
   async listOwed(limit: number): Promise<OwedAllocation[]> {
     const connection = await this.connection();
     if (!connection) return [];

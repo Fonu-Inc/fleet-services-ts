@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
-import { ApplicationDeviceAllocationLedger } from "@auth/onboarding/application/services/application-device-allocation.ledger";
+import { ApplicationDeviceAllocationLedger } from "@auth/onboarding/infrastructure/persistence/application-device-allocation.ledger";
 import { OnboardingDeviceInventoryService } from "@auth/onboarding/application/services/onboarding-device-inventory.service";
+import type { FleetDeviceCountsPort } from "@auth/onboarding/domain/ports/fleet-device-counts.port";
+import { freePlatformStockSql } from "@shared/devices";
 import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 
 describe.skipIf(!dbEnabled)("device stock and onboarding waitlist (db)", () => {
@@ -24,9 +26,31 @@ describe.skipIf(!dbEnabled)("device stock and onboarding waitlist (db)", () => {
       )`,
     );
     const config = { db: getConfig(), persistence: { backend: "mikro-orm" } } as never;
-    inventory = new OnboardingDeviceInventoryService(config);
     ledger = new ApplicationDeviceAllocationLedger(config);
+    inventory = new OnboardingDeviceInventoryService(config, sqlFleetDeviceCounts(), ledger);
   });
+
+  // Stands in for fleet's internal device-count endpoints against the test table.
+  function sqlFleetDeviceCounts(): FleetDeviceCountsPort {
+    const count = async (sql: string, params: unknown[]) =>
+      Number((await auth.em.getConnection().execute<{ count: number }[]>(sql, params))[0]?.count ?? 0);
+    return {
+      async freePlatformStock(model) {
+        const filters = [freePlatformStockSql()];
+        const params: unknown[] = [SYSTEM_TENANT_ID];
+        if (model?.manufacturer) { filters.push("lower(trim(manufacturer)) = lower(trim(?))"); params.push(model.manufacturer); }
+        if (model?.model) { filters.push("lower(trim(model)) = lower(trim(?))"); params.push(model.model); }
+        return count(`select count(*)::int as count from fleet_devices where ${filters.join(" and ")}`, params);
+      },
+      async tenantCounts(tenantId) {
+        return {
+          usable: await count(`select count(*)::int as count from fleet_devices where tenant_id = ? and hold_cause is null
+            and lifecycle_status not in ('faulty', 'suspended', 'decommissioned')`, [tenantId]),
+          held: await count("select count(*)::int as count from fleet_devices where tenant_id = ? and lifecycle_status <> 'decommissioned'", [tenantId]),
+        };
+      },
+    };
+  }
 
   afterAll(async () => {
     await auth?.close();

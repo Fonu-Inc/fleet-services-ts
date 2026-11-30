@@ -39,6 +39,7 @@ import {
   DeviceIdentityDirectory,
   ImportPlatformStockUseCase,
   StockOfferHoldUseCases,
+  DeviceCountsUseCases,
   SuspendDeviceUseCase,
   deviceHeartbeat,
   heartbeatWindow,
@@ -151,6 +152,7 @@ export class InternalFleetController extends BaseFleetController {
     @Optional() @Inject(RecordDeviceTelemetryUseCase) private readonly recordTelemetry?: RecordDeviceTelemetryUseCase,
     @Optional() @Inject(RequeueTraccarRegistrationsUseCase) private readonly requeueRegistrations?: RequeueTraccarRegistrationsUseCase,
     @Optional() @Inject(StockOfferHoldUseCases) private readonly stockOffers?: StockOfferHoldUseCases,
+    @Optional() @Inject(DeviceCountsUseCases) private readonly deviceCounts?: DeviceCountsUseCases,
     @Optional() @Inject(PlatformSetupRequestStatusUseCases) private readonly setupRequests?: PlatformSetupRequestStatusUseCases,
   ) {
     super(auditLog, bus);
@@ -400,6 +402,20 @@ export class InternalFleetController extends BaseFleetController {
   }
 
   /** Auth's stock offers reserve platform units here; fleet stays the only writer of device rows. */
+  /** Counts auth's onboarding checks against; fleet stays the only reader of device rows. */
+  @Get("devices/stock/available")
+  @UseGuards(PlatformActorGuard)
+  async availablePlatformStock(@Query("manufacturer") manufacturer?: string, @Query("model") model?: string) {
+    const available = await this.requireDeviceCounts().freePlatformStock(manufacturer?.trim() || undefined, model?.trim() || undefined);
+    return { status: true, message: "success", data: { available } };
+  }
+
+  @Get("tenants/:tenantId/device-counts")
+  @UseGuards(PlatformActorGuard)
+  async tenantDeviceCounts(@Param("tenantId") tenantId: string) {
+    return { status: true, message: "success", data: await this.requireDeviceCounts().tenantCounts(tenantId) };
+  }
+
   @Post("devices/stock-offers/hold")
   @UseGuards(PlatformActorGuard)
   async holdForStockOffer(@Body() payload: StockOfferHoldDto) {
@@ -461,6 +477,11 @@ export class InternalFleetController extends BaseFleetController {
   private requireStockOffers() {
     if (!this.stockOffers) throw new ServiceUnavailableException("Stock offers are not available");
     return this.stockOffers;
+  }
+
+  private requireDeviceCounts() {
+    if (!this.deviceCounts) throw new ServiceUnavailableException("Device counts are not available");
+    return this.deviceCounts;
   }
 
   /** Gives failed Traccar registrations fresh attempts; the sweeper retries them on its next tick. */

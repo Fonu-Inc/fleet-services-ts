@@ -11,7 +11,7 @@ import { ActivityLogService } from '../../../../activity-log.service';
 import { FleetFactsService } from '../../../../fleet-facts.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingDeviceInventoryService } from './onboarding-device-inventory.service';
-import { ApplicationDeviceAllocationLedger } from './application-device-allocation.ledger';
+import { ApplicationDeviceAllocationLedger } from '../../infrastructure/persistence/application-device-allocation.ledger';
 import { owedDevices, shouldRaiseShortfallAlert } from './application-device-allocation.logic';
 
 const SYSTEM_ACTOR_ID = 'system';

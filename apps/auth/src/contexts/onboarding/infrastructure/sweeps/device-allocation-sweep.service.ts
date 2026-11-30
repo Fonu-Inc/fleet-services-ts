@@ -14,7 +14,7 @@ import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
-import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/application/services/application-device-allocation.ledger';
+import { ApplicationDeviceAllocationLedger } from '@auth/onboarding/infrastructure/persistence/application-device-allocation.ledger';
 import { OnboardingDeviceInventoryService } from '@auth/onboarding/application/services/onboarding-device-inventory.service';
 
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
