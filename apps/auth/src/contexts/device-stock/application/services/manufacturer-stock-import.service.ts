@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { tableExists } from '@shared/db';
+import { isLuhnValid } from '@shared/devices';
+import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from '@auth/device-catalog/domain/device-model-catalog.repository';
+import { SystemDeviceModelConflictError } from '@auth/device-catalog/domain/system-device-model.errors';
+import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
 import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { freePlatformStockSql } from '../../infrastructure/persistence/free-platform-stock.sql';
 import { manufacturerStockKey, parseManufacturerStockCsv, type ManufacturerStockGroup } from '../support/manufacturer-stock-csv';
@@ -14,7 +17,11 @@ const chunks = <T>(list:T[], size:number) => Array.from({length:Math.ceil(list.l
 
 @Injectable()
 export class ManufacturerStockImportService {
-  constructor(@Inject(DeviceStockWaitlistRepository) private readonly stock:DeviceStockWaitlistRepository) {}
+  constructor(
+    @Inject(DeviceStockWaitlistRepository) private readonly stock:DeviceStockWaitlistRepository,
+    @Inject(FLEET_STOCK_PORT) private readonly fleet:FleetStockPort,
+    @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog:DeviceModelCatalogRepository,
+  ) {}
 
   private async stockCounts(tx:Tx, groups:Group[]) {
     const keys = groups.map(({input})=>{const [manufacturer,model]=JSON.parse(input.key) as [string,string]; return {manufacturer,model};});
@@ -37,6 +44,7 @@ export class ManufacturerStockImportService {
     const existing=new Set((await tx.execute<{imei:string}[]>(`select distinct imei from fleet_devices
       where imei in (select jsonb_array_elements_text(?::jsonb))`,[JSON.stringify(imeis)])).map(d=>d.imei));
     const issues=[...parsed.issues];
+    for(const unit of parsed.groups.flatMap(g=>g.units)) if(!isLuhnValid(unit.imei)) issues.push({line:unit.line,reason:'IMEI fails the check-digit test'});
     const groups:Group[]=parsed.groups.map(input=>{
       const matches=byKey.get(input.key)??[];
       const fresh=input.units.filter(u=>!existing.has(u.imei)).map(u=>u.imei);
@@ -69,49 +77,58 @@ export class ManufacturerStockImportService {
 
   async commit(content:string, fingerprint:string, actorId:string) {
     const parsed=parseManufacturerStockCsv(content);
-    return this.stock.atomic(async tx=>{
-      const r=await this.review(tx,content,parsed);
-      if(!r.canUpload||r.fingerprint!==fingerprint) {
+    const r=await this.stock.atomic(async tx=>{
+      const reviewed=await this.review(tx,content,parsed);
+      if(!reviewed.canUpload||reviewed.fingerprint!==fingerprint) {
         throw new ConflictException('This CSV can no longer be uploaded as reviewed. Run the preview again.');
       }
-      const imported=new Map<string,string[]>();
-      for(const {input,catalog,fresh} of r.groups){
-        if(!fresh.length) continue;
-        if(!catalog){
-          try {
-            await tx.execute(`insert into system_device_models (id,manufacturer,model,protocol_type,default_port,supported_features,status,
-              configuration_instructions,created_by_user_id) values(?,?,?,?,?,?::jsonb,?,?,?)`,
-            [randomUUID(),input.manufacturer,input.model,input.protocolType,input.defaultPort,JSON.stringify(input.supportedFeatures),input.status,input.configurationInstructions,actorId]);
-          } catch (error) {
-            if (error instanceof UniqueConstraintViolationException) {
-              throw new ConflictException('A matching catalog model was just created. Run the preview again to import as a restock.');
-            }
-            throw error;
-          }
-        }
-        const ids:string[]=[];
+      return reviewed;
+    });
+    // Fleet reads the catalog over HTTP, so a new model is committed before its units are imported.
+    for(const {input,catalog,fresh} of r.groups){
+      if(!fresh.length) continue;
+      const createdModel=catalog?null:await this.createModel(input,actorId);
+      let added=0;
+      try {
         for(const batch of chunks(fresh,1000)){
-          const units=batch.map(imei=>({id:randomUUID(),imei}));
-          const inserted=await tx.execute<{id:string}[]>(`insert into fleet_devices (id,imei,manufacturer,model,firmware_version,tenant_id,status,lifecycle_status)
-            select v.id,v.imei,?,?,'1.0.0',?,'active','assignable' from jsonb_to_recordset(?::jsonb) v(id text,imei text)
-            on conflict do nothing returning id`,[catalog?.manufacturer??input.manufacturer,catalog?.model??input.model,SYSTEM_TENANT_ID,JSON.stringify(units)]);
-          if(inserted.length!==batch.length) throw new ConflictException('Device registrations changed. Run the preview again.');
-          ids.push(...inserted.map(u=>u.id));
+          const outcome=await this.fleet.importUnits(batch.map(imei=>({imei,manufacturer:catalog?.manufacturer??input.manufacturer,model:catalog?.model??input.model})));
+          added+=outcome.created;
+          if(outcome.created!==batch.length) throw new ConflictException('Device registrations changed. Run the preview again.');
         }
-        imported.set(input.key,ids);
+      } catch (error) {
+        if(createdModel&&!added) await this.catalog.deleteById(createdModel).catch(()=>undefined);
+        throw error;
       }
-      // Give existing waitlist requests priority before reporting what's free. Email is still dispatched by the existing worker.
+    }
+    // Waitlisted requests get first claim on the new units. Re-running is safe: allocation only fills what each request still waits for.
+    return this.stock.atomic(async tx=>{
       await this.stock.allocate(tx);
       const counts=await this.stockCounts(tx,r.groups);
-      const held=new Set((await tx.execute<{id:string}[]>(`select id from fleet_devices where hold_cause='stock_offer'
-        and id in (select jsonb_array_elements_text(?::jsonb))`,[JSON.stringify([...imported.values()].flat())])).map(d=>d.id));
+      const held=new Set((await tx.execute<{imei:string}[]>(`select imei from fleet_devices where tenant_id=? and hold_cause='stock_offer'
+        and imei in (select jsonb_array_elements_text(?::jsonb))`,[SYSTEM_TENANT_ID,JSON.stringify(r.groups.flatMap(g=>g.fresh))])).map(d=>d.imei));
       return r.view.map((view,i)=>{
-        const {input,catalog}=r.groups[i];
-        const importedIds=imported.get(input.key)??[];
-        return {manufacturer:view.manufacturer,model:view.model,mode:view.mode,added:importedIds.length,skipped:view.skipped,
-          held:importedIds.filter(id=>held.has(id)).length,
+        const {input,catalog,fresh}=r.groups[i];
+        return {manufacturer:view.manufacturer,model:view.model,mode:view.mode,added:fresh.length,skipped:view.skipped,
+          held:fresh.filter(imei=>held.has(imei)).length,
           available:(catalog?.status??input.status)==='supported'?(counts.get(input.key)??0):0};
       });
     });
+  }
+
+  private async createModel(input:ManufacturerStockGroup, actorId:string) {
+    const now=new Date();
+    const id=randomUUID();
+    try {
+      await this.catalog.save({id,manufacturer:input.manufacturer,model:input.model,deviceType:null,protocolType:input.protocolType,
+        defaultPort:input.defaultPort,supportedFeatures:input.supportedFeatures,status:input.status,
+        configurationInstructions:input.configurationInstructions,smsCommands:[],wiringNotes:null,diagramUrls:[],
+        createdByUserId:actorId,createdAt:now,updatedAt:now});
+    } catch (error) {
+      if (error instanceof SystemDeviceModelConflictError) {
+        throw new ConflictException('A matching catalog model was just created. Run the preview again to import as a restock.');
+      }
+      throw error;
+    }
+    return id;
   }
 }

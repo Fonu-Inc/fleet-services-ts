@@ -23,7 +23,8 @@ export interface DeviceCatalogPort {
    * indication of why.
    */
   findModel(manufacturer: string, model: string): Promise<DeviceCatalogModel | null>;
-  findAll(): Promise<DeviceCatalogModel[]>;
+  /** `fresh` skips any cached copy, for a caller that may have just created a model. */
+  findAll(options?: { fresh?: boolean }): Promise<DeviceCatalogModel[]>;
 }
 
 export const DEVICE_CATALOG_PORT = Symbol("DEVICE_CATALOG_PORT");

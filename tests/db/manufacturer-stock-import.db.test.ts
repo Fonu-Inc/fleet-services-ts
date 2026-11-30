@@ -2,10 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { ManufacturerStockImportService } from '@auth/device-stock/application/services/manufacturer-stock-import.service';
+import { MikroDeviceModelCatalogRepository } from '@auth/device-catalog/infrastructure/persistence/mikro-device-model-catalog.repository';
+import { isLuhnValid } from '@shared/devices';
 import { dbEnabled, getConfig, getOrm } from './helper';
+import { sqlFleetStock } from './fleet-stock.fake';
 
 const header='manufacturer,model,protocol_type,default_port,supports_obd,supports_fuel,supports_sos,status,config_instructions,initial_stock_quantity,imei';
-const imei=()=> (BigInt('0x'+randomUUID().replaceAll('-',''))%10n**15n).toString().padStart(15,'0');
+const imei=()=>{
+  const body=(BigInt('0x'+randomUUID().replaceAll('-',''))%10n**14n).toString().padStart(14,'0');
+  return [...'0123456789'].map(d=>body+d).find(isLuhnValid)!;
+};
 const csv=(model:string,ids:string[],maker='TrackerKing',settings='tcp,5001,true,false,false,supported,First settings')=>
   [header,...ids.map(i=>`${maker},${model},${settings},${ids.length},${i}`)].join('\n');
 
@@ -13,6 +19,7 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
   let orm:Awaited<ReturnType<typeof getOrm>>;
   let service:ManufacturerStockImportService;
   let stock:DeviceStockWaitlistRepository;
+  let fleet:ReturnType<typeof sqlFleetStock>;
   const model='EC33B-'+randomUUID().slice(0,8);
   const ids=[imei(),imei()];
   const actor='test-staff';
@@ -24,8 +31,10 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
       lifecycle_status varchar(32) not null, vehicle_id varchar(64), hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
       created_at timestamptz not null default now(), updated_at timestamptz not null default now()
     )`);
+    fleet=sqlFleetStock((sql,params)=>orm.em.getConnection().execute(sql,params as unknown[]));
     stock=new DeviceStockWaitlistRepository({db:getConfig(),persistence:{backend:'mikro-orm'}} as never);
-    service=new ManufacturerStockImportService(stock);
+    const config={db:getConfig(),persistence:{backend:'mikro-orm'}} as never;
+    service=new ManufacturerStockImportService(stock,{importUnits:units=>fleet.importUnits(units)},new MikroDeviceModelCatalogRepository(config));
   });
   afterAll(async()=>{await orm?.close();});
   const run=(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
@@ -93,7 +102,7 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
     expect(await upload(csv(holdModel,[imei()]))).toMatchObject([{mode:'restock',added:1,held:1,available:0}]);
   });
 
-  it('rolls back an already-created model if its device insert fails',async()=>{
+  it('removes an already-created model if fleet imports none of its devices',async()=>{
     const failureModel='ROLLBACK-'+randomUUID().slice(0,8);
     await run(`alter table fleet_devices add constraint force_inventory_rollback check (model not like 'ROLLBACK-%')`);
     try {

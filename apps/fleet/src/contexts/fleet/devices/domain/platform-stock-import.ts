@@ -1,3 +1,7 @@
+import { isLuhnValid } from "@shared/devices";
+
+export { isLuhnValid };
+
 export type StockImportRow = { imei: string; manufacturer: string; model: string; name?: string };
 
 export type StockImportRejection = { line: number; imei: string; reason: string };
@@ -5,20 +9,6 @@ export type StockImportRejection = { line: number; imei: string; reason: string 
 export const MAX_STOCK_IMPORT_ROWS = 20000;
 export const STOCK_IMPORT_BATCH_SIZE = 500;
 export const MAX_REPORTED_REJECTIONS = 200;
-
-export function isLuhnValid(digits: string): boolean {
-  if (!/^\d+$/.test(digits)) return false;
-  let sum = 0;
-  for (let index = 0; index < digits.length; index += 1) {
-    let digit = Number(digits[digits.length - 1 - index]);
-    if (index % 2 === 1) {
-      digit *= 2;
-      if (digit > 9) digit -= 9;
-    }
-    sum += digit;
-  }
-  return sum % 10 === 0;
-}
 
 export function catalogKey(manufacturer: string, model: string): string {
   return `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`;

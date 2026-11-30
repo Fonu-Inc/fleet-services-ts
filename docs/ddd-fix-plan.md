@@ -57,6 +57,7 @@ This is where the real risk is. Do it one writer at a time. After each step, che
    `manufacturer-stock-import.service.ts:95` stops inserting into `fleet_devices` and calls the client auth already has (`fleet-facts.service.ts:313` → `POST /fleet/internal/devices/stock/import`). Catalog-model creation moves into `device-catalog`.
    Watch out: today the insert and the waitlist allocation (`this.stock.allocate(tx)`) run in one transaction. Over HTTP they become two steps, so allocation must run after the import succeeds and must be safe to re-run.
    Done when: auth has no `insert into fleet_devices`.
+   Status (30 Nov 2026): done. `ManufacturerStockImportService` creates new models through the `device-catalog` repository, then imports units through `FleetStockPort` (`device-stock/domain/fleet-stock.port.ts`) → `POST /fleet/internal/devices/stock/import`, then allocates in its own transaction. A new model with no imported units is removed again. Fleet's import now reads the catalog uncached, and the preview checks the IMEI check digit as fleet does.
 6. **Backend 1a — setup request status has one writer.**
    Add fleet internal endpoints for the status changes auth makes. Switch the writers one at a time: `mikro-device-setup-request.repository.ts` (auth root), then `device-stock-waitlist.service.ts`, then `installation/.../mikro-installation.repositories.ts:344,640`. Each status guard (`where status = 'ready_for_installation'`) moves into the fleet `DeviceSetupRequest` entity.
    Done when: auth has no `update fleet_device_setup_requests`.

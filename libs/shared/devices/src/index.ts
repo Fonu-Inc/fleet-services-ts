@@ -72,3 +72,5 @@ export { PLATFORM_STOCK_LABEL } from "./platform-stock";
 export * from "./stock-alternatives";
 export * from "./device-request-stock";
 export { freePlatformStockSql } from "./free-platform-stock";
+
+export { isLuhnValid } from "./imei";

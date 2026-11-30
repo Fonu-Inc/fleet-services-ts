@@ -52,9 +52,9 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
     );
   }
 
-  async findAll(): Promise<DeviceCatalogModel[]> {
+  async findAll(options?: { fresh?: boolean }): Promise<DeviceCatalogModel[]> {
     const now = Date.now();
-    if (this.cache && this.cache.expiresAt > now) {
+    if (!options?.fresh && this.cache && this.cache.expiresAt > now) {
       return this.cache.models;
     }
 

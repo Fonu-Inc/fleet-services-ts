@@ -32,7 +32,7 @@ export class ImportPlatformStockUseCase {
   ) {}
 
   async execute(rows: StockImportRow[]): Promise<ImportPlatformStockResult> {
-    const models = await this.catalog.findAll().catch(() => []);
+    const models = await this.catalog.findAll({ fresh: true }).catch(() => []);
     if (models.length === 0) throw new ServiceUnavailableException("The device catalog could not be read");
     const canonical = new Map(models.map((entry) => [catalogKey(entry.manufacturer, entry.model), entry]));
     const catalogKeys = new Set(canonical.keys());
