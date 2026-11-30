@@ -4,6 +4,7 @@ import { SYSTEM_TENANT_ID } from "@shared/identity";
 import type { FleetStockPort, StockUnit } from "@auth/device-stock/domain/fleet-stock.port";
 import type { FleetSetupRequestPort } from "@auth/device-stock/domain/fleet-setup-request.port";
 import type { InstallationFleet } from "@auth/installation/domain/ports/installation-fleet.port";
+import type { DeviceStockPort } from "../../apps/fleet/src/contexts/fleet/device-setup-requests/domain/ports/device-stock.port";
 
 type Run = (sql: string, params?: unknown[]) => Promise<unknown>;
 const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((row) => row.id);
@@ -82,4 +83,18 @@ export function sqlFleetSetupRequests(run: Run): FleetSetupRequestPort & Pick<In
     },
   };
   return port;
+}
+
+/** Stands in for auth's internal device-stock endpoints against the test database. */
+export function sqlAuthDeviceStock(run: Run): DeviceStockPort {
+  return {
+    async recordReview(r) {
+      await run(`insert into device_setup_stock_reviews(request_id,model_id,reviewed_mix,wait_for_remainder) values (?,?,?::jsonb,?)
+        on conflict (request_id) do update set model_id=excluded.model_id,reviewed_mix=excluded.reviewed_mix,wait_for_remainder=excluded.wait_for_remainder`,
+      [r.requestId, r.modelId, JSON.stringify(r.mix), r.waitForRemainder]);
+    },
+    async isStockManaged(requestId) {
+      return ((await run("select id from device_stock_waitlist where id=?", [requestId])) as unknown[]).length > 0;
+    },
+  };
 }

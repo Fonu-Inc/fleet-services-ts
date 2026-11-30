@@ -417,6 +417,7 @@ import { InMemoryAdminNotificationRepository } from './in-memory-admin-notificat
 import { MikroAdminNotificationRepository } from './mikro-admin-notification.repository';
 import { CommunicationRatesController } from './communication-rates.controller';
 import { InternalDeviceCatalogController } from './internal-device-catalog.controller';
+import { InternalDeviceStockController } from './internal-device-stock.controller';
 import { InternalBundleCatalogController } from './internal-bundle-catalog.controller';
 import { PlatformWalletsController } from './platform-wallets.controller';
 import { PlatformIntegrationCredentialsController } from './platform-integration-credentials.controller';
@@ -944,6 +945,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     OrganisationUpgradesController,
     InternalUsageController,
     InternalDeviceCatalogController,
+    InternalDeviceStockController,
     InternalBundleCatalogController,
     PlatformWalletsController,
     PlatformIntegrationCredentialsController,

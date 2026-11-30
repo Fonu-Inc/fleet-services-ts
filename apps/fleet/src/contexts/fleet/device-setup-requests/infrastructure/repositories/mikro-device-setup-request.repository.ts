@@ -16,10 +16,14 @@ import {
   DeviceSetupRequestRecord,
   getFleetOrm,
 } from "../../../shared/infrastructure/persistence/fleet-orm";
+import { DEVICE_STOCK_PORT, type DeviceStockPort } from "../../domain/ports/device-stock.port";
 
 @Injectable()
 export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepository {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(DEVICE_STOCK_PORT) private readonly stock: DeviceStockPort,
+  ) {}
 
   async reviewStock(input: DeviceRequestStockInput) {
     return reviewDeviceRequestStock((await getFleetOrm(this.config.db)).em.fork(), SYSTEM_TENANT_ID, input);
@@ -40,8 +44,8 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
       if (p.manufacturer !== line.manufacturer.trim() || p.model !== line.model.trim()) throw new ConflictException("The model changed. Review stock again.");
       if (!p.requestingEmail || !/^[^\s@]+@[^\s@]+$/.test(p.requestingEmail)) throw new BadRequestException("A valid account email is required for stock offers.");
       await this.persist(em, request);
-      await em.execute(`insert into device_setup_stock_reviews(request_id,model_id,reviewed_mix,wait_for_remainder)
-        values (?,?,?::jsonb,?)`,[p.id,input.modelId,JSON.stringify(review.mix),waitForRemainder]);
+      // Last before commit, so an auth refusal leaves no request behind.
+      await this.stock.recordReview({ requestId: p.id, tenantId: p.tenantId, modelId: input.modelId, mix: review.mix, waitForRemainder });
     });
   }
 
@@ -50,8 +54,7 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     const p = request.toPrimitives();
     await orm.em.fork().transactional(async em => {
       await em.execute("select pg_advisory_xact_lock(?)", [DEVICE_STOCK_TRANSACTION_LOCK]);
-      const [held] = await em.execute<{ id: string }[]>("select id from device_stock_waitlist where id=?", [p.id]);
-      if (held) throw new ConflictException("Manage stock offers from your offer link. The installer completes paid setup requests.");
+      if (await this.stock.isStockManaged(p.id, p.tenantId)) throw new ConflictException("Manage stock offers from your offer link. The installer completes paid setup requests.");
       const rows = await em.execute<{id:string}[]>(
         "update fleet_device_setup_requests set status=?,timeline=?::jsonb,updated_at=now() where id=? and tenant_id=? and status=? returning id",
         [p.status, JSON.stringify(p.timeline), p.id, p.tenantId, previousStatus],

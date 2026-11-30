@@ -105,6 +105,13 @@ export class DeviceStockWaitlistRepository {
     if (!this.enabled) return [];
     return (tx ?? await this.em()).execute<WaitlistRow[]>(ROWS + ' where r.application_id=? order by r.id', [id]);
   }
+  /** Fleet's request submission records the stock mix the customer agreed to. A repeat replaces it. */
+  async recordReview(review:{requestId:string;modelId:string;mix:unknown[];waitForRemainder:boolean}) {
+    await (await this.em()).execute(`insert into device_setup_stock_reviews(request_id,model_id,reviewed_mix,wait_for_remainder)
+      values (?,?,?::jsonb,?) on conflict (request_id) do update set model_id=excluded.model_id,
+      reviewed_mix=excluded.reviewed_mix,wait_for_remainder=excluded.wait_for_remainder`,
+    [review.requestId,review.modelId,JSON.stringify(review.mix),review.waitForRemainder]);
+  }
   async managed(id:string) {
     if(!this.enabled) return false;
     const [row]=await (await this.em()).execute<{id:string}[]>('select id from device_stock_waitlist where id=?',[id]);

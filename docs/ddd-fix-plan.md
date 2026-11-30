@@ -69,6 +69,7 @@ This is where the real risk is. Do it one writer at a time. After each step, che
 8. **Backend 1c — fleet stops writing auth tables.**
    The fleet `device-setup-requests` repository stops writing `device_setup_stock_reviews` and reading `device_stock_waitlist`. It calls the auth `device-stock` context instead.
    Done when: fleet's device-setup-requests infrastructure touches only `fleet_*` tables.
+   Status (30 Nov 2026): done. Auth has `POST /auth/internal/device-stock/reviews` and `GET /auth/internal/device-stock/requests/:id/managed` (`internal-device-stock.controller.ts`, fleet service token only). Fleet's repository calls them through `DeviceStockPort` (`device-setup-requests/domain/ports/device-stock.port.ts`, `HttpDeviceStockAdapter`). The review is recorded last inside fleet's submit transaction, so an auth refusal leaves no request; a repeat replaces the review. The managed check fails closed: if auth is down, tenant status changes are refused.
 9. **Backend 6 — onboarding stock check behind a port.**
    `onboarding-device-inventory.service.ts` and `application-device-allocation.ledger.ts` use a port. The adapter calls fleet's existing internal device endpoints.
    Done when: no `getAuthOrm` or `fleet_` SQL is left in `onboarding/application`.

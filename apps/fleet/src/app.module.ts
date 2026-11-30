@@ -68,6 +68,8 @@ import {
   GetDeviceSetupRequestUseCase,
   UpdateDeviceSetupRequestStatusUseCase,
   PlatformSetupRequestStatusUseCases,
+  DEVICE_STOCK_PORT,
+  HttpDeviceStockAdapter,
 } from "./contexts/fleet/device-setup-requests";
 import {
   BUNDLE_CATALOG_READER,
@@ -943,6 +945,7 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     GetDeviceSetupRequestUseCase,
     UpdateDeviceSetupRequestStatusUseCase,
     PlatformSetupRequestStatusUseCases,
+    { provide: DEVICE_STOCK_PORT, useClass: HttpDeviceStockAdapter },
     { provide: BUNDLE_CATALOG_READER, useClass: HttpBundleCatalogReader },
     ListCarriersUseCase,
     ListDataBundlesUseCase,
