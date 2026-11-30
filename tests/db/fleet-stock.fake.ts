@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { freePlatformStockSql } from "@shared/devices";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import type { FleetStockPort, StockUnit } from "@auth/device-stock/domain/fleet-stock.port";
+import type { FleetSetupRequestPort } from "@auth/device-stock/domain/fleet-setup-request.port";
+import type { InstallationFleet } from "@auth/installation/domain/ports/installation-fleet.port";
 
 type Run = (sql: string, params?: unknown[]) => Promise<unknown>;
 const ids = (rows: unknown) => (rows as Array<{ id: string }>).map((row) => row.id);
@@ -45,4 +47,39 @@ export function sqlFleetStock(run: Run): FleetStockPort {
       return moved;
     },
   };
+}
+
+/** Stands in for fleet's internal setup request status endpoints against the test database. */
+export function sqlFleetSetupRequests(run: Run): FleetSetupRequestPort & Pick<InstallationFleet, "advanceSetupRequest"> {
+  const step = (status: string, from: string[], set = "") => (id: string, tenantId: string, note: string | null, params: unknown[] = []) =>
+    run(`update fleet_device_setup_requests set status=?${set},updated_at=now(),
+      timeline=coalesce(timeline,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('status',?::text,'at',now(),'note',?::text))
+      where id=? and tenant_id=? and status in (select jsonb_array_elements_text(?::jsonb))`,
+    [status, ...params, status, note, id, tenantId, JSON.stringify(from)]);
+  const start = step("installation_in_progress", ["ready_for_installation"]);
+  const assign = step("installation_in_progress", ["ready_for_installation"], ",assigned_to=?");
+  const complete = step("completed", ["ready_for_installation", "installation_in_progress"]);
+  const port = {
+    async decide(r: { id: string; tenantId: string }, d: Parameters<FleetSetupRequestPort["decide"]>[1]) {
+      await run(`update fleet_device_setup_requests set status=?,decided_by=?,decided_at=now(),decision_reason=?,charges=?::jsonb,updated_at=now(),
+        timeline=coalesce(timeline,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('status',?::text,'at',now(),'note',?::text))
+        where id=? and tenant_id=? and status='under_review'`,
+      [d.status, d.decidedBy, d.reason, JSON.stringify(d.charges), d.status, d.note, r.id, r.tenantId]);
+    },
+    async startInstallation(r: { id: string; tenantId: string }, installerId: string | null, note: string | null) {
+      if (installerId) await assign(r.id, r.tenantId, note, [installerId]);
+      else await start(r.id, r.tenantId, note);
+    },
+    async confirmPayment(r: { id: string; tenantId: string }, note: string) {
+      await step("ready_for_installation", ["awaiting_payment", "completed"])(r.id, r.tenantId, note);
+    },
+    async completeInstallation(r: { id: string; tenantId: string }, note: string | null) {
+      await complete(r.id, r.tenantId, note);
+    },
+    async advanceSetupRequest(tenantId: string, requestId: string, s: string, note: string) {
+      if (s === "completed") await complete(requestId, tenantId, note);
+      else await start(requestId, tenantId, note);
+    },
+  };
+  return port;
 }

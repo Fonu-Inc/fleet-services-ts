@@ -674,6 +674,30 @@ export class FleetFactsService {
    * refusing to log a fault because the record could not be read is exactly
    * backwards when the fault may be that the record is unreachable.
    */
+  /** Platform status changes on a setup request; fleet owns the row. */
+  async changeSetupRequest(
+    tenantId: string,
+    requestId: string,
+    step: string,
+    body: Record<string, unknown>,
+  ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+    if (!isSafePathId(requestId)) return { ok: false, status: 404, message: 'Device request not found' };
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) return { ok: false, status: 503, message: 'Device service is not configured' };
+    try {
+      const response = await axios.post<{ message?: string }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/device-setup-requests/${encodeURIComponent(requestId)}/${step}`,
+        { ...body, tenantId },
+        { headers, timeout: 8000, validateStatus: () => true },
+      );
+      if (response.status >= 200 && response.status < 300) return { ok: true };
+      return { ok: false, status: response.status, message: safeDownstreamMessage(response.data?.message, 'The device service refused the change') };
+    } catch (error) {
+      this.logger.warn(`fleet_setup_request_${step}_failed:${requestId}:${error instanceof Error ? error.message : 'unknown'}`);
+      return { ok: false, status: 503, message: 'The device service could not be reached' };
+    }
+  }
+
   async contextSnapshot(
     tenantId: string,
     resource: 'device' | 'vehicle',

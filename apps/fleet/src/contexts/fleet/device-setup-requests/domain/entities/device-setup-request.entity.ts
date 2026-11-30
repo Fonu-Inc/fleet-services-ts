@@ -192,45 +192,83 @@ export class DeviceSetupRequest {
   /**
    * The platform's decision. Recorded separately from a plain transition
    * because the queue has to say who decided and why, and a rejection with no
-   * reason is not a decision the tenant can act on.
+   * reason is not a decision the tenant can act on. Deciding the same way again is a no-op.
    */
   decide(
     next: Extract<DeviceSetupRequestStatus, "awaiting_payment" | "rejected">,
     decidedBy: string,
     reason?: string | null,
+    extras: { charges?: DeviceSetupRequestCharges | null; note?: string | null } = {},
   ): DeviceSetupRequest {
-    if (!this.canTransitionTo(next)) {
-      throw new Error(`invalid setup-request transition: ${this.props.status} -> ${next}`);
-    }
+    if (this.props.status === next) return this;
+    if (!this.canTransitionTo(next)) throw this.refused(next);
     const trimmed = reason?.trim() || null;
     if (next === "rejected" && !trimmed) {
       throw new Error("a rejection needs a reason");
     }
-
-    const at = nowIso();
-    return new DeviceSetupRequest({
-      ...this.props,
-      status: next,
-      timeline: [...this.props.timeline, { status: next, at, note: trimmed }],
+    return this.move(next, extras.note !== undefined ? extras.note : trimmed, {
       decidedBy,
-      decidedAt: at,
+      decidedAt: nowIso(),
       decisionReason: trimmed,
-      updatedAt: at,
+      ...(extras.charges !== undefined ? { charges: extras.charges } : {}),
     });
+  }
+
+  /** Paid requests go to an installer; the platform names one, or auto-assignment already did. */
+  startInstallation(installerId: string | null, note?: string | null): DeviceSetupRequest {
+    if (this.props.status === "installation_in_progress") {
+      if (!installerId || installerId === this.props.assignedTo) return this;
+      throw this.refused("installation_in_progress");
+    }
+    if (!this.canTransitionTo("installation_in_progress")) throw this.refused("installation_in_progress");
+    return this.move("installation_in_progress", note ?? null, installerId ? { assignedTo: installerId } : {});
+  }
+
+  /**
+   * Payment clears the request for installation. A completed request goes back
+   * when a further paid batch arrives. On a ready request a new note is recorded
+   * (an admin confirming an auto-settled payment); the same note again is a no-op.
+   */
+  confirmPayment(note: string): DeviceSetupRequest {
+    if (this.props.status === "ready_for_installation") {
+      const last = [...this.props.timeline].reverse().find((t) => t.status === "ready_for_installation");
+      if ((last?.note ?? null) === note) return this;
+      return this.move("ready_for_installation", note);
+    }
+    if (this.props.status !== "awaiting_payment" && this.props.status !== "completed") {
+      throw this.refused("ready_for_installation");
+    }
+    return this.move("ready_for_installation", note);
+  }
+
+  /** Stock installations can finish straight from ready, when the job was fitted without a separate start. */
+  completeInstallation(note?: string | null): DeviceSetupRequest {
+    if (this.props.status === "completed") return this;
+    if (this.props.status !== "ready_for_installation" && this.props.status !== "installation_in_progress") {
+      throw this.refused("completed");
+    }
+    return this.move("completed", note ?? null);
   }
 
   transitionTo(next: DeviceSetupRequestStatus, note?: string): DeviceSetupRequest {
     if (next === this.props.status) return this;
-    if (!this.canTransitionTo(next)) {
-      throw new Error(`invalid setup-request transition: ${this.props.status} -> ${next}`);
-    }
+    if (!this.canTransitionTo(next)) throw this.refused(next);
+    return this.move(next, note ?? null);
+  }
+
+  private move(next: DeviceSetupRequestStatus, note: string | null, extra: Partial<DeviceSetupRequestProps> = {}): DeviceSetupRequest {
     const at = nowIso();
     return new DeviceSetupRequest({
       ...this.props,
+      ...extra,
       status: next,
-      timeline: [...this.props.timeline, { status: next, at, note: note ?? null }],
+      timeline: [...this.props.timeline, { status: next, at, note }],
       updatedAt: at,
     });
+  }
+
+  private refused(next: DeviceSetupRequestStatus): Error {
+    return new Error(`invalid setup-request transition: ${this.props.status} -> ${next}`);
   }
 
   toPrimitives(): DeviceSetupRequestProps {

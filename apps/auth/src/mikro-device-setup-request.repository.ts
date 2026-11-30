@@ -1,8 +1,10 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { tableExists } from '@shared/db';
 import { readSetupRequestCharges, type DeviceSetupRequestCharges } from '@shared/devices';
 import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/auth-orm';
+import { CONFIRMED_PAYMENT_NOTE } from '@auth/device-stock/domain/device-setup-payment-settlement';
+import { FLEET_SETUP_REQUEST_PORT, type FleetSetupRequestPort, type SetupRequestRef } from '@auth/device-stock/domain/fleet-setup-request.port';
 import {
   SETUP_REQUEST_APPROVED_STATUSES,
   SETUP_REQUEST_PENDING_STATUSES,
@@ -113,7 +115,10 @@ const SELECT_COLUMNS = `
  */
 @Injectable()
 export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepository {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(FLEET_SETUP_REQUEST_PORT) private readonly fleet: FleetSetupRequestPort,
+  ) {}
 
   async findAll(
     filters?: DeviceSetupRequestFilters,
@@ -216,6 +221,7 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     };
   }
 
+  // Callers append the entry fleet now records; fleet writes the status, so only the note travels.
   async recordDecision(input: {
     id: string;
     status: DeviceSetupRequestStatus;
@@ -224,21 +230,14 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     charges: DeviceSetupRequestCharges | null;
     timeline: Array<{ status: string; at: string; note: string | null }>;
   }): Promise<void> {
-    const rows = await this.query<{id:string}>(
-      `update fleet_device_setup_requests
-          set status = ?, decided_by = ?, decided_at = now(), decision_reason = ?,
-              charges = ?::jsonb, timeline = ?::jsonb, updated_at = now()
-        where id = ? and status = 'under_review' returning id`,
-      [
-        input.status,
-        input.decidedBy,
-        input.reason,
-        input.charges ? JSON.stringify(input.charges) : null,
-        JSON.stringify(input.timeline),
-        input.id,
-      ],
-    );
-    if (!rows.length) throw new ConflictException('This device request is no longer under review.');
+    if (input.status !== 'awaiting_payment' && input.status !== 'rejected') throw new ConflictException(`${input.status} is not a decision`);
+    await this.fleet.decide(await this.ref(input.id), {
+      status: input.status,
+      decidedBy: input.decidedBy,
+      reason: input.reason,
+      charges: input.charges,
+      note: lastNote(input.timeline),
+    });
   }
 
   async assign(
@@ -246,12 +245,7 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     assignedTo: string,
     timeline: Array<{ status: string; at: string; note: string | null }>,
   ): Promise<void> {
-    await this.execute(
-      `update fleet_device_setup_requests
-          set assigned_to = ?, status = 'installation_in_progress', timeline = ?::jsonb, updated_at = now()
-        where id = ?`,
-      [assignedTo, JSON.stringify(timeline), id],
-    );
+    await this.fleet.startInstallation(await this.ref(id), assignedTo, lastNote(timeline));
   }
 
   async advance(input: {
@@ -259,12 +253,17 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     status: DeviceSetupRequestStatus;
     timeline: Array<{ status: string; at: string; note: string | null }>;
   }): Promise<void> {
-    await this.execute(
-      `update fleet_device_setup_requests
-          set status = ?, timeline = ?::jsonb, updated_at = now()
-        where id = ?`,
-      [input.status, JSON.stringify(input.timeline), input.id],
-    );
+    const ref = await this.ref(input.id);
+    const note = lastNote(input.timeline);
+    if (input.status === 'ready_for_installation') return this.fleet.confirmPayment(ref, note ?? CONFIRMED_PAYMENT_NOTE);
+    if (input.status === 'completed') return this.fleet.completeInstallation(ref, note);
+    throw new ConflictException(`A device request cannot be moved to ${input.status} here`);
+  }
+
+  private async ref(id: string): Promise<SetupRequestRef> {
+    const [row] = await this.query<{ tenant_id: string }>('select tenant_id from fleet_device_setup_requests where id = ?', [id]);
+    if (!row) throw new NotFoundException('Device request not found');
+    return { id, tenantId: row.tenant_id };
   }
 
   private async tableExists(): Promise<boolean> {
@@ -277,10 +276,10 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     return orm.em.getConnection().execute<T[]>(sql, params);
   }
 
-  private async execute(sql: string, params: unknown[]): Promise<void> {
-    const orm = await getAuthOrm(this.config.db);
-    await orm.em.getConnection().execute(sql, params);
-  }
+}
+
+function lastNote(timeline: Array<{ note: string | null }>): string | null {
+  return timeline.at(-1)?.note ?? null;
 }
 
 function placeholders(count: number): string {

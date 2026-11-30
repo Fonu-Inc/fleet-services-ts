@@ -12,7 +12,7 @@ import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@au
 import { buildOrderSummary, installationFeeFor, toKobo, type OnboardingOrderSummary } from '@auth/onboarding/domain/onboarding-order';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
-import { appendSetupRequestTimeline, type StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
+import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
 import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from '../../infrastructure/persistence/device-stock-waitlist.repository';
@@ -307,7 +307,8 @@ export class DeviceStockWaitlistService {
   /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
   async approveSetupStock(request:StoredDeviceSetupRequest, actorId:string, note:string|null, confirmedPlanCode?:string) {
     return this.repo.atomic(async tx=>{
-      const [current]=await tx.execute<{status:string}[]>('select status from fleet_device_setup_requests where id=? for update',[request.id]);
+      // No row lock: fleet writes this row when the decision is sent below.
+      const [current]=await tx.execute<{status:string}[]>('select status from fleet_device_setup_requests where id=?',[request.id]);
       if(current?.status!=='under_review') throw new ConflictException('This device request is no longer under review.');
       let [plan]=await tx.execute<{model_id:string; reviewed_mix:{modelId:string;quantity:number;replacement:boolean}[]; wait_for_remainder:boolean}[]>(
         'select model_id,reviewed_mix,wait_for_remainder from device_setup_stock_reviews where request_id=?',[request.id]);
@@ -347,11 +348,11 @@ export class DeviceStockWaitlistService {
           and o.state='held'`,[perUnit,request.id,request.id]);
       }
       const decisionNote=[note,reserved ? `${reserved} reserved; ${request.quantity-reserved} waitlisted` : 'No stock reserved; waiting for stock'].filter(Boolean).join(' · ');
-      await tx.execute(`update fleet_device_setup_requests set status='awaiting_payment',decided_by=?,
-        decided_at=now(),decision_reason=?,charges=?::jsonb,timeline=?::jsonb,updated_at=now() where id=?`,
-        [actorId,note,JSON.stringify(charges),JSON.stringify(appendSetupRequestTimeline(request,'awaiting_payment',decisionNote)),request.id]);
       await this.repo.join(await this.repo.row(request.id,tx),tx);
       await this.repo.allocate(tx);
+      // Last before commit, so a fleet refusal rolls back the holds and offers made above.
+      await this.repo.setupRequests.decide({id:request.id,tenantId:request.tenantId},
+        {status:'awaiting_payment',decidedBy:actorId,reason:note,charges,note:decisionNote});
       return true;
     });
   }
@@ -383,17 +384,17 @@ export class DeviceStockWaitlistService {
     if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(root.id,tx,note);
   }
   private async syncPaidSetup(id:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note='Payment verified by provider') {
-    // Mark the request ready once the payable offers in this batch are cleared.
-    // Waitlisted units will have a new checkout and are not counted as paid.
-    await tx.execute(`update fleet_device_setup_requests f set status='ready_for_installation',updated_at=now(),
-      timeline=coalesce(f.timeline,'[]'::jsonb)||jsonb_build_array(jsonb_build_object(
-        'status','ready_for_installation','at',now(),'note',?::text))
+    // Ready once the payable offers in this batch are cleared. Waitlisted
+    // units will have a new checkout and are not counted as paid.
+    const [ready]=await tx.execute<{tenant_id:string}[]>(`select f.tenant_id from fleet_device_setup_requests f
       where f.id=? and f.status in ('awaiting_payment','completed') and exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
         where (r.id=f.id or r.replaces_request_id=f.id) and o.state='paid')
       and not exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
-        where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[note,id]);
+        where (r.id=f.id or r.replaces_request_id=f.id) and o.state='held')`,[id]);
+    // After commit: the payment stands even if fleet is down; verifying the payment again retries.
+    if(ready) this.repo.afterCommit(tx,()=>this.repo.setupRequests.confirmPayment({id,tenantId:ready.tenant_id},note));
   }
   async tenantActivationRequest(tenantId:string,email:string,catalogId:string,quantity:number) {
     return this.repo.atomic(async tx=>{

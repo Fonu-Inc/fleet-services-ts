@@ -4,7 +4,7 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
-import { sqlFleetStock } from './fleet-stock.fake';
+import { sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 
 describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
   let orm:Awaited<ReturnType<typeof getOrm>>;
@@ -24,7 +24,8 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
       hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
       created_at timestamptz default now(), updated_at timestamptz default now()
     )`);
-    repo=new DeviceStockWaitlistRepository(settings as never,sqlFleetStock((sql,params)=>orm.em.getConnection().execute(sql,params as unknown[])));
+    const sql=(q:string,params?:unknown[])=>orm.em.getConnection().execute(q,params??[]);
+    repo=new DeviceStockWaitlistRepository(settings as never,sqlFleetStock(sql),sqlFleetSetupRequests(sql));
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
       {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn()} as never,

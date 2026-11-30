@@ -7,6 +7,7 @@ import {
 import type {
   InstallationFleet,
   InstalledUnit,
+  SetupRequestStep,
   VerificationStart,
 } from '@auth/installation/domain/ports/installation-fleet.port';
 
@@ -37,6 +38,13 @@ export class FleetInstallationAdapter implements InstallationFleet {
         chassisNumber: vehicle.chassisNumber,
       },
     });
+    if (answer.ok) return;
+    if (answer.status >= 500) throw new FleetUnavailableError();
+    throw new FleetDeviceRefusedError(answer.message);
+  }
+
+  async advanceSetupRequest(tenantId: string, requestId: string, step: SetupRequestStep, note: string): Promise<void> {
+    const answer = await this.fleet.changeSetupRequest(tenantId, requestId, step, { note });
     if (answer.ok) return;
     if (answer.status >= 500) throw new FleetUnavailableError();
     throw new FleetDeviceRefusedError(answer.message);

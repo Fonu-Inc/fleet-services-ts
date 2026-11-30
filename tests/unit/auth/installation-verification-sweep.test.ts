@@ -4,7 +4,7 @@ import { InstallationVerificationSweep } from "../../../apps/auth/src/contexts/i
 describe("automatic installation recovery", () => {
   it("works without any installer request and keeps device lookups tenant-scoped", async () => {
     const beginVerification = vi.fn(async () => []);
-    const sweep = new InstallationVerificationSweep({} as never, { beginVerification, handOver: vi.fn() });
+    const sweep = new InstallationVerificationSweep({} as never, { beginVerification, handOver: vi.fn(), advanceSetupRequest: vi.fn() });
     const readPage = vi.fn(async () => [
       { tenant_id: "a", device_id: "device-a", assignment_id: "1" },
       { tenant_id: "a", device_id: "device-a", assignment_id: "2" },

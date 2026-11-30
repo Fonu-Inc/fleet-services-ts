@@ -21,3 +21,4 @@ export { CreateDeviceSetupRequestUseCase } from "./application/use-cases/create-
 export { ListDeviceSetupRequestsUseCase } from "./application/use-cases/list-device-setup-requests.use-case";
 export { GetDeviceSetupRequestUseCase } from "./application/use-cases/get-device-setup-request.use-case";
 export { UpdateDeviceSetupRequestStatusUseCase } from "./application/use-cases/update-device-setup-request-status.use-case";
+export { PlatformSetupRequestStatusUseCases } from "./application/use-cases/platform-setup-request-status.use-cases";

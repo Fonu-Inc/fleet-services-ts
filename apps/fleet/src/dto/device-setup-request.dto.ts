@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from "class-validator";
+import { IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min } from "class-validator";
 import {
   DEVICE_SETUP_REQUEST_STATUSES,
   TRACKER_TYPES,
@@ -153,4 +153,43 @@ export class DeviceSetupRequestListQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(DEVICE_SETUP_REQUEST_STATUSES)
   status?: DeviceSetupRequestStatus;
+}
+
+/** A platform status change auth asks for; the tenant scopes the lookup. */
+export class PlatformSetupRequestStepDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  tenantId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string | null;
+}
+
+export class PlatformSetupRequestAssignDto extends PlatformSetupRequestStepDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  installerId?: string | null;
+}
+
+export class PlatformSetupRequestDecisionDto extends PlatformSetupRequestStepDto {
+  @IsIn(["awaiting_payment", "rejected"])
+  status!: "awaiting_payment" | "rejected";
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  decidedBy!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  reason?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  charges?: Record<string, unknown> | null;
 }

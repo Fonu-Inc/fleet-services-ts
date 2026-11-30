@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import {
   setupRequestSearchFields,
   type DeviceSetupRequest,
+  type DeviceSetupRequestStatus,
 } from "../../domain/entities/device-setup-request.entity";
 import type {
   DeviceSetupRequestFilters,
@@ -14,6 +15,13 @@ export class InMemoryDeviceSetupRequestRepository implements DeviceSetupRequestR
 
   async save(request: DeviceSetupRequest): Promise<void> {
     this.data.set(request.id, request);
+  }
+
+  async saveStatusChange(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus): Promise<boolean> {
+    const current = this.data.get(request.id);
+    if (!current || current.tenantId !== request.tenantId || current.status !== previousStatus) return false;
+    this.data.set(request.id, request);
+    return true;
   }
 
   async findAll(filters: DeviceSetupRequestFilters): Promise<DeviceSetupRequest[]> {

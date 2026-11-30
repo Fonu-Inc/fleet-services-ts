@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UniqueConstraintViolationException, raw, type FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { AppConfigService } from '@shared/config';
@@ -41,6 +41,7 @@ import type {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
+import { INSTALLATION_FLEET, type InstallationFleet, type SetupRequestStep } from '@auth/installation/domain/ports/installation-fleet.port';
 import { OnboardingApplicationRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import {
   InstallationChecklistTickRecord,
@@ -195,6 +196,25 @@ abstract class MikroBase {
   }
 }
 
+/** Fleet owns the setup request row; it is told after the job change commits. */
+abstract class MikroSetupRequestBase extends MikroBase {
+  private readonly logger = new Logger('InstallationSetupRequests');
+  constructor(
+    @Inject(AppConfigService) config: AppConfigService,
+    @Inject(INSTALLATION_FLEET) private readonly fleet: InstallationFleet,
+  ) {
+    super(config);
+  }
+
+  // shortcut: a failed call is only logged, so the request status lags the job until fixed by hand; add a retry sweep if it shows up.
+  protected async advanceSetupRequest(order: StoredInstallationOrder, step: SetupRequestStep, note: string) {
+    const requestId = order.stockInstallation?.requestId;
+    if (!requestId) return;
+    await this.fleet.advanceSetupRequest(order.tenantId, requestId, step, note)
+      .catch((e: unknown) => this.logger.warn(`setup_request_${step}_failed:${requestId}:${e instanceof Error ? e.message : String(e)}`));
+  }
+}
+
 @Injectable()
 export class MikroInstallerRepository
   extends MikroBase
@@ -281,7 +301,7 @@ export class MikroInstallerRepository
 
 @Injectable()
 export class MikroInstallationOrderRepository
-  extends MikroBase
+  extends MikroSetupRequestBase
   implements InstallationOrderRepository
 {
   async save(order: StoredInstallationOrder): Promise<void> {
@@ -311,7 +331,7 @@ export class MikroInstallationOrderRepository
 
   async assignIfRoom(order: StoredInstallationOrder, maxActiveJobs: number): Promise<AssignmentOutcome> {
     const em = await this.em();
-    return em.transactional(async (tx) => {
+    const outcome: AssignmentOutcome = await em.transactional(async (tx) => {
       await tx.execute(`select id from installers where id = ? for update`, [order.installerId]);
       const declined = await tx.count(InstallationOfferRejectionRecord, { orderId: order.id, installerId: order.installerId! });
       if (declined > 0) return 'declined';
@@ -340,15 +360,10 @@ export class MikroInstallationOrderRepository
         { id: order.id, status: 'unassigned', scheduledDate: order.scheduledDate, timeSlot: order.timeSlot },
         { ...transitionFields(order), installerId: order.installerId },
       );
-      if (changed > 0 && order.stockInstallation) {
-        await tx.execute(`update fleet_device_setup_requests r set status = 'installation_in_progress', updated_at = ?,
-          timeline = coalesce(r.timeline,'[]'::jsonb) || jsonb_build_array(jsonb_build_object(
-            'status','installation_in_progress','at',?::timestamptz,'note','Installer assigned automatically'))
-          where r.id = ? and r.tenant_id = ? and r.status = 'ready_for_installation'`,
-        [order.updatedAt, order.updatedAt, order.stockInstallation.requestId, order.tenantId]);
-      }
       return changed > 0 ? 'assigned' : 'taken';
     });
+    if (outcome === 'assigned') await this.advanceSetupRequest(order, 'installation-started', 'Installer assigned automatically');
+    return outcome;
   }
 
   async rejectOffer(order: StoredInstallationOrder, rejection: StoredOfferRejection): Promise<boolean> {
@@ -625,29 +640,18 @@ export class MikroInstallationOrderRepository
 }
 
 @Injectable()
-export class MikroInstallationCompletion extends MikroBase implements InstallationCompletion {
+export class MikroInstallationCompletion extends MikroSetupRequestBase implements InstallationCompletion {
   async complete(
     completed: StoredInstallationOrder,
     from: InstallationOrderStatus,
     handOver: () => Promise<void>,
   ): Promise<boolean> {
     const em = await this.em();
-    return em.transactional(async (tx) => {
+    const done = await em.transactional(async (tx) => {
       if (!(await this.hold(tx, completed, from))) return false;
       await handOver();
       await tx.nativeUpdate(InstallationOrderRecord, { id: completed.id }, transitionFields(completed));
-      if (completed.stockInstallation) {
-        await tx.execute(`update fleet_device_setup_requests r
-          set status = 'completed', updated_at = ?, timeline = coalesce(r.timeline,'[]'::jsonb)
-            || jsonb_build_array(jsonb_build_object('status','completed','at',?::timestamptz,'note','Installation completed'))
-          where r.id = ? and r.tenant_id = ? and r.status in ('ready_for_installation','installation_in_progress')
-            and not exists (
-              select 1 from device_stock_waitlist w join device_stock_offers o on o.request_id = w.id
-              left join installation_orders j on j.stock_offer_id = o.id
-              where (w.id = r.id or w.replaces_request_id = r.id) and o.state = 'paid'
-                and (j.id is null or j.status <> 'completed')
-            )`, [completed.updatedAt, completed.updatedAt, completed.stockInstallation.requestId, completed.tenantId]);
-      } else if (completed.applicationId) {
+      if (completed.applicationId && !completed.stockInstallation) {
         await tx.nativeUpdate(
           OnboardingApplicationRecord,
           { id: completed.applicationId },
@@ -656,6 +660,21 @@ export class MikroInstallationCompletion extends MikroBase implements Installati
       }
       return true;
     });
+    if (done && completed.stockInstallation && (await this.allPaidJobsCompleted(completed.stockInstallation.requestId))) {
+      await this.advanceSetupRequest(completed, 'completed', 'Installation completed');
+    }
+    return done;
+  }
+
+  private async allPaidJobsCompleted(requestId: string): Promise<boolean> {
+    const [open] = await (await this.em()).getConnection().execute<Array<{ id: string }>>(
+      `select o.id from device_stock_waitlist w join device_stock_offers o on o.request_id = w.id
+        left join installation_orders j on j.stock_offer_id = o.id
+        where (w.id = ? or w.replaces_request_id = ?) and o.state = 'paid'
+          and (j.id is null or j.status <> 'completed') limit 1`,
+      [requestId, requestId],
+    );
+    return !open;
   }
 
   /** skip locked: a second completion of the same order is refused at once rather than queued. */

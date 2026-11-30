@@ -12,6 +12,8 @@ export interface DeviceSetupRequestRepository {
   saveReviewed?(request: DeviceSetupRequest, input: DeviceRequestStockInput, fingerprint: string, waitForRemainder: boolean): Promise<void>;
   saveTransition?(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus): Promise<void>;
   save(request: DeviceSetupRequest): Promise<void>;
+  /** Writes a platform status change only if the stored status is still `previousStatus`. */
+  saveStatusChange(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus): Promise<boolean>;
   findAll(filters: DeviceSetupRequestFilters): Promise<DeviceSetupRequest[]>;
   findById(id: string, tenantId: string): Promise<DeviceSetupRequest | null>;
   /** Across every tenant: references are globally unique. */

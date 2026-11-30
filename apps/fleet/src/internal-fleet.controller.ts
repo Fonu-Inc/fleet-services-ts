@@ -69,6 +69,12 @@ import {
 import { DeviceNotFoundError } from "./contexts/fleet/devices/domain/errors/device-not-found.error";
 import { FleetRuleError } from "./contexts/fleet/shared/domain/errors/fleet-rule.error";
 import { SuspendDeviceDto } from "./dto/vehicle.dto";
+import {
+  PlatformSetupRequestAssignDto,
+  PlatformSetupRequestDecisionDto,
+  PlatformSetupRequestStepDto,
+} from "./dto/device-setup-request.dto";
+import { PlatformSetupRequestStatusUseCases } from "./contexts/fleet/device-setup-requests/application/use-cases/platform-setup-request-status.use-cases";
 import { BeginJobVerificationDto, InstalledUnitDto } from "./dto/device-installation.dto";
 import { InstallationHandoverUseCases } from "./contexts/fleet/devices/application/use-cases/installation-handover.use-cases";
 import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/fleet/vehicles";
@@ -76,6 +82,7 @@ import { AccessClient, Portals, OnResource } from "@shared/access";
 import {
   DEVICE_LIFECYCLE_LABELS,
   TEST_TELEMETRY_DISABLED_MESSAGE,
+  readSetupRequestCharges,
   testTelemetryEnabled,
   testTelemetryNote,
 } from "@shared/devices";
@@ -144,6 +151,7 @@ export class InternalFleetController extends BaseFleetController {
     @Optional() @Inject(RecordDeviceTelemetryUseCase) private readonly recordTelemetry?: RecordDeviceTelemetryUseCase,
     @Optional() @Inject(RequeueTraccarRegistrationsUseCase) private readonly requeueRegistrations?: RequeueTraccarRegistrationsUseCase,
     @Optional() @Inject(StockOfferHoldUseCases) private readonly stockOffers?: StockOfferHoldUseCases,
+    @Optional() @Inject(PlatformSetupRequestStatusUseCases) private readonly setupRequests?: PlatformSetupRequestStatusUseCases,
   ) {
     super(auditLog, bus);
   }
@@ -411,6 +419,43 @@ export class InternalFleetController extends BaseFleetController {
   async transferStockOfferUnits(@Body() payload: StockOfferTransferDto) {
     const deviceIds = await this.requireStockOffers().transfer(payload.tenantId, payload.deviceIds);
     return { status: true, message: "Stock transferred", data: { deviceIds } };
+  }
+
+  /** Auth's platform queue changes setup request status here; fleet is the only writer of the row. */
+  @Post("device-setup-requests/:id/decision")
+  @UseGuards(PlatformActorGuard)
+  async decideSetupRequest(@Param("id") id: string, @Body() p: PlatformSetupRequestDecisionDto) {
+    const data = await this.requireSetupRequests().decide(id, p.tenantId, {
+      status: p.status, decidedBy: p.decidedBy, reason: p.reason ?? null,
+      charges: readSetupRequestCharges(p.charges ?? null), note: p.note ?? null,
+    });
+    return { status: true, message: "Decision recorded", data };
+  }
+
+  @Post("device-setup-requests/:id/installation-started")
+  @UseGuards(PlatformActorGuard)
+  async startSetupRequestInstallation(@Param("id") id: string, @Body() p: PlatformSetupRequestAssignDto) {
+    const data = await this.requireSetupRequests().startInstallation(id, p.tenantId, p.installerId ?? null, p.note ?? null);
+    return { status: true, message: "Installation started", data };
+  }
+
+  @Post("device-setup-requests/:id/payment-confirmed")
+  @UseGuards(PlatformActorGuard)
+  async confirmSetupRequestPayment(@Param("id") id: string, @Body() p: PlatformSetupRequestStepDto) {
+    const data = await this.requireSetupRequests().confirmPayment(id, p.tenantId, p.note?.trim() || "Payment confirmed");
+    return { status: true, message: "Payment confirmed", data };
+  }
+
+  @Post("device-setup-requests/:id/completed")
+  @UseGuards(PlatformActorGuard)
+  async completeSetupRequest(@Param("id") id: string, @Body() p: PlatformSetupRequestStepDto) {
+    const data = await this.requireSetupRequests().completeInstallation(id, p.tenantId, p.note ?? null);
+    return { status: true, message: "Installation completed", data };
+  }
+
+  private requireSetupRequests() {
+    if (!this.setupRequests) throw new ServiceUnavailableException("Device setup requests are not available");
+    return this.setupRequests;
   }
 
   private requireStockOffers() {

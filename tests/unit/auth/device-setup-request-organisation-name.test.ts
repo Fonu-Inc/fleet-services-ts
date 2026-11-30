@@ -41,8 +41,8 @@ function row(organisationName: string | null) {
   };
 }
 
-function repository() {
-  return new MikroDeviceSetupRequestRepository({ persistence: { backend: 'mikro-orm' }, db: {} } as never);
+function repository(fleet: unknown = {}) {
+  return new MikroDeviceSetupRequestRepository({ persistence: { backend: 'mikro-orm' }, db: {} } as never, fleet as never);
 }
 
 function respondWith(rows: unknown[]) {
@@ -124,16 +124,16 @@ describe('device setup request organisation name', () => {
     ]);
   });
 
-  it('starts installation and confirms payment with the new statuses', async () => {
-    respondWith([]);
-    const timeline = [{ status: 'ready_for_installation', at: 'now', note: null }];
+  it('asks fleet to start installation and confirm payment instead of writing the row', async () => {
+    respondWith([{ tenant_id: 't1' }]);
+    const fleet = { startInstallation: vi.fn(async () => {}), confirmPayment: vi.fn(async () => {}) };
+    const timeline = [{ status: 'ready_for_installation', at: 'now', note: 'Paid by transfer' }];
 
-    await repository().assign('req-1', 'admin-1', timeline);
-    await repository().advance({ id: 'req-1', status: 'ready_for_installation', timeline });
+    await repository(fleet).assign('req-1', 'admin-1', [{ status: 'installation_in_progress', at: 'now', note: null }]);
+    await repository(fleet).advance({ id: 'req-1', status: 'ready_for_installation', timeline });
 
-    const [assign, advance] = dataQueries();
-    expect(assign).toContain("status = 'installation_in_progress'");
-    expect(advance).toContain('set status = ?, timeline = ?::jsonb');
-    expect(execute.mock.calls.at(-1)?.[1]).toEqual(['ready_for_installation', JSON.stringify(timeline), 'req-1']);
+    expect(fleet.startInstallation).toHaveBeenCalledWith({ id: 'req-1', tenantId: 't1' }, 'admin-1', null);
+    expect(fleet.confirmPayment).toHaveBeenCalledWith({ id: 'req-1', tenantId: 't1' }, 'Paid by transfer');
+    expect(dataQueries().some((sql) => /update\s+fleet_device_setup_requests/.test(sql))).toBe(false);
   });
 });

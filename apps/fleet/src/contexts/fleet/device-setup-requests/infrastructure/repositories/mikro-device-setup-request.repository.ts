@@ -60,6 +60,25 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     });
   }
 
+  async saveStatusChange(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus): Promise<boolean> {
+    const p = request.toPrimitives();
+    const changed = await (await getFleetOrm(this.config.db)).em.fork().nativeUpdate(
+      DeviceSetupRequestRecord,
+      { id: p.id, tenantId: p.tenantId, status: previousStatus },
+      {
+        status: p.status,
+        timeline: p.timeline,
+        assignedTo: p.assignedTo ?? null,
+        charges: p.charges ?? null,
+        decidedBy: p.decidedBy ?? null,
+        decidedAt: p.decidedAt ? new Date(p.decidedAt) : null,
+        decisionReason: p.decisionReason ?? null,
+        updatedAt: new Date(p.updatedAt),
+      },
+    );
+    return changed > 0;
+  }
+
   async save(request: DeviceSetupRequest): Promise<void> {
     return this.persist((await getFleetOrm(this.config.db)).em.fork(), request);
   }
