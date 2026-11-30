@@ -31,7 +31,8 @@ export class HttpDeviceStockAdapter implements DeviceStockPort {
     const headers = this.caller.headers("auth", { tenantId, legacyRole: "OWNER_OPERATOR" });
     if (!headers) throw new ServiceUnavailableException("Device stock is not configured");
     const url = `${this.config.auth.serviceUrl}/auth/internal/device-stock/${path}`;
-    const options = { headers, timeout: 8000, validateStatus: () => true };
+    // Short: saveReviewed and saveTransition make these calls while holding the shared stock lock.
+    const options = { headers, timeout: 3000, validateStatus: () => true };
     const response = await (method === "get" ? axios.get<{ data?: T }>(url, options) : axios.post<{ data?: T }>(url, body, options))
       .catch((error: unknown) => {
         this.logger.warn(`device_stock_${method}_failed:${path}:${error instanceof Error ? error.message : "unknown"}`);
