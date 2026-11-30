@@ -3,9 +3,9 @@ import { ApiQuery } from '@nestjs/swagger';
 import {
   DEVICE_LIFECYCLE_STATUSES,
   DEVICE_STATUSES,
-  PLATFORM_STOCK_LABEL,
   lifecycleStatusesFor,
 } from '@shared/devices';
+import { PLATFORM_STOCK_LABEL } from '@auth/device-stock/domain/platform-stock';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
 

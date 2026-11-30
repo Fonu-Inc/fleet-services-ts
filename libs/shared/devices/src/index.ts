@@ -15,18 +15,10 @@ export {
 } from "./device-status";
 
 export {
-  DEVICE_INSTALLATION_ACTIONS,
-  DEVICE_INSTALLATION_QUEUE_STATUSES,
   DEVICE_PROTOCOLS,
-  DEVICE_VERIFICATION_STATUSES,
   isDeviceProtocol,
-  isDeviceVerificationStatus,
-  nextInstallationAction,
   protocolNeedsPort,
-  type DeviceInstallationAction,
-  type DeviceNextAction,
   type DeviceProtocol,
-  type DeviceVerificationStatus,
 } from "./device-installation";
 
 export {
@@ -68,7 +60,6 @@ export {
   testTelemetryNote,
 } from "./test-telemetry";
 
-export { PLATFORM_STOCK_LABEL } from "./platform-stock";
 export * from "./stock-alternatives";
 export * from "./device-request-stock";
 export { freePlatformStockSql } from "./free-platform-stock";

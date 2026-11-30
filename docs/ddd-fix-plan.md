@@ -77,6 +77,7 @@ This is where the real risk is. Do it one writer at a time. After each step, che
 10. **Backend 4 — installation split.**
     Put the Phase 0 ownership into code. Fleet's queue and handover read jobs through a port, and `libs/shared/devices` keeps only shared types and pure helpers.
     Done when: no workflow rule exists in two places.
+    Status (30 Nov 2026): re-scoped and partly done. Fleet's queue and handover read no installation jobs, so no port was needed. The real drift was single-owner rules in `libs/shared/devices`. Moved: verification statuses, next installer action and queue statuses to fleet `devices/domain/device-installation.ts`; `PLATFORM_STOCK_LABEL` to auth `device-stock/domain/platform-stock.ts`. Still open (10b): `reviewDeviceRequestStock` and `activeStockModelsSql` run SQL from the shared lib across `system_device_models` (auth) and `fleet_devices` (fleet).
 
 Final check for Phase 2: `grep -rE "(update|insert into|delete from) +fleet_" apps/auth/src --exclude-dir=migrations` returns nothing. Reads may stay until they are touched.
 

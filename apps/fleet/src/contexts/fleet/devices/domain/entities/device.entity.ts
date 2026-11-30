@@ -1,5 +1,4 @@
 export {
-  DEVICE_INSTALLATION_QUEUE_STATUSES,
   DEVICE_LIFECYCLE_STATUSES,
   DEVICE_PROVISION_STATUSES,
   DEVICE_STATUSES,
@@ -8,30 +7,35 @@ export {
   isDeviceProvisionStatus,
   isDeviceStatus,
   isDeviceProtocol,
-  isDeviceVerificationStatus,
-  nextInstallationAction,
   protocolNeedsPort,
 } from "@shared/devices";
+export {
+  DEVICE_INSTALLATION_QUEUE_STATUSES,
+  isDeviceVerificationStatus,
+  nextInstallationAction,
+} from "../device-installation";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import {
   DEVICE_LIFECYCLE_STATUSES,
   DEVICE_PROTOCOLS,
   DEVICE_STATUSES,
-  DEVICE_VERIFICATION_STATUSES,
   deviceStatusFromLifecycle,
   isDeviceLifecycleStatus,
   isDeviceStatus,
   isDeviceProtocol,
-  isDeviceVerificationStatus,
-  nextInstallationAction,
   protocolNeedsPort,
   type DeviceLifecycleStatus,
-  type DeviceNextAction,
   type DeviceProtocol,
   type DeviceProvisionStatus,
   type DeviceStatus,
-  type DeviceVerificationStatus,
 } from "@shared/devices";
+import {
+  DEVICE_VERIFICATION_STATUSES,
+  isDeviceVerificationStatus,
+  nextInstallationAction,
+  type DeviceNextAction,
+  type DeviceVerificationStatus,
+} from "../device-installation";
 
 export type {
   DeviceLifecycleStatus,

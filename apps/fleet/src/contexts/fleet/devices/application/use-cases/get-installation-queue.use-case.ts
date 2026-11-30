@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { DEVICE_INSTALLATION_QUEUE_STATUSES, lagosDayAt } from "@shared/devices";
+import { lagosDayAt } from "@shared/devices";
+import { DEVICE_INSTALLATION_QUEUE_STATUSES } from "../../domain/device-installation";
 import type { Device } from "../../domain/entities/device.entity";
 import {
   DEVICE_REPOSITORY,
