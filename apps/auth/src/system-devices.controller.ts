@@ -98,7 +98,7 @@ import type { QuarantineAction } from './tracking-gate.client';
 import { SystemDeviceModelConflictError, SystemDeviceModelNotFoundError } from '@auth/device-catalog/domain/system-device-model.errors';
 import { UpdateSystemDeviceModelUseCase } from '@auth/device-catalog/application/use-cases/update-system-device-model.use-case';
 import { Portals, OnResource } from '@shared/access';
-import { StockCsvError } from './system-device-stock-csv';
+import { StockCsvError } from '@auth/device-stock/application/support/system-device-stock-csv';
 
 const MAX_STOCK_CSV_BYTES = 2 * 1024 * 1024;
 

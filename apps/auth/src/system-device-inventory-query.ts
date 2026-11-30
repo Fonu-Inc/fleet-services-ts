@@ -7,7 +7,7 @@ import {
   lifecycleStatusesFor,
 } from '@shared/devices';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { freePlatformStockSql } from './free-platform-stock.sql';
+import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
 
 export const INVENTORY_SCOPES = ['assigned', 'stock', 'available', 'all'] as const;
 export const INVENTORY_BUCKETS = [

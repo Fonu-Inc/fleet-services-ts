@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseManufacturerStockCsv } from '../../../apps/auth/src/manufacturer-stock-csv';
+import { parseManufacturerStockCsv } from '@auth/device-stock/application/support/manufacturer-stock-csv';
 
 const header = 'manufacturer,model,protocol_type,default_port,supports_obd,supports_fuel,supports_sos,status,config_instructions,initial_stock_quantity,imei';
 const row=(imei:string, options:{maker?:string;model?:string;quantity?:number;port?:string;config?:string}={})=>

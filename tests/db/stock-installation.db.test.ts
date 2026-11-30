@@ -6,9 +6,9 @@ import { InstallerAssignmentService } from '@auth/installation/application/servi
 import { transitionOrder } from '@auth/installation/domain/installation-order';
 import { MikroInstallationJobReader } from '@auth/installation/infrastructure/persistence/mikro-installation-job.reader';
 import { MikroInstallationCompletion, MikroInstallationOrderRepository, MikroInstallerRepository } from '@auth/installation/infrastructure/persistence/mikro-installation.repositories';
-import { DeviceStockWaitlistRepository } from '../../apps/auth/src/device-stock-waitlist.repository';
-import { DeviceStockWaitlistService } from '../../apps/auth/src/device-stock-waitlist.service';
-import { StockInstallationService } from '../../apps/auth/src/stock-installation.service';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {

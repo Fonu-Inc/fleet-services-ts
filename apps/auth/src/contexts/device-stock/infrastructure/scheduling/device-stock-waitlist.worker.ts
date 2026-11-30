@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { sweepSafely } from '@shared/observability';
-import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { DeviceStockWaitlistService } from '../../application/services/device-stock-waitlist.service';
 
 @Injectable()
 export class DeviceStockWaitlistWorker implements OnApplicationBootstrap,OnApplicationShutdown {

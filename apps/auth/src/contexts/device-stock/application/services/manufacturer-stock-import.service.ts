@@ -3,9 +3,9 @@ import { ConflictException, Inject, Injectable, ServiceUnavailableException } fr
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { tableExists } from '@shared/db';
-import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
-import { freePlatformStockSql } from './free-platform-stock.sql';
-import { manufacturerStockKey, parseManufacturerStockCsv, type ManufacturerStockGroup } from './manufacturer-stock-csv';
+import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { freePlatformStockSql } from '../../infrastructure/persistence/free-platform-stock.sql';
+import { manufacturerStockKey, parseManufacturerStockCsv, type ManufacturerStockGroup } from '../support/manufacturer-stock-csv';
 
 type Tx = Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0];
 type Catalog = {id:string;manufacturer:string;model:string;status:string};

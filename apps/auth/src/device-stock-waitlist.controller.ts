@@ -9,8 +9,8 @@ import { OnResource, Portals, Requires } from '@shared/access';
 import { SubmitDeviceProvisioningRequestDto } from './dto/onboarding.dto';
 import { ApplicationNotFoundError } from '@auth/onboarding/domain/onboarding-application.support';
 import { ensureSystemActor } from './system-authz';
-import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
-import { StockInstallationService } from './stock-installation.service';
+import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { Role, normalizeRole } from '@shared/rbac';
 
 const response=<T>(data:T)=>({status:true,message:'success',data});

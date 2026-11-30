@@ -8,7 +8,7 @@ import type { TokenService } from '@auth/session/domain/ports/token-service.port
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
-import { ManufacturerStockImportService } from './manufacturer-stock-import.service';
+import { ManufacturerStockImportService } from '@auth/device-stock/application/services/manufacturer-stock-import.service';
 import { ensureSystemActor } from './system-authz';
 
 const maxBytes = 2 * 1024 * 1024;

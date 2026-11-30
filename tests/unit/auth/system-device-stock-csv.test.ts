@@ -5,7 +5,7 @@ import {
   splitIntoChunks,
   StockCsvError,
   type StockImportTotals,
-} from "../../../apps/auth/src/system-device-stock-csv";
+} from "@auth/device-stock/application/support/system-device-stock-csv";
 
 describe("parseStockCsv", () => {
   it("reads a BOM and CRLF file, keeping file line numbers", () => {

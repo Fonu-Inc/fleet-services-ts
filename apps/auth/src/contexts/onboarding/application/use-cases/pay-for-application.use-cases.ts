@@ -1,6 +1,6 @@
-import { DeviceStockWaitlistRepository } from '../../../../device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { createHash, randomBytes } from 'node:crypto';
-import { parseStockSelections } from '../../../../onboarding-stock-alternatives';
+import { parseStockSelections } from '@auth/device-stock/domain/onboarding-stock-alternatives';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {

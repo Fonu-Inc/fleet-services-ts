@@ -1,4 +1,4 @@
-import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import {
   Res,
   ForbiddenException,
@@ -73,7 +73,7 @@ import {
   SendSupportMessageDto,
 } from './dto/support.dto';
 import { InvalidEscalationTargetError, EscalateSystemSupportTicketUseCase } from './escalate-system-support-ticket.use-case';
-import { DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
+import { DeviceSetupRequestUnpricedError } from '@auth/device-stock/application/services/device-setup-request-pricing.service';
 import { InstallerNotFoundError, InstallerStateError } from './contexts/installation/domain/installer';
 import { ExportSystemDeviceSetupRequestsUseCase } from './export-system-device-setup-requests.use-case';
 import { ExportSystemSupportTicketsUseCase } from './export-system-support-tickets.use-case';

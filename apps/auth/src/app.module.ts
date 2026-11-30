@@ -1,11 +1,6 @@
 import { InstallationVerificationSweep } from "./contexts/installation/infrastructure/scheduling/installation-verification.sweep";
-import { StockInstallationService } from './stock-installation.service';
 import { ManufacturerStockImportController } from './manufacturer-stock-import.controller';
-import { ManufacturerStockImportService } from './manufacturer-stock-import.service';
-import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
-import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
 import { DeviceStockWaitlistController } from './device-stock-waitlist.controller';
-import { DeviceStockWaitlistWorker } from './device-stock-waitlist.worker';
 import { type MiddlewareConsumer, type NestModule, Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { SentryExceptionFilter } from '@shared/observability';
@@ -128,6 +123,7 @@ import {
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
+import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
 import { ApplicationDeviceAllocationService } from '@auth/onboarding/application/services/application-device-allocation.service';
@@ -670,7 +666,6 @@ import { RetrySystemSimBatchUseCase } from './retry-system-sim-batch.use-case';
 import { GetSystemDeviceSetupRequestUseCase } from './get-system-device-setup-request.use-case';
 import { AssignSystemDeviceSetupRequestUseCase } from './assign-system-device-setup-request.use-case';
 import { ConfirmSystemDeviceSetupPaymentUseCase } from './confirm-system-device-setup-payment.use-case';
-import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
 import { InstallerDeviceSetupRequestsUseCases } from './installer-device-setup-requests.use-cases';
 import {
   ReinstateSystemDeviceUseCase,
@@ -1049,11 +1044,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ReadinessController,
   ],
   providers: [
-    DeviceStockWaitlistService,
-    StockInstallationService,
-    DeviceStockWaitlistRepository,
-    ManufacturerStockImportService,
-    DeviceStockWaitlistWorker,
+    ...deviceStockProviders,
     {
       provide: APP_FILTER,
       inject: [HttpAdapterHost],
@@ -1950,7 +1941,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     RejectSystemDeviceSetupRequestUseCase,
     ApproveSystemDeviceSetupRequestUseCase,
     ConfirmSystemDeviceSetupPaymentUseCase,
-    DeviceSetupRequestPricingService,
     InstallerDeviceSetupRequestsUseCases,
     SuspendSystemDeviceUseCase,
     ReinstateSystemDeviceUseCase,

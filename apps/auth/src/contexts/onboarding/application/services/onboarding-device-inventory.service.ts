@@ -1,8 +1,8 @@
-import { DeviceStockWaitlistRepository } from '../../../../device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { tableExists } from '@shared/db';
-import { freePlatformStockSql } from '../../../../free-platform-stock.sql';
+import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 

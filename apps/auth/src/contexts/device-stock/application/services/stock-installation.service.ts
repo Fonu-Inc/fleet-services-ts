@@ -13,7 +13,7 @@ import { INSTALLER_REPOSITORY, type InstallerRepository } from '@auth/installati
 import { InstallerAssignmentService } from '@auth/installation/application/services/installer-assignment.service';
 import { assignedNotice, InstallerNotifier } from '@auth/installation/application/services/installer-notifier.service';
 import { InstallationDeviceAssignmentRecord, InstallationOrderRecord } from '@auth/installation/infrastructure/persistence/installation-orm';
-import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 
 type Tx = Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0];
 type RequestRow = { id: string; preferred_date: string | null; vehicle_id: string | null; location: string | null; address: string | null; city: string | null; state: string | null };

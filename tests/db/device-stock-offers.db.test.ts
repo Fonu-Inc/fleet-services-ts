@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { DeviceStockWaitlistRepository } from '../../apps/auth/src/device-stock-waitlist.repository';
-import { DeviceStockWaitlistService } from '../../apps/auth/src/device-stock-waitlist.service';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
 describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{

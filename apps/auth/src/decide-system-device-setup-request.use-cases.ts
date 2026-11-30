@@ -1,4 +1,4 @@
-import { DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { canTransitionSetupRequest, type DeviceSetupRequestCharges } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -12,7 +12,7 @@ import {
   type DeviceSetupRequestStatus,
   type StoredDeviceSetupRequest,
 } from './device-setup-request.repository';
-import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
+import { DeviceSetupRequestPricingService } from '@auth/device-stock/application/services/device-setup-request-pricing.service';
 import {
   DeviceSetupRequestNotFoundError,
   serializeDeviceSetupRequest,

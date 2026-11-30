@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { DeviceStockWaitlistRepository } from '../../apps/auth/src/device-stock-waitlist.repository';
-import { ManufacturerStockImportService } from '../../apps/auth/src/manufacturer-stock-import.service';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
+import { ManufacturerStockImportService } from '@auth/device-stock/application/services/manufacturer-stock-import.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
 const header='manufacturer,model,protocol_type,default_port,supports_obd,supports_fuel,supports_sos,status,config_instructions,initial_stock_quantity,imei';

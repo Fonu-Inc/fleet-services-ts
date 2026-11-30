@@ -1,4 +1,4 @@
-import { DeviceStockWaitlistService } from '../../../../device-stock-waitlist.service';
+import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AUTH_NOTIFIER,

@@ -1,4 +1,4 @@
-import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from './device-stock-waitlist.service';
+import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import {

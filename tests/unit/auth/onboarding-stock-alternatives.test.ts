@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStockSelections, reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest } from '../../../apps/auth/src/onboarding-stock-alternatives';
+import { parseStockSelections, reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest } from '@auth/device-stock/domain/onboarding-stock-alternatives';
 
 const model = (modelId:string,manufacturer:string,available:number,extra:Partial<OnboardingStockModel>={}):OnboardingStockModel =>
   ({modelId,manufacturer,model:modelId,available,features:[],deviceType:'Tracker',allowedUseCases:[],...extra});

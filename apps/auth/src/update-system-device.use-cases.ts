@@ -14,7 +14,7 @@ import {
   STOCK_IMPORT_CHUNK_SIZE,
   MAX_REPORTED_STOCK_REJECTIONS,
   type StockImportTotals,
-} from './system-device-stock-csv';
+} from '@auth/device-stock/application/support/system-device-stock-csv';
 
 export class SystemDeviceWriteRefusedError extends Error {
   constructor(

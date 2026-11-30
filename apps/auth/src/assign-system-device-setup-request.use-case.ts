@@ -1,7 +1,7 @@
-import { DeviceStockWaitlistRepository } from './device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import { OnboardingDeviceInventoryService } from '@auth/onboarding/application/services/onboarding-device-inventory.service';
-import { hasUnconfirmedAutoPayment } from './device-setup-payment-settlement';
+import { hasUnconfirmedAutoPayment } from '@auth/device-stock/domain/device-setup-payment-settlement';
 import { canTransitionSetupRequest } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';

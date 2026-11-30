@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { TenantNotificationPublisher } from './tenant-notification.publisher';
+import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
 import { AppConfigService } from '@shared/config';
 import { tableExists, runIfLockFree } from '@shared/db';
 import { MailerService } from '@shared/mailer';
@@ -12,11 +12,11 @@ import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@au
 import { buildOrderSummary, installationFeeFor, toKobo, type OnboardingOrderSummary } from '@auth/onboarding/domain/onboarding-order';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
-import { appendSetupRequestTimeline, type StoredDeviceSetupRequest } from './device-setup-request.repository';
+import { appendSetupRequestTimeline, type StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
-import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from './contexts/payments';
-import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from './device-stock-waitlist.repository';
-import { PlatformAlertPublisher } from './platform-alert.publisher';
+import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
+import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import { notificationCopy } from '@auth/installation/domain/installer-notification';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';

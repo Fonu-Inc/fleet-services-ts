@@ -39,7 +39,7 @@ import { appendSetupRequestTimeline } from '../../../apps/auth/src/device-setup-
 import {
   DeviceSetupRequestPricingService,
   DeviceSetupRequestUnpricedError,
-} from '../../../apps/auth/src/device-setup-request-pricing.service';
+} from '@auth/device-stock/application/services/device-setup-request-pricing.service';
 import { DeviceSetupRequestNotFoundError } from '../../../apps/auth/src/get-system-device-setup-request.use-case';
 import {
   DeviceSetupRequestNotInProgressError,

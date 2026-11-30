@@ -8,7 +8,7 @@ import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { freePlatformStockSql } from './free-platform-stock.sql';
-import { reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest, type StockSelection } from './onboarding-stock-alternatives';
+import { reviewOnboardingStock, type OnboardingStockModel, type OriginalStockRequest, type StockSelection } from '../../domain/onboarding-stock-alternatives';
 
 type Orm = Awaited<ReturnType<typeof getAuthOrm>>;
 type Tx = ReturnType<Orm['em']['fork']>;

@@ -42,6 +42,8 @@
       "@auth/onboarding/*": ["apps/auth/src/contexts/onboarding/*"],
       "@auth/device-catalog": ["apps/auth/src/contexts/device-catalog"],
       "@auth/device-catalog/*": ["apps/auth/src/contexts/device-catalog/*"],
+      "@auth/device-stock": ["apps/auth/src/contexts/device-stock"],
+      "@auth/device-stock/*": ["apps/auth/src/contexts/device-stock/*"],
       "@fleet/shared/*": ["apps/fleet/src/contexts/fleet/shared/*"],
       "@auth/templates/*": ["apps/auth/src/templates/*"]
     }
