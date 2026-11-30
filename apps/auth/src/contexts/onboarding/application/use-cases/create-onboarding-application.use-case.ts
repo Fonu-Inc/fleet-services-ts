@@ -38,7 +38,7 @@ import {
   validateTaxIdentificationNumber,
   OnboardingValidationError,
 } from '@auth/onboarding/domain/onboarding-application.validation';
-import { normalizeMtnNumber } from '../../../../telecom-master.use-cases';
+import { normalizeMtnNumber } from '@auth/sims/application/use-cases/telecom-master.use-cases';
 import { enforceIdentityClaims } from './support/enforce-identity-claims';
 import { resolveM2mPlanCode } from './support/resolve-m2m-plan';
 
