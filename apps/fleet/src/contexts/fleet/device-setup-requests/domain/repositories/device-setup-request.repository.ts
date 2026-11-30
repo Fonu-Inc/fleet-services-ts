@@ -1,4 +1,5 @@
-import type { DeviceRequestStockInput, reviewDeviceRequestStock } from "@shared/devices";
+import type { DeviceRequestStockInput } from "@shared/devices";
+import type { StockReview } from "../ports/device-stock.port";
 import type { DeviceSetupRequest, DeviceSetupRequestStatus } from "../entities/device-setup-request.entity";
 
 export type DeviceSetupRequestFilters = {
@@ -8,7 +9,7 @@ export type DeviceSetupRequestFilters = {
 };
 
 export interface DeviceSetupRequestRepository {
-  reviewStock?(input: DeviceRequestStockInput): ReturnType<typeof reviewDeviceRequestStock>;
+  reviewStock?(input: DeviceRequestStockInput): Promise<StockReview>;
   saveReviewed?(request: DeviceSetupRequest, input: DeviceRequestStockInput, fingerprint: string, waitForRemainder: boolean): Promise<void>;
   saveTransition?(request: DeviceSetupRequest, previousStatus: DeviceSetupRequestStatus): Promise<void>;
   save(request: DeviceSetupRequest): Promise<void>;

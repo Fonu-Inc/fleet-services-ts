@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { activeStockModelsSql, DEVICE_STOCK_TRANSACTION_LOCK } from '@shared/devices';
+import { DEVICE_STOCK_TRANSACTION_LOCK, type DeviceRequestStockInput } from '@shared/devices';
+import { activeStockModelsSql, reviewDeviceRequestStock } from './device-request-stock.sql';
 import { tableExists } from '@shared/db';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
@@ -111,6 +112,10 @@ export class DeviceStockWaitlistRepository {
       values (?,?,?::jsonb,?) on conflict (request_id) do update set model_id=excluded.model_id,
       reviewed_mix=excluded.reviewed_mix,wait_for_remainder=excluded.wait_for_remainder`,
     [review.requestId,review.modelId,JSON.stringify(review.mix),review.waitForRemainder]);
+  }
+  /** A setup request's stock against free platform units, with alternatives; fleet asks for it before saving. */
+  async reviewDeviceRequest(input:DeviceRequestStockInput) {
+    return reviewDeviceRequestStock(await this.em(), SYSTEM_TENANT_ID, input);
   }
   async managed(id:string) {
     if(!this.enabled) return false;

@@ -62,6 +62,5 @@ export {
 
 export * from "./stock-alternatives";
 export * from "./device-request-stock";
-export { freePlatformStockSql } from "./free-platform-stock";
 
 export { isLuhnValid } from "./imei";

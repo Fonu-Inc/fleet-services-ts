@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { freePlatformStockSql } from "@shared/devices";
+import { freePlatformStockSql } from "@auth/device-stock/infrastructure/persistence/free-platform-stock.sql";
+import { reviewDeviceRequestStock } from "@auth/device-stock/infrastructure/persistence/device-request-stock.sql";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import type { FleetStockPort, StockUnit } from "@auth/device-stock/domain/fleet-stock.port";
 import type { FleetSetupRequestPort } from "@auth/device-stock/domain/fleet-setup-request.port";
@@ -88,6 +89,9 @@ export function sqlFleetSetupRequests(run: Run): FleetSetupRequestPort & Pick<In
 /** Stands in for auth's internal device-stock endpoints against the test database. */
 export function sqlAuthDeviceStock(run: Run): DeviceStockPort {
   return {
+    async reviewStock(input) {
+      return reviewDeviceRequestStock({ execute: run }, SYSTEM_TENANT_ID, input);
+    },
     async recordReview(r) {
       await run(`insert into device_setup_stock_reviews(request_id,model_id,reviewed_mix,wait_for_remainder) values (?,?,?::jsonb,?)
         on conflict (request_id) do update set model_id=excluded.model_id,reviewed_mix=excluded.reviewed_mix,wait_for_remainder=excluded.wait_for_remainder`,

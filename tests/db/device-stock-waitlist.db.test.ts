@@ -4,7 +4,7 @@ import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { ApplicationDeviceAllocationLedger } from "@auth/onboarding/infrastructure/persistence/application-device-allocation.ledger";
 import { OnboardingDeviceInventoryService } from "@auth/onboarding/application/services/onboarding-device-inventory.service";
 import type { FleetDeviceCountsPort } from "@auth/onboarding/domain/ports/fleet-device-counts.port";
-import { freePlatformStockSql } from "@shared/devices";
+import { freePlatformStockSql } from "@auth/device-stock/infrastructure/persistence/free-platform-stock.sql";
 import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 
 describe.skipIf(!dbEnabled)("device stock and onboarding waitlist (db)", () => {

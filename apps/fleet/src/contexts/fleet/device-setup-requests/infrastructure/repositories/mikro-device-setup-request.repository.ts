@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { SYSTEM_TENANT_ID } from "@shared/identity";
-import { DEVICE_STOCK_TRANSACTION_LOCK, readSetupRequestCharges, reviewDeviceRequestStock, type DeviceRequestStockInput } from "@shared/devices";
+import { DEVICE_STOCK_TRANSACTION_LOCK, readSetupRequestCharges, type DeviceRequestStockInput } from "@shared/devices";
 import {
   DeviceSetupRequest,
   setupRequestSearchFields,
@@ -26,14 +25,14 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
   ) {}
 
   async reviewStock(input: DeviceRequestStockInput) {
-    return reviewDeviceRequestStock((await getFleetOrm(this.config.db)).em.fork(), SYSTEM_TENANT_ID, input);
+    return this.stock.reviewStock(input);
   }
 
   async saveReviewed(request: DeviceSetupRequest, input: DeviceRequestStockInput, fingerprint: string, waitForRemainder: boolean) {
     const orm = await getFleetOrm(this.config.db);
     await orm.em.fork().transactional(async em => {
       await em.execute("select pg_advisory_xact_lock(?)", [DEVICE_STOCK_TRANSACTION_LOCK]);
-      const review = await reviewDeviceRequestStock(em, SYSTEM_TENANT_ID, input);
+      const review = await this.stock.reviewStock(input);
       const line = review.lines[0]!;
       if (review.fingerprint !== fingerprint ||
         input.selections.length !== line.replacements.length ||
