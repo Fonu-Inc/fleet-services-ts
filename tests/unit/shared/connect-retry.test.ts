@@ -14,6 +14,12 @@ describe("isTransientDbError", () => {
     expect(isTransientDbError(Object.assign(new Error("x"), { name: "KnexTimeoutError" }))).toBe(true);
   });
 
+  it("treats a database out of connections or memory as transient, but not a full disk", () => {
+    expect(isTransientDbError(Object.assign(new Error("sorry, too many clients already"), { code: "53300" }))).toBe(true);
+    expect(isTransientDbError(Object.assign(new Error("out of memory"), { code: "53200" }))).toBe(true);
+    expect(isTransientDbError(Object.assign(new Error("disk full"), { code: "53100" }))).toBe(false);
+  });
+
   it("does not treat auth or SQL errors as transient", () => {
     expect(isTransientDbError(Object.assign(new Error("bad password"), { code: "28P01" }))).toBe(false);
     expect(isTransientDbError(Object.assign(new Error("no table"), { code: "42P01" }))).toBe(false);

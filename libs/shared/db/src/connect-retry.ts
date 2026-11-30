@@ -9,8 +9,8 @@ const TRANSIENT_NETWORK_CODES = new Set([
   "EPIPE",
 ]);
 
-/** Postgres "shutting down", "starting up" and the whole connection-exception class. */
-const TRANSIENT_PG_CODES = /^(57P0[1-3]|08\w{3})$/;
+/** Postgres "shutting down", "starting up", the connection-exception class, and out of memory or connections. */
+const TRANSIENT_PG_CODES = /^(57P0[1-3]|08\w{3}|53[23]00)$/;
 
 export interface ConnectRetryOptions {
   label: string;
@@ -50,11 +50,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Runs a DB start-up step, retrying with exponential backoff while the database
  * is unreachable. Gives up after `attempts` and rethrows the last error so the
- * orchestrator's restart is still the backstop.
+ * orchestrator's restart is still the backstop. The default waits about 2.5
+ * minutes, inside the 5 minutes the services' startup probes allow.
  */
 export async function retryDbConnect<T>(
   operation: () => Promise<T>,
-  { label, attempts = 8, baseDelayMs = 1_000, maxDelayMs = 15_000 }: ConnectRetryOptions,
+  { label, attempts = 14, baseDelayMs = 1_000, maxDelayMs = 15_000 }: ConnectRetryOptions,
 ): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
