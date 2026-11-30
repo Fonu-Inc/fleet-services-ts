@@ -84,7 +84,7 @@ import {
   type DriverQuotaReader,
 } from "./contexts/fleet/drivers/domain/ports/driver-quota-reader.port";
 import { Portals, OnResource, Requires } from "@shared/access";
-import { paginate } from "@shared/pagination";
+import { paginate, parseIdsQuery } from "@shared/pagination";
 import {
   DISPATCH_JOBS_READER,
   type DispatchJobsReader,
@@ -175,12 +175,14 @@ export class DriversController extends BaseFleetController {
   @ApiQuery({ name: "query", required: false, type: String })
   @ApiQuery({ name: "status", required: false, enum: DRIVER_STATUS_INPUTS })
   @ApiQuery({ name: "assigned", required: false, enum: ["true", "false"] })
+  @ApiQuery({ name: "ids", required: false, type: String, description: "Comma-separated driver ids, at most 100; send limit=100 to get them in one page." })
   @ApiOkResponse({ type: DriverListResponse })
   @ApiBadRequestResponse({ description: "Invalid query parameter values" })
   async listDrivers(@Query() query: DriverListQueryDto, @Req() req: FleetRequestContext): Promise<DriverListResponse> {
     const tenantId = this.tenantIdFromRequest(req);
+    const ids = parseIdsQuery(query.ids);
     const roster = await this.buildRoster(tenantId, query, req);
-    const { items, meta } = paginate(roster.items, query);
+    const { items, meta } = paginate(ids ? roster.items.filter((driver) => ids.has(String((driver as { id?: unknown }).id))) : roster.items, query);
     return { status: true, message: "success", data: items, meta } as unknown as DriverListResponse;
   }
 

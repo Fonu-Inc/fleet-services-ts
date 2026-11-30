@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsInt, IsOptional, Max, Min } from "class-validator";
@@ -51,4 +52,16 @@ export function paginate<T>(items: readonly T[], query: PaginationQueryDto): Pag
       totalPages: Math.max(1, Math.ceil(items.length / limit)),
     },
   };
+}
+
+/**
+ * `ids=a,b,c` on a list endpoint: only those rows, still paged like the rest of
+ * the list. Null when the caller sent none. At most MAX_PAGE_SIZE ids, so one
+ * page with `limit=100` always holds every match.
+ */
+export function parseIdsQuery(raw: string | undefined): Set<string> | null {
+  if (raw === undefined) return null;
+  const ids = new Set(raw.split(",").map((id) => id.trim()).filter(Boolean));
+  if (ids.size > MAX_PAGE_SIZE) throw new BadRequestException(`ids accepts at most ${MAX_PAGE_SIZE} ids`);
+  return ids;
 }

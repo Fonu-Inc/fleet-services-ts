@@ -340,6 +340,12 @@ export class VehicleListQueryDto {
   @IsOptional()
   @IsString()
   yearTo?: string;
+
+  /** Comma-separated ids: only those rows, at most 100. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  ids?: string;
 }
 
 export class RecommendDriversQueryDto {

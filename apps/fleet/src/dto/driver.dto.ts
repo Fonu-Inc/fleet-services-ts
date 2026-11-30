@@ -174,6 +174,12 @@ export class DriverListQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   assigned?: string;
+
+  /** Comma-separated ids: only those rows, at most 100. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  ids?: string;
 }
 
 export class DriverRankingQueryDto extends PaginationQueryDto {

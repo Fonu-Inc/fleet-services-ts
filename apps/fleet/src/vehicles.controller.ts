@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseIdsQuery } from "@shared/pagination";
 import {
   BadRequestException,
   Body,
@@ -234,6 +235,7 @@ export class VehiclesController extends BaseFleetController {
   @ApiQuery({ name: "type", required: false, enum: ["truck", "van", "trailer"] })
   @ApiQuery({ name: "yearFrom", required: false, type: Number })
   @ApiQuery({ name: "yearTo", required: false, type: Number })
+  @ApiQuery({ name: "ids", required: false, type: String, description: "Comma-separated vehicle ids, at most 100." })
   @ApiOkResponse({ type: VehicleListResponse })
   @ApiBadRequestResponse({ description: "Invalid query parameter values" })
   async listVehicles(
@@ -266,7 +268,9 @@ export class VehiclesController extends BaseFleetController {
       yearFrom: query.yearFrom ? parseInt(query.yearFrom, 10) : undefined,
       yearTo: query.yearTo ? parseInt(query.yearTo, 10) : undefined,
     });
-    return { status: true, message: "success", tab, data: vehicles } as unknown as VehicleListResponse;
+    const ids = parseIdsQuery(query.ids);
+    const data = ids ? vehicles.filter((vehicle) => ids.has(vehicle.id)) : vehicles;
+    return { status: true, message: "success", tab, data } as unknown as VehicleListResponse;
   }
 
   /**

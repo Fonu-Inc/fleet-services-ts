@@ -1,5 +1,6 @@
+import { BadRequestException } from "@nestjs/common";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAGE_SIZE, paginate } from "@shared/pagination";
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, paginate, parseIdsQuery } from "@shared/pagination";
 
 const rows = Array.from({ length: 45 }, (_, index) => index + 1);
 
@@ -25,5 +26,21 @@ describe("paginate", () => {
 
   it("reports one page for an empty list", () => {
     expect(paginate([], {}).meta).toEqual({ total: 0, page: 1, limit: DEFAULT_PAGE_SIZE, totalPages: 1 });
+  });
+});
+
+describe("parseIdsQuery", () => {
+  it("is null when no ids were sent, so the list is unfiltered", () => {
+    expect(parseIdsQuery(undefined)).toBeNull();
+  });
+
+  it("trims, drops blanks and de-duplicates", () => {
+    expect([...parseIdsQuery(" a, b,,a ,")!]).toEqual(["a", "b"]);
+  });
+
+  it("refuses more ids than one page holds", () => {
+    const ids = Array.from({ length: MAX_PAGE_SIZE + 1 }, (_, i) => `id${i}`).join(",");
+    expect(() => parseIdsQuery(ids)).toThrow(BadRequestException);
+    expect(parseIdsQuery(ids.split(",").slice(0, MAX_PAGE_SIZE).join(","))!.size).toBe(MAX_PAGE_SIZE);
   });
 });
