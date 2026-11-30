@@ -42,7 +42,7 @@ import {
 } from "@auth/installation/application/use-cases/support/installation-history-export";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";
 import { InMemoryPermissionRemovalRepository } from "../../../apps/auth/src/in-memory-permission-removal.repository";

@@ -12,7 +12,7 @@ import {
   SUPPORT_TICKET_REPOSITORY,
   TENANT_USER_REPORTER,
   type SupportTicketRepository,
-} from './support-ticket.repository';
+} from './contexts/support/domain/support-ticket.repository';
 
 @Injectable()
 export class SubmitEnterpriseEnquiryUseCase {

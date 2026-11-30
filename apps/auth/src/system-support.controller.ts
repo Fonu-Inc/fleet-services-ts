@@ -35,7 +35,7 @@ import { ActivityLogService } from './activity-log.service';
 import {
   AssignSystemSupportTicketUseCase,
   AssigneeNotSupportStaffError,
-} from './assign-system-support-ticket.use-case';
+} from './contexts/support/application/use-cases/assign-system-support-ticket.use-case';
 import {
   AssignSystemDeviceSetupRequestUseCase,
   DeviceSetupRequestNotReadyError,
@@ -72,18 +72,18 @@ import {
   EscalateTicketDto,
   SendSupportMessageDto,
 } from './dto/support.dto';
-import { InvalidEscalationTargetError, EscalateSystemSupportTicketUseCase } from './escalate-system-support-ticket.use-case';
+import { InvalidEscalationTargetError, EscalateSystemSupportTicketUseCase } from './contexts/support/application/use-cases/escalate-system-support-ticket.use-case';
 import { DeviceSetupRequestUnpricedError } from '@auth/device-stock/application/services/device-setup-request-pricing.service';
 import { InstallerNotFoundError, InstallerStateError } from './contexts/installation/domain/installer';
 import { ExportSystemDeviceSetupRequestsUseCase } from './export-system-device-setup-requests.use-case';
-import { ExportSystemSupportTicketsUseCase } from './export-system-support-tickets.use-case';
+import { ExportSystemSupportTicketsUseCase } from './contexts/support/application/use-cases/export-system-support-tickets.use-case';
 import { DeviceSetupRequestNotFoundError, GetSystemDeviceSetupRequestUseCase } from './get-system-device-setup-request.use-case';
-import { GetSystemSupportDashboardUseCase } from './get-system-support-dashboard.use-case';
-import { GetSystemSupportTicketUseCase } from './get-system-support-ticket.use-case';
+import { GetSystemSupportDashboardUseCase } from './contexts/support/application/use-cases/get-system-support-dashboard.use-case';
+import { GetSystemSupportTicketUseCase } from './contexts/support/application/use-cases/get-system-support-ticket.use-case';
 import { ListSystemDeviceSetupRequestsUseCase } from './list-system-device-setup-requests.use-case';
-import { ListSystemEscalatedTicketsUseCase } from './list-system-escalated-tickets.use-case';
-import { ListSystemSupportTicketMessagesUseCase } from './list-system-support-ticket-messages.use-case';
-import { ListSystemSupportTicketsUseCase } from './list-system-support-tickets.use-case';
+import { ListSystemEscalatedTicketsUseCase } from './contexts/support/application/use-cases/list-system-escalated-tickets.use-case';
+import { ListSystemSupportTicketMessagesUseCase } from './contexts/support/application/use-cases/list-system-support-ticket-messages.use-case';
+import { ListSystemSupportTicketsUseCase } from './contexts/support/application/use-cases/list-system-support-tickets.use-case';
 import {
   ApproveSystemDeviceSetupRequestUseCase,
   DeviceSetupRejectionReasonRequiredError,
@@ -91,11 +91,11 @@ import {
   GetSystemDeviceSetupSummaryUseCase,
   RejectSystemDeviceSetupRequestUseCase,
 } from './decide-system-device-setup-request.use-cases';
-import { SendSystemSupportMessageUseCase } from './send-system-support-message.use-case';
-import { InvalidTicketStatusError, UpdateSystemSupportTicketStatusUseCase } from './update-system-support-ticket-status.use-case';
+import { SendSystemSupportMessageUseCase } from './contexts/support/application/use-cases/send-system-support-message.use-case';
+import { InvalidTicketStatusError, UpdateSystemSupportTicketStatusUseCase } from './contexts/support/application/use-cases/update-system-support-ticket-status.use-case';
 import { Portals, OnResource } from '@shared/access';
 import { DEVICE_SETUP_REQUEST_STATUSES } from '@shared/devices';
-import { SUPPORT_TICKET_REPORTER_TYPES, type SupportTicketReporterType } from './support-ticket.repository';
+import { SUPPORT_TICKET_REPORTER_TYPES, type SupportTicketReporterType } from './contexts/support/domain/support-ticket.repository';
 
 function reporterTypeFilter(value?: string): SupportTicketReporterType | undefined {
   if (!value) return undefined;

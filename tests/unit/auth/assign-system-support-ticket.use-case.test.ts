@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest';
 import {
   AssignSystemSupportTicketUseCase,
   AssigneeNotSupportStaffError,
-} from '../../../apps/auth/src/assign-system-support-ticket.use-case';
+} from '../../../apps/auth/src/contexts/support/application/use-cases/assign-system-support-ticket.use-case';
 import { ForbiddenError } from '../../../apps/auth/src/contexts/auth/session';
 
 const TOKEN = 'sys-token';

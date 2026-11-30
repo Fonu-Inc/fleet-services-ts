@@ -1,7 +1,7 @@
 import type { InstallationOrderStatus } from '../installation-order';
 import type { StoredInstallationOrder } from '../installation-order.repository';
-import type { StoredSupportTicket } from '../../../../support-ticket.repository';
-import type { StoredSupportTicketAttachment } from '../../../../support-ticket-attachment.repository';
+import type { StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
+import type { StoredSupportTicketAttachment } from '@auth/support/domain/support-ticket-attachment.repository';
 
 export type JobIssueRecord = {
   /** The job already moved to issue_reported. */

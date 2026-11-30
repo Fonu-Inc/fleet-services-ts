@@ -19,7 +19,7 @@ import {
   type InstallerPhotoStorage,
 } from '@auth/installation/domain/ports/installer-photo-storage.port';
 import { ActivityLogService } from '../../../../activity-log.service';
-import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '../../../../ticket-file-scanner.port';
+import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { currentInstaller } from './support/current-installer';
 import {
   editedProfile,

@@ -9,7 +9,7 @@ import {
   type InstallerRepository,
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
-import type { StoredSupportTicket } from '../../../../support-ticket.repository';
+import type { StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
 import { toRelatedJob } from '../use-cases/support/installer-ticket.views';
 
 export type InstallerTicketFacts = {

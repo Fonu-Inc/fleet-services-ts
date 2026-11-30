@@ -44,7 +44,7 @@ import {
   type InstallationEvidenceStorage,
 } from '@auth/installation/domain/ports/installation-evidence-storage.port';
 import { ActivityLogService } from '../../../../activity-log.service';
-import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '../../../../ticket-file-scanner.port';
+import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { installerJob } from './support/current-installer';
 import { assertGateOpen } from './support/checklist-gates';
 import { toEvidenceView } from './support/job-execution.views';

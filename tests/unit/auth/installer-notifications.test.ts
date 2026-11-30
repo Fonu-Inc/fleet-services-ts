@@ -22,11 +22,11 @@ import type { InstallerNotice } from "@auth/installation/application/services/in
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { installerTicket } from "@auth/installation/application/use-cases/support/installer-ticket";
 import { UpdateInstallerNotificationPreferencesDto } from "../../../apps/auth/src/dto/installer-portal.dto";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
-import { InMemorySupportMessageRepository } from "../../../apps/auth/src/in-memory-support-message.repository";
-import { UpdateSystemSupportTicketStatusUseCase } from "../../../apps/auth/src/update-system-support-ticket-status.use-case";
-import { SendSystemSupportMessageUseCase } from "../../../apps/auth/src/send-system-support-message.use-case";
-import { EscalateSystemSupportTicketUseCase } from "../../../apps/auth/src/escalate-system-support-ticket.use-case";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
+import { InMemorySupportMessageRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-message.repository";
+import { UpdateSystemSupportTicketStatusUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/update-system-support-ticket-status.use-case";
+import { SendSystemSupportMessageUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/send-system-support-message.use-case";
+import { EscalateSystemSupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/escalate-system-support-ticket.use-case";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";

@@ -6,9 +6,9 @@ import {
   buildDashboardMetrics,
   isSlaBreaching,
   resolvedWithinDays,
-} from '../../../apps/auth/src/support-dashboard-metrics';
-import { TENANT_USER_REPORTER, type StoredSupportTicket } from '../../../apps/auth/src/support-ticket.repository';
-import type { StoredSupportMessage } from '../../../apps/auth/src/support-message.repository';
+} from '../../../apps/auth/src/contexts/support/domain/support-dashboard-metrics';
+import { TENANT_USER_REPORTER, type StoredSupportTicket } from '../../../apps/auth/src/contexts/support/domain/support-ticket.repository';
+import type { StoredSupportMessage } from '../../../apps/auth/src/contexts/support/domain/support-message.repository';
 
 const NOW = Date.parse('2026-09-07T12:00:00.000Z');
 

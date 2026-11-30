@@ -30,36 +30,36 @@ import {
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { AddMyTicketAttachmentUseCase } from './add-my-ticket-attachment.use-case';
-import { CreateSupportTicketUseCase, InvalidTicketFieldError } from './create-support-ticket.use-case';
-import { GetMySupportTicketUseCase } from './get-my-support-ticket.use-case';
+import { AddMyTicketAttachmentUseCase } from './contexts/support/application/use-cases/add-my-ticket-attachment.use-case';
+import { CreateSupportTicketUseCase, InvalidTicketFieldError } from './contexts/support/application/use-cases/create-support-ticket.use-case';
+import { GetMySupportTicketUseCase } from './contexts/support/application/use-cases/get-my-support-ticket.use-case';
 import {
   GetMySupportSummaryUseCase,
   GetSupportOptionsUseCase,
-} from './my-support.use-cases';
+} from './contexts/support/application/use-cases/my-support.use-cases';
 import {
   ExportMySupportTicketsUseCase,
   PreviewTicketContextUseCase,
-} from './my-support-export.use-cases';
-import { ListMySupportTicketsUseCase } from './list-my-support-tickets.use-case';
+} from './contexts/support/application/use-cases/my-support-export.use-cases';
+import { ListMySupportTicketsUseCase } from './contexts/support/application/use-cases/list-my-support-tickets.use-case';
 import {
   CloseMySupportTicketUseCase,
   ReopenMySupportTicketUseCase,
   ReplyToMySupportTicketUseCase,
   TicketActionNotAllowedError,
-} from './support-ticket-lifecycle.use-cases';
+} from './contexts/support/application/use-cases/support-ticket-lifecycle.use-cases';
 import {
   TicketAttachmentRejectedByScannerError,
   TicketAttachmentTooLargeError,
   TicketAttachmentTypeNotAllowedError,
   MAX_TICKET_ATTACHMENT_BYTES,
-} from './support-ticket-attachment.errors';
+} from './contexts/support/domain/support-ticket-attachment.errors';
 import { StorageQuotaExceededError } from './storage-usage.repository';
 import { CreateSupportTicketDto, ReopenTicketDto, ReplyToTicketDto, SubmitTicketCsatDto } from './dto/support.dto';
 import { SupportTicketAttachmentLinkResponse, SupportTicketCsatResponse } from './dto/auth.schema';
-import { GetMyTicketAttachmentLinkUseCase } from './get-my-ticket-attachment-link.use-case';
-import { MyTicketCsatUseCases } from './my-support-ticket-csat.use-cases';
-import { TicketCsatAlreadySubmittedError } from './support-ticket-csat.repository';
+import { GetMyTicketAttachmentLinkUseCase } from './contexts/support/application/use-cases/get-my-ticket-attachment-link.use-case';
+import { MyTicketCsatUseCases } from './contexts/support/application/use-cases/my-support-ticket-csat.use-cases';
+import { TicketCsatAlreadySubmittedError } from './contexts/support/domain/support-ticket-csat.repository';
 import { Portals, OnResource } from '@shared/access';
 import { numeric } from './installation-http';
 

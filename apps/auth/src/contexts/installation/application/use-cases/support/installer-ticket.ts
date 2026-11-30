@@ -9,9 +9,9 @@ import {
 } from '@auth/installation/domain/installer-support';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
 import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
-import type { StoredSupportTicket } from '../../../../../support-ticket.repository';
+import type { StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
 import type { ActivityLogService } from '../../../../../activity-log.service';
-import type { SupportTicketNotifierService } from '../../../../../support-ticket-notifier.service';
+import type { SupportTicketNotifierService } from '@auth/support/application/services/support-ticket-notifier.service';
 
 export type InstallerTicketInput = {
   id: string;

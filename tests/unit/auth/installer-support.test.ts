@@ -22,16 +22,16 @@ import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infras
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
-import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/src/in-memory-support-ticket-attachment.repository";
-import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/list-my-support-tickets.use-case";
-import { ListSystemSupportTicketsUseCase } from "../../../apps/auth/src/list-system-support-tickets.use-case";
-import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/get-system-support-ticket.use-case";
-import { InMemorySupportMessageRepository } from "../../../apps/auth/src/in-memory-support-message.repository";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
+import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket-attachment.repository";
+import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-my-support-tickets.use-case";
+import { ListSystemSupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-system-support-tickets.use-case";
+import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/get-system-support-ticket.use-case";
+import { InMemorySupportMessageRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-message.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";
 import { InMemoryPermissionRemovalRepository } from "../../../apps/auth/src/in-memory-permission-removal.repository";
-import { TENANT_USER_REPORTER, type StoredSupportTicket } from "../../../apps/auth/src/support-ticket.repository";
+import { TENANT_USER_REPORTER, type StoredSupportTicket } from "../../../apps/auth/src/contexts/support/domain/support-ticket.repository";
 import { ForbiddenError } from "../../../apps/auth/src/contexts/auth/session";
 import { NigerianAddressError } from "@shared/nigeria";
 

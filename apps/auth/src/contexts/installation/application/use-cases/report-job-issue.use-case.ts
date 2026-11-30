@@ -34,11 +34,11 @@ import {
   ticketDisplayId,
   type StoredSupportTicket,
   type SupportTicketRepository,
-} from '../../../../support-ticket.repository';
-import type { StoredSupportTicketAttachment } from '../../../../support-ticket-attachment.repository';
-import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '../../../../ticket-file-scanner.port';
+} from '@auth/support/domain/support-ticket.repository';
+import type { StoredSupportTicketAttachment } from '@auth/support/domain/support-ticket-attachment.repository';
+import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { ActivityLogService } from '../../../../activity-log.service';
-import { SupportTicketNotifierService } from '../../../../support-ticket-notifier.service';
+import { SupportTicketNotifierService } from '@auth/support/application/services/support-ticket-notifier.service';
 import { PlatformAlertPublisher, type RaisedAlert } from '../../../../platform-alert.publisher';
 import { installerJob } from './support/current-installer';
 import { JOB_CHANGED_MESSAGE } from './support/job-transition';

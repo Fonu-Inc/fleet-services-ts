@@ -1,17 +1,17 @@
 import "reflect-metadata";
 import { describe, expect, it } from "vitest";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
-import { InMemorySupportTicketCsatRepository } from "../../../apps/auth/src/in-memory-support-ticket-csat.repository";
-import { MyTicketCsatUseCases } from "../../../apps/auth/src/my-support-ticket-csat.use-cases";
-import { TicketCsatAlreadySubmittedError } from "../../../apps/auth/src/support-ticket-csat.repository";
-import { TicketActionNotAllowedError } from "../../../apps/auth/src/support-ticket-lifecycle.use-cases";
-import { withReporterNames } from "../../../apps/auth/src/list-my-support-tickets.use-case";
-import { SupportTicketNotifierService } from "../../../apps/auth/src/support-ticket-notifier.service";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
+import { InMemorySupportTicketCsatRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket-csat.repository";
+import { MyTicketCsatUseCases } from "../../../apps/auth/src/contexts/support/application/use-cases/my-support-ticket-csat.use-cases";
+import { TicketCsatAlreadySubmittedError } from "../../../apps/auth/src/contexts/support/domain/support-ticket-csat.repository";
+import { TicketActionNotAllowedError } from "../../../apps/auth/src/contexts/support/application/use-cases/support-ticket-lifecycle.use-cases";
+import { withReporterNames } from "../../../apps/auth/src/contexts/support/application/use-cases/list-my-support-tickets.use-case";
+import { SupportTicketNotifierService } from "../../../apps/auth/src/contexts/support/application/services/support-ticket-notifier.service";
 import {
   matchesTenantSearch,
   TENANT_USER_REPORTER,
   type StoredSupportTicket,
-} from "../../../apps/auth/src/support-ticket.repository";
+} from "../../../apps/auth/src/contexts/support/domain/support-ticket.repository";
 
 const TENANT = "tenant-a";
 

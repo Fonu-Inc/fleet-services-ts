@@ -6,8 +6,8 @@ import {
   installerCategoryLabel,
 } from '@auth/installation/domain/installer-support';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
-import { ticketDisplayId, type StoredSupportTicket } from '../../../../../support-ticket.repository';
-import type { StoredSupportTicketAttachment } from '../../../../../support-ticket-attachment.repository';
+import { ticketDisplayId, type StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
+import type { StoredSupportTicketAttachment } from '@auth/support/domain/support-ticket-attachment.repository';
 
 const statusLabel = (status: string) => INSTALLER_TICKET_STATUS_LABELS[status] ?? status;
 

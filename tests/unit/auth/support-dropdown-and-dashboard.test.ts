@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GetSupportOptionsUseCase } from '../../../apps/auth/src/my-support.use-cases';
-import { dashboardTicket } from '../../../apps/auth/src/get-system-support-dashboard.use-case';
-import { TENANT_USER_REPORTER, type StoredSupportTicket } from '../../../apps/auth/src/support-ticket.repository';
+import { GetSupportOptionsUseCase } from '../../../apps/auth/src/contexts/support/application/use-cases/my-support.use-cases';
+import { dashboardTicket } from '../../../apps/auth/src/contexts/support/application/use-cases/get-system-support-dashboard.use-case';
+import { TENANT_USER_REPORTER, type StoredSupportTicket } from '../../../apps/auth/src/contexts/support/domain/support-ticket.repository';
 
 const actor = { id: 'user-1', tenantId: 'tenant-1', role: 'ENTERPRISE_ADMIN' };
 

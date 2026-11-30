@@ -25,7 +25,7 @@ import {
 } from '@auth/installation/domain/installer.repository';
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
 import { UnifiedSmsService } from '../../../otp/unified-sms.service';
-import { ticketDisplayId, type StoredSupportTicket } from '../../../../support-ticket.repository';
+import { ticketDisplayId, type StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
 
 export type InstallerNotice = {
   type: JobNotificationType;

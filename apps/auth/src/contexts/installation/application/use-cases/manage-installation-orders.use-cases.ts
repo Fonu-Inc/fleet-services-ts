@@ -51,7 +51,7 @@ import {
   ticketDisplayId,
   type StoredSupportTicket,
   type SupportTicketRepository,
-} from '../../../../support-ticket.repository';
+} from '@auth/support/domain/support-ticket.repository';
 import { ActivityLogService } from '../../../../activity-log.service';
 import { lagosDayBounds, nextCalendarDay } from '@shared/devices';
 import { pageOf } from './support/paging';

@@ -1,8 +1,8 @@
 import "reflect-metadata";
 import { describe, expect, it } from "vitest";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
-import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/list-my-support-tickets.use-case";
-import type { StoredSupportTicket } from "../../../apps/auth/src/support-ticket.repository";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
+import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-my-support-tickets.use-case";
+import type { StoredSupportTicket } from "../../../apps/auth/src/contexts/support/domain/support-ticket.repository";
 
 const TENANT = "tenant-a";
 

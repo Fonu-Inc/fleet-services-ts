@@ -3,32 +3,32 @@ import { describe, expect, it } from "vitest";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { UpdateTicketStatusDto } from "../../../apps/auth/src/dto/support.dto";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
-import { InMemorySupportMessageRepository } from "../../../apps/auth/src/in-memory-support-message.repository";
-import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/src/in-memory-support-ticket-attachment.repository";
-import { CreateSupportTicketUseCase, InvalidTicketFieldError } from "../../../apps/auth/src/create-support-ticket.use-case";
-import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/list-my-support-tickets.use-case";
-import { GetMySupportTicketUseCase } from "../../../apps/auth/src/get-my-support-ticket.use-case";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
+import { InMemorySupportMessageRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-message.repository";
+import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket-attachment.repository";
+import { CreateSupportTicketUseCase, InvalidTicketFieldError } from "../../../apps/auth/src/contexts/support/application/use-cases/create-support-ticket.use-case";
+import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-my-support-tickets.use-case";
+import { GetMySupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/get-my-support-ticket.use-case";
 import {
   CloseMySupportTicketUseCase,
   ReopenMySupportTicketUseCase,
   ReplyToMySupportTicketUseCase,
   TicketActionNotAllowedError,
-} from "../../../apps/auth/src/support-ticket-lifecycle.use-cases";
-import { AddMyTicketAttachmentUseCase } from "../../../apps/auth/src/add-my-ticket-attachment.use-case";
-import { TicketAttachmentUploaderService } from "../../../apps/auth/src/ticket-attachment-uploader.service";
+} from "../../../apps/auth/src/contexts/support/application/use-cases/support-ticket-lifecycle.use-cases";
+import { AddMyTicketAttachmentUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/add-my-ticket-attachment.use-case";
+import { TicketAttachmentUploaderService } from "../../../apps/auth/src/contexts/support/application/services/ticket-attachment-uploader.service";
 import {
   TicketAttachmentTooLargeError,
   TicketAttachmentTypeNotAllowedError,
   TicketAttachmentRejectedByScannerError,
   MAX_TICKET_ATTACHMENT_BYTES,
-} from "../../../apps/auth/src/support-ticket-attachment.errors";
-import { SendSystemSupportMessageUseCase } from "../../../apps/auth/src/send-system-support-message.use-case";
+} from "../../../apps/auth/src/contexts/support/domain/support-ticket-attachment.errors";
+import { SendSystemSupportMessageUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/send-system-support-message.use-case";
 import {
   InvalidTicketStatusError,
   UpdateSystemSupportTicketStatusUseCase,
-} from "../../../apps/auth/src/update-system-support-ticket-status.use-case";
-import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/get-system-support-ticket.use-case";
+} from "../../../apps/auth/src/contexts/support/application/use-cases/update-system-support-ticket-status.use-case";
+import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/get-system-support-ticket.use-case";
 import type { ForbiddenError } from "../../../apps/auth/src/contexts/auth/session";
 
 const TENANT = "tenant-a";

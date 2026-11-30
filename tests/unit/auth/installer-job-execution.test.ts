@@ -24,7 +24,7 @@ import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboar
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { InvalidStageTransitionError } from "@auth/onboarding/domain/onboarding-stage";
 import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
-import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
+import { InMemorySupportTicketRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-ticket.repository";
 import { Migration20260924040000 } from "../../../apps/auth/src/migrations/Migration20260924040000";
 import { Migration20261127110000 } from "../../../apps/auth/src/migrations/Migration20261127110000";
 

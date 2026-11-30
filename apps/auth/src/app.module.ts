@@ -293,11 +293,11 @@ import { SystemAuditController } from './system-audit.controller';
 import {
   GetMySupportSummaryUseCase,
   GetSupportOptionsUseCase,
-} from './my-support.use-cases';
+} from './contexts/support/application/use-cases/my-support.use-cases';
 import {
   ExportMySupportTicketsUseCase,
   PreviewTicketContextUseCase,
-} from './my-support-export.use-cases';
+} from './contexts/support/application/use-cases/my-support-export.use-cases';
 import { TerminateSystemTenantUseCase } from './terminate-system-tenant.use-case';
 import { TENANT_ASSET_STORE, defaultTenantAssetStore } from './tenant-asset-store';
 import {
@@ -379,26 +379,26 @@ import { ListAutoBlockRulesUseCase, UpdateAutoBlockRuleUseCase } from './auto-bl
 import { ListSecurityEventsUseCase } from './list-security-events.use-case';
 import { GetSecurityOverviewUseCase } from './get-security-overview.use-case';
 import { SystemSecurityController } from './system-security.controller';
-import { SUPPORT_TICKET_REPOSITORY } from './support-ticket.repository';
-import { SUPPORT_MESSAGE_REPOSITORY } from './support-message.repository';
-import { SUPPORT_TICKET_ATTACHMENT_REPOSITORY } from './support-ticket-attachment.repository';
-import { TICKET_FILE_SCANNER, UnscannedTicketFileScanner } from './ticket-file-scanner.port';
-import { SupportTicketNotifierService } from './support-ticket-notifier.service';
-import { SUPPORT_TICKET_CSAT_REPOSITORY } from './support-ticket-csat.repository';
-import { InMemorySupportTicketCsatRepository } from './in-memory-support-ticket-csat.repository';
-import { MikroSupportTicketCsatRepository } from './mikro-support-ticket-csat.repository';
-import { MyTicketCsatUseCases } from './my-support-ticket-csat.use-cases';
-import { GetMyTicketAttachmentLinkUseCase } from './get-my-ticket-attachment-link.use-case';
-import { TicketAttachmentUploaderService } from './ticket-attachment-uploader.service';
-import { CreateSupportTicketUseCase } from './create-support-ticket.use-case';
-import { ListMySupportTicketsUseCase } from './list-my-support-tickets.use-case';
-import { GetMySupportTicketUseCase } from './get-my-support-ticket.use-case';
-import { AddMyTicketAttachmentUseCase } from './add-my-ticket-attachment.use-case';
+import { SUPPORT_TICKET_REPOSITORY } from './contexts/support/domain/support-ticket.repository';
+import { SUPPORT_MESSAGE_REPOSITORY } from './contexts/support/domain/support-message.repository';
+import { SUPPORT_TICKET_ATTACHMENT_REPOSITORY } from './contexts/support/domain/support-ticket-attachment.repository';
+import { TICKET_FILE_SCANNER, UnscannedTicketFileScanner } from './contexts/support/domain/ports/ticket-file-scanner.port';
+import { SupportTicketNotifierService } from './contexts/support/application/services/support-ticket-notifier.service';
+import { SUPPORT_TICKET_CSAT_REPOSITORY } from './contexts/support/domain/support-ticket-csat.repository';
+import { InMemorySupportTicketCsatRepository } from './contexts/support/infrastructure/persistence/in-memory-support-ticket-csat.repository';
+import { MikroSupportTicketCsatRepository } from './contexts/support/infrastructure/persistence/mikro-support-ticket-csat.repository';
+import { MyTicketCsatUseCases } from './contexts/support/application/use-cases/my-support-ticket-csat.use-cases';
+import { GetMyTicketAttachmentLinkUseCase } from './contexts/support/application/use-cases/get-my-ticket-attachment-link.use-case';
+import { TicketAttachmentUploaderService } from './contexts/support/application/services/ticket-attachment-uploader.service';
+import { CreateSupportTicketUseCase } from './contexts/support/application/use-cases/create-support-ticket.use-case';
+import { ListMySupportTicketsUseCase } from './contexts/support/application/use-cases/list-my-support-tickets.use-case';
+import { GetMySupportTicketUseCase } from './contexts/support/application/use-cases/get-my-support-ticket.use-case';
+import { AddMyTicketAttachmentUseCase } from './contexts/support/application/use-cases/add-my-ticket-attachment.use-case';
 import {
   CloseMySupportTicketUseCase,
   ReopenMySupportTicketUseCase,
   ReplyToMySupportTicketUseCase,
-} from './support-ticket-lifecycle.use-cases';
+} from './contexts/support/application/use-cases/support-ticket-lifecycle.use-cases';
 import { ExportSystemDeviceInventoryUseCase } from './export-system-device-inventory.use-case';
 import { ExportSystemTenantsUseCase } from './export-system-tenants.use-case';
 import { GetActivityLogUseCase } from './get-activity-log.use-case';
@@ -557,9 +557,9 @@ import { GetSystemTenantUseCase } from './get-system-tenant.use-case';
 import { GetSystemTenantOnboardingReferenceDataUseCase } from './get-system-tenant-onboarding-reference-data.use-case';
 import { InMemoryActivityLogRepository } from './in-memory-activity-log.repository';
 import { InMemoryTenantOnboardingRepository } from './in-memory-tenant-onboarding.repository';
-import { InMemorySupportTicketRepository } from './in-memory-support-ticket.repository';
-import { InMemorySupportTicketAttachmentRepository } from './in-memory-support-ticket-attachment.repository';
-import { InMemorySupportMessageRepository } from './in-memory-support-message.repository';
+import { InMemorySupportTicketRepository } from './contexts/support/infrastructure/persistence/in-memory-support-ticket.repository';
+import { InMemorySupportTicketAttachmentRepository } from './contexts/support/infrastructure/persistence/in-memory-support-ticket-attachment.repository';
+import { InMemorySupportMessageRepository } from './contexts/support/infrastructure/persistence/in-memory-support-message.repository';
 import { InMemorySystemFeatureFlagRepository } from './in-memory-system-feature-flag.repository';
 import { InMemorySystemSettingsRepository } from './in-memory-system-settings.repository';
 import { ListSystemAdminInvitesUseCase } from './list-system-admin-invites.use-case';
@@ -593,9 +593,9 @@ import { TrackingGateClient } from './tracking-gate.client';
 import { GetSystemDeviceDetailUseCase } from './get-system-device-detail.use-case';
 import { ListSystemFeatureFlagsUseCase } from './list-system-feature-flags.use-case';
 import { MikroActivityLogRepository } from './mikro-activity-log.repository';
-import { MikroSupportTicketRepository } from './mikro-support-ticket.repository';
-import { MikroSupportTicketAttachmentRepository } from './mikro-support-ticket-attachment.repository';
-import { MikroSupportMessageRepository } from './mikro-support-message.repository';
+import { MikroSupportTicketRepository } from './contexts/support/infrastructure/persistence/mikro-support-ticket.repository';
+import { MikroSupportTicketAttachmentRepository } from './contexts/support/infrastructure/persistence/mikro-support-ticket-attachment.repository';
+import { MikroSupportMessageRepository } from './contexts/support/infrastructure/persistence/mikro-support-message.repository';
 import { MikroSystemFeatureFlagRepository } from './mikro-system-feature-flag.repository';
 import { MikroSystemSettingsRepository } from './mikro-system-settings.repository';
 import { MikroTenantOnboardingRepository } from './mikro-tenant-onboarding.repository';
@@ -607,14 +607,14 @@ import { InMemoryTenantCollectionsRepository } from './in-memory-tenant-collecti
 import { CancelSystemAdminInviteUseCase } from './cancel-system-admin-invite.use-case';
 import { CreateSystemAdminInviteUseCase } from './create-system-admin-invite.use-case';
 import { GetSystemSettingsUseCase } from './get-system-settings.use-case';
-import { GetSystemSupportDashboardUseCase } from './get-system-support-dashboard.use-case';
-import { ListSystemSupportTicketsUseCase } from './list-system-support-tickets.use-case';
-import { GetSystemSupportTicketUseCase } from './get-system-support-ticket.use-case';
-import { UpdateSystemSupportTicketStatusUseCase } from './update-system-support-ticket-status.use-case';
-import { AssignSystemSupportTicketUseCase } from './assign-system-support-ticket.use-case';
-import { EscalateSystemSupportTicketUseCase } from './escalate-system-support-ticket.use-case';
-import { ListSystemSupportTicketMessagesUseCase } from './list-system-support-ticket-messages.use-case';
-import { SendSystemSupportMessageUseCase } from './send-system-support-message.use-case';
+import { GetSystemSupportDashboardUseCase } from './contexts/support/application/use-cases/get-system-support-dashboard.use-case';
+import { ListSystemSupportTicketsUseCase } from './contexts/support/application/use-cases/list-system-support-tickets.use-case';
+import { GetSystemSupportTicketUseCase } from './contexts/support/application/use-cases/get-system-support-ticket.use-case';
+import { UpdateSystemSupportTicketStatusUseCase } from './contexts/support/application/use-cases/update-system-support-ticket-status.use-case';
+import { AssignSystemSupportTicketUseCase } from './contexts/support/application/use-cases/assign-system-support-ticket.use-case';
+import { EscalateSystemSupportTicketUseCase } from './contexts/support/application/use-cases/escalate-system-support-ticket.use-case';
+import { ListSystemSupportTicketMessagesUseCase } from './contexts/support/application/use-cases/list-system-support-ticket-messages.use-case';
+import { SendSystemSupportMessageUseCase } from './contexts/support/application/use-cases/send-system-support-message.use-case';
 import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use-case';
 import { ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
 import { SYSTEM_FEATURE_FLAG_REPOSITORY } from './system-feature-flag.repository';
@@ -627,8 +627,8 @@ import { UpdateSystemTenantStatusUseCase } from './update-system-tenant-status.u
 import { SuperAdminBootstrapService } from './superadmin-bootstrap.service';
 import { TENANT_ONBOARDING_REPOSITORY } from './tenant-onboarding.repository';
 import { GetSystemHealthUseCase } from './get-system-health.use-case';
-import { ExportSystemSupportTicketsUseCase } from './export-system-support-tickets.use-case';
-import { ListSystemEscalatedTicketsUseCase } from './list-system-escalated-tickets.use-case';
+import { ExportSystemSupportTicketsUseCase } from './contexts/support/application/use-cases/export-system-support-tickets.use-case';
+import { ListSystemEscalatedTicketsUseCase } from './contexts/support/application/use-cases/list-system-escalated-tickets.use-case';
 import { ListSystemDeviceSetupRequestsUseCase } from './list-system-device-setup-requests.use-case';
 import { ExportSystemDeviceSetupRequestsUseCase } from './export-system-device-setup-requests.use-case';
 import { GetSystemDeviceSetupRequestUseCase } from './get-system-device-setup-request.use-case';

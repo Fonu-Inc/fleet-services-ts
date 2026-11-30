@@ -33,8 +33,8 @@ import {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
-import { InMemorySupportTicketRepository } from '../../../../in-memory-support-ticket.repository';
-import { InMemorySupportTicketAttachmentRepository } from '../../../../in-memory-support-ticket-attachment.repository';
+import { InMemorySupportTicketRepository } from '@auth/support/infrastructure/persistence/in-memory-support-ticket.repository';
+import { InMemorySupportTicketAttachmentRepository } from '@auth/support/infrastructure/persistence/in-memory-support-ticket-attachment.repository';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,

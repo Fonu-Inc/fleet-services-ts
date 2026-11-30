@@ -4,7 +4,7 @@ import { Portals, SignedIn } from '@shared/access';
 import { InstallerSupportUseCases } from './contexts/installation/application/use-cases/installer-support.use-cases';
 import { CreateInstallerTicketDto } from './dto/installer-portal.dto';
 import { bearer, mapped, numeric, ok } from './installation-http';
-import { SUPPORT_TICKET_PRIORITIES, SUPPORT_TICKET_STATUSES } from './support-ticket.repository';
+import { SUPPORT_TICKET_PRIORITIES, SUPPORT_TICKET_STATUSES } from './contexts/support/domain/support-ticket.repository';
 
 /** The installer's own tickets, read-only once raised. Another installer's ticket answers as a missing one. */
 @ApiTags('Installer portal')

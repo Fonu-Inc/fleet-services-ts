@@ -1,5 +1,5 @@
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
-import type { SupportTicketChannel } from '../../../support-ticket.repository';
+import type { SupportTicketChannel } from '@auth/support/domain/support-ticket.repository';
 
 export type InstallerTicketChip = { key: string; label: string };
 

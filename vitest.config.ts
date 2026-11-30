@@ -32,6 +32,7 @@ export default defineConfig({
       "@auth/device-catalog": path.resolve(__dirname, "apps/auth/src/contexts/device-catalog"),
       "@auth/device-stock": path.resolve(__dirname, "apps/auth/src/contexts/device-stock"),
       "@auth/fleet-sync": path.resolve(__dirname, "apps/auth/src/contexts/fleet-sync"),
+      "@auth/support": path.resolve(__dirname, "apps/auth/src/contexts/support"),
       "@auth/sims": path.resolve(__dirname, "apps/auth/src/contexts/sims"),
       "@fleet/shared": path.resolve(__dirname, "apps/fleet/src/contexts/fleet/shared"),
       "@auth/templates": path.resolve(__dirname, "apps/auth/src/templates"),

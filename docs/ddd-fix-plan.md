@@ -95,6 +95,7 @@ These are user-visible, so they run alongside, not after.
 No dedicated sprint. Apply these when a PR is already in the area.
 
 - **Backend 5:** a support-ticket context; installation's domain ports stop importing root types.
+  Status (30 Nov 2026): done ahead of the partner redesign. 36 support files moved into `apps/auth/src/contexts/support` (`@auth/support`); controllers stay at the root. Installation's domain no longer imports the app root. The support context itself still imports root files (`system-authz`, `fleet-facts.service` and a few others).
 - **Backend 7:** per-context Nest modules for auth's root; move fleet's maintenance, geofence, compliance and fleet-group files into contexts.
 - **Web W4:** move the fleet table, pager and filter helpers that `drivers` uses into `shared/`.
 

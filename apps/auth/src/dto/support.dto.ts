@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { SUPPORT_TICKET_CATEGORIES, SUPPORT_TICKET_CHANNELS, STATUS_ROUTE_TICKET_STATUSES } from '../support-ticket.repository';
+import { SUPPORT_TICKET_CATEGORIES, SUPPORT_TICKET_CHANNELS, STATUS_ROUTE_TICKET_STATUSES } from '../contexts/support/domain/support-ticket.repository';
 
 const ESCALATION_TARGETS = ['fleetpro_internal', 'fonu_connectivity', 'vendor_installer'] as const;
 /** Kept exported under this name: the platform admin screens already import it. */

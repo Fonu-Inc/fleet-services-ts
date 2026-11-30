@@ -30,13 +30,13 @@ import {
   type SupportTicketFilters,
   type SupportTicketRepository,
   type TicketReporter,
-} from '../../../../support-ticket.repository';
+} from '@auth/support/domain/support-ticket.repository';
 import {
   SUPPORT_TICKET_ATTACHMENT_REPOSITORY,
   type SupportTicketAttachmentRepository,
-} from '../../../../support-ticket-attachment.repository';
+} from '@auth/support/domain/support-ticket-attachment.repository';
 import { ActivityLogService } from '../../../../activity-log.service';
-import { SupportTicketNotifierService } from '../../../../support-ticket-notifier.service';
+import { SupportTicketNotifierService } from '@auth/support/application/services/support-ticket-notifier.service';
 import { currentInstaller } from './support/current-installer';
 import { pageOf } from './support/paging';
 import { announceInstallerTicket, installerTicket } from './support/installer-ticket';

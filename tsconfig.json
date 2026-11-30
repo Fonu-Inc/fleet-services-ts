@@ -46,6 +46,8 @@
       "@auth/device-stock/*": ["apps/auth/src/contexts/device-stock/*"],
       "@auth/fleet-sync": ["apps/auth/src/contexts/fleet-sync"],
       "@auth/fleet-sync/*": ["apps/auth/src/contexts/fleet-sync/*"],
+      "@auth/support": ["apps/auth/src/contexts/support"],
+      "@auth/support/*": ["apps/auth/src/contexts/support/*"],
       "@auth/sims": ["apps/auth/src/contexts/sims"],
       "@auth/sims/*": ["apps/auth/src/contexts/sims/*"],
       "@fleet/shared/*": ["apps/fleet/src/contexts/fleet/shared/*"],

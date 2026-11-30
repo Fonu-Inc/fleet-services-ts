@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExportSystemSupportTicketsUseCase } from '../../../apps/auth/src/export-system-support-tickets.use-case';
+import { ExportSystemSupportTicketsUseCase } from '../../../apps/auth/src/contexts/support/application/use-cases/export-system-support-tickets.use-case';
 import { ImportSimsCsvUseCase } from '@auth/sims/application/use-cases/import-sims-csv.use-case';
 import type { StoredSim } from '@auth/sims/domain/sim.repository';
 
