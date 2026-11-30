@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import { ForbiddenError } from "../../../apps/auth/src/contexts/auth/session";
 import { FleetFactsService } from "../../../apps/auth/src/fleet-facts.service";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
-import { ReactivateTenantSimUseCase } from "../../../apps/auth/src/reactivate-tenant-sim.use-case";
-import { SuspendSystemSimUseCase } from "../../../apps/auth/src/suspend-system-sim.use-case";
-import { SuspendTenantSimUseCase } from "../../../apps/auth/src/suspend-tenant-sim.use-case";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
+import { ReactivateTenantSimUseCase } from "@auth/sims/application/use-cases/reactivate-tenant-sim.use-case";
+import { SuspendSystemSimUseCase } from "@auth/sims/application/use-cases/suspend-system-sim.use-case";
+import { SuspendTenantSimUseCase } from "@auth/sims/application/use-cases/suspend-tenant-sim.use-case";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
 const sim = (overrides: Partial<StoredSim> = {}): StoredSim => ({
   id: "s1", iccid: "i1", imsi: null, msisdn: null, carrier: "MTN", plan: "iot_basic", status: "assigned",

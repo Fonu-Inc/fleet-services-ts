@@ -27,7 +27,7 @@ import {
   TelecomMasterInvalidInputError,
   TelecomMasterNumberUnavailableError,
   TenantTelecomMasterUseCases,
-} from './telecom-master.use-cases';
+} from '@auth/sims/application/use-cases/telecom-master.use-cases';
 
 /** The enterprise account's Telecom Master number. Owner-operator accounts are refused. */
 @ApiTags('Telecom Master')

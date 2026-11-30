@@ -4,7 +4,7 @@ import type { UserRepository } from './contexts/auth/session/domain/ports/user-r
 import { INVOICE_REPOSITORY, type InvoiceRepository } from '@auth/onboarding/domain/invoice.repository';
 import { buildExport } from './export.helper';
 import { FleetFactsService, type TenantExportTable } from './fleet-facts.service';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { buildZip } from './zip-archive';
 import type { TenantExportScope } from './tenant-data-export.repository';
 

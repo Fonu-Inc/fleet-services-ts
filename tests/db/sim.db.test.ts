@@ -8,11 +8,11 @@ import { EntitlementService } from "../../apps/auth/src/entitlement.service";
 import { MikroCommunicationRatesRepository } from "../../apps/auth/src/mikro-communication-rates.repository";
 import { MikroPlanEntitlementsRepository } from "../../apps/auth/src/mikro-plan-entitlements.repository";
 import { MikroArrearsRepository } from "../../apps/auth/src/arrears.repository";
-import { MikroSimRepository } from "../../apps/auth/src/mikro-sim.repository";
+import { MikroSimRepository } from "@auth/sims/infrastructure/persistence/mikro-sim.repository";
 import { MikroTenantWalletRepository } from "../../apps/auth/src/mikro-tenant-wallet.repository";
 import { MikroWalletLedgerRepository } from "../../apps/auth/src/mikro-wallet-ledger.repository";
-import { SimRecurringChargeService } from "../../apps/auth/src/sim-recurring-charge.service";
-import type { SimRepository } from "../../apps/auth/src/sim.repository";
+import { SimRecurringChargeService } from "@auth/sims/application/services/sim-recurring-charge.service";
+import type { SimRepository } from "@auth/sims/domain/sim.repository";
 import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 
 const SIM_SWEEP_LOCK_ID = 8_246_113_070_002;

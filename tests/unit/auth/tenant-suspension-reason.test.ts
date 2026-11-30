@@ -6,7 +6,7 @@ import { UpdateSystemTenantStatusDto } from "../../../apps/auth/src/dto/update-s
 import { UpdateSystemTenantStatusUseCase } from "../../../apps/auth/src/update-system-tenant-status.use-case";
 import { ListSystemTenantsUseCase } from "../../../apps/auth/src/list-system-tenants.use-case";
 import { InMemoryTenantSuspensionRepository } from "../../../apps/auth/src/mikro-tenant-suspension.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
 import { InMemoryTenantAssetStore } from "../../../apps/auth/src/tenant-asset-store";
 import { TenantSuspensionService } from "../../../apps/auth/src/tenant-suspension.service";
 import { InMemoryTenantTerminationRepository } from "../../../apps/auth/src/mikro-tenant-termination.repository";

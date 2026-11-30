@@ -109,7 +109,7 @@ import {
   ApplicationTelecomMasterUseCases,
   TelecomMasterInvalidInputError,
   TelecomMasterNumberUnavailableError,
-} from './telecom-master.use-cases';
+} from '@auth/sims/application/use-cases/telecom-master.use-cases';
 import {
   BillingEmailDto,
   OnboardingApplicationDto,

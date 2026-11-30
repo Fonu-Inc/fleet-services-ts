@@ -14,10 +14,10 @@ import { InMemoryWalletLedgerRepository } from "../../../apps/auth/src/in-memory
 import { InMemoryBundleAllocationRepository } from "../../../apps/auth/src/in-memory-bundle-allocation.repository";
 import { InMemoryBundleCarrierRepository } from "../../../apps/auth/src/in-memory-bundle-carrier.repository";
 import { InMemoryBundleCatalogRepository } from "../../../apps/auth/src/in-memory-bundle-catalog.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
 import { AllocationReferenceError, PurchaseRefundedError } from "../../../apps/auth/src/allocate-bundle.use-case";
 import { InsufficientWalletBalanceError } from "../../../apps/auth/src/charge-usage.use-case";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
 // Every number resolves to one of the tenant's SIMs, so the money path is all that varies.
 function anySims() {

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
 import { InMemoryTenantSuspensionRepository } from "../../../apps/auth/src/mikro-tenant-suspension.repository";
 import { InMemoryTenantAssetStore } from "../../../apps/auth/src/tenant-asset-store";
 import { TenantSuspensionService } from "../../../apps/auth/src/tenant-suspension.service";
@@ -22,7 +22,7 @@ import type {
 import { computeTiming } from "../../../apps/auth/src/contexts/onboarding/domain/enforcement-stage";
 import { addDaysToDate, lagosDate } from "../../../apps/auth/src/contexts/onboarding/domain/invoice-dates";
 import type { EnforcementEmail } from "../../../apps/auth/src/contexts/onboarding/domain/ports/enforcement-notifier.port";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
 export function sim(id: string, tenantId: string): StoredSim {
   return {

@@ -98,15 +98,15 @@ import { GetBusinessInfoUseCase } from './get-business-info.use-case';
 import { GetOnboardingPlansUseCase } from './get-onboarding-plans.use-case';
 import { GetOnboardingStatusUseCase } from './get-onboarding-status.use-case';
 import { GetSubscriptionCapsUseCase } from './get-subscription-caps.use-case';
-import { ImportSimsCsvUseCase, InvalidCsvError } from './import-sims-csv.use-case';
+import { ImportSimsCsvUseCase, InvalidCsvError } from '@auth/sims/application/use-cases/import-sims-csv.use-case';
 import { ListKycDocumentsUseCase } from './list-kyc-documents.use-case';
 import { PaymentEventService } from './payment-event.service';
-import { RegisterSimsUseCase } from './register-sims.use-case';
+import { RegisterSimsUseCase } from '@auth/sims/application/use-cases/register-sims.use-case';
 import { SaveBusinessInfoUseCase } from './save-business-info.use-case';
 import { OnboardingNotFoundForFeaturesError, SaveFeatureTogglesUseCase } from './save-feature-toggles.use-case';
 import { SaveKycDocumentUseCase } from './save-kyc-document.use-case';
 import { SubmitEnterpriseEnquiryUseCase } from './submit-enterprise-enquiry.use-case';
-import { SubmitSimProvisioningRequestUseCase } from './submit-sim-provisioning-request.use-case';
+import { SubmitSimProvisioningRequestUseCase } from '@auth/sims/application/use-cases/submit-sim-provisioning-request.use-case';
 import { SubscribePaymentEventsUseCase } from './subscribe-payment-events.use-case';
 
 @ApiTags('Onboarding')

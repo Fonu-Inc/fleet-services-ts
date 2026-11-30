@@ -21,7 +21,7 @@ import { InvalidInstallationDateError } from "@auth/installation/domain/installa
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
 import { InMemorySupportTicketRepository } from "../../../apps/auth/src/in-memory-support-ticket.repository";
 import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/src/in-memory-support-ticket-attachment.repository";
 import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/list-my-support-tickets.use-case";

@@ -1,24 +1,24 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { InMemorySimRepository } from '../../../apps/auth/src/in-memory-sim.repository';
-import { InMemorySimActivationBatchRepository } from '../../../apps/auth/src/in-memory-sim-activation-batch.repository';
-import { ApproveSystemSimRequestUseCase } from '../../../apps/auth/src/approve-system-sim-request.use-case';
-import { systemSimImportTemplate } from '../../../apps/auth/src/system-sim-input';
-import { InMemorySimProvisioningRequestRepository } from '../../../apps/auth/src/in-memory-sim-provisioning-request.repository';
-import { InMemorySimProvisioningRequestRepository } from '../../../apps/auth/src/in-memory-sim-provisioning-request.repository';
+import { InMemorySimRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim.repository';
+import { InMemorySimActivationBatchRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim-activation-batch.repository';
+import { ApproveSystemSimRequestUseCase } from '@auth/sims/application/use-cases/approve-system-sim-request.use-case';
+import { systemSimImportTemplate } from '@auth/sims/domain/system-sim-input';
+import { InMemorySimProvisioningRequestRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim-provisioning-request.repository';
+import { InMemorySimProvisioningRequestRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim-provisioning-request.repository';
 import { InMemoryDeviceSetupRequestRepository } from '../../../apps/auth/src/in-memory-device-setup-request.repository';
 import {
   GetSystemSimDetailUseCase,
   SimNotFoundError,
-} from '../../../apps/auth/src/get-system-sim-detail.use-case';
-import { UpdateSystemSimUseCase } from '../../../apps/auth/src/update-system-sim.use-case';
-import { ReassignSystemSimUseCase } from '../../../apps/auth/src/reassign-system-sim.use-case';
-import { SuspendSystemSimUseCase } from '../../../apps/auth/src/suspend-system-sim.use-case';
-import { GetSystemSimBatchesSummaryUseCase } from '../../../apps/auth/src/get-system-sim-batches-summary.use-case';
+} from '@auth/sims/application/use-cases/get-system-sim-detail.use-case';
+import { UpdateSystemSimUseCase } from '@auth/sims/application/use-cases/update-system-sim.use-case';
+import { ReassignSystemSimUseCase } from '@auth/sims/application/use-cases/reassign-system-sim.use-case';
+import { SuspendSystemSimUseCase } from '@auth/sims/application/use-cases/suspend-system-sim.use-case';
+import { GetSystemSimBatchesSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-batches-summary.use-case';
 import {
   RetrySystemSimBatchUseCase,
   SimBatchNotRetryableError,
-} from '../../../apps/auth/src/retry-system-sim-batch.use-case';
-import { GetSystemSimRequestsSummaryUseCase } from '../../../apps/auth/src/get-system-sim-requests-summary.use-case';
+} from '@auth/sims/application/use-cases/retry-system-sim-batch.use-case';
+import { GetSystemSimRequestsSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-requests-summary.use-case';
 import {
   AssignSystemDeviceSetupRequestUseCase,
   DeviceSetupRequestOutOfStockError,
@@ -46,9 +46,9 @@ import {
   InstallerDeviceSetupRequestsUseCases,
 } from '../../../apps/auth/src/installer-device-setup-requests.use-cases';
 import { InstallerNotFoundError, InstallerStateError } from '../../../apps/auth/src/contexts/installation/domain/installer';
-import type { StoredSim } from '../../../apps/auth/src/sim.repository';
-import { normalizeBatchStatus, type StoredSimActivationBatch } from '../../../apps/auth/src/sim-activation-batch.repository';
-import type { StoredSimProvisioningRequest } from '../../../apps/auth/src/sim-provisioning-request.repository';
+import type { StoredSim } from '@auth/sims/domain/sim.repository';
+import { normalizeBatchStatus, type StoredSimActivationBatch } from '@auth/sims/domain/sim-activation-batch.repository';
+import type { StoredSimProvisioningRequest } from '@auth/sims/domain/sim-provisioning-request.repository';
 
 const TOKEN = 'sys-token';
 

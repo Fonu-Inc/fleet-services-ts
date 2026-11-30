@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { usageDeltas } from "../../../apps/auth/src/get-system-sim-data-usage.use-case";
+import { usageDeltas } from "@auth/sims/application/use-cases/get-system-sim-data-usage.use-case";
 import { cumulativeTenants } from "../../../apps/auth/src/get-system-tenant-growth.use-case";
-import { lagosDayKey, lagosDayWindow } from "../../../apps/auth/src/sim-usage.repository";
+import { lagosDayKey, lagosDayWindow } from "@auth/sims/domain/sim-usage.repository";
 
 describe("sim usage deltas", () => {
   it("uses growth between consecutive days and zero when a side is missing", () => {

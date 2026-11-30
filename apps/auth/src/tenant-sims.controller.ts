@@ -34,8 +34,8 @@ import {
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { ForbiddenError } from './contexts/auth/session';
-import { DuplicateSimIccidError } from './sim.repository';
-import { DeleteTenantSimUseCase } from './delete-tenant-sim.use-case';
+import { DuplicateSimIccidError } from '@auth/sims/domain/sim.repository';
+import { DeleteTenantSimUseCase } from '@auth/sims/application/use-cases/delete-tenant-sim.use-case';
 import {
   DeviceMappingUploadResponse,
   TenantSimDetailResponse,
@@ -57,22 +57,22 @@ import {
   SuspendSimDto,
   SubmitSimRequestDto,
 } from './dto/sim-management.dto';
-import { ExportTenantSimsUseCase } from './export-tenant-sims.use-case';
+import { ExportTenantSimsUseCase } from '@auth/sims/application/use-cases/export-tenant-sims.use-case';
 import { GetDeviceMappingTemplateUseCase } from './get-device-mapping-template.use-case';
-import { GetSimImportTemplateUseCase } from './get-sim-import-template.use-case';
-import { GetTenantSimRequestUseCase } from './get-tenant-sim-request.use-case';
-import { GetTenantSimUseCase } from './get-tenant-sim.use-case';
-import { ImportTenantSimsCsvUseCase, CsvParseError } from './import-tenant-sims-csv.use-case';
+import { GetSimImportTemplateUseCase } from '@auth/sims/application/use-cases/get-sim-import-template.use-case';
+import { GetTenantSimRequestUseCase } from '@auth/sims/application/use-cases/get-tenant-sim-request.use-case';
+import { GetTenantSimUseCase } from '@auth/sims/application/use-cases/get-tenant-sim.use-case';
+import { ImportTenantSimsCsvUseCase, CsvParseError } from '@auth/sims/application/use-cases/import-tenant-sims-csv.use-case';
 import { ListBundleCatalogUseCase } from './list-bundle-catalog.use-case';
 import { ListCarriersUseCase } from './list-carriers.use-case';
-import { ListTenantSimRequestsUseCase } from './list-tenant-sim-requests.use-case';
-import { SimNotFoundError as TenantSimNotFoundError, ListTenantSimsUseCase } from './list-tenant-sims.use-case';
-import { ReactivateTenantSimUseCase } from './reactivate-tenant-sim.use-case';
-import { RegisterTenantSimUseCase } from './register-tenant-sim.use-case';
-import { SubmitTenantSimRequestUseCase } from './submit-tenant-sim-request.use-case';
-import { SuspendTenantSimUseCase } from './suspend-tenant-sim.use-case';
-import { UnassignDeviceFromSimUseCase } from './unassign-device-from-sim.use-case';
-import { UpdateTenantSimUseCase } from './update-tenant-sim.use-case';
+import { ListTenantSimRequestsUseCase } from '@auth/sims/application/use-cases/list-tenant-sim-requests.use-case';
+import { SimNotFoundError as TenantSimNotFoundError, ListTenantSimsUseCase } from '@auth/sims/application/use-cases/list-tenant-sims.use-case';
+import { ReactivateTenantSimUseCase } from '@auth/sims/application/use-cases/reactivate-tenant-sim.use-case';
+import { RegisterTenantSimUseCase } from '@auth/sims/application/use-cases/register-tenant-sim.use-case';
+import { SubmitTenantSimRequestUseCase } from '@auth/sims/application/use-cases/submit-tenant-sim-request.use-case';
+import { SuspendTenantSimUseCase } from '@auth/sims/application/use-cases/suspend-tenant-sim.use-case';
+import { UnassignDeviceFromSimUseCase } from '@auth/sims/application/use-cases/unassign-device-from-sim.use-case';
+import { UpdateTenantSimUseCase } from '@auth/sims/application/use-cases/update-tenant-sim.use-case';
 import { UploadDeviceMappingCsvUseCase } from './upload-device-mapping-csv.use-case';
 import { Portals, OnResource } from '@shared/access';
 import { OnboardingSettledGuard } from './onboarding-gate';

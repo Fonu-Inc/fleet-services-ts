@@ -18,7 +18,7 @@ import {
   type PlanEntitlementsRepository,
 } from './plan-entitlements.repository';
 import { UNLIMITED } from './plan-entitlements';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { ensureSystemActor } from './system-authz';
 
 /** The Audit Log tab shows the ten most recent entries and nothing more. */

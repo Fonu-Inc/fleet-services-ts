@@ -14,8 +14,8 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { SIM_PLANS } from '../sim.repository';
-import { SIM_STATUS_ACTIONS } from '../sim-status-action';
+import { SIM_PLANS } from '@auth/sims/domain/sim.repository';
+import { SIM_STATUS_ACTIONS } from '@auth/sims/domain/sim-status-action';
 
 export const MAX_SIM_IMPORT_ROWS = 1000;
 export const MAX_SIM_BULK_STATUS_IDS = 500;

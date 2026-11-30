@@ -14,7 +14,7 @@ import type {
 } from '@auth/installation/domain/installation-order.repository';
 import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
 import type { JobDevice, JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
-import type { StoredSim } from '../../../../../sim.repository';
+import type { StoredSim } from '@auth/sims/domain/sim.repository';
 import { toActionsView, toChecklistView, toCompletionView, toEvidenceView } from './job-execution.views';
 
 export type DeviceIndex = Map<string, JobDevice>;

@@ -89,7 +89,7 @@ import { ListBundleAllocationsUseCase } from './list-bundle-allocations.use-case
 import { ListBundleRatesUseCase } from './list-bundle-rates.use-case';
 import { ListBundleTransactionsUseCase } from './list-bundle-transactions.use-case';
 import { ListCarriersUseCase } from './list-carriers.use-case';
-import { ListSimsForAllocationUseCase } from './list-sims-for-allocation.use-case';
+import { ListSimsForAllocationUseCase } from '@auth/sims/application/use-cases/list-sims-for-allocation.use-case';
 import { SaveAutoTopupUseCase } from './save-auto-topup.use-case';
 import { SaveSpendingLimitUseCase } from './save-spending-limit.use-case';
 import { TopupWalletUseCase } from './topup-wallet.use-case';

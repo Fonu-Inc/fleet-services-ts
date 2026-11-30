@@ -3,7 +3,7 @@ import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
 import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/auth-orm';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
-import type { SimRepository } from './sim.repository';
+import type { SimRepository } from '@auth/sims/domain/sim.repository';
 
 export type HoldCause = 'non_payment' | 'tenant_manual';
 export type LockOutcome<T> = { acquired: false } | { acquired: true; value: T };

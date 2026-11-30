@@ -32,7 +32,7 @@ import {
 } from '@auth/installation/domain/ports/job-device-lookup.port';
 import { lagosDayBounds, lagosToday, nextCalendarDay } from '@shared/devices';
 import { INSTALLATION_JOB_CONTEXT } from '@auth/installation/domain/installer-support';
-import { SIM_REPOSITORY, type SimRepository } from '../../../../sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { SUPPORT_TICKET_REPOSITORY, type SupportTicketRepository } from '../../../../support-ticket.repository';
 import { currentInstaller, installerJob } from './support/current-installer';
 import { installerOptions } from './support/job-execution.views';

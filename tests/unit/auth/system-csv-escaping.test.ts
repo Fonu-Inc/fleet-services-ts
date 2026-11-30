@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ExportSystemSupportTicketsUseCase } from '../../../apps/auth/src/export-system-support-tickets.use-case';
-import { ImportSimsCsvUseCase } from '../../../apps/auth/src/import-sims-csv.use-case';
-import type { StoredSim } from '../../../apps/auth/src/sim.repository';
+import { ImportSimsCsvUseCase } from '@auth/sims/application/use-cases/import-sims-csv.use-case';
+import type { StoredSim } from '@auth/sims/domain/sim.repository';
 
 describe('system CSV exports', () => {
   it('neutralise a typed formula so a spreadsheet shows it as text', async () => {

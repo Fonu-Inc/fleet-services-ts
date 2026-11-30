@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
-import { CreateSystemSimUseCase } from "../../../apps/auth/src/create-system-sim.use-case";
-import { ImportSystemSimsUseCase } from "../../../apps/auth/src/import-system-sims.use-case";
-import { DeleteSystemSimUseCase } from "../../../apps/auth/src/delete-system-sim.use-case";
-import { UpdateSystemSimUseCase } from "../../../apps/auth/src/update-system-sim.use-case";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
+import { CreateSystemSimUseCase } from "@auth/sims/application/use-cases/create-system-sim.use-case";
+import { ImportSystemSimsUseCase } from "@auth/sims/application/use-cases/import-system-sims.use-case";
+import { DeleteSystemSimUseCase } from "@auth/sims/application/use-cases/delete-system-sim.use-case";
+import { UpdateSystemSimUseCase } from "@auth/sims/application/use-cases/update-system-sim.use-case";
 import {
   BulkSystemSimStatusUseCase,
   SimStatusNotAllowedError,
-} from "../../../apps/auth/src/bulk-system-sim-status.use-case";
-import { ListSystemSimsUseCase } from "../../../apps/auth/src/list-system-sims.use-case";
-import { ExportSystemSimsUseCase } from "../../../apps/auth/src/export-system-sims.use-case";
-import { SimNotFoundError } from "../../../apps/auth/src/get-system-sim-detail.use-case";
-import { DuplicateSimIccidError, SimInUseError, newUnassignedSim } from "../../../apps/auth/src/system-sim-input";
+} from "@auth/sims/application/use-cases/bulk-system-sim-status.use-case";
+import { ListSystemSimsUseCase } from "@auth/sims/application/use-cases/list-system-sims.use-case";
+import { ExportSystemSimsUseCase } from "@auth/sims/application/use-cases/export-system-sims.use-case";
+import { SimNotFoundError } from "@auth/sims/application/use-cases/get-system-sim-detail.use-case";
+import { DuplicateSimIccidError, SimInUseError, newUnassignedSim } from "@auth/sims/domain/system-sim-input";
 import { ForbiddenError } from "../../../apps/auth/src/contexts/auth/session";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
 const TOKEN = "sys-token";
 const ICCID_A = "89234000000000000001";

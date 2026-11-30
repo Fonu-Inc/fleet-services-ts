@@ -67,7 +67,7 @@ import {
 } from '../../../../tenant-trial.repository';
 import { trialEndsAfter } from '../../../../tenant-trial';
 import { TrialDaysResolver } from '../../../../trial-days.resolver';
-import { ApplicationTelecomMasterUseCases } from '../../../../telecom-master.use-cases';
+import { ApplicationTelecomMasterUseCases } from '@auth/sims/application/use-cases/telecom-master.use-cases';
 
 // Matches the existing tenant bootstrap invite window.
 const SETUP_LINK_TTL_MS = 72 * 60 * 60 * 1000;

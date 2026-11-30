@@ -37,7 +37,7 @@ import {
   TelecomMasterRequestNotFoundError,
   TelecomMasterResolveNotAllowedError,
   TelecomMasterRetryNotAllowedError,
-} from './telecom-master.use-cases';
+} from '@auth/sims/application/use-cases/telecom-master.use-cases';
 
 @ApiTags('System Telecom Master')
 @Portals('admin')

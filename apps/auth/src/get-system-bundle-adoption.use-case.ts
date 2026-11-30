@@ -4,7 +4,7 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { BUNDLE_ALLOCATION_REPOSITORY, type BundleAllocationRepository, type StoredBundleAllocation } from './bundle-allocation.repository';
 import { BUNDLE_CATALOG_REPOSITORY, type BundleCatalogRepository } from './bundle-catalog.repository';
 import { buildExport } from './export.helper';

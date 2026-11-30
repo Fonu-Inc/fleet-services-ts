@@ -5,13 +5,13 @@ vi.mock(
   () => ({ resolveActorUser: vi.fn().mockResolvedValue({ tenantId: "t1" }) }),
 );
 
-import { RegisterSimsUseCase } from "../../../apps/auth/src/register-sims.use-case";
+import { RegisterSimsUseCase } from "@auth/sims/application/use-cases/register-sims.use-case";
 import { ExportBundleRatesUseCase } from "../../../apps/auth/src/export-bundle-rates.use-case";
 import { ExportBundleTransactionsUseCase } from "../../../apps/auth/src/export-bundle-transactions.use-case";
 import { InMemoryBundleCatalogRepository } from "../../../apps/auth/src/in-memory-bundle-catalog.repository";
 import { InMemoryBundleTransactionRepository } from "../../../apps/auth/src/in-memory-bundle-transaction.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
-import { DuplicateSimIccidError, type StoredSim } from "../../../apps/auth/src/sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
+import { DuplicateSimIccidError, type StoredSim } from "@auth/sims/domain/sim.repository";
 
 const sim = (id: string, iccid: string) => ({ id, iccid, tenantId: "t1" }) as StoredSim;
 

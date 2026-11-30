@@ -31,7 +31,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { SimRequestAlreadyProcessedError, SimRequestNotFoundError, ApproveSystemSimRequestUseCase } from './approve-system-sim-request.use-case';
+import { SimRequestAlreadyProcessedError, SimRequestNotFoundError, ApproveSystemSimRequestUseCase } from '@auth/sims/application/use-cases/approve-system-sim-request.use-case';
 import { BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { ForbiddenError } from './contexts/auth/session';
@@ -61,33 +61,33 @@ import {
   ReassignSystemSimDto,
   RejectSimRequestDto,
 } from './dto/system-sim.dto';
-import { BulkSystemSimStatusUseCase, SimStatusNotAllowedError } from './bulk-system-sim-status.use-case';
-import { CreateSystemSimUseCase } from './create-system-sim.use-case';
-import { DeleteSystemSimUseCase } from './delete-system-sim.use-case';
-import { ImportSystemSimsUseCase } from './import-system-sims.use-case';
-import { simStatusVerb } from './sim-status-action';
-import { DuplicateSimIccidError, SimInUseError } from './system-sim-input';
-import { GetSystemSimImportTemplateUseCase } from './get-system-sim-import-template.use-case';
-import { normalizeBatchStatus } from './sim-activation-batch.repository';
-import { ExportSystemSimBatchesUseCase } from './export-system-sim-batches.use-case';
-import { ExportSystemSimRequestsUseCase } from './export-system-sim-requests.use-case';
-import { ExportSystemSimsUseCase } from './export-system-sims.use-case';
-import { GetSystemSimBatchDetailUseCase } from './get-system-sim-batch-detail.use-case';
-import { GetSystemSimBatchesSummaryUseCase } from './get-system-sim-batches-summary.use-case';
-import { GetSystemSimDetailUseCase, SimNotFoundError } from './get-system-sim-detail.use-case';
-import { GetSystemSimRequestsSummaryUseCase } from './get-system-sim-requests-summary.use-case';
-import { GetSystemSimSummaryUseCase } from './get-system-sim-summary.use-case';
-import { GetSystemSimCarrierBreakdownUseCase } from './get-system-sim-carrier-breakdown.use-case';
+import { BulkSystemSimStatusUseCase, SimStatusNotAllowedError } from '@auth/sims/application/use-cases/bulk-system-sim-status.use-case';
+import { CreateSystemSimUseCase } from '@auth/sims/application/use-cases/create-system-sim.use-case';
+import { DeleteSystemSimUseCase } from '@auth/sims/application/use-cases/delete-system-sim.use-case';
+import { ImportSystemSimsUseCase } from '@auth/sims/application/use-cases/import-system-sims.use-case';
+import { simStatusVerb } from '@auth/sims/domain/sim-status-action';
+import { DuplicateSimIccidError, SimInUseError } from '@auth/sims/domain/system-sim-input';
+import { GetSystemSimImportTemplateUseCase } from '@auth/sims/application/use-cases/get-system-sim-import-template.use-case';
+import { normalizeBatchStatus } from '@auth/sims/domain/sim-activation-batch.repository';
+import { ExportSystemSimBatchesUseCase } from '@auth/sims/application/use-cases/export-system-sim-batches.use-case';
+import { ExportSystemSimRequestsUseCase } from '@auth/sims/application/use-cases/export-system-sim-requests.use-case';
+import { ExportSystemSimsUseCase } from '@auth/sims/application/use-cases/export-system-sims.use-case';
+import { GetSystemSimBatchDetailUseCase } from '@auth/sims/application/use-cases/get-system-sim-batch-detail.use-case';
+import { GetSystemSimBatchesSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-batches-summary.use-case';
+import { GetSystemSimDetailUseCase, SimNotFoundError } from '@auth/sims/application/use-cases/get-system-sim-detail.use-case';
+import { GetSystemSimRequestsSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-requests-summary.use-case';
+import { GetSystemSimSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-summary.use-case';
+import { GetSystemSimCarrierBreakdownUseCase } from '@auth/sims/application/use-cases/get-system-sim-carrier-breakdown.use-case';
 import { parseSnapshotPeriod } from './system-snapshot-period';
-import { GetSystemSimDataUsageUseCase } from './get-system-sim-data-usage.use-case';
-import { ListSystemSimBatchesUseCase } from './list-system-sim-batches.use-case';
-import { ListSystemSimRequestsUseCase } from './list-system-sim-requests.use-case';
-import { ListSystemSimsUseCase } from './list-system-sims.use-case';
-import { ReassignSystemSimUseCase } from './reassign-system-sim.use-case';
-import { RejectSystemSimRequestUseCase } from './reject-system-sim-request.use-case';
-import { SimBatchNotFoundError, RetrySystemSimBatchUseCase, SimBatchNotRetryableError } from './retry-system-sim-batch.use-case';
-import { SuspendSystemSimUseCase } from './suspend-system-sim.use-case';
-import { UpdateSystemSimUseCase } from './update-system-sim.use-case';
+import { GetSystemSimDataUsageUseCase } from '@auth/sims/application/use-cases/get-system-sim-data-usage.use-case';
+import { ListSystemSimBatchesUseCase } from '@auth/sims/application/use-cases/list-system-sim-batches.use-case';
+import { ListSystemSimRequestsUseCase } from '@auth/sims/application/use-cases/list-system-sim-requests.use-case';
+import { ListSystemSimsUseCase } from '@auth/sims/application/use-cases/list-system-sims.use-case';
+import { ReassignSystemSimUseCase } from '@auth/sims/application/use-cases/reassign-system-sim.use-case';
+import { RejectSystemSimRequestUseCase } from '@auth/sims/application/use-cases/reject-system-sim-request.use-case';
+import { SimBatchNotFoundError, RetrySystemSimBatchUseCase, SimBatchNotRetryableError } from '@auth/sims/application/use-cases/retry-system-sim-batch.use-case';
+import { SuspendSystemSimUseCase } from '@auth/sims/application/use-cases/suspend-system-sim.use-case';
+import { UpdateSystemSimUseCase } from '@auth/sims/application/use-cases/update-system-sim.use-case';
 import { Portals, OnResource } from '@shared/access';
 
 @ApiTags('System SIMs')

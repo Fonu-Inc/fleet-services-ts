@@ -3,7 +3,7 @@ import {
   initialTelecomMasterStatus,
   normalizeMtnNumber,
   resolveTransition,
-} from '../../../apps/auth/src/telecom-master.use-cases';
+} from '@auth/sims/application/use-cases/telecom-master.use-cases';
 
 describe('telecom master lifecycle', () => {
   it('starts an existing number in verification and a new one in allocation', () => {

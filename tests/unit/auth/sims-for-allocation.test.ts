@@ -5,9 +5,9 @@ vi.mock(
   () => ({ resolveActorUser: vi.fn().mockResolvedValue({ tenantId: "t1" }) }),
 );
 
-import { ListSimsForAllocationUseCase } from "../../../apps/auth/src/list-sims-for-allocation.use-case";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import { ListSimsForAllocationUseCase } from "@auth/sims/application/use-cases/list-sims-for-allocation.use-case";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
 function sim(id: string, carrier: string): StoredSim {
   return {

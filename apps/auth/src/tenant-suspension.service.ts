@@ -6,8 +6,8 @@ import { AccessChangeNotifier } from './access-resolver';
 import { SESSION_STORE, type SessionStore } from './contexts/auth/session/domain/ports/session-store.port';
 import { USER_REPOSITORY, type UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { FleetFactsService, type TenantHoldCounts } from './fleet-facts.service';
-import { SIM_CHANGED_EVENT_PUBLISHER, emitSimChanged, type SimChangedEventPublisher } from './sim-changed-event.publisher';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_CHANGED_EVENT_PUBLISHER, emitSimChanged, type SimChangedEventPublisher } from '@auth/sims/domain/sim-changed-event.publisher';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import {
   TENANT_ASSET_STORE,
   defaultTenantAssetStore,

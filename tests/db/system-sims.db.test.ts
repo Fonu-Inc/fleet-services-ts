@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { MikroORM } from "@mikro-orm/postgresql";
-import { MikroSimRepository } from "../../apps/auth/src/mikro-sim.repository";
-import { newUnassignedSim } from "../../apps/auth/src/system-sim-input";
+import { MikroSimRepository } from "@auth/sims/infrastructure/persistence/mikro-sim.repository";
+import { newUnassignedSim } from "@auth/sims/domain/system-sim-input";
 import { dbEnabled, getConfig, getOrm } from "./helper";
 
 describe.skipIf(!dbEnabled)("system SIM inventory on real postgres", () => {

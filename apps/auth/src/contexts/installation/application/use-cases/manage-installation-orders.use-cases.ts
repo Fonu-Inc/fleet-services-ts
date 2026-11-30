@@ -44,7 +44,7 @@ import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
-import { SIM_REPOSITORY, type SimRepository } from '../../../../sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { AccessResolver } from '../../../../access-resolver';
 import {
   SUPPORT_TICKET_REPOSITORY,

@@ -44,6 +44,8 @@
       "@auth/device-catalog/*": ["apps/auth/src/contexts/device-catalog/*"],
       "@auth/device-stock": ["apps/auth/src/contexts/device-stock"],
       "@auth/device-stock/*": ["apps/auth/src/contexts/device-stock/*"],
+      "@auth/sims": ["apps/auth/src/contexts/sims"],
+      "@auth/sims/*": ["apps/auth/src/contexts/sims/*"],
       "@fleet/shared/*": ["apps/fleet/src/contexts/fleet/shared/*"],
       "@auth/templates/*": ["apps/auth/src/templates/*"]
     }

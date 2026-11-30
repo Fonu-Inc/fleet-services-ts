@@ -5,18 +5,18 @@ vi.mock(
   () => ({ resolveActorUser: vi.fn().mockResolvedValue({ tenantId: "t1" }) }),
 );
 
-import { ListTenantSimRequestsUseCase } from "../../../apps/auth/src/list-tenant-sim-requests.use-case";
-import { SubmitTenantSimRequestUseCase } from "../../../apps/auth/src/submit-tenant-sim-request.use-case";
-import { ImportTenantSimsCsvUseCase } from "../../../apps/auth/src/import-tenant-sims-csv.use-case";
+import { ListTenantSimRequestsUseCase } from "@auth/sims/application/use-cases/list-tenant-sim-requests.use-case";
+import { SubmitTenantSimRequestUseCase } from "@auth/sims/application/use-cases/submit-tenant-sim-request.use-case";
+import { ImportTenantSimsCsvUseCase } from "@auth/sims/application/use-cases/import-tenant-sims-csv.use-case";
 import { ListBundleRatesUseCase } from "../../../apps/auth/src/list-bundle-rates.use-case";
 import { ListBundleTransactionsUseCase } from "../../../apps/auth/src/list-bundle-transactions.use-case";
-import { InMemorySimProvisioningRequestRepository } from "../../../apps/auth/src/in-memory-sim-provisioning-request.repository";
+import { InMemorySimProvisioningRequestRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim-provisioning-request.repository";
 import { InMemoryBundleCatalogRepository } from "../../../apps/auth/src/in-memory-bundle-catalog.repository";
 import { InMemoryBundleTransactionRepository } from "../../../apps/auth/src/in-memory-bundle-transaction.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
-import { DuplicateSimIccidError, type SimRepository } from "../../../apps/auth/src/sim.repository";
-import { SimNotFoundError } from "../../../apps/auth/src/list-tenant-sims.use-case";
-import type { StoredSimProvisioningRequest } from "../../../apps/auth/src/sim-provisioning-request.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
+import { DuplicateSimIccidError, type SimRepository } from "@auth/sims/domain/sim.repository";
+import { SimNotFoundError } from "@auth/sims/application/use-cases/list-tenant-sims.use-case";
+import type { StoredSimProvisioningRequest } from "@auth/sims/domain/sim-provisioning-request.repository";
 
 function request(id: string, tenantId: string, createdAt: Date): StoredSimProvisioningRequest {
   return {

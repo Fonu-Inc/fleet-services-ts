@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MikroORM } from "@mikro-orm/postgresql";
-import { MikroSimRepository } from "../../apps/auth/src/mikro-sim.repository";
+import { MikroSimRepository } from "@auth/sims/infrastructure/persistence/mikro-sim.repository";
 import { MikroTenantSuspensionRepository } from "../../apps/auth/src/mikro-tenant-suspension.repository";
 import { MikroTenantAssetStore, tenantLockId } from "../../apps/auth/src/tenant-asset-store";
 import { SYSTEM_ENFORCEMENT_ACTOR, TenantSuspensionService } from "../../apps/auth/src/tenant-suspension.service";

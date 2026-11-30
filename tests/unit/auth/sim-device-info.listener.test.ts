@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { SimDeviceInfoListener } from "../../../apps/auth/src/sim-device-info.listener";
-import type { SimRepository, StoredSim } from "../../../apps/auth/src/sim.repository";
+import { SimDeviceInfoListener } from "@auth/sims/infrastructure/messaging/sim-device-info.listener";
+import type { SimRepository, StoredSim } from "@auth/sims/domain/sim.repository";
 import { signBusEvent, type BusHandler, type EventBus, type EventEnvelope } from "@shared/eventbus";
-import type { SimChangedEventPublisher } from "../../../apps/auth/src/sim-changed-event.publisher";
+import type { SimChangedEventPublisher } from "@auth/sims/domain/sim-changed-event.publisher";
 
 function makeSim(overrides: Partial<StoredSim> = {}): StoredSim {
   return {

@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
-import { InMemorySimRepository } from "../../../apps/auth/src/in-memory-sim.repository";
+import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
 import { InMemoryTenantSuspensionRepository } from "../../../apps/auth/src/mikro-tenant-suspension.repository";
 import { InMemoryTenantAssetStore } from "../../../apps/auth/src/tenant-asset-store";
 import {
@@ -9,7 +9,7 @@ import {
   SYSTEM_ENFORCEMENT_ACTOR,
   TenantSuspensionService,
 } from "../../../apps/auth/src/tenant-suspension.service";
-import type { StoredSim } from "../../../apps/auth/src/sim.repository";
+import type { StoredSim } from "@auth/sims/domain/sim.repository";
 import type { TenantHoldResult } from "../../../apps/auth/src/fleet-facts.service";
 
 const TENANT = "t1";

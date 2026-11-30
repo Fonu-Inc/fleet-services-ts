@@ -123,6 +123,7 @@ import {
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
+import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
@@ -355,7 +356,7 @@ import { InMemorySubscriptionPlanRepository } from './in-memory-subscription-pla
 import { MikroSubscriptionPlanRepository } from './mikro-subscription-plan.repository';
 import { SubscriptionPlansBootstrapService } from './subscription-plans-bootstrap.service';
 import { CheckTenantSeatLimitUseCase } from './check-tenant-seat-limit.use-case';
-import { SIM_REPOSITORY } from './sim.repository';
+import { SIM_REPOSITORY } from '@auth/sims/domain/sim.repository';
 import { AUTH_EVENT_REPOSITORY } from './auth-event.repository';
 import { InMemoryAuthEventRepository } from './in-memory-auth-event.repository';
 import { MikroAuthEventRepository } from './mikro-auth-event.repository';
@@ -395,8 +396,6 @@ import {
   ReopenMySupportTicketUseCase,
   ReplyToMySupportTicketUseCase,
 } from './support-ticket-lifecycle.use-cases';
-import { SIM_PROVISIONING_REQUEST_REPOSITORY } from './sim-provisioning-request.repository';
-import { SIM_ACTIVATION_BATCH_REPOSITORY } from './sim-activation-batch.repository';
 import { ExportSystemDeviceInventoryUseCase } from './export-system-device-inventory.use-case';
 import { ExportSystemTenantsUseCase } from './export-system-tenants.use-case';
 import { GetActivityLogUseCase } from './get-activity-log.use-case';
@@ -465,7 +464,6 @@ import {
 import { InMemoryPlanEntitlementsRepository } from './in-memory-plan-entitlements.repository';
 import { MikroPlanEntitlementsRepository } from './mikro-plan-entitlements.repository';
 import { UpdatePlanEntitlementsUseCase } from './update-plan-entitlements.use-case';
-import { SimRecurringChargeService } from './sim-recurring-charge.service';
 import {
   COMMUNICATION_RATES_REPOSITORY,
   type CommunicationRatesRepository,
@@ -526,11 +524,6 @@ import { GetSystemRevenueByMonthUseCase } from './get-system-revenue-by-month.us
 import { GetSystemDeviceManufacturersUseCase } from './get-system-device-manufacturers.use-case';
 import { GetSystemDeviceMessageRateUseCase } from './get-system-device-message-rate.use-case';
 import { GetSystemTenantGrowthUseCase } from './get-system-tenant-growth.use-case';
-import { GetSystemSimDataUsageUseCase } from './get-system-sim-data-usage.use-case';
-import { SimUsageSnapshotService } from './sim-usage-snapshot.service';
-import { SIM_USAGE_REPOSITORY } from './sim-usage.repository';
-import { InMemorySimUsageRepository } from './in-memory-sim-usage.repository';
-import { MikroSimUsageRepository } from './mikro-sim-usage.repository';
 import { TENANT_GROWTH_REPOSITORY } from './tenant-growth.repository';
 import { TENANT_QUOTA_OVERRIDES_REPOSITORY } from './tenant-quota-overrides.repository';
 import { InMemoryTenantQuotaOverridesRepository } from './in-memory-tenant-quota-overrides.repository';
@@ -560,12 +553,9 @@ import { GetSystemTenantUseCase } from './get-system-tenant.use-case';
 import { GetSystemTenantOnboardingReferenceDataUseCase } from './get-system-tenant-onboarding-reference-data.use-case';
 import { InMemoryActivityLogRepository } from './in-memory-activity-log.repository';
 import { InMemoryTenantOnboardingRepository } from './in-memory-tenant-onboarding.repository';
-import { InMemorySimRepository } from './in-memory-sim.repository';
 import { InMemorySupportTicketRepository } from './in-memory-support-ticket.repository';
 import { InMemorySupportTicketAttachmentRepository } from './in-memory-support-ticket-attachment.repository';
 import { InMemorySupportMessageRepository } from './in-memory-support-message.repository';
-import { InMemorySimProvisioningRequestRepository } from './in-memory-sim-provisioning-request.repository';
-import { InMemorySimActivationBatchRepository } from './in-memory-sim-activation-batch.repository';
 import { InMemorySystemFeatureFlagRepository } from './in-memory-system-feature-flag.repository';
 import { InMemorySystemSettingsRepository } from './in-memory-system-settings.repository';
 import { ListSystemAdminInvitesUseCase } from './list-system-admin-invites.use-case';
@@ -599,12 +589,9 @@ import { TrackingGateClient } from './tracking-gate.client';
 import { GetSystemDeviceDetailUseCase } from './get-system-device-detail.use-case';
 import { ListSystemFeatureFlagsUseCase } from './list-system-feature-flags.use-case';
 import { MikroActivityLogRepository } from './mikro-activity-log.repository';
-import { MikroSimRepository } from './mikro-sim.repository';
 import { MikroSupportTicketRepository } from './mikro-support-ticket.repository';
 import { MikroSupportTicketAttachmentRepository } from './mikro-support-ticket-attachment.repository';
 import { MikroSupportMessageRepository } from './mikro-support-message.repository';
-import { MikroSimProvisioningRequestRepository } from './mikro-sim-provisioning-request.repository';
-import { MikroSimActivationBatchRepository } from './mikro-sim-activation-batch.repository';
 import { MikroSystemFeatureFlagRepository } from './mikro-system-feature-flag.repository';
 import { MikroSystemSettingsRepository } from './mikro-system-settings.repository';
 import { MikroTenantOnboardingRepository } from './mikro-tenant-onboarding.repository';
@@ -624,12 +611,6 @@ import { AssignSystemSupportTicketUseCase } from './assign-system-support-ticket
 import { EscalateSystemSupportTicketUseCase } from './escalate-system-support-ticket.use-case';
 import { ListSystemSupportTicketMessagesUseCase } from './list-system-support-ticket-messages.use-case';
 import { SendSystemSupportMessageUseCase } from './send-system-support-message.use-case';
-import { ExportSystemSimsUseCase } from './export-system-sims.use-case';
-import { GetSystemSimSummaryUseCase } from './get-system-sim-summary.use-case';
-import { GetSystemSimCarrierBreakdownUseCase } from './get-system-sim-carrier-breakdown.use-case';
-import { ListSystemSimBatchesUseCase } from './list-system-sim-batches.use-case';
-import { ListSystemSimRequestsUseCase } from './list-system-sim-requests.use-case';
-import { ListSystemSimsUseCase } from './list-system-sims.use-case';
 import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use-case';
 import { ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
 import { SYSTEM_FEATURE_FLAG_REPOSITORY } from './system-feature-flag.repository';
@@ -646,23 +627,6 @@ import { ExportSystemSupportTicketsUseCase } from './export-system-support-ticke
 import { ListSystemEscalatedTicketsUseCase } from './list-system-escalated-tickets.use-case';
 import { ListSystemDeviceSetupRequestsUseCase } from './list-system-device-setup-requests.use-case';
 import { ExportSystemDeviceSetupRequestsUseCase } from './export-system-device-setup-requests.use-case';
-import { GetSystemSimDetailUseCase } from './get-system-sim-detail.use-case';
-import { UpdateSystemSimUseCase } from './update-system-sim.use-case';
-import { ReassignSystemSimUseCase } from './reassign-system-sim.use-case';
-import { SuspendSystemSimUseCase } from './suspend-system-sim.use-case';
-import { CreateSystemSimUseCase } from './create-system-sim.use-case';
-import { ImportSystemSimsUseCase } from './import-system-sims.use-case';
-import { DeleteSystemSimUseCase } from './delete-system-sim.use-case';
-import { BulkSystemSimStatusUseCase } from './bulk-system-sim-status.use-case';
-import { GetSystemSimImportTemplateUseCase } from './get-system-sim-import-template.use-case';
-import { GetSystemSimRequestsSummaryUseCase } from './get-system-sim-requests-summary.use-case';
-import { ExportSystemSimRequestsUseCase } from './export-system-sim-requests.use-case';
-import { ApproveSystemSimRequestUseCase } from './approve-system-sim-request.use-case';
-import { RejectSystemSimRequestUseCase } from './reject-system-sim-request.use-case';
-import { GetSystemSimBatchesSummaryUseCase } from './get-system-sim-batches-summary.use-case';
-import { GetSystemSimBatchDetailUseCase } from './get-system-sim-batch-detail.use-case';
-import { ExportSystemSimBatchesUseCase } from './export-system-sim-batches.use-case';
-import { RetrySystemSimBatchUseCase } from './retry-system-sim-batch.use-case';
 import { GetSystemDeviceSetupRequestUseCase } from './get-system-device-setup-request.use-case';
 import { AssignSystemDeviceSetupRequestUseCase } from './assign-system-device-setup-request.use-case';
 import { ConfirmSystemDeviceSetupPaymentUseCase } from './confirm-system-device-setup-payment.use-case';
@@ -836,29 +800,12 @@ import { ListKycDocumentsUseCase } from './list-kyc-documents.use-case';
 import { GetOnboardingStatusUseCase } from './get-onboarding-status.use-case';
 import { SaveKycDocumentUseCase } from './save-kyc-document.use-case';
 import { DeleteKycDocumentUseCase } from './delete-kyc-document.use-case';
-import { RegisterSimsUseCase } from './register-sims.use-case';
-import { ImportSimsCsvUseCase } from './import-sims-csv.use-case';
-import { SubmitSimProvisioningRequestUseCase } from './submit-sim-provisioning-request.use-case';
 import { SaveFeatureTogglesUseCase } from './save-feature-toggles.use-case';
 import { CompleteOnboardingUseCase } from './complete-onboarding.use-case';
-import { SimDeviceInfoListener } from './sim-device-info.listener';
-import { SIM_CHANGED_EVENT_PUBLISHER } from './sim-changed-event.publisher';
-import { EventBusSimChangedEventPublisher } from './eventbus-sim-changed-event.publisher';
 // Bundle carrier
 import { BUNDLE_CARRIER_REPOSITORY } from './bundle-carrier.repository';
 import { InMemoryBundleCarrierRepository } from './in-memory-bundle-carrier.repository';
 import { MikroBundleCarrierRepository } from './mikro-bundle-carrier.repository';
-import { TELECOM_MASTER_REPOSITORY } from './telecom-master.repository';
-import { InMemoryTelecomMasterRepository } from './in-memory-telecom-master.repository';
-import { MikroTelecomMasterRepository } from './mikro-telecom-master.repository';
-import {
-  GetTelecomMasterRequestUseCase,
-  ListTelecomMasterRequestsUseCase,
-  RetryTelecomMasterRequestUseCase,
-  ResolveTelecomMasterRequestUseCase,
-  TenantTelecomMasterUseCases,
-  ApplicationTelecomMasterUseCases,
-} from './telecom-master.use-cases';
 import { TenantTelecomMasterController } from './tenant-telecom-master.controller';
 // Bundle catalog
 import { BUNDLE_CATALOG_REPOSITORY } from './bundle-catalog.repository';
@@ -897,23 +844,9 @@ import { DEVICE_MAPPING_FILE_REPOSITORY } from './device-mapping-file.repository
 import { InMemoryDeviceMappingFileRepository } from './in-memory-device-mapping-file.repository';
 import { MikroDeviceMappingFileRepository } from './mikro-device-mapping-file.repository';
 // SIM inventory use cases
-import { ListTenantSimsUseCase } from './list-tenant-sims.use-case';
-import { GetTenantSimUseCase } from './get-tenant-sim.use-case';
-import { RegisterTenantSimUseCase } from './register-tenant-sim.use-case';
-import { UpdateTenantSimUseCase } from './update-tenant-sim.use-case';
-import { SuspendTenantSimUseCase } from './suspend-tenant-sim.use-case';
-import { ReactivateTenantSimUseCase } from './reactivate-tenant-sim.use-case';
-import { UnassignDeviceFromSimUseCase } from './unassign-device-from-sim.use-case';
-import { DeleteTenantSimUseCase } from './delete-tenant-sim.use-case';
-import { ExportTenantSimsUseCase } from './export-tenant-sims.use-case';
 import { ExportTenantWalletsUseCase } from './export-tenant-wallets.use-case';
 import { ExportCrossTenantLedgerUseCase } from './export-cross-tenant-ledger.use-case';
-import { GetSimImportTemplateUseCase } from './get-sim-import-template.use-case';
-import { ImportTenantSimsCsvUseCase } from './import-tenant-sims-csv.use-case';
 // SIM request use cases
-import { ListTenantSimRequestsUseCase } from './list-tenant-sim-requests.use-case';
-import { GetTenantSimRequestUseCase } from './get-tenant-sim-request.use-case';
-import { SubmitTenantSimRequestUseCase } from './submit-tenant-sim-request.use-case';
 import { GetDeviceMappingTemplateUseCase } from './get-device-mapping-template.use-case';
 import { UploadDeviceMappingCsvUseCase } from './upload-device-mapping-csv.use-case';
 // Carrier / bundle catalog use cases
@@ -950,7 +883,6 @@ import { ListBundleAllocationsUseCase } from './list-bundle-allocations.use-case
 import { GetBundleAllocationUseCase } from './get-bundle-allocation.use-case';
 import { ExportBundleAllocationsUseCase } from './export-bundle-allocations.use-case';
 import { AllocateBundleUseCase } from './allocate-bundle.use-case';
-import { ListSimsForAllocationUseCase } from './list-sims-for-allocation.use-case';
 import { ListBundleTransactionsUseCase } from './list-bundle-transactions.use-case';
 import { ExportBundleTransactionsUseCase } from './export-bundle-transactions.use-case';
 import { GetSpendTrendUseCase } from './get-spend-trend.use-case';
@@ -1391,47 +1323,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
         config: AppConfigService,
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
-    InMemorySimRepository,
-    MikroSimRepository,
-    {
-      provide: SIM_REPOSITORY,
-      inject: [InMemorySimRepository, MikroSimRepository, AppConfigService],
-      useFactory: (
-        inMemory: InMemorySimRepository,
-        mikro: MikroSimRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
-    InMemorySimProvisioningRequestRepository,
-    MikroSimProvisioningRequestRepository,
-    {
-      provide: SIM_PROVISIONING_REQUEST_REPOSITORY,
-      inject: [
-        InMemorySimProvisioningRequestRepository,
-        MikroSimProvisioningRequestRepository,
-        AppConfigService,
-      ],
-      useFactory: (
-        inMemory: InMemorySimProvisioningRequestRepository,
-        mikro: MikroSimProvisioningRequestRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
-    InMemorySimActivationBatchRepository,
-    MikroSimActivationBatchRepository,
-    {
-      provide: SIM_ACTIVATION_BATCH_REPOSITORY,
-      inject: [
-        InMemorySimActivationBatchRepository,
-        MikroSimActivationBatchRepository,
-        AppConfigService,
-      ],
-      useFactory: (
-        inMemory: InMemorySimActivationBatchRepository,
-        mikro: MikroSimActivationBatchRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
+    ...simsProviders,
 
     InMemoryAuthEventRepository,
     MikroAuthEventRepository,
@@ -1657,7 +1549,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ): PlanEntitlementsRepository =>
         config.persistence.backend === 'mikro-orm' ? mikro : inMemory,
     },
-    SimRecurringChargeService,
     InMemoryCommunicationRatesRepository,
     MikroCommunicationRatesRepository,
     {
@@ -1805,19 +1696,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetSystemDeviceManufacturersUseCase,
     GetSystemDeviceMessageRateUseCase,
     GetSystemTenantGrowthUseCase,
-    GetSystemSimDataUsageUseCase,
-    SimUsageSnapshotService,
-    InMemorySimUsageRepository,
-    MikroSimUsageRepository,
-    {
-      provide: SIM_USAGE_REPOSITORY,
-      inject: [InMemorySimUsageRepository, MikroSimUsageRepository, AppConfigService],
-      useFactory: (
-        inMemory: InMemorySimUsageRepository,
-        mikro: MikroSimUsageRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
     InMemoryTenantQuotaOverridesRepository,
     MikroTenantQuotaOverridesRepository,
     {
@@ -1889,12 +1767,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemSettingsChangedPublisher,
     UpdateSystemTenantUseCase,
     UpdateSystemTenantStatusUseCase,
-    ExportSystemSimsUseCase,
-    GetSystemSimSummaryUseCase,
-    GetSystemSimCarrierBreakdownUseCase,
-    ListSystemSimBatchesUseCase,
-    ListSystemSimRequestsUseCase,
-    ListSystemSimsUseCase,
     GetSystemSupportDashboardUseCase,
     ListSystemSupportTicketsUseCase,
     GetSystemSupportTicketUseCase,
@@ -1919,23 +1791,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     ListSystemDeviceSetupRequestsUseCase,
     ExportSystemDeviceSetupRequestsUseCase,
-    GetSystemSimDetailUseCase,
-    UpdateSystemSimUseCase,
-    ReassignSystemSimUseCase,
-    SuspendSystemSimUseCase,
-    CreateSystemSimUseCase,
-    ImportSystemSimsUseCase,
-    DeleteSystemSimUseCase,
-    BulkSystemSimStatusUseCase,
-    GetSystemSimImportTemplateUseCase,
-    GetSystemSimRequestsSummaryUseCase,
-    ExportSystemSimRequestsUseCase,
-    ApproveSystemSimRequestUseCase,
-    RejectSystemSimRequestUseCase,
-    GetSystemSimBatchesSummaryUseCase,
-    GetSystemSimBatchDetailUseCase,
-    ExportSystemSimBatchesUseCase,
-    RetrySystemSimBatchUseCase,
     GetSystemDeviceSetupRequestUseCase,
     AssignSystemDeviceSetupRequestUseCase,
     RejectSystemDeviceSetupRequestUseCase,
@@ -2481,32 +2336,11 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ApproveKycDocumentUseCase,
     RejectKycDocumentUseCase,
     DeleteKycDocumentUseCase,
-    RegisterSimsUseCase,
-    ImportSimsCsvUseCase,
-    SubmitSimProvisioningRequestUseCase,
     SaveFeatureTogglesUseCase,
     CompleteOnboardingUseCase,
-    // SIM device info listener
-    SimDeviceInfoListener,
-    EventBusSimChangedEventPublisher,
-    { provide: SIM_CHANGED_EVENT_PUBLISHER, useExisting: EventBusSimChangedEventPublisher },
     // Bundle carrier repository
     InMemoryBundleCarrierRepository,
     MikroBundleCarrierRepository,
-    InMemoryTelecomMasterRepository,
-    MikroTelecomMasterRepository,
-    {
-      provide: TELECOM_MASTER_REPOSITORY,
-      inject: [InMemoryTelecomMasterRepository, MikroTelecomMasterRepository, AppConfigService],
-      useFactory: (inMemory: InMemoryTelecomMasterRepository, mikro: MikroTelecomMasterRepository, config: AppConfigService) =>
-        config.persistence.backend === 'in-memory' ? inMemory : mikro,
-    },
-    ListTelecomMasterRequestsUseCase,
-    GetTelecomMasterRequestUseCase,
-    RetryTelecomMasterRequestUseCase,
-    ResolveTelecomMasterRequestUseCase,
-    TenantTelecomMasterUseCases,
-    ApplicationTelecomMasterUseCases,
     {
       provide: BUNDLE_CARRIER_REPOSITORY,
       inject: [InMemoryBundleCarrierRepository, MikroBundleCarrierRepository, AppConfigService],
@@ -2590,22 +2424,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       useFactory: (inMemory: InMemoryDeviceMappingFileRepository, mikro: MikroDeviceMappingFileRepository, config: AppConfigService) =>
         config.persistence.backend === 'in-memory' ? inMemory : mikro,
     },
-    // SIM inventory use cases
-    ListTenantSimsUseCase,
-    GetTenantSimUseCase,
-    RegisterTenantSimUseCase,
-    UpdateTenantSimUseCase,
-    SuspendTenantSimUseCase,
-    ReactivateTenantSimUseCase,
-    UnassignDeviceFromSimUseCase,
-    DeleteTenantSimUseCase,
-    ExportTenantSimsUseCase,
-    GetSimImportTemplateUseCase,
-    ImportTenantSimsCsvUseCase,
-    // SIM request use cases
-    ListTenantSimRequestsUseCase,
-    GetTenantSimRequestUseCase,
-    SubmitTenantSimRequestUseCase,
     GetDeviceMappingTemplateUseCase,
     UploadDeviceMappingCsvUseCase,
     // Carrier / bundle catalog
@@ -2658,7 +2476,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetBundleAllocationUseCase,
     ExportBundleAllocationsUseCase,
     AllocateBundleUseCase,
-    ListSimsForAllocationUseCase,
     ListBundleTransactionsUseCase,
     ExportBundleTransactionsUseCase,
     GetSpendTrendUseCase,

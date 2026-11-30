@@ -10,7 +10,7 @@ import { SpendingLimitService } from './spending-limit.service';
 import { BUNDLE_ALLOCATION_REPOSITORY, type BundleAllocationRepository } from './bundle-allocation.repository';
 import { BUNDLE_TRANSACTION_REPOSITORY, type BundleTransactionRepository } from './bundle-transaction.repository';
 import { BUNDLE_CARRIER_REPOSITORY, type BundleCarrierRepository } from './bundle-carrier.repository';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { InsufficientWalletBalanceError } from './charge-usage.use-case';
 import { WALLET_LEDGER_REPOSITORY, type StoredWalletLedgerEntry, type WalletLedgerRepository } from './wallet-ledger.repository';
 

@@ -1,4 +1,4 @@
-import { lagosDayKey } from './sim-usage.repository';
+import { lagosDayKey } from '@auth/sims/domain/sim-usage.repository';
 
 export type AnalyticsRange = '7d' | '30d' | '90d' | 'custom';
 

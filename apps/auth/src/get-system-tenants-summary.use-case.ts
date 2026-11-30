@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { ListSystemTenantsUseCase } from "./list-system-tenants.use-case";
 import { INVOICE_REPOSITORY, lagosDate, type InvoiceRepository } from "@auth/onboarding";
-import { SIM_REPOSITORY, type SimRepository } from "./sim.repository";
+import { SIM_REPOSITORY, type SimRepository } from "@auth/sims/domain/sim.repository";
 import {
   ENFORCEMENT_QUERIES_REPOSITORY,
   type EnforcementQueriesRepository,

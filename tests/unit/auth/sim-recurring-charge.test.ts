@@ -4,12 +4,12 @@ import { CommunicationRateService } from '../../../apps/auth/src/communication-r
 import { EntitlementService } from '../../../apps/auth/src/entitlement.service';
 import { InMemoryCommunicationRatesRepository } from '../../../apps/auth/src/in-memory-communication-rates.repository';
 import { InMemoryPlanEntitlementsRepository } from '../../../apps/auth/src/in-memory-plan-entitlements.repository';
-import { InMemorySimRepository } from '../../../apps/auth/src/in-memory-sim.repository';
+import { InMemorySimRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim.repository';
 import { InMemoryWalletLedgerRepository } from '../../../apps/auth/src/in-memory-wallet-ledger.repository';
 import { InMemoryTenantWalletRepository } from '../../../apps/auth/src/in-memory-tenant-wallet.repository';
 import { InMemoryArrearsRepository } from '../../../apps/auth/src/in-memory-enforcement-automation.repositories';
-import { SimRecurringChargeService } from '../../../apps/auth/src/sim-recurring-charge.service';
-import type { StoredSim } from '../../../apps/auth/src/sim.repository';
+import { SimRecurringChargeService } from '@auth/sims/application/services/sim-recurring-charge.service';
+import type { StoredSim } from '@auth/sims/domain/sim.repository';
 import { runIfLockFree } from '@shared/db';
 
 function sim(id: string, tenantId: string | null, status = 'active'): StoredSim {

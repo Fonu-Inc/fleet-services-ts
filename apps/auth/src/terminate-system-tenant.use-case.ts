@@ -7,7 +7,7 @@ import { resolveActorUser } from './contexts/auth/session/application/use-cases/
 import { SESSION_STORE, type SessionStore } from './contexts/auth/session/domain/ports/session-store.port';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
-import { SIM_REPOSITORY, type SimRepository } from './sim.repository';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { SYSTEM_MUTATOR_ROLES } from './system-authz';
 import {
   assertTerminationRequest,
