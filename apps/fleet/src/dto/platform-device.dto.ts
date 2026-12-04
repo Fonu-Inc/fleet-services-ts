@@ -165,6 +165,13 @@ export class StockOfferHoldDto {
   @Min(1)
   @Max(5000)
   quantity!: number;
+
+  @ApiPropertyOptional({ type: [String], maxItems: 5000, description: 'Only these IMEIs may be held' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @Matches(/^\d{15}$/, { each: true })
+  imeis?: string[];
 }
 
 export class StockOfferReleaseDto {

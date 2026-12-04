@@ -6,6 +6,8 @@ export type JobSort = 'scheduled' | 'completion' | 'newest';
 export type JobFilters = {
   orderId?: string;
   installerId?: string;
+  /** Jobs routed to the partner or held by one of its installers. */
+  partnerId?: string;
   statuses?: readonly InstallationOrderStatus[];
   /** Contained in the job number, customer, address, city, state or a registration on the job's units. */
   search?: string;

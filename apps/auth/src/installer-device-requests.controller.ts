@@ -1,6 +1,6 @@
 import { Controller, Get, Headers, Inject, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals } from '@shared/access';
 import { InstallerDeviceSetupRequestsUseCases } from './installer-device-setup-requests.use-cases';
 import { InstallerDeviceSetupRequestListResponse, InstallerDeviceSetupRequestResponse } from './dto/auth.schema';
 import { ApiErrorResponse } from './dto/api-error.dto';
@@ -13,7 +13,7 @@ const REQUEST_NOT_FOUND = '"Device setup request <id> not found", for a missing 
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.devices')
 @Controller('installer/device-requests')
 export class InstallerDeviceRequestsController {
   constructor(

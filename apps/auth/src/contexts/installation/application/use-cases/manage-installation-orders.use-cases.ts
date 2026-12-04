@@ -129,8 +129,21 @@ export class ManageInstallationOrdersUseCases {
 
   async list(accessToken: string, query: ListInstallationOrdersQuery) {
     await this.staff(accessToken, 'admin.installations.read');
+    return this.listWhere(query);
+  }
+
+  /** A device partner's read-only view: jobs routed to it or held by its installers. */
+  listForPartner(partnerId: string, query: ListInstallationOrdersQuery) {
+    return this.listWhere(query, partnerId);
+  }
+
+  detailForPartner(partnerId: string, orderId: string) {
+    return this.detailOf(orderId, partnerId);
+  }
+
+  private async listWhere(query: ListInstallationOrdersQuery, partnerId?: string) {
     const { page, limit } = pageOf(query);
-    const filters = adminJobFilters(query);
+    const filters = { ...adminJobFilters(query), ...(partnerId ? { partnerId } : {}) };
     // Tab badges: the same filters with the status left out.
     const [found, ...counts] = await Promise.all([
       this.jobs.list({ ...filters, statuses: query.statuses?.length ? query.statuses : undefined }, { page, limit }),
@@ -143,7 +156,11 @@ export class ManageInstallationOrdersUseCases {
   /** One job with its units, checklist and evidence, plus every installer who rejected the offer. */
   async detail(accessToken: string, orderId: string) {
     await this.staff(accessToken, 'admin.installations.read');
-    const [row] = (await this.jobs.list({ orderId }, { page: 1, limit: 1 })).items;
+    return this.detailOf(orderId);
+  }
+
+  private async detailOf(orderId: string, partnerId?: string) {
+    const [row] = (await this.jobs.list({ orderId, ...(partnerId ? { partnerId } : {}) }, { page: 1, limit: 1 })).items;
     if (!row) throw new InstallationJobNotFoundError();
     const order = row.order;
 

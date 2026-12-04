@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals } from '@shared/access';
 import { uploadLimits } from '@shared/http';
 import { EVIDENCE_CATEGORIES, MAX_EVIDENCE_BYTES } from './contexts/installation/domain/installation-evidence';
 import { INSTALLER_SUPPORT_CATEGORIES, MAX_TICKET_DESCRIPTION_LENGTH } from './contexts/installation/domain/installer-support';
@@ -38,7 +38,7 @@ const Changed = (description: string) => ApiCreatedResponse({ description, type:
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.jobs')
 @Controller('installer/jobs/:jobId')
 export class InstallerJobWorkController {
   constructor(

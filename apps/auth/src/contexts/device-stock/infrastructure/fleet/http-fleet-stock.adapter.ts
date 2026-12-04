@@ -18,8 +18,8 @@ export class HttpFleetStockAdapter implements FleetStockPort {
     return { created: data.created ?? 0, skippedExisting: data.skippedExisting ?? 0, rejectedTotal: data.rejectedTotal ?? 0 };
   }
 
-  async holdUnits(manufacturer: string, model: string, quantity: number): Promise<string[]> {
-    return (await this.post<{ deviceIds?: string[] }>('stock-offers/hold', { manufacturer, model, quantity })).deviceIds ?? [];
+  async holdUnits(manufacturer: string, model: string, quantity: number, imeis?: string[]): Promise<string[]> {
+    return (await this.post<{ deviceIds?: string[] }>('stock-offers/hold', { manufacturer, model, quantity, imeis })).deviceIds ?? [];
   }
 
   async releaseUnits(deviceIds: string[]): Promise<void> {

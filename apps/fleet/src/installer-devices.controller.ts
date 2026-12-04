@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { Portals, SignedIn } from "@shared/access";
+import { OnResource, Portals } from "@shared/access";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { AuditLogService } from "./audit-log.service";
 import { BaseFleetController, type FleetRequestContext } from "./base.controller";
@@ -29,7 +29,7 @@ import { SkipTenantCheck } from "./tenant.guard";
 @ApiTags("Installer portal")
 @ApiBearerAuth()
 @Portals("installer")
-@SignedIn()
+@OnResource("installer.devices")
 @Controller("installer/devices")
 @TenantScoped()
 @SkipTenantCheck()

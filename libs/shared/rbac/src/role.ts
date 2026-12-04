@@ -13,6 +13,9 @@ export enum Role {
   // Field installers. Held in the system tenant with their own portal, but
   // not platform staff: never in SYSTEM_ROLES.
   INSTALLER          = "INSTALLER",
+  // Device suppliers. Same portal and tenant as installers; they run their
+  // own installers, models and stock.
+  DEVICE_PARTNER     = "DEVICE_PARTNER",
 
   // Stakeholder organisation roles. One per organisation type.
   ENTERPRISE_ADMIN   = "ENTERPRISE_ADMIN",
@@ -37,6 +40,7 @@ export const ROLE_IDS: Record<Role, number> = {
   [Role.FINANCE_VIEWER]: 8,
   [Role.GOVERNANCE_OFFICER]: 11,
   [Role.INSTALLER]: 12,
+  [Role.DEVICE_PARTNER]: 13,
 };
 
 export const ROLE_SEED_ROWS = Object.entries(ROLE_IDS).map(([name, id]) => ({

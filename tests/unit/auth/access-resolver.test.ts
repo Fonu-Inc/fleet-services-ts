@@ -20,10 +20,20 @@ describe('resolving what a user may do', () => {
     expect(access?.permissions).not.toContain('tenant.organization.manage');
   });
 
-  it('puts an installer in the installer portal, with nothing mapped yet', async () => {
+  it('puts an installer in the installer portal with its job permissions', async () => {
     const access = await new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository()).resolve(await users({ id: 'u1', role: 'INSTALLER', tenantId: 'system' }), 'u1');
 
-    expect(access).toMatchObject({ portal: 'installer', permissions: [], active: true });
+    expect(access).toMatchObject({ portal: 'installer', active: true });
+    expect(access?.permissions).toContain('installer.jobs.manage');
+    expect(access?.permissions).not.toContain('installer.team.manage');
+  });
+
+  it('puts a device partner in the installer portal, watching jobs without running them', async () => {
+    const access = await new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository()).resolve(await users({ id: 'u1', role: 'DEVICE_PARTNER', tenantId: 'system' }), 'u1');
+
+    expect(access).toMatchObject({ portal: 'installer', active: true });
+    expect(access?.permissions).toContain('installer.team.manage');
+    expect(access?.permissions).not.toContain('installer.jobs.manage');
   });
 
   it('gives a system role held inside a tenant nothing', async () => {

@@ -36,5 +36,6 @@ describe("predefined roles", () => {
     for (const role of SYSTEM_ROLES) expect(PREDEFINED_ROLES[role].portal).toBe("admin");
     for (const role of TENANT_ROLES) expect(PREDEFINED_ROLES[role].portal).toBe("tenant");
     expect(PREDEFINED_ROLES[Role.INSTALLER].portal).toBe("installer");
+    expect(PREDEFINED_ROLES[Role.DEVICE_PARTNER].portal).toBe("installer");
   });
 });

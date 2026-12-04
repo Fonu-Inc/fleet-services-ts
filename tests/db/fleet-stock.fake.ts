@@ -22,13 +22,15 @@ export function sqlFleetStock(run: Run): FleetStockPort {
         on conflict do nothing returning id`, [SYSTEM_TENANT_ID, JSON.stringify(rows)])) as unknown[];
       return { created: inserted.length, skippedExisting: units.length - inserted.length, rejectedTotal: 0 };
     },
-    async holdUnits(manufacturer, model, quantity) {
+    async holdUnits(manufacturer, model, quantity, imeis) {
       return ids(await run(`with candidate as (
         select d.id from fleet_devices d where ${freePlatformStockSql("d")}
         and lower(trim(d.manufacturer))=lower(trim(?)) and lower(trim(d.model))=lower(trim(?))
+        and (?::jsonb is null or d.imei in (select jsonb_array_elements_text(?::jsonb)))
         order by d.created_at,d.id limit ? for update skip locked
       ) update fleet_devices d set hold_cause='stock_offer',held_at=now(),updated_at=now()
-        from candidate where d.id=candidate.id returning d.id`, [SYSTEM_TENANT_ID, manufacturer, model, quantity]));
+        from candidate where d.id=candidate.id returning d.id`,
+      [SYSTEM_TENANT_ID, manufacturer, model, imeis ? JSON.stringify(imeis) : null, imeis ? JSON.stringify(imeis) : null, quantity]));
     },
     async releaseUnits(deviceIds) {
       if (deviceIds.length) await run(`update fleet_devices set hold_cause=null,held_at=null,updated_at=now()

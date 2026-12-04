@@ -173,14 +173,41 @@ export class DeviceStockWaitlistRepository {
     await tx.execute(`insert into device_stock_email (id,request_id,offer_id,kind) values(?,?,?,?)
       on conflict (id) do nothing`,[offerId ? `offer:${offerId}` : `joined:${requestId}`,requestId,offerId,offerId?'offer':'joined']);
   }
+  /**
+   * The free units a hold may take, best first: the ready partner (active, KYC
+   * verified, model approved, a verified installer in the request's state) with
+   * the most free units, then other ready partners, then unpartnered stock.
+   */
+  private async holdableImeis(row: WaitlistRow, tx: Tx): Promise<string[]> {
+    const rows = await tx.execute<{imei:string}[]>(`
+      with place as (select p.state from fleet_device_setup_requests f join pickup_locations p on p.id = f.pickup_location_id
+          where ? and f.id = ?
+          union all select a.state from onboarding_applications a where a.id = ?),
+        free as (select d.imei, d.created_at, r.partner_id from fleet_devices d
+          left join device_partner_restocks r on r.imei = d.imei and r.status = 'approved'
+          where ${freePlatformStockSql('d')} and lower(trim(d.manufacturer)) = lower(?) and lower(trim(d.model)) = lower(?)
+            and exists(select 1 from system_device_models where id = ? and status = 'supported')),
+        ready as (select p.id from device_partners p where p.status = 'active'
+          and exists(select 1 from kyc_records k where k.subject_type = 'partner' and k.subject_id = p.id::text and k.status = 'verified')
+          and exists(select 1 from device_partner_models m where m.partner_id = p.id and m.status = 'approved'
+            and lower(m.manufacturer) = lower(?) and lower(m.model) = lower(?))
+          and exists(select 1 from installers i join kyc_records k on k.subject_type = 'installer' and k.subject_id = i.id::text and k.status = 'verified'
+            where i.partner_id = p.id and i.status = 'active'
+              and (not exists(select 1 from place) or exists(select 1 from place, unnest(i.service_areas) a where lower(trim(a)) = lower(trim(place.state)))))),
+        sized as (select f.partner_id, count(*) n from free f join ready on ready.id = f.partner_id group by f.partner_id)
+      select f.imei from free f left join sized s on s.partner_id = f.partner_id
+      where f.partner_id is null or s.partner_id is not null
+      order by s.n desc nulls last, s.partner_id nulls last, f.created_at, f.imei limit 5000`,
+    [!row.application_id, row.replaces_request_id ?? row.id, row.application_id, SYSTEM_TENANT_ID, row.manufacturer, row.model, row.catalog_id, row.manufacturer, row.model]);
+    return rows.map(r => r.imei);
+  }
   async hold(row: WaitlistRow, initial: boolean, tx: Tx, quantity = row.waiting) {
     if (!quantity || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
-    const [stock] = await tx.execute<{free:number}[]>(`select count(*)::int free from fleet_devices d where ${freePlatformStockSql('d')}
-      and lower(trim(d.manufacturer))=lower(?) and lower(trim(d.model))=lower(?)
-      and exists(select 1 from system_device_models where id=? and status='supported')`,
-    [SYSTEM_TENANT_ID,row.manufacturer,row.model,row.catalog_id]);
-    if (!stock?.free) return 0;
-    const units = await this.fleet.holdUnits(row.manufacturer,row.model,Math.min(quantity,stock.free));
+    const imeis = await this.holdableImeis(row, tx);
+    if (!imeis.length) return 0;
+    // Fleet holds oldest first within the list, so it gets only the best units.
+    const best = imeis.slice(0, quantity);
+    const units = await this.fleet.holdUnits(row.manufacturer,row.model,best.length,best);
     this.changes(tx).held.push(...units);
     if (!units.length) return 0;
     const id = randomUUID();

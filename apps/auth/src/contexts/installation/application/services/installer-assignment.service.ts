@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { DEFAULT_MAX_ACTIVE_JOBS } from '@auth/installation/domain/installer';
 import { chooseInstaller } from '@auth/installation/domain/assign-installer';
@@ -15,6 +15,7 @@ import {
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
 import { tallyJobs } from '../use-cases/support/installer-admin.support';
+import { INSTALLER_POOL, forPartner, type InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
 
 export type Assignment = { order: StoredInstallationOrder; installer: StoredInstaller };
 
@@ -46,6 +47,7 @@ export class InstallerAssignmentService {
     // Optional only for direct domain/unit construction. Nest always supplies
     // this provider in the running application.
     @Inject(AppConfigService) private readonly config?: AppConfigService,
+    @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
   ) {}
 
   /**
@@ -53,12 +55,16 @@ export class InstallerAssignmentService {
    * a lock, so concurrent bookings and sweeps on other pods cannot overfill anyone.
    */
   async assigner(): Promise<InstallerAssigner> {
-    const candidates = await this.installers.findActive();
+    const active = await this.installers.findActive();
+    const candidates = this.pool ? await this.pool.eligible(active) : active;
     const tallies = tallyJobs(await this.orders.countByInstaller(candidates.map((c) => c.id)));
     const load = new Map([...tallies].map(([id, tally]) => [id, tally.active]));
     const maxActiveJobs = this.config?.fleet.installerMaxScheduledJobs ?? DEFAULT_MAX_ACTIVE_JOBS;
 
-    return (order, now, excluded = new Set()) => this.assign(order, now, candidates, load, maxActiveJobs, new Set(excluded));
+    return async (order, now, excluded = new Set()) => {
+      const pool = this.pool ? forPartner(candidates, await this.pool.partnerOfOrder(order.id)) : candidates;
+      return this.assign(order, now, pool, load, maxActiveJobs, new Set(excluded));
+    };
   }
 
   /**

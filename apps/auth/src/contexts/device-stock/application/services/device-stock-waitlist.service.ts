@@ -12,6 +12,7 @@ import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@au
 import { buildOrderSummary, installationFeeFor, toKobo, type OnboardingOrderSummary } from '@auth/onboarding/domain/onboarding-order';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
+import { manufacturerStockKey } from '../support/manufacturer-stock-csv';
 import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
@@ -68,8 +69,10 @@ export class DeviceStockWaitlistService {
     const models = this.enabled ? await this.repo.stock() : [];
     return { models, totals: models.reduce((a,m)=>({available:a.available+m.available,held:a.held+m.held,paid:a.paid+m.paid}),{available:0,held:0,paid:0}) };
   }
-  async dashboard() {
-    const rows = this.enabled ? await this.repo.list() : [];
+  /** `models` narrows it to those manufacturer and model pairs: a device partner's view of the same waitlist. */
+  async dashboard(models?: { manufacturer: string; model: string }[]) {
+    const only = models && new Set(models.map(m => manufacturerStockKey(m.manufacturer, m.model)));
+    const rows = (this.enabled ? await this.repo.list() : []).filter(r => !only || only.has(manufacturerStockKey(r.manufacturer ?? '', r.model ?? '')));
     return {
       requests: rows.map(r=>this.present(r)),
       counts: {
@@ -227,7 +230,8 @@ export class DeviceStockWaitlistService {
   async settle(reference:string,provider:string,success:boolean, paid:PaidAmount) {
     if(!this.enabled) return;
     const review=await this.repo.atomic(async tx=>{
-      const [p]=await tx.execute<StockPayment[]>('select * from device_stock_offer_payments where reference=? and provider=?',[reference,provider]);
+      // Locked: the return redirect and the webhook settle the same payment at once; only one may add the devices.
+      const [p]=await tx.execute<StockPayment[]>('select * from device_stock_offer_payments where reference=? and provider=? for update',[reference,provider]);
       if(!p||p.state==='paid'||p.state==='review') return false;
       if(!success){
         await tx.execute("update device_stock_offer_payments set state='failed',updated_at=now() where reference=? and state in ('starting','pending')",[reference]);

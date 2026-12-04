@@ -125,6 +125,10 @@ import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
+import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
+import { SystemDevicePartnersController } from './system-device-partners.controller';
+import { PartnerPortalController } from './partner-portal.controller';
+import { InstallerKycController } from './installer-kyc.controller';
 import { fleetSyncProviders } from '@auth/fleet-sync/fleet-sync.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
 import { RenewalInvoiceService } from '@auth/onboarding/application/services/renewal-invoice.service';
@@ -909,10 +913,10 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   controllers: [
     DeviceStockWaitlistController,
     AuthController,
+    AppVersionController,
     InternalAccessController,
     CapabilitiesController,
     TenantRolesController,
-    AppVersionController,
     SystemRolesController,
     GovernanceController,
     StaffRolesController,
@@ -929,6 +933,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InternalOnboardingGateController,
     InternalOtpController,
     SystemInstallersController,
+    SystemDevicePartnersController,
+    PartnerPortalController,
+    InstallerKycController,
     SystemInstallationOrdersController,
     OnboardingApplicationsController,
     ContactController,
@@ -982,6 +989,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   ],
   providers: [
     ...deviceStockProviders,
+    ...devicePartnerProviders,
     ...fleetSyncProviders,
     {
       provide: APP_FILTER,

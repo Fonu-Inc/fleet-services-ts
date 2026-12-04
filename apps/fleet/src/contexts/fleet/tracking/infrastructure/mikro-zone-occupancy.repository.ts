@@ -151,12 +151,23 @@ export class MikroZoneOccupancyRepository implements ZoneOccupancyRepository {
 
   async findPendingDwell(olderThan: Date, limit: number): Promise<StoredZoneOccupancy[]> {
     const em = await this.em();
-    const records = await em.find(
-      ZoneOccupancyRecord,
-      { dwellNotifiedAt: null, enteredAt: { $lte: olderThan } },
-      { orderBy: { enteredAt: "asc" }, limit },
+    // Only stays already past their zone's dwell limit: skipped rows would otherwise fill every batch for good.
+    const rows = await em.getConnection().execute<{ id: string; tenant_id: string; vehicle_id: string; zone_id: string;
+      entered_at: Date; speeding_notified_at: Date | null }[]>(
+      `select o.id, o.tenant_id, o.vehicle_id, o.zone_id, o.entered_at, o.speeding_notified_at
+         from fleet_zone_occupancy o
+         join fleet_geofence_zones z on z.id::text = o.zone_id and z.tenant_id = o.tenant_id
+        where o.dwell_notified_at is null and o.entered_at <= ?
+          and z.dwell_alerts_enabled and z.dwell_minutes is not null
+          and o.entered_at <= now() - z.dwell_minutes * interval '1 minute'
+        order by o.entered_at limit ?`,
+      [olderThan, limit],
     );
-    return records.map(toStored);
+    return rows.map((r) => ({
+      id: r.id, tenantId: r.tenant_id, vehicleId: r.vehicle_id, zoneId: r.zone_id,
+      enteredAt: new Date(r.entered_at), dwellNotifiedAt: null,
+      speedingNotifiedAt: r.speeding_notified_at ? new Date(r.speeding_notified_at) : null,
+    }));
   }
 
   private async em() {

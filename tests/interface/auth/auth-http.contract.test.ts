@@ -220,6 +220,16 @@ describe('Auth HTTP contract', () => {
     expect(response.status).toBe(401);
   });
 
+  it('POST /auth/media/upload refuses HTML sent as an image', async () => {
+    const login = await seedEnterpriseAdmin('mediahtml@contract.com');
+    const response = await request(app.getHttpServer())
+      .post('/auth/media/upload')
+      .set('Authorization', `Bearer ${login.body.accessToken}`)
+      .attach('file', Buffer.from('<html><script>alert(1)</script></html>'), { filename: 'logo.png', contentType: 'image/png' });
+
+    expect(response.status).toBe(400);
+  });
+
   // ── Register (retired) ───────────────────────────────
 
   it('POST /auth/register is no longer routed', async () => {

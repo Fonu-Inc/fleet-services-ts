@@ -50,6 +50,8 @@
       "@auth/support/*": ["apps/auth/src/contexts/support/*"],
       "@auth/sims": ["apps/auth/src/contexts/sims"],
       "@auth/sims/*": ["apps/auth/src/contexts/sims/*"],
+      "@auth/device-partner": ["apps/auth/src/contexts/device-partner"],
+      "@auth/device-partner/*": ["apps/auth/src/contexts/device-partner/*"],
       "@fleet/shared/*": ["apps/fleet/src/contexts/fleet/shared/*"],
       "@auth/templates/*": ["apps/auth/src/templates/*"]
     }

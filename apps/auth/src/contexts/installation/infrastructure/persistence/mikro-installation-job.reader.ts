@@ -64,6 +64,9 @@ function whereOf(filters: JobFilters): { sql: string; params: unknown[] } {
 
   if (filters.orderId) add('o.id = ?', filters.orderId);
   if (filters.installerId) add('o.installer_id = ?', filters.installerId);
+  if (filters.partnerId) {
+    add('(o.partner_id = ? or o.installer_id in (select id from installers where partner_id = ?))', filters.partnerId, filters.partnerId);
+  }
   if (filters.statuses?.length === 0) add('false');
   if (filters.statuses?.length) add('o.status in (?)', [...filters.statuses]);
   if (filters.scheduledFrom) add('o.scheduled_date >= ?', filters.scheduledFrom);

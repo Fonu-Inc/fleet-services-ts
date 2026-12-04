@@ -7,7 +7,7 @@ import type {
 } from "@auth/session/domain/ports/auth-notifier.port";
 import { AppConfigService } from "@shared/config";
 import { MailerService } from "@shared/mailer";
-import { Role } from "@shared/rbac";
+import { INSTALLER_PORTAL_ROLES } from "@shared/identity";
 import { INVITE_USER_SUBJECT, INVITE_USER_TEMPLATE } from "@auth/templates/invite-user.template";
 import {
   FORGOT_PASSWORD_EMAIL_TEMPLATE,
@@ -59,7 +59,7 @@ export class MailerAuthNotifier implements AuthNotifier {
   }
 
   async sendPasswordResetEmail(input: PasswordResetEmail): Promise<void> {
-    const portalUrl = input.role === Role.INSTALLER ? this.config.app.installerAppUrl : this.config.app.frontendUrl;
+    const portalUrl = INSTALLER_PORTAL_ROLES.includes(input.role ?? "") ? this.config.app.installerAppUrl : this.config.app.frontendUrl;
     const resetLink = `${portalUrl}${this.config.app.emailVerificationPath}?token=${input.resetToken}&type=reset-password`;
 
     await this.mailer.send({

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals } from '@shared/access';
 import { InstallerNotificationsUseCases } from './contexts/installation/application/use-cases/installer-notifications.use-cases';
 import { UpdateInstallerNotificationPreferencesDto } from './dto/installer-portal.dto';
 import { InstallerNotificationPreferencesResponse } from './dto/installer-settings-response.dto';
@@ -15,7 +15,7 @@ function flag(value?: string): boolean {
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.profile')
 @Controller('installer')
 export class InstallerNotificationsController {
   constructor(@Inject(InstallerNotificationsUseCases) private readonly notifications: InstallerNotificationsUseCases) {}

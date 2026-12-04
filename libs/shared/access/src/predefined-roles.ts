@@ -42,10 +42,25 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
       "admin.billing.read", "admin.billing.manage", "admin.alerts.read", "admin.alerts.manage",
       "admin.devices.read", "admin.sims.read", "admin.support.read", "admin.support.manage",
       "admin.installers.read", "admin.installers.manage", "admin.installations.read", "admin.installations.manage",
+      "admin.device_partners.read", "admin.device_partners.manage",
     ],
   },
-  // Signed-in routes only until installer permissions are mapped.
-  [Role.INSTALLER]: { portal: "installer", permissions: [] },
+  [Role.INSTALLER]: {
+    portal: "installer",
+    permissions: [
+      "installer.jobs.read", "installer.jobs.manage", "installer.devices.read", "installer.devices.manage",
+      "installer.support.read", "installer.support.manage", "installer.profile.read", "installer.profile.manage",
+    ],
+  },
+  // Watches its installers' jobs; never runs one.
+  [Role.DEVICE_PARTNER]: {
+    portal: "installer",
+    permissions: [
+      "installer.jobs.read", "installer.devices.read", "installer.support.read", "installer.support.manage",
+      "installer.profile.read", "installer.profile.manage", "installer.team.read", "installer.team.manage",
+      "installer.models.read", "installer.models.manage", "installer.stock.read", "installer.stock.manage",
+    ],
+  },
 
   // Each organisation type's owner runs the whole organisation.
   [Role.ENTERPRISE_ADMIN]: { portal: "tenant", permissions: ALL_TENANT },

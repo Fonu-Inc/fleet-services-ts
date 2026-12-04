@@ -18,8 +18,10 @@ import type { InviteRepository } from '@auth/session/domain/ports/invite-reposit
 import type { SessionStore } from '@auth/session/domain/ports/session-store.port';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import { validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
 import {
   DEFAULT_MAX_ACTIVE_JOBS,
+  installerFullName,
   InstallerNotFoundError,
   InstallerStateError,
   type InstallerStatus,
@@ -39,6 +41,7 @@ import {
   editedInstaller,
   installerEmail,
   newInstallerDetails,
+  personName,
   tallyJobs,
   toInstallerView,
   type InstallerDetailsInput,
@@ -105,14 +108,69 @@ export class ManageInstallersUseCases {
 
   async create(accessToken: string, input: CreateInstallerInput) {
     const staff = await this.staff(accessToken, 'admin.installers.manage');
-    const email = installerEmail(input.email);
-    const details = newInstallerDetails(input);
+    return this.inviteAs(staff, input.email, newInstallerDetails(input), null);
+  }
+
+  /**
+   * A device partner's installers. The partner enters name, email and phone;
+   * the installer fills in area, capabilities and schedule in their own KYC.
+   */
+  async listForPartner(partnerId: string, query: ListInstallersQuery) {
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)));
+    const found = await this.installers.list({ search: query.search, status: query.status, partnerId }, { page, limit });
+    const counts = await this.installers.countByStatus(partnerId);
+    const jobs = tallyJobs(await this.orders.countByInstaller(found.items.map((i) => i.id)));
+    return {
+      summary: { total: counts.invited + counts.active + counts.suspended, active: counts.active, invited: counts.invited, suspended: counts.suspended },
+      items: found.items.map((installer) => toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs))),
+      page,
+      limit,
+      total: found.total,
+    };
+  }
+
+  async inviteForPartner(actor: Staff, partnerId: string, input: CreateInstallerInput) {
+    const firstName = personName('firstName', input.firstName);
+    const lastName = personName('lastName', input.lastName);
+    return this.inviteAs(actor, input.email, {
+      firstName, lastName, fullName: installerFullName(firstName, lastName),
+      phoneNumber: validateNigerianPhone(input.phoneNumber, 'phoneNumber'),
+      state: null, city: null, serviceAreas: [], capabilities: [], maxActiveJobs: DEFAULT_MAX_ACTIVE_JOBS,
+    }, partnerId);
+  }
+
+  async getForPartner(partnerId: string, id: string) {
+    return this.view(await this.partnerInstaller(partnerId, id));
+  }
+
+  async suspendForPartner(actor: Staff, partnerId: string, id: string) {
+    return this.suspendAs(actor, await this.partnerInstaller(partnerId, id));
+  }
+
+  async reactivateForPartner(actor: Staff, partnerId: string, id: string) {
+    return this.reactivateAs(actor, await this.partnerInstaller(partnerId, id));
+  }
+
+  async resendInviteForPartner(actor: Staff, partnerId: string, id: string) {
+    return this.resendAs(actor, await this.partnerInstaller(partnerId, id));
+  }
+
+  private async partnerInstaller(partnerId: string, id: string): Promise<StoredInstaller> {
+    const installer = await this.installers.findById(id);
+    if (!installer || installer.partnerId !== partnerId) throw new InstallerNotFoundError();
+    return installer;
+  }
+
+  private async inviteAs(staff: Staff, rawEmail: unknown, details: ReturnType<typeof newInstallerDetails>, partnerId: string | null) {
+    const email = installerEmail(rawEmail);
     await this.assertEmailFree(email);
 
     const now = new Date();
     const installer: StoredInstaller = {
       id: this.ids.generate(),
       userId: null,
+      partnerId,
       code: await this.installers.nextCode(),
       ...details,
       email,
@@ -143,7 +201,10 @@ export class ManageInstallersUseCases {
   /** Ends every session at once; an installer still invited loses the invite. */
   async suspend(accessToken: string, id: string) {
     const staff = await this.staff(accessToken, 'admin.installers.manage');
-    const installer = await this.found(id);
+    return this.suspendAs(staff, await this.found(id));
+  }
+
+  private async suspendAs(staff: Staff, installer: StoredInstaller) {
     if (installer.status === 'suspended') throw new InstallerStateError('This installer is already suspended');
 
     const suspended = await this.saveStatus(installer, 'suspended');
@@ -156,7 +217,10 @@ export class ManageInstallersUseCases {
   /** Back to active, or to invited with a fresh invite if it was never accepted. */
   async reactivate(accessToken: string, id: string) {
     const staff = await this.staff(accessToken, 'admin.installers.manage');
-    const installer = await this.found(id);
+    return this.reactivateAs(staff, await this.found(id));
+  }
+
+  private async reactivateAs(staff: Staff, installer: StoredInstaller) {
     if (installer.status !== 'suspended') throw new InstallerStateError('Only a suspended installer can be reactivated');
 
     const reactivated = await this.saveStatus(installer, installer.userId ? 'active' : 'invited');
@@ -168,7 +232,10 @@ export class ManageInstallersUseCases {
 
   async resendInvite(accessToken: string, id: string) {
     const staff = await this.staff(accessToken, 'admin.installers.manage');
-    const installer = await this.found(id);
+    return this.resendAs(staff, await this.found(id));
+  }
+
+  private async resendAs(staff: Staff, installer: StoredInstaller) {
     if (installer.status !== 'invited') throw new InstallerStateError('Only an invited installer can be sent a new invite');
 
     await this.sendInvite(installer, staff.id);

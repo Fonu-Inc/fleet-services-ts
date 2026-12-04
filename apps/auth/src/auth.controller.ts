@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
+import { sniffImageFormat } from '@auth/installation/domain/installation-image';
 import {
   ConflictException,
   Body,
@@ -106,6 +107,12 @@ import { LoginTwoFactorDto } from './dto/two-factor.dto';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { TwoFactorLogin, challengeBody, type SecondFactor, type Session } from './two-factor-login.use-case';
 
+const MEDIA_TYPES = {
+  jpeg: { mimeType: 'image/jpeg', extension: '.jpg' },
+  png: { mimeType: 'image/png', extension: '.png' },
+  webp: { mimeType: 'image/webp', extension: '.webp' },
+  pdf: { mimeType: 'application/pdf', extension: '.pdf' },
+} as const;
 @ApiTags('Auth')
 @Portals('tenant')
 @SignedIn()
@@ -167,7 +174,7 @@ export class AuthController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiCreatedResponse({ type: UploadedMediaResponse })
-  @ApiBadRequestResponse({ description: 'Missing upload file' })
+  @ApiBadRequestResponse({ description: 'Missing upload file, or not a JPG, PNG, WebP or PDF' })
   @UseInterceptors(FileInterceptor('file', uploadLimits(MAX_DOCUMENT_UPLOAD_BYTES)))
   @ApiBody({
     schema: {
@@ -785,6 +792,10 @@ export class AuthController extends BaseAuthController {
     if (!file?.buffer?.length) {
       throw new BadRequestException('Missing upload file');
     }
+    // Stored under the type the bytes show, never the client's: public media must not serve HTML or SVG.
+    const format = sniffImageFormat(file.buffer) ?? (file.buffer.subarray(0, 5).toString('latin1') === '%PDF-' ? 'pdf' : null);
+    if (!format) throw new BadRequestException('Upload a JPG, PNG or WebP image, or a PDF');
+    const { mimeType, extension: storedExtension } = MEDIA_TYPES[format];
 
     const extension = extname(file.originalname);
     const baseName = file.originalname.slice(
@@ -799,7 +810,7 @@ export class AuthController extends BaseAuthController {
     // The tenant is part of the key because object storage is the only record
     // a media upload leaves. Without it the bytes cannot be attributed to
     // anyone later, and the media subtotal could never be recomputed.
-    const key = `${service}/media/${tenantId}/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${normalizedBaseName}${extension.toLowerCase()}`;
+    const key = `${service}/media/${tenantId}/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${normalizedBaseName}${storedExtension}`;
     const usePublicMediaUrl = this.objectStorageService.hasPublicBaseUrl();
 
     // Reserved before the bytes are written, so a refused upload leaves nothing
@@ -817,7 +828,7 @@ export class AuthController extends BaseAuthController {
       await this.objectStorageService.putObject({
         key,
         body: file.buffer,
-        contentType: file.mimetype,
+        contentType: mimeType,
         // Profile and organization branding images are display media, so they can
         // live in a public bucket/root when configured. Private business documents
         // such as fleet attachments still use presigned URLs elsewhere.
@@ -834,7 +845,7 @@ export class AuthController extends BaseAuthController {
         key,
         url,
         filename: file.originalname,
-        contentType: file.mimetype,
+        contentType: mimeType,
         size: file.size,
       };
     } catch {

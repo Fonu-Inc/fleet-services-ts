@@ -9,6 +9,8 @@ export type StoredInstaller = {
   id: string;
   /** The installer's own sign-in, set when the invite is accepted. */
   userId: string | null;
+  /** The device partner who runs this installer; null for installers who predate partners. */
+  partnerId: string | null;
   code: string;
   firstName: string;
   lastName: string;
@@ -34,7 +36,7 @@ export type StoredInstaller = {
   updatedAt: Date;
 };
 
-export type InstallerFilters = { search?: string; status?: InstallerStatus };
+export type InstallerFilters = { search?: string; status?: InstallerStatus; partnerId?: string };
 export type InstallerPageRequest = { page: number; limit: number };
 export type InstallerPage = { items: StoredInstaller[]; total: number };
 
@@ -48,7 +50,7 @@ export interface InstallerRepository {
   findActive(): Promise<StoredInstaller[]>;
   /** Newest first; search covers name, code, email and service areas. */
   list(filters: InstallerFilters, page: InstallerPageRequest): Promise<InstallerPage>;
-  countByStatus(): Promise<Record<InstallerStatus, number>>;
+  countByStatus(partnerId?: string): Promise<Record<InstallerStatus, number>>;
   nextCode(): Promise<string>;
 }
 

@@ -1,0 +1,251 @@
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
+import { AppConfigService } from '@shared/config';
+import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
+import type {
+  DevicePartnerStatus,
+  PartnerModelStatus,
+  RestockStatus,
+  StoredDevicePartner,
+  StoredPartnerModel,
+  StoredRestock,
+} from '../domain/device-partner';
+import { DevicePartnerStateError } from '../domain/device-partner';
+import type { KycStatus, KycSubject, StoredKyc } from '../domain/kyc';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
+
+export const PARTNER_UNIT_STATES = ['pending', 'available', 'held', 'deployed', 'unavailable', 'rejected'] as const;
+export type PartnerUnitState = (typeof PARTNER_UNIT_STATES)[number];
+
+type Row = Record<string, any>;
+const json = (v: unknown) => JSON.stringify(v ?? null);
+const date = (v: unknown) => (v ? new Date(v as string) : null);
+
+const toPartner = (r: Row): StoredDevicePartner => ({
+  id: r.id, userId: r.user_id, companyName: r.company_name, contactName: r.contact_name, email: r.email,
+  phoneNumber: r.phone_number, status: r.status, profile: r.profile ?? {}, branding: r.branding ?? null,
+  invitedBy: r.invited_by, createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+});
+
+const toModel = (r: Row): StoredPartnerModel => ({
+  id: r.id, partnerId: r.partner_id, catalogId: r.catalog_id, brand: r.brand, manufacturer: r.manufacturer, model: r.model,
+  deviceType: r.device_type, features: r.features ?? [], photoKeys: r.photo_keys ?? [], wiringNotes: r.wiring_notes,
+  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], status: r.status, rejectionReason: r.rejection_reason,
+  reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at), createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
+});
+
+const toRestock = (r: Row): StoredRestock => ({
+  id: r.id, partnerId: r.partner_id, partnerModelId: r.partner_model_id, imei: r.imei, simNumber: r.sim_number,
+  status: r.status, rejectionReason: r.rejection_reason, reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at),
+  createdAt: new Date(r.created_at),
+});
+
+const toKyc = (r: Row): StoredKyc => ({
+  subjectType: r.subject_type, subjectId: r.subject_id, status: r.status, fields: r.fields ?? {}, documents: r.documents ?? {},
+  submittedAt: date(r.submitted_at), verifiedAt: date(r.verified_at), decisionReason: r.decision_reason,
+  updatedAt: new Date(r.updated_at),
+});
+
+export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+@Injectable()
+export class DevicePartnerRepository {
+  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+
+  /** Partners live only in Postgres; the in-memory backend has none. */
+  get enabled(): boolean {
+    return this.config.persistence.backend === 'mikro-orm';
+  }
+
+  async sql<T = Row>(query: string, params: unknown[] = []): Promise<T[]> {
+    if (!this.enabled) throw new ServiceUnavailableException('Device partners need the database');
+    return (await getAuthOrm(this.config.db)).em.fork().getConnection().execute<T[]>(query, params);
+  }
+
+  async savePartner(p: StoredDevicePartner): Promise<void> {
+    await this.sql(`insert into device_partners (id,user_id,company_name,contact_name,email,phone_number,status,profile,branding,invited_by,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?)
+      on conflict (id) do update set user_id=excluded.user_id, company_name=excluded.company_name, contact_name=excluded.contact_name,
+        phone_number=excluded.phone_number, status=excluded.status, profile=excluded.profile, branding=excluded.branding, updated_at=excluded.updated_at`,
+    [p.id, p.userId, p.companyName, p.contactName, p.email, p.phoneNumber, p.status, json(p.profile), p.branding ? json(p.branding) : null,
+      p.invitedBy, p.createdAt, p.updatedAt]);
+  }
+
+  async partner(where: 'id' | 'email' | 'user_id', value: string): Promise<StoredDevicePartner | null> {
+    if (!this.enabled) return null;
+    const [row] = await this.sql(`select * from device_partners where ${where} = ?`, [value]);
+    return row ? toPartner(row) : null;
+  }
+
+  async listPartners(filters: { search?: string; status?: DevicePartnerStatus }, page: { page: number; limit: number }) {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filters.status) { where.push('status = ?'); params.push(filters.status); }
+    if (filters.search?.trim()) {
+      where.push('(company_name ilike ? or contact_name ilike ? or email ilike ?)');
+      params.push(like(filters.search), like(filters.search), like(filters.search));
+    }
+    const clause = where.length ? `where ${where.join(' and ')}` : '';
+    const rows = await this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
+      [...params, page.limit, (page.page - 1) * page.limit]);
+    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from device_partners ${clause}`, params);
+    const counts = await this.sql<{ status: string; count: number }>('select status, count(*)::int count from device_partners group by status');
+    return { items: rows.map(toPartner), total, counts: Object.fromEntries(counts.map((c) => [c.status, c.count])) as Record<string, number> };
+  }
+
+  async kyc(subjectType: KycSubject, subjectId: string): Promise<StoredKyc> {
+    const [row] = await this.sql('select * from kyc_records where subject_type = ? and subject_id = ?', [subjectType, subjectId]);
+    return row ? toKyc(row) : {
+      subjectType, subjectId, status: 'not_started', fields: {}, documents: {}, submittedAt: null, verifiedAt: null,
+      decisionReason: null, updatedAt: new Date(),
+    };
+  }
+
+  async kycStatuses(subjectType: KycSubject, subjectIds: string[]): Promise<Map<string, KycStatus>> {
+    if (!subjectIds.length) return new Map();
+    const rows = await this.sql<{ subject_id: string; status: KycStatus }>(
+      'select subject_id, status from kyc_records where subject_type = ? and subject_id in (select jsonb_array_elements_text(?::jsonb))',
+      [subjectType, json(subjectIds)]);
+    return new Map(rows.map((r) => [r.subject_id, r.status]));
+  }
+
+  async saveKyc(k: StoredKyc): Promise<void> {
+    await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,submitted_at,verified_at,decision_reason,updated_at)
+      values (?,?,?,?::jsonb,?::jsonb,?,?,?,?)
+      on conflict (subject_type,subject_id) do update set status=excluded.status, fields=excluded.fields, documents=excluded.documents,
+        submitted_at=excluded.submitted_at, verified_at=excluded.verified_at, decision_reason=excluded.decision_reason, updated_at=excluded.updated_at`,
+    [k.subjectType, k.subjectId, k.status, json(k.fields), json(k.documents), k.submittedAt, k.verifiedAt, k.decisionReason, k.updatedAt]);
+  }
+
+  async saveModel(m: StoredPartnerModel): Promise<void> {
+    await this.sql(`insert into device_partner_models (id,partner_id,catalog_id,brand,manufacturer,model,device_type,features,photo_keys,wiring_notes,
+        commands,setup_sequence,status,rejection_reason,reviewed_by,reviewed_at,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?,?,?,?,?,?)
+      on conflict (id) do update set catalog_id=excluded.catalog_id, brand=excluded.brand, manufacturer=excluded.manufacturer, model=excluded.model,
+        device_type=excluded.device_type, features=excluded.features, photo_keys=excluded.photo_keys, wiring_notes=excluded.wiring_notes,
+        commands=excluded.commands, setup_sequence=excluded.setup_sequence, status=excluded.status, rejection_reason=excluded.rejection_reason,
+        reviewed_by=excluded.reviewed_by, reviewed_at=excluded.reviewed_at, updated_at=excluded.updated_at`,
+    [m.id, m.partnerId, m.catalogId, m.brand, m.manufacturer, m.model, m.deviceType, json(m.features), json(m.photoKeys), m.wiringNotes,
+      json(m.commands), json(m.setupSequence), m.status, m.rejectionReason, m.reviewedBy, m.reviewedAt, m.createdAt, m.updatedAt]);
+  }
+
+  async model(id: string): Promise<StoredPartnerModel | null> {
+    const [row] = await this.sql('select * from device_partner_models where id = ?', [id]);
+    return row ? toModel(row) : null;
+  }
+
+  async modelByPair(partnerId: string, manufacturer: string, model: string): Promise<StoredPartnerModel | null> {
+    const [row] = await this.sql(`select * from device_partner_models where partner_id = ?
+      and lower(manufacturer) = lower(?) and lower(model) = lower(?)`, [partnerId, manufacturer, model]);
+    return row ? toModel(row) : null;
+  }
+
+  async models(filters: { partnerId?: string; status?: PartnerModelStatus }): Promise<(StoredPartnerModel & { companyName: string })[]> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filters.partnerId) { where.push('m.partner_id = ?'); params.push(filters.partnerId); }
+    if (filters.status) { where.push('m.status = ?'); params.push(filters.status); }
+    const rows = await this.sql(`select m.*, p.company_name from device_partner_models m join device_partners p on p.id = m.partner_id
+      ${where.length ? `where ${where.join(' and ')}` : ''} order by m.created_at desc, m.id`, params);
+    return rows.map((r) => ({ ...toModel(r), companyName: r.company_name }));
+  }
+
+  async insertRestocks(rows: StoredRestock[]): Promise<void> {
+    if (!rows.length) return;
+    await this.sql(`insert into device_partner_restocks (id,partner_id,partner_model_id,imei,sim_number,status,created_at)
+      select x.id::uuid, x.partner_id::uuid, x.partner_model_id::uuid, x.imei, x.sim_number, 'pending', now()
+      from jsonb_to_recordset(?::jsonb) x(id text, partner_id text, partner_model_id text, imei text, sim_number text)`,
+    [json(rows.map((r) => ({ id: r.id, partner_id: r.partnerId, partner_model_id: r.partnerModelId, imei: r.imei, sim_number: r.simNumber })))])
+      .catch((error: unknown) => {
+        // Two uploads of one IMEI at once: the second loses on the unique index.
+        if (error instanceof UniqueConstraintViolationException || (error as { code?: string })?.code === '23505') {
+          throw new DevicePartnerStateError('One of these IMEIs was registered a moment ago. Upload again to see which.');
+        }
+        throw error;
+      });
+  }
+
+  async restocks(filters: { partnerId?: string; status?: RestockStatus; ids?: string[] }) {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filters.partnerId) { where.push('r.partner_id = ?'); params.push(filters.partnerId); }
+    if (filters.status) { where.push('r.status = ?'); params.push(filters.status); }
+    if (filters.ids) { where.push('r.id::text in (select jsonb_array_elements_text(?::jsonb))'); params.push(json(filters.ids)); }
+    const rows = await this.sql(`select r.*, m.manufacturer, m.model, m.status model_status, p.company_name
+      from device_partner_restocks r join device_partner_models m on m.id = r.partner_model_id join device_partners p on p.id = r.partner_id
+      ${where.length ? `where ${where.join(' and ')}` : ''} order by r.created_at desc, r.id limit 5000`, params);
+    return rows.map((r) => ({ ...toRestock(r), manufacturer: r.manufacturer as string, model: r.model as string,
+      modelStatus: r.model_status as PartnerModelStatus, companyName: r.company_name as string }));
+  }
+
+  async existingImeis(imeis: string[]): Promise<Set<string>> {
+    if (!imeis.length) return new Set();
+    await this.assertFleet();
+    const rows = await this.sql<{ imei: string }>(`select imei from device_partner_restocks where status <> 'rejected'
+      and imei in (select jsonb_array_elements_text(?::jsonb))
+      union select imei from fleet_devices where imei in (select jsonb_array_elements_text(?::jsonb))`, [json(imeis), json(imeis)]);
+    return new Set(rows.map((r) => r.imei));
+  }
+
+  async fleetImeis(imeis: string[]): Promise<Set<string>> {
+    if (!imeis.length) return new Set();
+    await this.assertFleet();
+    const rows = await this.sql<{ imei: string }>('select imei from fleet_devices where imei in (select jsonb_array_elements_text(?::jsonb))', [json(imeis)]);
+    return new Set(rows.map((r) => r.imei));
+  }
+
+  /** A partner unit's state, from its restock row and, once approved, its fleet device. */
+  private unitsSql(): string {
+    return `select r.id, r.imei, r.sim_number, r.rejection_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
+      case when r.status <> 'approved' then r.status
+        when d.id is null then 'unavailable'
+        when d.tenant_id <> ? or d.vehicle_id is not null then 'deployed'
+        when ${freePlatformStockSql('d')} then 'available'
+        when d.hold_cause is not null then 'held'
+        else 'unavailable' end state
+      from device_partner_restocks r join device_partner_models m on m.id = r.partner_model_id
+      left join fleet_devices d on d.imei = r.imei
+      where r.partner_id = ?`;
+  }
+
+  private async assertFleet(): Promise<void> {
+    const [fleet] = await this.sql<{ present: boolean }>("select to_regclass('fleet_devices') is not null present");
+    if (!fleet?.present) throw new ServiceUnavailableException('Device inventory is not available');
+  }
+
+  async stockByModel(partnerId: string) {
+    await this.assertFleet();
+    return this.sql<{ model_id: string; pending: number; available: number; held: number; deployed: number }>(`
+      select model_id, count(*) filter (where state = 'pending')::int pending, count(*) filter (where state = 'available')::int available,
+        count(*) filter (where state = 'held')::int held, count(*) filter (where state = 'deployed')::int deployed
+      from (${this.unitsSql()}) u group by model_id`, [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId]);
+  }
+
+  async units(partnerId: string, filters: { state?: PartnerUnitState; modelId?: string; search?: string }, page: { page: number; limit: number }) {
+    await this.assertFleet();
+    const where: string[] = [];
+    const params: unknown[] = [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId];
+    if (filters.state) { where.push('state = ?'); params.push(filters.state); }
+    if (filters.modelId) { where.push('model_id = ?'); params.push(filters.modelId); }
+    if (filters.search?.trim()) { where.push('(imei ilike ? or sim_number ilike ?)'); params.push(like(filters.search), like(filters.search)); }
+    const clause = where.length ? `where ${where.join(' and ')}` : '';
+    const rows = await this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
+      [...params, page.limit, (page.page - 1) * page.limit]);
+    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params);
+    return {
+      items: rows.map((r) => ({
+        id: r.id as string, imei: r.imei as string, simNumber: r.sim_number as string, state: r.state as PartnerUnitState,
+        model: { id: r.model_id as string, manufacturer: r.manufacturer as string, model: r.model as string },
+        rejectionReason: r.rejection_reason as string | null, createdAt: new Date(r.created_at).toISOString(),
+        reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
+      })),
+      total,
+    };
+  }
+
+  async reviewRestocks(ids: string[], status: 'approved' | 'rejected', reviewer: string, reason: string | null): Promise<void> {
+    await this.sql(`update device_partner_restocks set status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = now()
+      where status = 'pending' and id::text in (select jsonb_array_elements_text(?::jsonb))`, [status, reason, reviewer, json(ids)]);
+  }
+}

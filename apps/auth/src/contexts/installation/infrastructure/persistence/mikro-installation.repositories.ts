@@ -59,6 +59,7 @@ function toStoredInstaller(r: InstallerRecord): StoredInstaller {
   return {
     id: r.id,
     userId: r.userId ?? null,
+    partnerId: r.partnerId ?? null,
     code: r.code,
     firstName: r.firstName,
     lastName: r.lastName,
@@ -83,7 +84,10 @@ function toStoredInstaller(r: InstallerRecord): StoredInstaller {
 }
 
 function installerWhere(filters: InstallerFilters): FilterQuery<InstallerRecord> {
-  const where: FilterQuery<InstallerRecord> = filters.status ? { status: filters.status } : {};
+  const where: FilterQuery<InstallerRecord> = {
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.partnerId ? { partnerId: filters.partnerId } : {}),
+  };
   const q = filters.search?.trim();
   if (!q) return where;
   const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -268,12 +272,13 @@ export class MikroInstallerRepository
     return { items: records.map(toStoredInstaller), total };
   }
 
-  async countByStatus(): Promise<Record<InstallerStatus, number>> {
+  async countByStatus(partnerId?: string): Promise<Record<InstallerStatus, number>> {
     const em = await this.em();
     const rows = await em
       .getConnection()
       .execute<Array<{ status: string; count: number }>>(
-        `select status, count(*)::int as count from installers group by status`,
+        `select status, count(*)::int as count from installers ${partnerId ? 'where partner_id = ?' : ''} group by status`,
+        partnerId ? [partnerId] : [],
       );
     const counts = Object.fromEntries(INSTALLER_STATUSES.map((s) => [s, 0])) as Record<InstallerStatus, number>;
     for (const row of rows) {

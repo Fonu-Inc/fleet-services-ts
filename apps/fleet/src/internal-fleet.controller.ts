@@ -419,7 +419,7 @@ export class InternalFleetController extends BaseFleetController {
   @Post("devices/stock-offers/hold")
   @UseGuards(PlatformActorGuard)
   async holdForStockOffer(@Body() payload: StockOfferHoldDto) {
-    const deviceIds = await this.requireStockOffers().hold(payload.manufacturer, payload.model, payload.quantity);
+    const deviceIds = await this.requireStockOffers().hold(payload.manufacturer, payload.model, payload.quantity, payload.imeis);
     return { status: true, message: "Stock held", data: { deviceIds } };
   }
 

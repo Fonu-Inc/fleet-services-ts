@@ -87,6 +87,8 @@ function matches(candidate: Candidate, filters: JobFilters): boolean {
   const { order } = candidate;
   return (!filters.orderId || order.id === filters.orderId) &&
     (!filters.installerId || order.installerId === filters.installerId) &&
+    // The in-memory backend holds no partners.
+    !filters.partnerId &&
     (!filters.statuses || filters.statuses.includes(order.status)) &&
     scheduledIn(order, filters) &&
     inRange(finishedAt(order), filters.completedFrom, filters.completedBefore) &&

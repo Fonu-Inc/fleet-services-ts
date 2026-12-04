@@ -1,0 +1,153 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { AppConfigService } from '@shared/config';
+import { ObjectStorageService } from '@shared/object-storage';
+import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
+import { inspectDocumentFile, InvalidDocumentFileError, type UploadedDocumentFile } from '@auth/onboarding/domain/onboarding-document-file';
+import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
+import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
+import { DevicePartnerNotFoundError } from '../domain/device-partner';
+import {
+  KYC_VERIFIER,
+  documentTypesOf,
+  missingKycItems,
+  requiredKycCount,
+  validateKycFields,
+  type KycSubject,
+  type KycVerifier,
+  type StoredKyc,
+} from '../domain/kyc';
+
+const MAX_KYC_BYTES = 5 * 1024 * 1024;
+const URL_TTL_SECONDS = 300;
+/** Changing these after verification sends the KYC back to be checked again. */
+const CHECKED_FIELDS = ['companyName', 'contactName', 'cacNumber', 'tin', 'firstName', 'lastName', 'idType', 'idNumber'];
+
+/** Values held on the account row that count towards KYC (an installer's name and contact details). */
+export type KycOverlay = Record<string, unknown>;
+
+@Injectable()
+export class KycService {
+  private readonly logger = new Logger(KycService.name);
+
+  constructor(
+    @Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository,
+    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
+    @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
+    @Inject(KYC_VERIFIER) private readonly verifier: KycVerifier,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+  ) {}
+
+  record(subject: KycSubject, id: string): Promise<StoredKyc> {
+    return this.repo.kyc(subject, id);
+  }
+
+  view(record: StoredKyc, overlay: KycOverlay = {}) {
+    const fields = { ...record.fields, ...overlay };
+    const missing = missingKycItems(record.subjectType, fields, record.documents);
+    const required = requiredKycCount(record.subjectType);
+    return {
+      status: record.status,
+      requiredItems: required,
+      completedItems: required - missing.length,
+      missing,
+      fields,
+      documents: Object.fromEntries(Object.keys(documentTypesOf(record.subjectType)).map((type) => {
+        const doc = record.documents[type];
+        return [type, doc ? { fileName: doc.fileName, mimeType: doc.mimeType, size: doc.size, uploadedAt: doc.uploadedAt } : null];
+      })),
+      submittedAt: record.submittedAt?.toISOString() ?? null,
+      verifiedAt: record.verifiedAt?.toISOString() ?? null,
+      decisionReason: record.decisionReason,
+    };
+  }
+
+  /** Saves a draft. After submission every required item must stay filled. */
+  async saveFields(subject: KycSubject, id: string, input: Record<string, unknown>, overlay: KycOverlay = {}): Promise<StoredKyc> {
+    const record = await this.repo.kyc(subject, id);
+    const changes = validateKycFields(subject, input ?? {}, { ...record.fields, ...overlay });
+    if (changes.state !== undefined && changes.state !== record.fields.state) {
+      // A new state voids the places chosen inside the old one.
+      for (const field of ['city', 'lga', 'serviceAreas']) if (changes[field] === undefined) changes[field] = null;
+    }
+    const fields = { ...record.fields, ...changes };
+    const submitted = record.status !== 'not_started' && record.status !== 'in_progress';
+    if (submitted) {
+      const missing = missingKycItems(subject, { ...fields, ...overlay }, record.documents);
+      if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
+    }
+    const recheck = record.status === 'verified' && CHECKED_FIELDS.some((f) => f in changes && changes[f] !== record.fields[f]);
+    const next: StoredKyc = { ...record, fields, status: submitted ? record.status : 'in_progress', updatedAt: new Date() };
+    await this.repo.saveKyc(next);
+    return recheck ? this.verify({ ...next, status: 'verifying' }) : next;
+  }
+
+  async uploadDocument(subject: KycSubject, id: string, type: string, file?: UploadedDocumentFile): Promise<StoredKyc> {
+    if (!(type in documentTypesOf(subject))) throw new DevicePartnerNotFoundError();
+    if (file && file.buffer?.byteLength > MAX_KYC_BYTES) throw new OnboardingValidationError(type, 'File must be 5MB or smaller');
+    let inspected;
+    try {
+      // Any type that accepts PDF, JPG and PNG; KYC documents take all three.
+      inspected = inspectDocumentFile('identification_card', file);
+    } catch (error) {
+      if (error instanceof InvalidDocumentFileError) throw new OnboardingValidationError(type, error.message);
+      throw error;
+    }
+    const refusal = scanRefusal(await this.scanner.scan(inspected.documentName, inspected.mimeType, file!.buffer), this.config.fleet.documentScanRequired);
+    if (refusal) throw new OnboardingValidationError(type, `The file was refused: ${refusal}`);
+
+    const record = await this.repo.kyc(subject, id);
+    const key = `system/kyc/${subject}s/${id}/${type}-${Date.now()}${inspected.extension}`;
+    await this.storage.putObject({ key, body: file!.buffer, contentType: inspected.mimeType, visibility: 'private' });
+    const previous = record.documents[type];
+    const next: StoredKyc = {
+      ...record,
+      documents: { ...record.documents, [type]: {
+        key, fileName: inspected.documentName, mimeType: inspected.mimeType, size: file!.buffer.byteLength, uploadedAt: new Date().toISOString(),
+      } },
+      status: record.status === 'not_started' ? 'in_progress' : record.status,
+      updatedAt: new Date(),
+    };
+    await this.repo.saveKyc(next);
+    if (previous) await this.storage.deleteObject(previous.key, 'private').catch(() => this.logger.warn(`kyc_document_orphaned:${previous.key}`));
+    const recheck = record.status === 'verified' && type !== 'tin_certificate';
+    return recheck ? this.verify({ ...next, status: 'verifying' }) : next;
+  }
+
+  async documentUrl(subject: KycSubject, id: string, type: string): Promise<string> {
+    const doc = (await this.repo.kyc(subject, id)).documents[type];
+    if (!doc) throw new DevicePartnerNotFoundError();
+    return this.storage.createPresignedDownloadUrl({ key: doc.key, expiresIn: URL_TTL_SECONDS });
+  }
+
+  async submit(subject: KycSubject, id: string, overlay: KycOverlay = {}): Promise<StoredKyc> {
+    const record = await this.repo.kyc(subject, id);
+    const missing = missingKycItems(subject, { ...record.fields, ...overlay }, record.documents);
+    if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
+    return this.verify({ ...record, fields: { ...record.fields, ...overlay }, status: 'verifying', submittedAt: new Date(), updatedAt: new Date() });
+  }
+
+  /** Admin decision on a KYC the provider could not settle. */
+  async decide(subject: KycSubject, id: string, approve: boolean, reason: string | null): Promise<StoredKyc> {
+    const record = await this.repo.kyc(subject, id);
+    if (record.status === 'not_started' || record.status === 'in_progress') throw new OnboardingValidationError('kyc', 'This KYC has not been submitted');
+    const next: StoredKyc = {
+      ...record, status: approve ? 'verified' : 'rejected', verifiedAt: approve ? new Date() : null, decisionReason: reason, updatedAt: new Date(),
+    };
+    await this.repo.saveKyc(next);
+    return next;
+  }
+
+  private async verify(record: StoredKyc): Promise<StoredKyc> {
+    await this.repo.saveKyc(record);
+    const verdict = await this.verifier.verify(record).catch((error: unknown) => {
+      this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${String(error)}`);
+      return { status: 'manual_review' as const, reason: 'The verification provider could not be reached' };
+    });
+    const next: StoredKyc = {
+      ...record, status: verdict.status, decisionReason: verdict.reason,
+      verifiedAt: verdict.status === 'verified' ? new Date() : null, updatedAt: new Date(),
+    };
+    await this.repo.saveKyc(next);
+    return next;
+  }
+}

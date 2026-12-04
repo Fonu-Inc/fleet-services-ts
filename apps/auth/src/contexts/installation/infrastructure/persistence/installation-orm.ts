@@ -5,6 +5,7 @@ import { EntitySchema } from '@mikro-orm/core';
 export class InstallerRecord {
   id!: string;
   userId!: string | null;
+  partnerId!: string | null;
   code!: string;
   firstName!: string;
   lastName!: string;
@@ -33,6 +34,7 @@ export const InstallerRecordSchema = new EntitySchema<InstallerRecord>({
   properties: {
     id: { type: 'string', primary: true },
     userId: { fieldName: 'user_id', type: 'string', length: 64, nullable: true, unique: true },
+    partnerId: { fieldName: 'partner_id', type: 'uuid', nullable: true, index: true },
     code: { type: 'string', length: 16, unique: true },
     firstName: { fieldName: 'first_name', type: 'string', length: 60 },
     lastName: { fieldName: 'last_name', type: 'string', length: 60 },

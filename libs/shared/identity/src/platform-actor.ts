@@ -25,14 +25,17 @@ export function isPlatformActor(actor: ActorLike): boolean {
   return actor.tenantId === SYSTEM_TENANT_ID && isSystemRole(actor.role);
 }
 
-/** A field installer: held only in the system tenant, and never platform staff. */
+/** Roles of the installer portal: field installers and the device partners who run them. */
+export const INSTALLER_PORTAL_ROLES: readonly string[] = [Role.INSTALLER, Role.DEVICE_PARTNER];
+
+/** An installer-portal user: held only in the system tenant, and never platform staff. */
 export function isInstallerActor(actor: ActorLike): boolean {
-  return actor.tenantId === SYSTEM_TENANT_ID && actor.role === Role.INSTALLER;
+  return actor.tenantId === SYSTEM_TENANT_ID && INSTALLER_PORTAL_ROLES.includes(actor.role);
 }
 
-/** A system-tenant-only role (system role or installer) held outside the system tenant. */
+/** A system-tenant-only role (system or installer-portal role) held outside the system tenant. */
 export function holdsMisplacedSystemRole(actor: ActorLike): boolean {
-  const systemOnly = isSystemRole(actor.role) || actor.role === Role.INSTALLER;
+  const systemOnly = isSystemRole(actor.role) || INSTALLER_PORTAL_ROLES.includes(actor.role);
   return systemOnly && actor.tenantId !== SYSTEM_TENANT_ID;
 }
 

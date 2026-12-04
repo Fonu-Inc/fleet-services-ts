@@ -16,7 +16,7 @@ export type ManufacturerStockGroup = {
 export const manufacturerStockKey = (manufacturer:string, model:string) => JSON.stringify([manufacturer.trim().toLowerCase(), model.trim().toLowerCase()]);
 
 /** Parse quoted commas, embedded line breaks and escaped quotes while preserving IMEIs as text. */
-function csvRecords(content:string) {
+export function csvRecords(content:string) {
   const rows:{line:number; values:string[]}[]=[];
   let line=1, start=1, field='', fields:string[]=[];
   let state:'empty'|'text'|'quoted'|'closed'='empty';

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, Inject, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals, SignedIn } from '@shared/access';
 import { ChangeInstallerPasswordUseCase } from './contexts/installation/application/use-cases/change-installer-password.use-case';
 import { InstallerPreferencesUseCases } from './contexts/installation/application/use-cases/installer-preferences.use-cases';
 import { ApiErrorResponse } from './dto/api-error.dto';
@@ -23,7 +23,7 @@ const NOTHING_TO_CHANGE = '"Nothing to change" for an empty body';
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.profile')
 @Controller('installer')
 export class InstallerSettingsController {
   constructor(
@@ -32,6 +32,7 @@ export class InstallerSettingsController {
   ) {}
 
   @Post('password')
+  @SignedIn()
   @ApiOperation({
     summary: 'Change the password',
     description: 'As the system accounts change theirs: every session ends and a new token pair comes back.',

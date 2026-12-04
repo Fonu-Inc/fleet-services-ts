@@ -1,4 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Role } from '@shared/rbac';
+import { DevicePartnerRepository } from '@auth/device-partner/infrastructure/device-partner.repository';
 import { ForbiddenError } from '@auth/session/domain/errors/forbidden.error';
 import {
   LoginUseCase,
@@ -28,11 +30,13 @@ export class InstallerLoginUseCase {
     @Inject(INSTALLER_REPOSITORY)
     private readonly installers: InstallerRepository,
     @Inject(TwoFactorLogin) private readonly twoFactor: TwoFactorLogin,
+    // Optional only for direct construction in tests; Nest always supplies it.
+    @Optional() @Inject(DevicePartnerRepository) private readonly partners?: DevicePartnerRepository,
   ) {}
 
   async execute(command: LoginCommand): Promise<LoginStart> {
     const user = await this.login.verifyForAudience(command, 'installer');
-    const installer = await this.activeInstaller(user.id);
+    const installer = await this.activeAccount(user.id, user.role);
     const started = await this.twoFactor.begin('installer', user);
     if (started.kind === 'session') await this.touch(installer);
     return started;
@@ -40,10 +44,18 @@ export class InstallerLoginUseCase {
 
   async completeTwoFactor(challengeToken: string, code: string): Promise<CompletedLogin> {
     const { user, secondFactor } = await this.twoFactor.verify('installer', challengeToken, code);
-    const installer = await this.activeInstaller(user.id);
+    const installer = await this.activeAccount(user.id, user.role);
     const session = await this.login.issueSession(user);
     await this.touch(installer);
     return { session, secondFactor };
+  }
+
+  /** A device partner signs in here too; it has no installer record to touch. */
+  private async activeAccount(userId: string, role: string): Promise<StoredInstaller | null> {
+    if (role !== Role.DEVICE_PARTNER) return this.activeInstaller(userId);
+    const partner = await this.partners?.partner('user_id', userId);
+    if (partner?.status !== 'active') throw new ForbiddenError('This endpoint is reserved for installers');
+    return null;
   }
 
   private async activeInstaller(userId: string): Promise<StoredInstaller> {
@@ -54,7 +66,8 @@ export class InstallerLoginUseCase {
     return installer;
   }
 
-  private async touch(installer: StoredInstaller): Promise<void> {
+  private async touch(installer: StoredInstaller | null): Promise<void> {
+    if (!installer) return;
     const now = new Date();
     await this.installers.save({ ...installer, lastActivityAt: now, updatedAt: now });
   }

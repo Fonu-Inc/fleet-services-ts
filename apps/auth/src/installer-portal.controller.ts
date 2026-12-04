@@ -26,7 +26,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals } from '@shared/access';
 import { uploadLimits } from '@shared/http';
 import { INSTALLATION_ORDER_STATUSES } from './contexts/installation/domain/installation-order';
 import { MAX_INSTALLER_PHOTO_BYTES } from './contexts/installation/domain/installer-photo';
@@ -70,7 +70,7 @@ function scopeFilter(value?: string): JobScope | undefined {
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.jobs')
 @Controller('installer')
 export class InstallerPortalController {
   constructor(
@@ -171,6 +171,7 @@ export class InstallerPortalController {
   }
 
   @Get('profile')
+  @OnResource('installer.profile')
   @ApiOperation({ summary: 'Personal details and the read-only installer record' })
   @ApiOkResponse({ description: 'The profile', type: InstallerProfileResponse })
   @InstallerErrors()
@@ -179,6 +180,7 @@ export class InstallerPortalController {
   }
 
   @Patch('profile')
+  @OnResource('installer.profile')
   @ApiOperation({ summary: 'Update name, phone, state and city' })
   @ApiOkResponse({ description: 'The updated profile', type: InstallerProfileResponse })
   @InvalidInstallerBody(PROFILE_ERRORS)
@@ -188,6 +190,7 @@ export class InstallerPortalController {
   }
 
   @Post('profile/photo')
+  @OnResource('installer.profile')
   @ApiOperation({ summary: 'Upload a profile photo: JPG or PNG, up to 2 MB' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })

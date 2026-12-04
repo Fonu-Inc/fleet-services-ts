@@ -102,8 +102,9 @@ export class DeviceStockWaitlistController {
   @Portals('tenant')
   @Requires('tenant.devices.read')
   @Get('device-stock/requests/:id/installation-slots')
-  async installationSlots(@Param('id') id:string,@Query('date') date:string,@Headers('authorization') auth?:string) {
-    return response(await this.installations.slots(await this.tenant(auth),id,date));
+  async installationSlots(@Param('id') id:string,@Query('date') date:string,@Query('offerId') offerId?:string,@Headers('authorization') auth?:string) {
+    const offer = typeof offerId === 'string' && offerId && offerId.length <= 64 ? offerId : undefined;
+    return response(await this.installations.slots(await this.tenant(auth),id,date,offer));
   }
   @Portals('tenant')
   @Requires('tenant.devices.read')

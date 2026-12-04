@@ -3,6 +3,7 @@ export {
   SYSTEM_TENANT_ID,
   holdsMisplacedSystemRole,
   isInstallerActor,
+  INSTALLER_PORTAL_ROLES,
   isPlatformActor,
   isPortal,
   portalFor,

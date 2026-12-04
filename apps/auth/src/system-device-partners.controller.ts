@@ -1,0 +1,151 @@
+import { Body, Controller, Get, Headers, Inject, Param, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Portals, Requires } from '@shared/access';
+import {
+  DEVICE_PARTNER_STATUSES, PARTNER_MODEL_STATUSES, RESTOCK_STATUSES,
+} from './contexts/device-partner/domain/device-partner';
+import {
+  AdminDevicePartnersUseCases, type InviteDevicePartnerInput,
+} from './contexts/device-partner/application/admin-device-partners.use-cases';
+import { bearer, numeric, ok } from './installation-http';
+import { mapped, oneOf } from './device-partner-http';
+
+type Decision = { approve?: unknown; reason?: unknown };
+
+/** Platform Admin > Device partners: accounts, KYC review, and the model and restock approval queues. */
+@ApiTags('System device partners')
+@ApiBearerAuth()
+@Portals('admin')
+@Controller('system/device-partners')
+export class SystemDevicePartnersController {
+  constructor(@Inject(AdminDevicePartnersUseCases) private readonly partners: AdminDevicePartnersUseCases) {}
+
+  @Get()
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'Device partners with counters' })
+  @ApiQuery({ name: 'search', required: false, description: 'Company, contact name or email' })
+  @ApiQuery({ name: 'status', required: false, enum: DEVICE_PARTNER_STATUSES })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async list(
+    @Query('search') search?: string, @Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { search, status: oneOf('status', status, DEVICE_PARTNER_STATUSES), page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.partners.list(bearer(authorization), query)));
+  }
+
+  @Post()
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Invite a device partner: fullName, companyName, email, phoneNumber' })
+  async invite(@Body() body: InviteDevicePartnerInput, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.invite(bearer(authorization), body ?? {})), 'Device partner invited');
+  }
+
+  @Get('models')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'Partner device models, waiting for review first when filtered' })
+  @ApiQuery({ name: 'status', required: false, enum: PARTNER_MODEL_STATUSES })
+  async models(@Query('status') status?: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.models(bearer(authorization), oneOf('status', status, PARTNER_MODEL_STATUSES))));
+  }
+
+  @Post('models/:id/approve')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Approve a partner model and link it to the platform catalog' })
+  async approveModel(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.approveModel(bearer(authorization), id)), 'Model approved');
+  }
+
+  @Post('models/:id/reject')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Reject a partner model: reason' })
+  async rejectModel(@Param('id') id: string, @Body() body: { reason?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.rejectModel(bearer(authorization), id, body?.reason)), 'Model rejected');
+  }
+
+  @Get('restocks')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'Partner units sent for approval' })
+  @ApiQuery({ name: 'status', required: false, enum: RESTOCK_STATUSES })
+  async restocks(@Query('status') status?: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.restocks(bearer(authorization), oneOf('status', status, RESTOCK_STATUSES))));
+  }
+
+  @Post('restocks/approve')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Approve partner units: ids. They join platform stock and waitlisted requests can claim them.' })
+  async approveRestocks(@Body() body: { ids?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.approveRestocks(bearer(authorization), body?.ids)), 'Units approved');
+  }
+
+  @Post('restocks/reject')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Reject partner units: ids, reason' })
+  async rejectRestocks(@Body() body: { ids?: unknown; reason?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.rejectRestocks(bearer(authorization), body?.ids, body?.reason)), 'Units rejected');
+  }
+
+  @Get('installers/:id/kyc')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: "An installer's KYC" })
+  async installerKyc(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.installerKyc(bearer(authorization), id)));
+  }
+
+  @Get('installers/:id/kyc/documents/:type')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: "A short-lived link to an installer's KYC document" })
+  async installerKycDocument(@Param('id') id: string, @Param('type') type: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.kycDocument(bearer(authorization), 'installer', id, type)));
+  }
+
+  @Post('installers/:id/kyc/decision')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Decide an installer KYC sent to manual review: approve, reason when rejecting' })
+  async decideInstallerKyc(@Param('id') id: string, @Body() body: Decision, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.decideKyc(bearer(authorization), 'installer', id, body?.approve === true, body?.reason)));
+  }
+
+  @Get(':id')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'One device partner with its KYC' })
+  async get(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.get(bearer(authorization), id)));
+  }
+
+  @Post(':id/suspend')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Suspend a device partner and end its sessions' })
+  async suspend(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.suspend(bearer(authorization), id)), 'Device partner suspended');
+  }
+
+  @Post(':id/reactivate')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Reactivate a suspended device partner' })
+  async reactivate(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.reactivate(bearer(authorization), id)), 'Device partner reactivated');
+  }
+
+  @Post(':id/resend-invite')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Send a new invite link to an invited partner' })
+  async resendInvite(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.resendInvite(bearer(authorization), id)), 'Invite resent');
+  }
+
+  @Get(':id/kyc/documents/:type')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: "A short-lived link to a partner's KYC document" })
+  async kycDocument(@Param('id') id: string, @Param('type') type: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.kycDocument(bearer(authorization), 'partner', id, type)));
+  }
+
+  @Post(':id/kyc/decision')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Decide a partner KYC sent to manual review: approve, reason when rejecting' })
+  async decideKyc(@Param('id') id: string, @Body() body: Decision, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.decideKyc(bearer(authorization), 'partner', id, body?.approve === true, body?.reason)));
+  }
+}

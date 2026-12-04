@@ -1,4 +1,4 @@
-import { Role } from "@shared/rbac";
+import { INSTALLER_PORTAL_ROLES } from "@shared/identity";
 import type { OnboardingApplicationRepository } from "@auth/onboarding/domain/onboarding-application.repository";
 import type { InstallerAccounts } from "../../domain/ports/installer-accounts.port";
 import type { StoredInvite } from "../../domain/ports/invite-repository.port";
@@ -14,7 +14,7 @@ export async function knownInviteeName(
   installers?: InstallerAccounts,
   applications?: OnboardingApplicationRepository,
 ): Promise<string | null> {
-  if (invite.role === Role.INSTALLER) return (await installers?.invited(invite.email))?.fullName ?? null;
+  if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return (await installers?.invited(invite.email))?.fullName ?? null;
   const application = await applications?.findLatestByTenantId(invite.tenantId);
   if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
   return application.contactFullName.trim() || null;

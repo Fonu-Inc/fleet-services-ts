@@ -9,11 +9,12 @@ import { UNHEALTHY_LIFECYCLE, claimFromStock, orderPlatformStock } from "../../d
 export class StockOfferHoldUseCases {
   constructor(@Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository) {}
 
-  /** Holds up to `quantity` free units of the model, oldest first; a short stock holds what exists. */
-  async hold(manufacturer: string, model: string, quantity: number): Promise<string[]> {
+  /** Holds up to `quantity` free units of the model, oldest first, from `imeis` when given; a short stock holds what exists. */
+  async hold(manufacturer: string, model: string, quantity: number, imeis?: string[]): Promise<string[]> {
     const key = catalogKey(manufacturer, model);
+    const allowed = imeis && new Set(imeis);
     const stock = orderPlatformStock(await this.devices.findAll({ tenantId: SYSTEM_TENANT_ID, assigned: false }))
-      .filter((device) => catalogKey(device.manufacturer, device.model) === key);
+      .filter((device) => catalogKey(device.manufacturer, device.model) === key && (!allowed || allowed.has(device.imei)));
     return claimFromStock(stock, quantity, (device) =>
       this.devices.saveStockOfferHold(device, device.update({ holdCause: "stock_offer" })));
   }

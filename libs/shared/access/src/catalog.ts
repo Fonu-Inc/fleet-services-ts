@@ -58,16 +58,29 @@ const ADMIN_RESOURCES = {
   audit: "The platform audit log",
   installers: "Field installers and their invites",
   installations: "Installation jobs and the devices bound to them",
+  device_partners: "Device partners, their KYC, models and restocks",
   messaging: "The platform WhatsApp Business number, its templates and its inbox",
   dashboard: "Platform dashboard and health",
 } as const;
 
+const INSTALLER_RESOURCES = {
+  jobs: "Installation jobs and offers",
+  devices: "Devices on installation jobs, their setup and verification",
+  support: "Support tickets to Fonu",
+  profile: "The account's own profile, KYC, preferences and notifications",
+  team: "The partner's installers and their invites",
+  models: "The partner's device models",
+  stock: "The partner's device stock, requests and waitlist",
+} as const;
+
 export type TenantResource = keyof typeof TENANT_RESOURCES;
+export type InstallerResource = keyof typeof INSTALLER_RESOURCES;
 export type AdminResource = keyof typeof ADMIN_RESOURCES;
 export type PermissionAction = "read" | "manage";
 export type PermissionKey =
   | `tenant.${TenantResource}.${PermissionAction}`
-  | `admin.${AdminResource}.${PermissionAction}`;
+  | `admin.${AdminResource}.${PermissionAction}`
+  | `installer.${InstallerResource}.${PermissionAction}`;
 
 export type PermissionEntry = { key: PermissionKey; portal: PermissionPortal; description: string };
 
@@ -81,6 +94,7 @@ function entries(portal: PermissionPortal, resources: Record<string, string>): P
 export const PERMISSION_CATALOG: readonly PermissionEntry[] = [
   ...entries("tenant", TENANT_RESOURCES),
   ...entries("admin", ADMIN_RESOURCES),
+  ...entries("installer", INSTALLER_RESOURCES),
 ];
 
 const BY_KEY = new Map(PERMISSION_CATALOG.map((entry) => [entry.key, entry]));

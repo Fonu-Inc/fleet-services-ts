@@ -2,8 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
 import { PASSWORD_HASHER, type PasswordHasher } from "@auth/session/domain/ports/password-hasher.port";
-import { Role } from "@shared/rbac";
-import { holdsMisplacedSystemRole } from "@shared/identity";
+import { INSTALLER_PORTAL_ROLES, holdsMisplacedSystemRole } from "@shared/identity";
 import { AuthUser } from "../../domain/entities/auth-user.entity";
 import { EmailTakenError } from "../../domain/errors/email-taken.error";
 import { InviteNotFoundError } from "../../domain/errors/invite-not-found.error";
@@ -90,7 +89,7 @@ export class RegisterInvitedUseCase {
       },
     });
 
-    if (role === Role.INSTALLER) await this.installers.activate(invite.email, id);
+    if (INSTALLER_PORTAL_ROLES.includes(role)) await this.installers.activate(invite.email, id);
     await this.inviteRepo.markAccepted(command.inviteToken);
 
     const user = AuthUser.create({
@@ -113,7 +112,7 @@ export class RegisterInvitedUseCase {
   private async fullNameFor(invite: StoredInvite, given?: string): Promise<string> {
     const known = await knownInviteeName(invite, this.installers, this.applications);
     if (known) return known;
-    if (invite.role === Role.INSTALLER) throw new InviteNotFoundError();
+    if (INSTALLER_PORTAL_ROLES.includes(invite.role)) throw new InviteNotFoundError();
     const name = given?.trim();
     if (!name) throw new FullNameRequiredError();
     return name;

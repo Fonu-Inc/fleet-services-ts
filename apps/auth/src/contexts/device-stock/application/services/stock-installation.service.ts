@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { lagosToday } from '@shared/devices';
 import { AppConfigService } from '@shared/config';
 import { chooseInstaller } from '@auth/installation/domain/assign-installer';
@@ -10,6 +10,7 @@ import {
   INSTALLATION_ORDER_REPOSITORY, type InstallationOrderRepository, type InstallationVehicle, type StoredInstallationOrder,
 } from '@auth/installation/domain/installation-order.repository';
 import { INSTALLER_REPOSITORY, type InstallerRepository } from '@auth/installation/domain/installer.repository';
+import { INSTALLER_POOL, type InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
 import { InstallerAssignmentService } from '@auth/installation/application/services/installer-assignment.service';
 import { assignedNotice, InstallerNotifier } from '@auth/installation/application/services/installer-notifier.service';
 import { InstallationDeviceAssignmentRecord, InstallationOrderRecord } from '@auth/installation/infrastructure/persistence/installation-orm';
@@ -52,6 +53,7 @@ export class StockInstallationService {
     @Inject(InstallerAssignmentService) private readonly assignment: InstallerAssignmentService,
     @Inject(InstallerNotifier) private readonly notifier: InstallerNotifier,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
   ) {}
 
   async options(tenantId: string, requestId: string) {
@@ -82,11 +84,14 @@ export class StockInstallationService {
     });
   }
 
-  async slots(tenantId: string, requestId: string, date: unknown) {
+  async slots(tenantId: string, requestId: string, date: unknown, offerId?: string) {
     const day = checkedDay(date);
     const request = await this.stock.atomic(tx => this.request(tx, tenantId, requestId));
     if (!request.location || !request.state) return [];
-    const candidates = await this.installers.findActive();
+    const everyone = await this.installers.findActive();
+    const pool = this.pool ? await this.pool.eligible(everyone) : everyone;
+    const partners = await this.stock.atomic(tx => this.partnersOf(tx, tenantId, requestId, offerId));
+    const candidates = partners.length ? pool.filter(i => i.partnerId && partners.includes(i.partnerId)) : pool;
     const max = this.config.fleet.installerMaxScheduledJobs;
     const active = await this.orders.countByInstaller(candidates.map(i => i.id));
     const bookings = await this.stock.atomic(tx => tx.execute<{ installer_id: string; time_slot: string }[]>(
@@ -113,7 +118,7 @@ export class StockInstallationService {
       return row?.id;
     });
     let existing = await findBooking();
-    if (!existing && !(await this.slots(tenantId, requestId, input.date)).includes(input.timeSlot as InstallationTimeSlot)) {
+    if (!existing && !(await this.slots(tenantId, requestId, input.date, offerId)).includes(input.timeSlot as InstallationTimeSlot)) {
       existing = await findBooking();
       if (!existing) throw new ConflictException('This installation slot is no longer available. Choose another time.');
     }
@@ -164,6 +169,8 @@ export class StockInstallationService {
         createdAt: now, updatedAt: now,
       };
       await tx.insert(InstallationOrderRecord, { ...order, requiredCapabilities: ['device_installation'] });
+      const [partnerId] = await this.partnersOf(tx, tenantId, requestId, offerId);
+      if (partnerId) await tx.execute('update installation_orders set partner_id = ? where id = ?', [partnerId, id]);
       for (const [index, device] of devices.entries()) {
         await tx.insert(InstallationDeviceAssignmentRecord, {
           id: randomUUID(), orderId: id, deviceIndex: index + 1, vehicleId: ids[index], fleetDeviceId: device.id,
@@ -183,6 +190,17 @@ export class StockInstallationService {
       }
     }
     return { id: orderId, status: (await this.orders.findById(orderId))?.status ?? 'unassigned' };
+  }
+
+  /** The device partners whose units are on the request's paid offers, most units first; empty for unpartnered stock. */
+  private async partnersOf(tx: Tx, tenantId: string, requestId: string, offerId?: string): Promise<string[]> {
+    const rows = await tx.execute<{ partner_id: string }[]>(`select p.partner_id from device_stock_waitlist r
+      join device_stock_offers o on o.request_id = r.id join device_stock_offer_units u on u.offer_id = o.id
+      join fleet_devices d on d.id = u.device_id join device_partner_restocks p on p.imei = d.imei and p.status = 'approved'
+      where r.tenant_id = ? and (r.id = ? or r.replaces_request_id = ?) and o.state = 'paid' and (?::text is null or o.id = ?)
+      group by p.partner_id order by count(*) desc, p.partner_id`,
+    [tenantId, requestId, requestId, offerId ?? null, offerId ?? null]);
+    return rows.map(r => r.partner_id);
   }
 
   private async request(tx: Tx, tenantId: string, requestId: string) {

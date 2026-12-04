@@ -75,7 +75,8 @@ describe('Installer portal over HTTP (auth)', () => {
     const capabilities = await http().get('/auth/capabilities').set('Authorization', `Bearer ${installerToken}`);
 
     expect(me.status).toBe(200);
-    expect(capabilities.body.data).toMatchObject({ portal: 'installer', permissions: [] });
+    expect(capabilities.body.data).toMatchObject({ portal: 'installer' });
+    expect(capabilities.body.data.permissions).toContain('installer.jobs.manage');
   });
 
   // The tenant login answers an installer exactly as it answers platform staff.

@@ -1,0 +1,288 @@
+import {
+  Body, Controller, Delete, Get, Headers, Inject, Param, ParseIntPipe, Patch, Post, Query, UploadedFile, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { OnResource, Portals } from '@shared/access';
+import { uploadLimits } from '@shared/http';
+import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
+import { INSTALLER_STATUSES } from './contexts/installation/domain/installer';
+import type { CreateInstallerInput } from './contexts/installation/application/use-cases/manage-installers.use-cases';
+import { PARTNER_MODEL_STATUSES } from './contexts/device-partner/domain/device-partner';
+import { PARTNER_UNIT_STATES } from './contexts/device-partner/infrastructure/device-partner.repository';
+import {
+  PartnerPortalUseCases, type PartnerModelInput,
+} from './contexts/device-partner/application/partner-portal.use-cases';
+import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
+import { mapped, oneOf } from './device-partner-http';
+
+const FILE_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
+
+/**
+ * The device partner's side of the installer portal. Until the partner's KYC
+ * is verified only Get Started, Profile and KYC answer; the rest answer 404.
+ */
+@ApiTags('Device partner portal')
+@ApiBearerAuth()
+@Portals('installer')
+@Controller('installer/partner')
+export class PartnerPortalController {
+  constructor(@Inject(PartnerPortalUseCases) private readonly portal: PartnerPortalUseCases) {}
+
+  @Get('get-started')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Setup progress: KYC, an approved model, an active installer' })
+  async getStarted(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.getStarted(bearer(authorization))));
+  }
+
+  @Get('profile')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Company profile, support contacts, logo and branding' })
+  async profile(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.profile(bearer(authorization))));
+  }
+
+  @Patch('profile')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Update supportEmail, supportPhone, address or branding (primaryColor, secondaryColor, accentColor as #RRGGBB)' })
+  async updateProfile(@Body() body: Record<string, unknown>, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.updateProfile(bearer(authorization), body ?? {})), 'Profile updated');
+  }
+
+  @Post('profile/logo')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Upload the company logo: JPG, PNG or WebP up to 2 MB' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
+  async uploadLogo(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.uploadLogo(bearer(authorization), file)), 'Logo updated');
+  }
+
+  @Get('kyc')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Company KYC details, documents and status' })
+  async kyc(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.kycView(bearer(authorization))));
+  }
+
+  @Patch('kyc')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Save KYC details: companyName, contactName, companyEmail, companyPhone, address, state, city, cacNumber, tin' })
+  async saveKyc(@Body() body: Record<string, unknown>, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.saveKyc(bearer(authorization), body ?? {})), 'KYC saved');
+  }
+
+  @Post('kyc/documents/:type')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Upload certificate_of_incorporation, proof_of_address, contact_id or tin_certificate: PDF, JPG or PNG up to 5 MB' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @UseInterceptors(FileInterceptor('file', uploadLimits(5 * 1024 * 1024)))
+  async uploadKyc(@Param('type') type: string, @UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.uploadKyc(bearer(authorization), type, file)), 'Document uploaded');
+  }
+
+  @Get('kyc/documents/:type')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'A short-lived link to an uploaded KYC document' })
+  async kycDocument(@Param('type') type: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.kycDocument(bearer(authorization), type)));
+  }
+
+  @Post('kyc/submit')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Submit company KYC for verification' })
+  async submitKyc(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.submitKyc(bearer(authorization))), 'KYC submitted');
+  }
+
+  @Get('dashboard')
+  @OnResource('installer.jobs')
+  @ApiOperation({ summary: 'Counters and alerts: installers, models, stock, active jobs, waitlist' })
+  async dashboard(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.dashboard(bearer(authorization))));
+  }
+
+  @Get('installers')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: "The partner's installers with KYC status" })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: INSTALLER_STATUSES })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async installers(
+    @Query('search') search?: string, @Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { search, status: oneOf('status', status, INSTALLER_STATUSES), page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.listInstallers(bearer(authorization), query)));
+  }
+
+  @Post('installers')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Invite an installer: firstName, lastName, email, phoneNumber' })
+  async invite(@Body() body: CreateInstallerInput, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.inviteInstaller(bearer(authorization), body ?? {})), 'Installer invited');
+  }
+
+  @Get('installers/:id')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'One of the partner installers with their KYC' })
+  async installer(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.getInstaller(bearer(authorization), id)));
+  }
+
+  @Post('installers/:id/suspend')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Suspend an installer' })
+  async suspend(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.suspendInstaller(bearer(authorization), id)), 'Installer suspended');
+  }
+
+  @Post('installers/:id/reactivate')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Reactivate a suspended installer' })
+  async reactivate(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.reactivateInstaller(bearer(authorization), id)), 'Installer reactivated');
+  }
+
+  @Post('installers/:id/resend-invite')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Send a new invite link to an invited installer' })
+  async resend(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.resendInstallerInvite(bearer(authorization), id)), 'Invite resent');
+  }
+
+  @Get('models')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: "The partner's device models with units available" })
+  @ApiQuery({ name: 'status', required: false, enum: PARTNER_MODEL_STATUSES })
+  async models(@Query('status') status?: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.listModels(bearer(authorization), oneOf('status', status, PARTNER_MODEL_STATUSES))));
+  }
+
+  @Post('models')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'Add a model for approval: brand, manufacturer, model, deviceType, features, wiringNotes, commands, setupSequence' })
+  async createModel(@Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.createModel(bearer(authorization), body ?? {})), 'Model sent for approval');
+  }
+
+  @Get('models/:id')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'One model with short-lived photo links' })
+  async model(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.getModel(bearer(authorization), id)));
+  }
+
+  @Patch('models/:id')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'Edit a model. Approved models only take wiringNotes, commands and setupSequence.' })
+  async updateModel(@Param('id') id: string, @Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.updateModel(bearer(authorization), id, body ?? {})), 'Model updated');
+  }
+
+  @Post('models/:id/photos')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'Add a model photo: JPG, PNG or WebP up to 5 MB, six at most' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @UseInterceptors(FileInterceptor('file', uploadLimits(5 * 1024 * 1024)))
+  async addPhoto(@Param('id') id: string, @UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.uploadModelPhoto(bearer(authorization), id, file)), 'Photo added');
+  }
+
+  @Delete('models/:id/photos/:index')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'Remove a model photo by its position' })
+  async removePhoto(@Param('id') id: string, @Param('index', ParseIntPipe) index: number, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.removeModelPhoto(bearer(authorization), id, index)), 'Photo removed');
+  }
+
+  @Get('stock')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Units per model: pending approval, available, held for an offer, deployed' })
+  async stock(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.stock(bearer(authorization))));
+  }
+
+  @Get('stock/units')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Individual units' })
+  @ApiQuery({ name: 'state', required: false, enum: PARTNER_UNIT_STATES })
+  @ApiQuery({ name: 'modelId', required: false })
+  @ApiQuery({ name: 'search', required: false, description: 'IMEI or SIM number' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async units(
+    @Query('state') state?: string, @Query('modelId') modelId?: string, @Query('search') search?: string,
+    @Query('page') page?: string, @Query('limit') limit?: string, @Headers('authorization') authorization?: string,
+  ) {
+    const query = { state: oneOf('state', state, PARTNER_UNIT_STATES), modelId, search, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.units(bearer(authorization), query)));
+  }
+
+  @Post('stock')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Send units for approval: rows of { modelId, imei, simNumber }. The batch is refused if any row is wrong.' })
+  async restock(@Body() body: { rows?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.addRestock(bearer(authorization), body?.rows)), 'Units sent for approval');
+  }
+
+  @Post('stock/csv')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Send units for approval as CSV with manufacturer, model, imei and sim_number columns' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
+  async restockCsv(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file)), 'Units sent for approval');
+  }
+
+  @Get('waitlist')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: "The platform waitlist for the partner's approved models, as Platform Admin sees it" })
+  async waitlist(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.waitlistView(bearer(authorization))));
+  }
+
+  @Get('devices')
+  @OnResource('installer.devices')
+  @ApiOperation({ summary: 'Units now with customers' })
+  @ApiQuery({ name: 'modelId', required: false })
+  @ApiQuery({ name: 'search', required: false, description: 'IMEI or SIM number' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async devices(
+    @Query('modelId') modelId?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { modelId, search, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.assignedDevices(bearer(authorization), query)));
+  }
+
+  @Get('installations')
+  @OnResource('installer.jobs')
+  @ApiOperation({ summary: "Installations on the partner's stock or by its installers" })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async installations(
+    @Query('status') status?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const one = jobStatusFilter(status);
+    const query = { statuses: one ? [one] : undefined, search, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.installations(bearer(authorization), query)));
+  }
+
+  @Get('installations/:id')
+  @OnResource('installer.jobs')
+  @ApiOperation({ summary: 'One installation' })
+  async installation(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.installation(bearer(authorization), id)));
+  }
+}

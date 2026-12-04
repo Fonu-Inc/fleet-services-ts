@@ -1,0 +1,159 @@
+import { OnboardingValidationError, validateBusinessEmail, validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
+import { canonicalLga, requireAddressLine, requireCity, requireState } from '@shared/nigeria';
+import { isInstallerCapability } from '@auth/installation/domain/installer';
+
+export const KYC_SUBJECTS = ['partner', 'installer'] as const;
+export type KycSubject = (typeof KYC_SUBJECTS)[number];
+
+export const KYC_STATUSES = ['not_started', 'in_progress', 'verifying', 'verified', 'rejected', 'manual_review'] as const;
+export type KycStatus = (typeof KYC_STATUSES)[number];
+
+export type KycDocument = { key: string; fileName: string; mimeType: string; size: number; uploadedAt: string };
+
+export type StoredKyc = {
+  subjectType: KycSubject;
+  subjectId: string;
+  status: KycStatus;
+  fields: Record<string, unknown>;
+  documents: Record<string, KycDocument>;
+  submittedAt: Date | null;
+  verifiedAt: Date | null;
+  decisionReason: string | null;
+  updatedAt: Date;
+};
+
+export const WORKING_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export const TIME_SLOTS = ['08:00-10:00', '10:00-12:00', '12:00-14:00', '14:00-16:00', '16:00-18:00'] as const;
+export const ID_TYPES = ['nin', 'drivers_licence', 'voters_card', 'international_passport'] as const;
+
+export const PARTNER_DOCUMENTS = {
+  certificate_of_incorporation: true,
+  proof_of_address: true,
+  contact_id: true,
+  tin_certificate: false,
+} as const;
+export const INSTALLER_DOCUMENTS = { id_copy: true } as const;
+
+export const PARTNER_REQUIRED_FIELDS = [
+  'companyName', 'contactName', 'companyEmail', 'companyPhone', 'address', 'state', 'city', 'cacNumber',
+] as const;
+export const INSTALLER_REQUIRED_FIELDS = [
+  'firstName', 'lastName', 'email', 'phoneNumber', 'state', 'city', 'lga', 'serviceAreas',
+  'capabilities', 'workingDays', 'timeSlots', 'idType', 'idNumber',
+] as const;
+
+export function documentTypesOf(subject: KycSubject): Record<string, boolean> {
+  return subject === 'partner' ? PARTNER_DOCUMENTS : INSTALLER_DOCUMENTS;
+}
+
+const fail = (field: string, message: string): never => {
+  throw new OnboardingValidationError(field, message);
+};
+
+const text = (field: string, value: unknown, max: number): string => {
+  const v = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (v.length < 1 || v.length > max) fail(field, `${field} must be between 1 and ${max} characters`);
+  return v;
+};
+
+const pickList = <T extends string>(field: string, value: unknown, allowed: readonly T[]): T[] => {
+  if (!Array.isArray(value) || value.length === 0) fail(field, `${field} must be a non-empty list`);
+  const items = [...new Set((value as unknown[]).map((v) => String(v ?? '').trim()))];
+  const unknown = items.filter((v) => !(allowed as readonly string[]).includes(v));
+  if (unknown.length) fail(field, `Unknown ${field}: ${unknown.join(', ')}`);
+  return items as T[];
+};
+
+/** Checks each sent field's format and returns the fields to store. City needs the state it belongs to. */
+export function validateKycFields(subject: KycSubject, input: Record<string, unknown>, stored: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const has = (k: string) => input[k] !== undefined;
+  const state = has('state') ? requireState(input.state) : (stored.state as string | undefined);
+  if (has('state')) out.state = state;
+  if (has('city')) out.city = requireCity(input.city, state ?? null, false);
+
+  if (subject === 'partner') {
+    if (has('companyName')) out.companyName = text('companyName', input.companyName, 160);
+    if (has('contactName')) out.contactName = text('contactName', input.contactName, 120);
+    if (has('companyEmail')) out.companyEmail = validateBusinessEmail(input.companyEmail);
+    if (has('companyPhone')) out.companyPhone = validateNigerianPhone(input.companyPhone, 'companyPhone');
+    if (has('address')) out.address = requireAddressLine(input.address, 'address');
+    if (has('cacNumber')) {
+      const cac = String(input.cacNumber ?? '').replace(/\s+/g, '').toUpperCase();
+      if (!/^(RC|BN|IT|LP|LLP)?\d{4,8}$/.test(cac)) fail('cacNumber', 'CAC number must be RC, BN, IT, LP or LLP followed by digits');
+      out.cacNumber = cac;
+    }
+    if (has('tin')) {
+      const tin = String(input.tin ?? '').replace(/[\s-]/g, '');
+      if (tin && !/^\d{8,14}$/.test(tin)) fail('tin', 'TIN must be 8 to 14 digits');
+      out.tin = tin || null;
+    }
+    return out;
+  }
+
+  if (has('firstName')) out.firstName = text('firstName', input.firstName, 60);
+  if (has('lastName')) out.lastName = text('lastName', input.lastName, 60);
+  if (has('phoneNumber')) out.phoneNumber = validateNigerianPhone(input.phoneNumber, 'phoneNumber');
+  if (has('lga')) {
+    if (!state) fail('lga', 'Choose a state first');
+    out.lga = canonicalLga(state!, input.lga) ?? fail('lga', 'Local government area must belong to the selected state');
+  }
+  if (has('serviceAreas')) {
+    if (!state) fail('serviceAreas', 'Choose a state first');
+    if (!Array.isArray(input.serviceAreas) || input.serviceAreas.length === 0) fail('serviceAreas', 'Choose at least one service area');
+    out.serviceAreas = [...new Set((input.serviceAreas as unknown[]).map((area) =>
+      canonicalLga(state!, area) ?? fail('serviceAreas', `${String(area)} is not a local government area of ${state}`)))];
+  }
+  if (has('capabilities')) {
+    if (!Array.isArray(input.capabilities) || input.capabilities.length === 0) fail('capabilities', 'Choose at least one capability');
+    const items = [...new Set((input.capabilities as unknown[]).map((c) => String(c ?? '').trim()))];
+    const unknown = items.filter((c) => !isInstallerCapability(c));
+    if (unknown.length) fail('capabilities', `Unknown capabilities: ${unknown.join(', ')}`);
+    out.capabilities = items;
+  }
+  if (has('workingDays')) out.workingDays = pickList('workingDays', input.workingDays, WORKING_DAYS);
+  if (has('timeSlots')) out.timeSlots = pickList('timeSlots', input.timeSlots, TIME_SLOTS);
+  if (has('idType')) out.idType = pickList('idType', [input.idType], ID_TYPES)[0];
+  if (has('idNumber')) {
+    const id = String(input.idNumber ?? '').replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{6,20}$/.test(id)) fail('idNumber', 'ID number must be 6 to 20 letters or digits');
+    out.idNumber = id;
+  }
+  return out;
+}
+
+/** The required items still missing; fields may be overlaid with values held elsewhere (e.g. the installer's name). */
+export function missingKycItems(subject: KycSubject, fields: Record<string, unknown>, documents: Record<string, KycDocument>): string[] {
+  const required = subject === 'partner' ? PARTNER_REQUIRED_FIELDS : INSTALLER_REQUIRED_FIELDS;
+  const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+  const docs = Object.entries(documentTypesOf(subject)).filter(([, req]) => req).map(([type]) => type);
+  return [...required.filter((f) => empty(fields[f])), ...docs.filter((d) => !documents[d])];
+}
+
+export function requiredKycCount(subject: KycSubject): number {
+  const docs = Object.values(documentTypesOf(subject)).filter(Boolean).length;
+  return (subject === 'partner' ? PARTNER_REQUIRED_FIELDS.length : INSTALLER_REQUIRED_FIELDS.length) + docs;
+}
+
+/** Statuses that keep the portal open. */
+export const isKycCleared = (status: KycStatus | undefined) => status === 'verified';
+
+export type KycVerdict = { status: 'verified' | 'rejected' | 'manual_review' | 'verifying'; reason: string | null };
+
+/**
+ * Checks submitted KYC details against an identity provider (VerifyMe, QoreID).
+ * The provider-backed implementation is being built separately; until then the
+ * stub accepts what was submitted.
+ */
+export interface KycVerifier {
+  verify(record: StoredKyc): Promise<KycVerdict>;
+}
+
+export const KYC_VERIFIER = Symbol('KYC_VERIFIER');
+
+// shortcut: accepts every submission unchecked; replace with the provider-backed verifier once it exists.
+export class StoredOnlyKycVerifier implements KycVerifier {
+  async verify(): Promise<KycVerdict> {
+    return { status: 'verified', reason: null };
+  }
+}

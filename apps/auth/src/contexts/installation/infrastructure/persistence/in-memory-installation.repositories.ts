@@ -50,6 +50,7 @@ function queueOrder(a: UnassignedCursor, b: UnassignedCursor): number {
 
 function matches(installer: StoredInstaller, filters: InstallerFilters): boolean {
   if (filters.status && installer.status !== filters.status) return false;
+  if (filters.partnerId && installer.partnerId !== filters.partnerId) return false;
   const q = filters.search?.trim().toLowerCase();
   if (!q) return true;
   return [installer.fullName, installer.code, installer.email, ...installer.serviceAreas].some((field) =>
@@ -94,9 +95,9 @@ export class InMemoryInstallerRepository implements InstallerRepository {
     return { items: found.slice(offset, offset + page.limit), total: found.length };
   }
 
-  async countByStatus(): Promise<Record<InstallerStatus, number>> {
+  async countByStatus(partnerId?: string): Promise<Record<InstallerStatus, number>> {
     const counts = Object.fromEntries(INSTALLER_STATUSES.map((s) => [s, 0])) as Record<InstallerStatus, number>;
-    for (const installer of this.all()) counts[installer.status] += 1;
+    for (const installer of this.all()) if (!partnerId || installer.partnerId === partnerId) counts[installer.status] += 1;
     return counts;
   }
 

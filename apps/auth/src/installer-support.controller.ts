@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, Inject, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Portals, SignedIn } from '@shared/access';
+import { OnResource, Portals } from '@shared/access';
 import { InstallerSupportUseCases } from './contexts/installation/application/use-cases/installer-support.use-cases';
 import { CreateInstallerTicketDto } from './dto/installer-portal.dto';
 import { bearer, mapped, numeric, ok } from './installation-http';
@@ -10,7 +10,7 @@ import { SUPPORT_TICKET_PRIORITIES, SUPPORT_TICKET_STATUSES } from './contexts/s
 @ApiTags('Installer portal')
 @ApiBearerAuth()
 @Portals('installer')
-@SignedIn()
+@OnResource('installer.support')
 @Controller('installer/support/tickets')
 export class InstallerSupportController {
   constructor(@Inject(InstallerSupportUseCases) private readonly support: InstallerSupportUseCases) {}
