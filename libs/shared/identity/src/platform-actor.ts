@@ -26,7 +26,8 @@ export function isPlatformActor(actor: ActorLike): boolean {
 }
 
 /** Roles of the installer portal: field installers and the device partners who run them. */
-export const INSTALLER_PORTAL_ROLES: readonly string[] = [Role.INSTALLER, Role.DEVICE_PARTNER];
+// Literals, not Role.*: @shared/rbac imports this module back, so Role is undefined while it loads.
+export const INSTALLER_PORTAL_ROLES: readonly string[] = ["INSTALLER", "DEVICE_PARTNER"] satisfies `${Role}`[];
 
 /** An installer-portal user: held only in the system tenant, and never platform staff. */
 export function isInstallerActor(actor: ActorLike): boolean {

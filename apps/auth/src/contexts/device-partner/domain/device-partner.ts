@@ -62,7 +62,6 @@ export type StoredRestock = {
   partnerId: string;
   partnerModelId: string;
   imei: string;
-  simNumber: string;
   status: RestockStatus;
   rejectionReason: string | null;
   reviewedBy: string | null;

@@ -99,15 +99,10 @@ export class KycService {
     const key = `system/kyc/${subject}s/${id}/${type}-${Date.now()}${inspected.extension}`;
     await this.storage.putObject({ key, body: file!.buffer, contentType: inspected.mimeType, visibility: 'private' });
     const previous = record.documents[type];
-    const next: StoredKyc = {
-      ...record,
-      documents: { ...record.documents, [type]: {
-        key, fileName: inspected.documentName, mimeType: inspected.mimeType, size: file!.buffer.byteLength, uploadedAt: new Date().toISOString(),
-      } },
-      status: record.status === 'not_started' ? 'in_progress' : record.status,
-      updatedAt: new Date(),
-    };
-    await this.repo.saveKyc(next);
+    await this.repo.saveKycDocument(subject, id, type, {
+      key, fileName: inspected.documentName, mimeType: inspected.mimeType, size: file!.buffer.byteLength, uploadedAt: new Date().toISOString(),
+    });
+    const next = await this.repo.kyc(subject, id);
     if (previous) await this.storage.deleteObject(previous.key, 'private').catch(() => this.logger.warn(`kyc_document_orphaned:${previous.key}`));
     const recheck = record.status === 'verified' && type !== 'tin_certificate';
     return recheck ? this.verify({ ...next, status: 'verifying' }) : next;

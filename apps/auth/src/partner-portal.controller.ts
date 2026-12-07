@@ -226,14 +226,14 @@ export class PartnerPortalController {
 
   @Post('stock')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Send units for approval: rows of { modelId, imei, simNumber }. The batch is refused if any row is wrong.' })
+  @ApiOperation({ summary: 'Send units for approval: rows of { modelId, imei }. The batch is refused if any row is wrong.' })
   async restock(@Body() body: { rows?: unknown }, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.addRestock(bearer(authorization), body?.rows)), 'Units sent for approval');
   }
 
   @Post('stock/csv')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Send units for approval as CSV with manufacturer, model, imei and sim_number columns' })
+  @ApiOperation({ summary: 'Send units for approval as CSV with manufacturer, model and imei columns' })
   @ApiConsumes('multipart/form-data')
   @ApiBody(FILE_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { ObjectStorageService } from '@shared/object-storage';
 import { Role } from '@shared/rbac';
 import {
   AUTH_NOTIFIER, EmailTakenError, ID_GENERATOR, INVITE_REPOSITORY, SESSION_STORE, TOKEN_SERVICE, USER_REPOSITORY,
@@ -50,6 +51,7 @@ export class AdminDevicePartnersUseCases {
 
   constructor(
     @Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository,
+    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
     @Inject(KycService) private readonly kyc: KycService,
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
     @Inject(INVITE_REPOSITORY) private readonly invites: InviteRepository,
@@ -179,6 +181,15 @@ export class AdminDevicePartnersUseCases {
     return { items: models.map((m) => ({ ...toModelView(m), partner: { id: m.partnerId, companyName: m.companyName } })) };
   }
 
+  /** One model with short-lived links to its photos, for the review dialog. */
+  async model(token: string, id: string) {
+    await this.staff(token, 'admin.device_partners.read');
+    const model = await this.foundModel(id);
+    const partner = await this.found(model.partnerId);
+    const photoUrls = await Promise.all(model.photoKeys.map((key) => this.storage.createPresignedDownloadUrl({ key, expiresIn: 300 })));
+    return { ...toModelView(model), partner: { id: partner.id, companyName: partner.companyName }, photoUrls };
+  }
+
   /** Approving links the model to the platform catalog, adding the catalog entry if this is its first supplier. */
   async approveModel(token: string, id: string) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
@@ -201,6 +212,9 @@ export class AdminDevicePartnersUseCases {
     };
     await this.repo.saveModel(next);
     await this.auditModel(staff, 'approved', next);
+    // Stock sent while the model waited goes in with it.
+    const waiting = (await this.repo.restocks({ partnerId: next.partnerId, status: 'pending' })).filter((r) => r.partnerModelId === next.id);
+    if (waiting.length) await this.importRestocks(waiting, staff.id);
     return toModelView(next);
   }
 
@@ -221,21 +235,29 @@ export class AdminDevicePartnersUseCases {
     const rows = await this.repo.restocks({ status });
     return { items: rows.map((r) => ({
       id: r.id, partner: { id: r.partnerId, companyName: r.companyName }, partnerModelId: r.partnerModelId, manufacturer: r.manufacturer,
-      model: r.model, modelStatus: r.modelStatus, imei: r.imei, simNumber: r.simNumber, status: r.status, rejectionReason: r.rejectionReason,
+      model: r.model, modelStatus: r.modelStatus, imei: r.imei, status: r.status, rejectionReason: r.rejectionReason,
       createdAt: r.createdAt.toISOString(), reviewedAt: r.reviewedAt?.toISOString() ?? null,
     })) };
   }
 
-  /** Imports the units into fleet as platform stock, then lets waitlisted requests claim them. */
   async approveRestocks(token: string, ids: unknown) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const pending = (await this.repo.restocks({ ids: this.idList(ids), status: 'pending' }));
-    const blocked = pending.filter((r) => r.modelStatus !== 'approved');
-    if (blocked.length) throw new DevicePartnerStateError('Approve the device model before its stock');
+    if (pending.some((r) => r.modelStatus !== 'approved')) throw new DevicePartnerStateError('Approve the device model before its stock');
+    const result = await this.importRestocks(pending, staff.id);
+    await this.auditRestock(staff, 'approved', pending.map((r) => r.id));
+    return result;
+  }
+
+  /**
+   * Imports pending units of approved models into fleet as platform stock, then lets waitlisted requests claim them.
+   * Runs when a partner uploads stock of an approved model and when a model is approved.
+   */
+  async importRestocks(pending: Awaited<ReturnType<DevicePartnerRepository['restocks']>>, reviewerId: string) {
     // An IMEI registered since upload belongs to someone else; importing would skip it but still credit the partner.
     const registered = await this.repo.fleetImeis(pending.map((r) => r.imei));
     const taken = pending.filter((r) => registered.has(r.imei)).map((r) => r.id);
-    if (taken.length) await this.repo.reviewRestocks(taken, 'rejected', staff.id, 'IMEI is already registered');
+    if (taken.length) await this.repo.reviewRestocks(taken, 'rejected', reviewerId, 'IMEI is already registered');
     const byModel = new Map<string, typeof pending>();
     for (const r of pending.filter((p) => !registered.has(p.imei))) byModel.set(r.partnerModelId, [...(byModel.get(r.partnerModelId) ?? []), r]);
     let approved = 0;
@@ -243,11 +265,10 @@ export class AdminDevicePartnersUseCases {
       const catalog = await this.catalog.findByManufacturerAndModel(units[0].manufacturer, units[0].model);
       if (!catalog) throw new DevicePartnerStateError('The approved model is missing from the catalog');
       await this.fleet.importUnits(units.map((u) => ({ imei: u.imei, manufacturer: catalog.manufacturer, model: catalog.model })));
-      await this.repo.reviewRestocks(units.map((u) => u.id), 'approved', staff.id, null);
+      await this.repo.reviewRestocks(units.map((u) => u.id), 'approved', reviewerId, null);
       approved += units.length;
     }
     await this.stock.atomic((tx) => this.stock.allocate(tx)).catch((e) => this.logger.warn(`partner_restock_allocation_retry:${String(e)}`));
-    await this.auditRestock(staff, 'approved', pending.map((r) => r.id));
     return { approved, rejected: taken.length };
   }
 

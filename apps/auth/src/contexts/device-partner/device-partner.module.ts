@@ -1,5 +1,6 @@
 import type { Provider } from '@nestjs/common';
 import { AdminDevicePartnersUseCases } from './application/admin-device-partners.use-cases';
+import { DeviceApprovalAlertsService } from './application/device-approval-alerts.service';
 import { InstallerKycUseCases } from './application/installer-kyc.use-cases';
 import { KycService } from './application/kyc.service';
 import { PartnerPortalUseCases } from './application/partner-portal.use-cases';
@@ -15,5 +16,6 @@ export const devicePartnerProviders: Provider[] = [
   AdminDevicePartnersUseCases,
   PartnerPortalUseCases,
   InstallerKycUseCases,
+  DeviceApprovalAlertsService,
   { provide: INSTALLER_POOL, useClass: SqlInstallerPool },
 ];

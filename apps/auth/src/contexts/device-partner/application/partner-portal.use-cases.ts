@@ -30,6 +30,7 @@ import {
   type DevicePartnerProfile, type PartnerModelFeature, type PartnerModelStatus, type StoredPartnerModel, type StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type PartnerUnitState } from '../infrastructure/device-partner.repository';
+import { AdminDevicePartnersUseCases } from './admin-device-partners.use-cases';
 import { KycService } from './kyc.service';
 import { requirePartner, type PartnerCaller } from './partner-caller';
 import { toModelView, toPartnerView } from './partner-views';
@@ -47,6 +48,12 @@ const text = (field: string, value: unknown, min: number, max: number): string =
   if (v.length < min || v.length > max) fail(field, `${field} must be between ${min} and ${max} characters`);
   return v;
 };
+/** Like text(), but keeps line breaks: wiring notes are multi-line and carry the install guide after a blank line. */
+export const notes = (field: string, value: unknown, min: number, max: number): string => {
+  const v = String(value ?? '').replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (v.length < min || v.length > max) fail(field, `${field} must be between ${min} and ${max} characters`);
+  return v;
+};
 const optionalText = (field: string, value: unknown, max: number) => (value === null || value === '' ? null : text(field, value, 1, max));
 const paging = (q: { page?: number; limit?: number }) => ({
   page: Math.max(1, Math.floor(q.page ?? 1)), limit: Math.min(100, Math.max(1, Math.floor(q.limit ?? 20))),
@@ -56,7 +63,7 @@ export type PartnerModelInput = {
   brand?: unknown; manufacturer?: unknown; model?: unknown; deviceType?: unknown; features?: unknown;
   wiringNotes?: unknown; commands?: unknown; setupSequence?: unknown;
 };
-export type RestockRowInput = { modelId?: unknown; imei?: unknown; simNumber?: unknown };
+export type RestockRowInput = { modelId?: unknown; imei?: unknown };
 
 /** The device partner's own portal: setup and KYC, installers, models, stock, the waitlist for its models, and its installations. */
 @Injectable()
@@ -76,6 +83,7 @@ export class PartnerPortalUseCases {
     @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
     @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(AdminDevicePartnersUseCases) private readonly admin: AdminDevicePartnersUseCases,
   ) {}
 
   async getStarted(token: string) {
@@ -214,7 +222,7 @@ export class PartnerPortalUseCases {
     return { ...toModelView(model), photoUrls };
   }
 
-  /** New models wait for Platform Admin approval before their stock can be approved or picked. */
+  /** New models wait for Platform Admin approval; stock can only be added for approved ones. */
   async createModel(token: string, input: PartnerModelInput) {
     const caller = await this.caller(token, 'installer.models.manage');
     const details = this.modelDetails(input, null);
@@ -320,25 +328,25 @@ export class PartnerPortalUseCases {
     if (!Array.isArray(rows) || !rows.length || rows.length > MAX_RESTOCK_ROWS) fail('rows', `rows must list 1 to ${MAX_RESTOCK_ROWS} units`);
     const models = new Map((await this.repo.models({ partnerId: caller.partner.id })).map((m) => [m.id, m]));
     return this.restock(caller, (rows as RestockRowInput[]).map((r, i) => ({
-      line: i + 1, model: models.get(String(r?.modelId ?? '')), imei: String(r?.imei ?? '').trim(), simNumber: String(r?.simNumber ?? '').trim(),
+      line: i + 1, model: models.get(String(r?.modelId ?? '')), imei: String(r?.imei ?? '').trim(),
     })));
   }
 
-  /** CSV with manufacturer, model, imei and sim_number columns. */
+  /** CSV with manufacturer, model and imei columns. */
   async addRestockCsv(token: string, file?: UploadedDocumentFile) {
     const caller = await this.caller(token, 'installer.stock.manage');
     if (!file?.buffer?.byteLength) fail('file', 'Attach a CSV file');
     const [header, ...records] = csvRecords(file!.buffer.toString('utf8'));
     const headers = (header?.values ?? []).map((h) => h.trim().toLowerCase());
     const col = (name: string) => headers.indexOf(name);
-    const missing = ['manufacturer', 'model', 'imei', 'sim_number'].filter((c) => col(c) < 0);
+    const missing = ['manufacturer', 'model', 'imei'].filter((c) => col(c) < 0);
     if (missing.length) fail('file', `Missing CSV columns: ${missing.join(', ')}`);
     if (!records.length || records.length > MAX_RESTOCK_ROWS) fail('file', `The CSV must have 1 to ${MAX_RESTOCK_ROWS} device rows`);
     const models = await this.repo.models({ partnerId: caller.partner.id });
     const byPair = new Map(models.map((m) => [manufacturerStockKey(m.manufacturer, m.model), m]));
     return this.restock(caller, records.map((r) => ({
       line: r.line, model: byPair.get(manufacturerStockKey(r.values[col('manufacturer')] ?? '', r.values[col('model')] ?? '')),
-      imei: (r.values[col('imei')] ?? '').trim(), simNumber: (r.values[col('sim_number')] ?? '').trim(),
+      imei: (r.values[col('imei')] ?? '').trim(),
     })));
   }
 
@@ -358,16 +366,15 @@ export class PartnerPortalUseCases {
     return this.orders.detailForPartner(partner.id, orderId);
   }
 
-  private async restock(caller: PartnerCaller, rows: { line: number; model?: StoredPartnerModel; imei: string; simNumber: string }[]) {
+  private async restock(caller: PartnerCaller, rows: { line: number; model?: StoredPartnerModel; imei: string }[]) {
     const issues: { line: number; reason: string }[] = [];
     const seen = new Set<string>();
     for (const r of rows) {
       if (!r.model) issues.push({ line: r.line, reason: 'Unknown device model' });
-      else if (r.model.status === 'rejected') issues.push({ line: r.line, reason: 'This model was rejected; update it first' });
+      else if (r.model.status !== 'approved') issues.push({ line: r.line, reason: 'Model not approved' });
       if (!/^\d{15}$/.test(r.imei)) issues.push({ line: r.line, reason: 'IMEI must be exactly 15 digits' });
       else if (!isLuhnValid(r.imei)) issues.push({ line: r.line, reason: 'IMEI fails the check-digit test' });
       else if (seen.has(r.imei)) issues.push({ line: r.line, reason: 'IMEI appears twice in this upload' });
-      if (!/^\+?\d{10,22}$/.test(r.simNumber)) issues.push({ line: r.line, reason: 'SIM number must be 10 to 22 digits' });
       seen.add(r.imei);
     }
     const taken = await this.repo.existingImeis([...seen].filter((imei) => /^\d{15}$/.test(imei)));
@@ -377,12 +384,15 @@ export class PartnerPortalUseCases {
       fail('rows', `Fix these rows and upload again: ${issues.slice(0, 20).map((i) => `line ${i.line}: ${i.reason}`).join('; ')}`);
     }
     const restocks: StoredRestock[] = rows.map((r) => ({
-      id: randomUUID(), partnerId: caller.partner.id, partnerModelId: r.model!.id, imei: r.imei, simNumber: r.simNumber, status: 'pending',
+      id: randomUUID(), partnerId: caller.partner.id, partnerModelId: r.model!.id, imei: r.imei, status: 'pending',
       rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: new Date(),
     }));
     await this.repo.insertRestocks(restocks);
-    await this.audit(caller, 'installer.device_partner.restock_added', `${restocks.length} units sent for approval`, 'device_partner', caller.partner.id);
-    return { added: restocks.length };
+    // The model is approved, so its stock needs no review of its own.
+    const { approved } = await this.admin.importRestocks(
+      await this.repo.restocks({ ids: restocks.map((r) => r.id), status: 'pending' }), caller.userId);
+    await this.audit(caller, 'installer.device_partner.restock_added', `${approved} units added to stock`, 'device_partner', caller.partner.id);
+    return { added: approved };
   }
 
   private async waitlistFor(partnerId: string) {
@@ -399,7 +409,7 @@ export class PartnerPortalUseCases {
       model: pick('model', (v) => text('model', v, 1, 80), current?.model),
       deviceType: pick('deviceType', (v) => text('deviceType', v, 1, 60), current?.deviceType),
       features: pick('features', (v) => this.features(v), current?.features),
-      wiringNotes: pick('wiringNotes', (v) => (v == null || v === '' ? null : text('wiringNotes', v, 1, 4000)), current ? current.wiringNotes : undefined),
+      wiringNotes: pick('wiringNotes', (v) => (v == null || v === '' ? null : notes('wiringNotes', v, 1, 4000)), current ? current.wiringNotes : undefined),
       commands: pick('commands', (v) => this.commands(v), current?.commands),
       setupSequence: pick('setupSequence', (v) => this.steps(v), current?.setupSequence),
     };

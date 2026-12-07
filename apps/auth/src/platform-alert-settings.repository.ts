@@ -4,6 +4,7 @@ export const PLATFORM_ALERT_TYPES = [
   'billing_alerts',
   'security_alerts',
   'installation_issues',
+  'device_approvals',
 ] as const;
 
 export type PlatformAlertType = (typeof PLATFORM_ALERT_TYPES)[number];

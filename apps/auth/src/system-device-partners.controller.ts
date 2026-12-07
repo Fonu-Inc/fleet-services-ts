@@ -50,6 +50,13 @@ export class SystemDevicePartnersController {
     return ok(await mapped(() => this.partners.models(bearer(authorization), oneOf('status', status, PARTNER_MODEL_STATUSES))));
   }
 
+  @Get('models/:id')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'One partner device model, with links to its photos' })
+  async model(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.model(bearer(authorization), id)));
+  }
+
   @Post('models/:id/approve')
   @Requires('admin.device_partners.manage')
   @ApiOperation({ summary: 'Approve a partner model and link it to the platform catalog' })

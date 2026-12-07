@@ -11,7 +11,7 @@ import type {
   StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerStateError } from '../domain/device-partner';
-import type { KycStatus, KycSubject, StoredKyc } from '../domain/kyc';
+import type { KycDocument, KycStatus, KycSubject, StoredKyc } from '../domain/kyc';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
 
@@ -36,7 +36,7 @@ const toModel = (r: Row): StoredPartnerModel => ({
 });
 
 const toRestock = (r: Row): StoredRestock => ({
-  id: r.id, partnerId: r.partner_id, partnerModelId: r.partner_model_id, imei: r.imei, simNumber: r.sim_number,
+  id: r.id, partnerId: r.partner_id, partnerModelId: r.partner_model_id, imei: r.imei,
   status: r.status, rejectionReason: r.rejection_reason, reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at),
   createdAt: new Date(r.created_at),
 });
@@ -48,6 +48,8 @@ const toKyc = (r: Row): StoredKyc => ({
 });
 
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+export type ModelAwaitingAlert = { id: string; manufacturer: string; model: string; companyName: string };
 
 @Injectable()
 export class DevicePartnerRepository {
@@ -113,9 +115,21 @@ export class DevicePartnerRepository {
   async saveKyc(k: StoredKyc): Promise<void> {
     await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,submitted_at,verified_at,decision_reason,updated_at)
       values (?,?,?,?::jsonb,?::jsonb,?,?,?,?)
-      on conflict (subject_type,subject_id) do update set status=excluded.status, fields=excluded.fields, documents=excluded.documents,
+      on conflict (subject_type,subject_id) do update set status=excluded.status, fields=excluded.fields,
         submitted_at=excluded.submitted_at, verified_at=excluded.verified_at, decision_reason=excluded.decision_reason, updated_at=excluded.updated_at`,
     [k.subjectType, k.subjectId, k.status, json(k.fields), json(k.documents), k.submittedAt, k.verifiedAt, k.decisionReason, k.updatedAt]);
+  }
+
+  /**
+   * Documents change only here, merged in one statement: uploads run for seconds while the file is stored,
+   * so a whole-record write (saveKyc) from a parallel upload or field save would drop them.
+   */
+  async saveKycDocument(subjectType: KycSubject, subjectId: string, type: string, doc: KycDocument): Promise<void> {
+    await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,updated_at)
+      values (?,?,'in_progress','{}'::jsonb,jsonb_build_object(?::text, ?::jsonb),now())
+      on conflict (subject_type,subject_id) do update set documents=coalesce(kyc_records.documents,'{}'::jsonb) || excluded.documents,
+        status=case when kyc_records.status='not_started' then 'in_progress' else kyc_records.status end, updated_at=now()`,
+    [subjectType, subjectId, type, json(doc)]);
   }
 
   async saveModel(m: StoredPartnerModel): Promise<void> {
@@ -151,12 +165,24 @@ export class DevicePartnerRepository {
     return rows.map((r) => ({ ...toModel(r), companyName: r.company_name }));
   }
 
+  /**
+   * Marks every waiting model staff have not been told about (or that changed since) as alerted, and returns them,
+   * unless an alert went out in the last `holdMinutes`: then they wait for the next one.
+   */
+  async claimModelsForApprovalAlert(holdMinutes: number): Promise<ModelAwaitingAlert[]> {
+    const rows = await this.sql(`update device_partner_models m set approval_alert_at = greatest(now(), m.updated_at) from device_partners p
+      where p.id = m.partner_id and m.status = 'waiting' and (m.approval_alert_at is null or m.approval_alert_at < m.updated_at)
+        and not exists (select 1 from device_partner_models r where r.approval_alert_at > now() - make_interval(mins => ?))
+      returning m.id, m.manufacturer, m.model, p.company_name`, [holdMinutes]);
+    return rows.map((r) => ({ id: r.id as string, manufacturer: r.manufacturer as string, model: r.model as string, companyName: r.company_name as string }));
+  }
+
   async insertRestocks(rows: StoredRestock[]): Promise<void> {
     if (!rows.length) return;
-    await this.sql(`insert into device_partner_restocks (id,partner_id,partner_model_id,imei,sim_number,status,created_at)
-      select x.id::uuid, x.partner_id::uuid, x.partner_model_id::uuid, x.imei, x.sim_number, 'pending', now()
-      from jsonb_to_recordset(?::jsonb) x(id text, partner_id text, partner_model_id text, imei text, sim_number text)`,
-    [json(rows.map((r) => ({ id: r.id, partner_id: r.partnerId, partner_model_id: r.partnerModelId, imei: r.imei, sim_number: r.simNumber })))])
+    await this.sql(`insert into device_partner_restocks (id,partner_id,partner_model_id,imei,status,created_at)
+      select x.id::uuid, x.partner_id::uuid, x.partner_model_id::uuid, x.imei, 'pending', now()
+      from jsonb_to_recordset(?::jsonb) x(id text, partner_id text, partner_model_id text, imei text)`,
+    [json(rows.map((r) => ({ id: r.id, partner_id: r.partnerId, partner_model_id: r.partnerModelId, imei: r.imei })))])
       .catch((error: unknown) => {
         // Two uploads of one IMEI at once: the second loses on the unique index.
         if (error instanceof UniqueConstraintViolationException || (error as { code?: string })?.code === '23505') {
@@ -197,7 +223,7 @@ export class DevicePartnerRepository {
 
   /** A partner unit's state, from its restock row and, once approved, its fleet device. */
   private unitsSql(): string {
-    return `select r.id, r.imei, r.sim_number, r.rejection_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
+    return `select r.id, r.imei, r.rejection_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
       case when r.status <> 'approved' then r.status
         when d.id is null then 'unavailable'
         when d.tenant_id <> ? or d.vehicle_id is not null then 'deployed'
@@ -228,14 +254,14 @@ export class DevicePartnerRepository {
     const params: unknown[] = [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId];
     if (filters.state) { where.push('state = ?'); params.push(filters.state); }
     if (filters.modelId) { where.push('model_id = ?'); params.push(filters.modelId); }
-    if (filters.search?.trim()) { where.push('(imei ilike ? or sim_number ilike ?)'); params.push(like(filters.search), like(filters.search)); }
+    if (filters.search?.trim()) { where.push('imei ilike ?'); params.push(like(filters.search)); }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
     const rows = await this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
       [...params, page.limit, (page.page - 1) * page.limit]);
     const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params);
     return {
       items: rows.map((r) => ({
-        id: r.id as string, imei: r.imei as string, simNumber: r.sim_number as string, state: r.state as PartnerUnitState,
+        id: r.id as string, imei: r.imei as string, state: r.state as PartnerUnitState,
         model: { id: r.model_id as string, manufacturer: r.manufacturer as string, model: r.model as string },
         rejectionReason: r.rejection_reason as string | null, createdAt: new Date(r.created_at).toISOString(),
         reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
