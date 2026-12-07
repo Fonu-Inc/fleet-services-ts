@@ -1,4 +1,4 @@
-import { Role } from "@shared/rbac";
+import { ROLE_IDS, Role } from "@shared/rbac";
 import { permissionsOf, type PermissionKey, type PermissionPortal, type TenantResource } from "./catalog";
 
 /**
@@ -93,3 +93,14 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
 export function predefinedRole(role: string): PredefinedRole | null {
   return (PREDEFINED_ROLES as Record<string, PredefinedRole>)[role] ?? null;
 }
+
+/** The app a role signs in to. Tenant custom roles are not predefined, so anything unknown is tenant. */
+export function portalOfRole(role: string): PermissionPortal {
+  return (PREDEFINED_ROLES as Partial<Record<string, PredefinedRole>>)[role]?.portal ?? "tenant";
+}
+
+/** Role ids that sign in to an app other than tenant: an account is unique per email within its app. */
+export const NON_TENANT_ROLE_IDS: Readonly<Record<Exclude<PermissionPortal, "tenant">, readonly number[]>> = {
+  admin: Object.entries(ROLE_IDS).filter(([r]) => portalOfRole(r) === "admin").map(([, id]) => id),
+  installer: Object.entries(ROLE_IDS).filter(([r]) => portalOfRole(r) === "installer").map(([, id]) => id),
+};

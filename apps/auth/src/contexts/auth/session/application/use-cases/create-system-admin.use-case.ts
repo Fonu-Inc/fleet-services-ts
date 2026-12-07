@@ -40,7 +40,7 @@ export class CreateSystemAdminUseCase {
     }
 
     const email = command.email.trim().toLowerCase();
-    const existing = await this.userRepo.findByEmail(email);
+    const existing = await this.userRepo.findByEmail(email, "admin");
     if (existing) {
       throw new EmailTakenError();
     }

@@ -226,7 +226,7 @@ export class ApproveOnboardingApplicationUseCase {
   ) {
     // Re-checked at the decision, not only at draft time: an address can be
     // claimed by another route while an application sits in the queue.
-    const existingUser = await this.users.findByEmail(application.businessEmail);
+    const existingUser = await this.users.findByEmail(application.businessEmail, 'tenant');
     if (existingUser) throw new BusinessEmailInUseError();
 
     const deviceRequests = await this.applications.findDeviceRequestsByApplicationId(application.id);
@@ -577,7 +577,7 @@ export class ResendOnboardingSetupLinkUseCase {
       );
     }
 
-    const existingUser = await this.users.findByEmail(application.businessEmail);
+    const existingUser = await this.users.findByEmail(application.businessEmail, 'tenant');
     if (existingUser) {
       throw new SetupLinkNotResendableError(
         'This account has already been set up. Use password reset instead.',

@@ -1,3 +1,4 @@
+import type { Portal } from '@shared/identity';
 export type UserProfile = {
   fullName: string | null;
   phoneNumber: string | null;
@@ -100,7 +101,8 @@ export function normalizeStoredUser(user: StoredUser): StoredUser {
 }
 
 export interface UserRepository {
-  findByEmail(email: string): Promise<StoredUser | null>;
+  /** An email has at most one account per app, so the lookup names the app. */
+  findByEmail(email: string, portal: Portal): Promise<StoredUser | null>;
   findById(id: string): Promise<StoredUser | null>;
   findAll(): Promise<StoredUser[]>;
   findAllByTenant(tenantId: string): Promise<StoredUser[]>;

@@ -57,7 +57,7 @@ export class InviteUserUseCase {
     // Registration already refuses an email that has an account. Without the
     // same check here, one address ends up holding both a verification token
     // and an invite token, and only one of them works on any given endpoint.
-    const existingUser = await this.userRepo.findByEmail(email);
+    const existingUser = await this.userRepo.findByEmail(email, "tenant");
     if (existingUser) throw new EmailTakenError();
 
     const existing = await this.inviteRepo.findPendingByEmailForTenant(

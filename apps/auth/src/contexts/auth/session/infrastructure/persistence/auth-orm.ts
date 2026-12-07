@@ -221,7 +221,8 @@ export const AuthUserRecordSchema = new EntitySchema<AuthUserRecord>({
   tableName: 'auth_users',
   properties: {
     id: { type: 'string', primary: true },
-    email: { type: 'string', length: 128, unique: true },
+    // Unique per email and app (auth_users_email_portal_unique), not per email.
+    email: { type: 'string', length: 128 },
     passwordHash: { type: 'string' },
     roleId: { type: 'number' },
     tenantId: { type: 'string', length: 64, default: 'default' },

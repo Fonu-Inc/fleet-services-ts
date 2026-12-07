@@ -63,8 +63,8 @@ export class CreateSystemAdminInviteUseCase {
 
     const email = command.email.trim().toLowerCase();
     const [existingUser, existingInvite] = await Promise.all([
-      this.userRepository.findByEmail(email),
-      this.inviteRepository.findByEmail(email),
+      this.userRepository.findByEmail(email, 'admin'),
+      this.inviteRepository.findByEmail(email, 'admin'),
     ]);
     if (existingUser || existingInvite) {
       throw new EmailTakenError();

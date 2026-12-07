@@ -1,3 +1,5 @@
+import { portalOfRole } from '@shared/access';
+import type { Portal } from '@shared/identity';
 import { Injectable } from '@nestjs/common';
 import type {
   InviteRepository,
@@ -31,9 +33,9 @@ export class InMemoryInviteRepository implements InviteRepository {
     return this.store.get(token) ?? null;
   }
 
-  async findByEmail(email: string): Promise<StoredInvite | null> {
+  async findByEmail(email: string, portal: Portal): Promise<StoredInvite | null> {
     for (const invite of this.store.values()) {
-      if (invite.email === email && invite.status === 'pending') return invite;
+      if (invite.email.toLowerCase() === email.toLowerCase() && invite.status === 'pending' && portalOfRole(invite.role) === portal) return invite;
     }
     return null;
   }

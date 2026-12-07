@@ -1,3 +1,5 @@
+import { portalOfRole } from '@shared/access';
+import type { Portal } from '@shared/identity';
 import { Injectable } from "@nestjs/common";
 import {
   type DispatcherPreferences,
@@ -12,9 +14,9 @@ import {
 export class InMemoryUserRepository implements UserRepository {
   private readonly store = new Map<string, StoredUser>();
 
-  async findByEmail(email: string): Promise<StoredUser | null> {
+  async findByEmail(email: string, portal: Portal): Promise<StoredUser | null> {
     const wanted = email.toLowerCase();
-    const user = [...this.store.values()].find((stored) => stored.email.toLowerCase() === wanted);
+    const user = [...this.store.values()].find((stored) => stored.email.toLowerCase() === wanted && portalOfRole(stored.role) === portal);
     return user ? normalizeStoredUser(user) : null;
   }
 

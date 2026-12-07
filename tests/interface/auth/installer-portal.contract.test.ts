@@ -53,7 +53,7 @@ describe('Installer portal over HTTP (auth)', () => {
         capabilities: ['device_installation'],
       });
     installerId = created.body.data?.id;
-    const invite = await moduleRef.get(INVITE_REPOSITORY).findByEmail(email);
+    const invite = await moduleRef.get(INVITE_REPOSITORY).findByEmail(email, 'installer');
     await http().post('/auth/register/invited').send({ inviteToken: invite?.token, fullName: 'Field Installer', password });
     signIn = await http().post('/auth/installer/login').send({ email, password });
     installerToken = signIn.body.data?.accessToken ?? signIn.body.accessToken;
@@ -84,7 +84,7 @@ describe('Installer portal over HTTP (auth)', () => {
     const installer = await http().post('/auth/login').send({ email, password });
     const staff = await http().post('/auth/login').send({ email: 'superadmin@truckmoov.com', password: 'SuperAdmin123!' });
 
-    expect(installer.status).toBe(404);
+    expect(installer.status).toBe(401);
     expect(installer.status).toBe(staff.status);
     expect(installer.body).toEqual(staff.body);
   });

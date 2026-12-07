@@ -29,7 +29,7 @@ export class CheckEmailAvailabilityUseCase {
   }
 
   private async isTaken(email: string, ownApplicationId?: string): Promise<boolean> {
-    if (await this.users.findByEmail(email)) return true;
+    if (await this.users.findByEmail(email, 'tenant')) return true;
     const live = await this.applications.findLiveByBusinessEmail(email);
     return live !== null && live.id !== ownApplicationId;
   }

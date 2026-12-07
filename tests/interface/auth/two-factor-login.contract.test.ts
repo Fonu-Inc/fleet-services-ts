@@ -104,7 +104,7 @@ describe('Two-factor sign-in over HTTP (auth)', () => {
         serviceAreas: ['Lagos'],
         capabilities: ['device_installation'],
       });
-    const invite = await moduleRef.get(INVITE_REPOSITORY).findByEmail(portals.installer.email);
+    const invite = await moduleRef.get(INVITE_REPOSITORY).findByEmail(portals.installer.email, 'installer');
     await post('/auth/register/invited').send({ inviteToken: invite?.token, fullName: 'Two Factor', password: portals.installer.password });
   });
 

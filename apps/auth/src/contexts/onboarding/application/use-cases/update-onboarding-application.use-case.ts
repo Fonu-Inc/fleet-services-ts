@@ -110,7 +110,7 @@ export class UpdateOnboardingApplicationUseCase {
     businessEmail: string,
     applicationId: string,
   ): Promise<void> {
-    const existingUser = await this.users.findByEmail(businessEmail);
+    const existingUser = await this.users.findByEmail(businessEmail, 'tenant');
     if (existingUser) throw new BusinessEmailInUseError();
 
     const liveApplication =

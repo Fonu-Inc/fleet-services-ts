@@ -48,6 +48,7 @@ export class LoginUseCase {
     const user = await this.identityProvider.verifyCredentials(
       command.email,
       command.password,
+      'tenant',
     );
 
     this.assertAudience(user, 'tenant');
@@ -64,6 +65,7 @@ export class LoginUseCase {
     const user = await this.identityProvider.verifyCredentials(
       command.email,
       command.password,
+      audience === 'system' ? 'admin' : audience,
     );
     this.assertAudience(user, audience);
     return user;

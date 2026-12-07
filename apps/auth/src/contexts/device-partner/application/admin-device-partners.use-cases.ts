@@ -117,7 +117,7 @@ export class AdminDevicePartnersUseCases {
       await this.users.updateAccountStatus(partner.userId, 'disabled');
       await this.sessions.deleteAllForUser(partner.userId);
     } else {
-      const invite = await this.invites.findByEmail(partner.email);
+      const invite = await this.invites.findByEmail(partner.email, 'installer');
       if (invite?.role === Role.DEVICE_PARTNER && invite.status === 'pending') await this.invites.deleteById(invite.id);
     }
     await this.audit(staff, 'system.device_partner.suspended', 'Device partner suspended', next);
@@ -326,14 +326,14 @@ export class AdminDevicePartnersUseCases {
 
   private async assertEmailFree(email: string) {
     const [partner, installer, user, invite] = await Promise.all([
-      this.repo.partner('email', email), this.installers.findByEmail(email), this.users.findByEmail(email), this.invites.findByEmail(email),
+      this.repo.partner('email', email), this.installers.findByEmail(email), this.users.findByEmail(email, 'installer'), this.invites.findByEmail(email, 'installer'),
     ]);
     if (partner || installer || user || invite) throw new EmailTakenError();
   }
 
   /** Reuses a pending invite under a new token, so only the latest link works. */
   private async sendInvite(partner: StoredDevicePartner, invitedBy: string) {
-    const pending = await this.invites.findByEmail(partner.email);
+    const pending = await this.invites.findByEmail(partner.email, 'installer');
     const now = new Date();
     const invite = {
       id: pending?.role === Role.DEVICE_PARTNER ? pending.id : this.ids.generate(),

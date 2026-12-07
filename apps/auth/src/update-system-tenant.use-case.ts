@@ -169,8 +169,8 @@ export class UpdateSystemTenantUseCase {
 
     if (nextEmail !== currentEmail) {
       const [existingUser, existingInvite] = await Promise.all([
-        this.userRepository.findByEmail(nextEmail),
-        this.inviteRepository.findByEmail(nextEmail),
+        this.userRepository.findByEmail(nextEmail, 'tenant'),
+        this.inviteRepository.findByEmail(nextEmail, 'tenant'),
       ]);
       if (
         (existingUser && existingUser.tenantId !== command.tenantId) ||

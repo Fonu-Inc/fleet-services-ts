@@ -150,8 +150,8 @@ export class CreateSystemTenantUseCase {
     const invitedEmail = command.company.email.trim().toLowerCase();
     const billingEmail =
       command.company.billingEmail?.trim().toLowerCase() ?? null;
-    const pendingInvite = await this.inviteRepository.findByEmail(invitedEmail);
-    const existingUser = await this.userRepository.findByEmail(invitedEmail);
+    const pendingInvite = await this.inviteRepository.findByEmail(invitedEmail, 'tenant');
+    const existingUser = await this.userRepository.findByEmail(invitedEmail, 'tenant');
     if (pendingInvite || existingUser) {
       throw new EmailTakenError();
     }

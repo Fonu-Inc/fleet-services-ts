@@ -132,7 +132,7 @@ export class CreateOnboardingApplicationUseCase {
   }
 
   private async assertEmailIsFree(businessEmail: string): Promise<void> {
-    const existingUser = await this.users.findByEmail(businessEmail);
+    const existingUser = await this.users.findByEmail(businessEmail, 'tenant');
     if (existingUser) throw new BusinessEmailInUseError();
 
     const liveApplication =

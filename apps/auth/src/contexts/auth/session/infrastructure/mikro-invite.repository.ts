@@ -1,3 +1,6 @@
+import { sql } from '@mikro-orm/core';
+import type { Portal } from '@shared/identity';
+import { roleIdsOf } from './mikro-user.repository';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import type {
@@ -55,10 +58,14 @@ export class MikroInviteRepository implements InviteRepository {
       : null;
   }
 
-  async findByEmail(email: string): Promise<StoredInvite | null> {
+  async findByEmail(email: string, portal: Portal): Promise<StoredInvite | null> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    const record = await em.findOne(InviteRecord, { email, status: 'pending' });
+    const record = await em.findOne(
+      InviteRecord,
+      { [sql.lower('email')]: email.toLowerCase(), status: 'pending', roleId: roleIdsOf(portal) },
+      { orderBy: { createdAt: 'desc' } },
+    );
     return record
       ? {
           ...record,

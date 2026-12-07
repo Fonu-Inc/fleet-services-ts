@@ -1,3 +1,4 @@
+import type { Portal } from "@shared/identity";
 import { Inject, Injectable } from "@nestjs/common";
 import { AuthUser } from "../domain/entities/auth-user.entity";
 import { EmailNotVerifiedError } from "../domain/errors/email-not-verified.error";
@@ -19,8 +20,8 @@ export class DbIdentityProvider implements IdentityProvider {
     private readonly passwordHasher: PasswordHasher,
   ) {}
 
-  async verifyCredentials(email: string, password: string): Promise<AuthUser> {
-    const stored = await this.userRepo.findByEmail(email);
+  async verifyCredentials(email: string, password: string, portal: Portal): Promise<AuthUser> {
+    const stored = await this.userRepo.findByEmail(email, portal);
     if (!stored) throw new InvalidCredentialsError();
 
     const valid = await this.passwordHasher.verify(password, stored.passwordHash);

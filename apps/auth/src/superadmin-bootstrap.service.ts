@@ -42,7 +42,7 @@ export class SuperAdminBootstrapService implements OnApplicationBootstrap {
 
     const fullName = this.config.superadmin.fullName.trim() || "Truckmoov Super Admin";
     const tenantId = this.config.superadmin.tenantId.trim() || "system";
-    const existing = await this.userRepository.findByEmail(email);
+    const existing = await this.userRepository.findByEmail(email, "admin");
     const passwordHash = existing && await this.passwordHasher.verify(password, existing.passwordHash)
       ? existing.passwordHash
       : await this.passwordHasher.hash(password);

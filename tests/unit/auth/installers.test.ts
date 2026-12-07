@@ -100,7 +100,7 @@ describe('platform admins managing installers', () => {
     expect(h.notifier.sendInstallerInviteEmail).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'tunde@example.com', role: 'INSTALLER' }),
     );
-    expect(await h.invites.findByEmail('tunde@example.com')).toMatchObject({ role: 'INSTALLER', tenantId: 'system' });
+    expect(await h.invites.findByEmail('tunde@example.com', 'installer')).toMatchObject({ role: 'INSTALLER', tenantId: 'system' });
     expect(h.activity.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'system.installer.created' }));
   });
 
@@ -114,10 +114,11 @@ describe('platform admins managing installers', () => {
     await expect(h.admin.create('platform', { ...NEW_INSTALLER, email: 'd@example.com', city: 'Lekki Phase 1' })).resolves.toMatchObject({ city: 'Lekki Phase 1' });
   });
 
-  it('refuses an email already used by an installer or an account', async () => {
+  // One account per email per app: platform staff can also be installers.
+  it('refuses an email already used in the installer app, not one used in another app', async () => {
     await h.admin.create('platform', NEW_INSTALLER);
     await expect(h.admin.create('platform', NEW_INSTALLER)).rejects.toBeInstanceOf(EmailTakenError);
-    await expect(h.admin.create('platform', { ...NEW_INSTALLER, email: 'gov@co.com' })).rejects.toBeInstanceOf(EmailTakenError);
+    await expect(h.admin.create('platform', { ...NEW_INSTALLER, email: 'gov@co.com' })).resolves.toMatchObject({ email: 'gov@co.com' });
   });
 
   it('is closed to staff without the installer permission', async () => {
@@ -157,7 +158,7 @@ describe('platform admins managing installers', () => {
 
   it('suspends an active installer: account disabled, sessions ended, access change published', async () => {
     const view = await h.admin.create('platform', NEW_INSTALLER);
-    const invite = (await h.invites.findByEmail('tunde@example.com'))!;
+    const invite = (await h.invites.findByEmail('tunde@example.com', 'installer'))!;
     const accepted = await h.register.execute({ inviteToken: invite.token, fullName: 'ignored', password: 'StrongPass123!' });
     h.bus.publish.mockClear();
 
@@ -175,16 +176,16 @@ describe('platform admins managing installers', () => {
   it('withdraws the invite of a suspended invitee and sends a fresh one on reactivation', async () => {
     const view = await h.admin.create('platform', NEW_INSTALLER);
     await h.admin.suspend('platform', view.id);
-    expect(await h.invites.findByEmail('tunde@example.com')).toBeNull();
+    expect(await h.invites.findByEmail('tunde@example.com', 'installer')).toBeNull();
 
     expect(await h.admin.reactivate('platform', view.id)).toMatchObject({ status: 'invited' });
-    expect(await h.invites.findByEmail('tunde@example.com')).not.toBeNull();
+    expect(await h.invites.findByEmail('tunde@example.com', 'installer')).not.toBeNull();
     expect(h.notifier.sendInstallerInviteEmail).toHaveBeenCalledTimes(2);
   });
 
   it('resends an invite only while the installer is invited, and only the newest link works', async () => {
     const view = await h.admin.create('platform', NEW_INSTALLER);
-    const first = (await h.invites.findByEmail('tunde@example.com'))!.token;
+    const first = (await h.invites.findByEmail('tunde@example.com', 'installer'))!.token;
 
     await h.admin.resendInvite('platform', view.id);
 
@@ -206,7 +207,7 @@ describe('accepting an installer invite', () => {
   it('creates the installer account in the system tenant and links the record', async () => {
     const h = await harness();
     const view = await h.admin.create('platform', NEW_INSTALLER);
-    const invite = (await h.invites.findByEmail('tunde@example.com'))!;
+    const invite = (await h.invites.findByEmail('tunde@example.com', 'installer'))!;
 
     const result = await h.register.execute({ inviteToken: invite.token, fullName: 'Someone Else', password: 'StrongPass123!' });
 
@@ -218,7 +219,7 @@ describe('accepting an installer invite', () => {
   it('needs no name from the installer: the invited one is used, and shown when the invite is checked', async () => {
     const h = await harness();
     await h.admin.create('platform', NEW_INSTALLER);
-    const invite = (await h.invites.findByEmail('tunde@example.com'))!;
+    const invite = (await h.invites.findByEmail('tunde@example.com', 'installer'))!;
 
     const checked = await new ValidateInviteUseCase(h.invites, new InstallerAccountsAdapter(h.installers)).execute(invite.token);
     const result = await h.register.execute({ inviteToken: invite.token, password: 'StrongPass123!' });

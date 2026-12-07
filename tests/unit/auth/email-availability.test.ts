@@ -93,7 +93,7 @@ describe('CheckEmailAvailabilityUseCase', () => {
     const { sut, users } = useCase({ mightContain: true, user: true });
 
     expect((await sut.execute('a@x.com')).data).toEqual({ available: false });
-    expect(users.findByEmail).toHaveBeenCalledWith('a@x.com');
+    expect(users.findByEmail).toHaveBeenCalledWith('a@x.com', 'tenant');
   });
 
   it('confirms a maybe with the database: an open application is taken', async () => {

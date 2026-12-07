@@ -1,3 +1,4 @@
+import { portalOfRole } from "@shared/access";
 import { describe, expect, it, beforeEach } from "vitest";
 import { Role } from "@shared/rbac";
 import { AuthUser } from "../../../apps/auth/src/contexts/auth/session/domain/entities/auth-user.entity";
@@ -183,9 +184,9 @@ class FakeUserRepository {
   private readonly byEmail = new Map<string, StoredUser>();
   private readonly byId = new Map<string, StoredUser>();
 
-  async findByEmail(email: string) {
+  async findByEmail(email: string, portal: string) {
     const user = this.byEmail.get(email);
-    return user ? normalizeStoredUser(user) : null;
+    return user && portalOfRole(user.role) === portal ? normalizeStoredUser(user) : null;
   }
 
   async findById(id: string) {
@@ -298,9 +299,9 @@ class FakeInviteRepository {
     return this.store.get(token) ?? null;
   }
 
-  async findByEmail(email: string) {
+  async findByEmail(email: string, portal: string) {
     for (const inv of this.store.values()) {
-      if (inv.email === email && inv.status === "pending") return inv;
+      if (inv.email === email && inv.status === "pending" && portalOfRole(inv.role) === portal) return inv;
     }
     return null;
   }
@@ -545,7 +546,7 @@ describe("RegisterInvitedUseCase", () => {
     expect(result.user.tenantId).toBe("t-1");
     expect(result.user.email).toBe("invited@co.com");
 
-    const stored = await userRepo.findByEmail("invited@co.com");
+    const stored = await userRepo.findByEmail("invited@co.com", "tenant");
     expect(stored?.profile?.fullName).toBe("Invited Fleet User");
 
     const invite = inviteRepo.getByToken("good-token");
@@ -590,7 +591,7 @@ describe("RegisterInvitedUseCase", () => {
     });
 
     expect(result.user.email).toBe("invited@co.com");
-    expect(await userRepo.findByEmail("different@co.com")).toBeNull();
+    expect(await userRepo.findByEmail("different@co.com", "tenant")).toBeNull();
   });
 
   it("accepts the setup link for a new enterprise tenant's first admin", async () => {
@@ -615,7 +616,7 @@ describe("RegisterInvitedUseCase", () => {
     await expect(
       uc.execute({ inviteToken: "platform-invite", fullName: "Staff", password: "Pass1234!" }),
     ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(await userRepo.findByEmail("staff@co.com")).toBeNull();
+    expect(await userRepo.findByEmail("staff@co.com", "tenant")).toBeNull();
   });
 });
 
@@ -654,7 +655,7 @@ describe("ForgotPasswordUseCase", () => {
     const known = await uc.execute({ identifier: "user@test.com" });
     const unknown = await uc.execute({ identifier: "nobody@test.com" });
 
-    expect(unknown).toEqual({ message: known.message, user: null });
+    expect(unknown).toEqual({ message: known.message, users: [] });
     expect(notifier.resets).toHaveLength(1);
   });
 });

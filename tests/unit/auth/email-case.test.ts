@@ -17,18 +17,20 @@ async function users() {
 
 describe("email case", () => {
   it("finds a user whatever the case of the address", async () => {
-    expect((await (await users()).findByEmail("Taken@X.com"))?.id).toBe("u-1");
+    expect((await (await users()).findByEmail("Taken@X.com", "admin"))?.id).toBe("u-1");
   });
 
   it("stores an invite lowercased and refuses an existing account in another case", async () => {
     const inviteRepo = new InMemoryInviteRepository();
+    const tenantUsers = await users();
+    await tenantUsers.save({ id: "u-2", email: "taken@x.com", passwordHash: "h", role: Role.OWNER_OPERATOR, tenantId: "t2" } as never);
     const caller = { id: "u-caller", role: Role.ENTERPRISE_ADMIN, tenantId: "t1" };
     const uc = new InviteUserUseCase(
       inviteRepo,
       { resolveAccessToken: () => caller } as never,
       { sendTenantInviteEmail: vi.fn() } as never,
       { generate: () => `gen-${Math.random()}` } as never,
-      await users(),
+      tenantUsers,
       { mayGrantRole: async () => true } as never,
     );
 

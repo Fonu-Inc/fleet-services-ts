@@ -265,8 +265,8 @@ export class ManageInstallersUseCases {
   private async assertEmailFree(email: string): Promise<void> {
     const [installer, user, invite] = await Promise.all([
       this.installers.findByEmail(email),
-      this.users.findByEmail(email),
-      this.invites.findByEmail(email),
+      this.users.findByEmail(email, 'installer'),
+      this.invites.findByEmail(email, 'installer'),
     ]);
     if (installer || user || invite) throw new EmailTakenError();
   }
@@ -283,13 +283,13 @@ export class ManageInstallersUseCases {
   }
 
   private async cancelInvite(email: string): Promise<void> {
-    const invite = await this.invites.findByEmail(email);
+    const invite = await this.invites.findByEmail(email, 'installer');
     if (invite?.role === Role.INSTALLER && invite.status === 'pending') await this.invites.deleteById(invite.id);
   }
 
   /** Reuses a pending invite under a new token, so only the latest link works. */
   private async sendInvite(installer: StoredInstaller, invitedBy: string): Promise<void> {
-    const pending = await this.invites.findByEmail(installer.email);
+    const pending = await this.invites.findByEmail(installer.email, 'installer');
     const now = new Date();
     const invite = {
       id: pending?.role === Role.INSTALLER ? pending.id : this.ids.generate(),

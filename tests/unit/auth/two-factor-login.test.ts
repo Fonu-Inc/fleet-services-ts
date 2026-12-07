@@ -1,3 +1,4 @@
+import type { Portal } from '@shared/identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateTotpSecret, TOTP_PERIOD_SECONDS, totpCodeAt } from '@shared/crypto';
 import { AuthUser } from '../../../apps/auth/src/contexts/auth/session/domain/entities/auth-user.entity';
@@ -29,8 +30,8 @@ async function build(adminTwoFactorRequired = false) {
   const users = new InMemoryUserRepository();
   for (const person of Object.values(PEOPLE)) await users.save({ ...person, passwordHash: 'x' });
   const identity = {
-    verifyCredentials: async (email: string) => {
-      const stored = await users.findByEmail(email);
+    verifyCredentials: async (email: string, _password: string, portal: Portal) => {
+      const stored = await users.findByEmail(email, portal);
       if (!stored) throw new Error('unknown');
       return AuthUser.create({ id: stored.id, email: stored.email, role: stored.role, tenantId: stored.tenantId });
     },

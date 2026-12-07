@@ -43,10 +43,10 @@ describe('Auth HTTP contract', () => {
   let deviceCatalogRepo: { save(model: Record<string,unknown>): Promise<void> };
   let userRepo: {
     save(user: Record<string, unknown>): Promise<void>;
-    findByEmail(email: string): Promise<{ emailVerificationToken?: string | null } | null>;
+    findByEmail(email: string, portal: string): Promise<{ emailVerificationToken?: string | null } | null>;
   };
   let inviteRepo: {
-    findByEmail(email: string): Promise<{ token: string } | null>;
+    findByEmail(email: string, portal: string): Promise<{ token: string } | null>;
   };
   let tenantOnboardingRepo: {
     findByTenantId(tenantId: string): Promise<Record<string, unknown> | null>;
@@ -167,7 +167,7 @@ describe('Auth HTTP contract', () => {
   // Login now refuses an unverified address, so a test that registers and then
   // signs in has to follow the link the same way a real user would.
   async function verifyRegisteredEmail(email: string): Promise<void> {
-    const stored = await userRepo.findByEmail(email);
+    const stored = await userRepo.findByEmail(email, 'tenant');
     const token = stored?.emailVerificationToken;
     if (!token) return;
     await request(app.getHttpServer()).post('/auth/verify-email').send({ token });
@@ -354,6 +354,7 @@ describe('Auth HTTP contract', () => {
     }
   });
 
+  // Each app has its own accounts: the superadmin has none in the tenant app.
   it('POST /auth/login rejects superadmin credentials', async () => {
     const loginRes = await request(app.getHttpServer())
       .post('/auth/login')
@@ -362,7 +363,7 @@ describe('Auth HTTP contract', () => {
         password: 'SuperAdmin123!',
       });
 
-    expect(loginRes.status).toBe(403);
+    expect(loginRes.status).toBe(401);
   });
 
   it('POST /system/login authenticates the bootstrapped superadmin', async () => {
@@ -393,7 +394,7 @@ describe('Auth HTTP contract', () => {
         password: 'Str0ngPass!',
       });
 
-    expect(loginRes.status).toBe(403);
+    expect(loginRes.status).toBe(401);
   });
 
   it('POST /system/admins creates a system admin account and GET /system/admins lists it', async () => {
@@ -467,7 +468,7 @@ describe('Auth HTTP contract', () => {
         password: 'Adm1nPass!',
       });
 
-    expect(tenantLoginRes.status).toBe(403);
+    expect(tenantLoginRes.status).toBe(401);
 
     const adminLoginRes = await request(app.getHttpServer())
       .post('/auth/system/login')
@@ -734,7 +735,7 @@ describe('Auth HTTP contract', () => {
       ]),
     );
 
-    const firstInvite = await inviteRepo.findByEmail('invited-sysadmin@truckmoov.com');
+    const firstInvite = await inviteRepo.findByEmail('invited-sysadmin@truckmoov.com', 'admin');
     expect(firstInvite).toBeTruthy();
 
     const resendInviteRes = await request(app.getHttpServer())
@@ -744,7 +745,7 @@ describe('Auth HTTP contract', () => {
     expect(resendInviteRes.status).toBe(201);
     expect(resendInviteRes.body.message).toBe('System admin invitation resent');
 
-    const resentInvite = await inviteRepo.findByEmail('invited-sysadmin@truckmoov.com');
+    const resentInvite = await inviteRepo.findByEmail('invited-sysadmin@truckmoov.com', 'admin');
     expect(resentInvite).toBeTruthy();
     expect(resentInvite?.token).not.toBe(firstInvite?.token);
 
@@ -822,7 +823,7 @@ describe('Auth HTTP contract', () => {
 
     expect(createTenantRes.status).toBe(201);
     const tenantId = createTenantRes.body.data.tenantId as string;
-    const firstInvite = await inviteRepo.findByEmail('tenant-resend@truckmoov.com');
+    const firstInvite = await inviteRepo.findByEmail('tenant-resend@truckmoov.com', 'tenant');
     expect(firstInvite).toBeTruthy();
 
     const resendRes = await request(app.getHttpServer())
@@ -834,7 +835,7 @@ describe('Auth HTTP contract', () => {
     expect(resendRes.body.data.tenantId).toBe(tenantId);
     expect(resendRes.body.data.email).toBe('tenant-resend@truckmoov.com');
 
-    const resentInvite = await inviteRepo.findByEmail('tenant-resend@truckmoov.com');
+    const resentInvite = await inviteRepo.findByEmail('tenant-resend@truckmoov.com', 'tenant');
     expect(resentInvite).toBeTruthy();
     expect(resentInvite?.token).not.toBe(firstInvite?.token);
 
@@ -1020,6 +1021,7 @@ describe('Auth HTTP contract', () => {
 
     const invite = await inviteRepo.findByEmail(
       'tenant-owner@swiftlogistics.com',
+      'tenant',
     );
     expect(invite).toBeTruthy();
   });
@@ -1472,6 +1474,7 @@ describe('Auth HTTP contract', () => {
 
     const rotatedInvite = await inviteRepo.findByEmail(
       'edited-pending@contract.com',
+      'tenant',
     );
     expect(rotatedInvite).toBeTruthy();
   });
@@ -2058,7 +2061,7 @@ describe('Auth HTTP contract', () => {
       .send({ email: 'derived@contract.com', role: 'DISPATCHER' })
       .expect(201);
 
-    const invite = await inviteRepo.findByEmail('derived@contract.com');
+    const invite = await inviteRepo.findByEmail('derived@contract.com', 'tenant');
     expect(invite).toBeTruthy();
 
     const res = await request(app.getHttpServer())
@@ -2180,7 +2183,7 @@ describe('Auth HTTP contract', () => {
       .send({ email: 'disable-user@contract.com', role: 'DISPATCHER' });
 
     expect(inviteRes.status).toBe(201);
-    const invite = await inviteRepo.findByEmail('disable-user@contract.com');
+    const invite = await inviteRepo.findByEmail('disable-user@contract.com', 'tenant');
     expect(invite?.token).toBeTypeOf('string');
 
     const registerInvitedRes = await request(app.getHttpServer())

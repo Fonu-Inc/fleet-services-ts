@@ -1,3 +1,4 @@
+import type { Portal } from '@shared/identity';
 import type {
   DispatcherPreferences,
   NotificationPreferences,
@@ -17,8 +18,8 @@ export class AccessNotifyingUserRepository implements UserRepository {
     private readonly notifier: AccessChangeNotifier,
   ) {}
 
-  findByEmail(email: string) {
-    return this.inner.findByEmail(email);
+  findByEmail(email: string, portal: Portal) {
+    return this.inner.findByEmail(email, portal);
   }
   findById(id: string) {
     return this.inner.findById(id);

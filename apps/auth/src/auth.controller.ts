@@ -459,15 +459,15 @@ export class AuthController extends BaseAuthController {
   @ApiOkResponse({ type: MessageResponse })
   async forgotPassword(@Body(BodyOrDataPipe) payload: ForgotPasswordDto) {
     const result = await this.forgotPasswordUseCase.execute(payload);
-    if (result.user) {
+    for (const user of result.users) {
       await this.tryRecordActivity({
-        tenantId: result.user.tenantId,
+        tenantId: user.tenantId,
         service: 'auth',
         action: 'user.password_reset.requested',
         entityType: 'user',
-        entityId: result.user.id,
+        entityId: user.id,
         summary: 'Password reset requested',
-        metadata: { email: result.user.email },
+        metadata: { email: user.email },
       });
     }
     return { message: result.message };

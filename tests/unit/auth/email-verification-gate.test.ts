@@ -35,14 +35,14 @@ function identityProvider(user: unknown) {
 describe('login refuses an unverified address', () => {
   it('rejects a user that still holds a verification token', async () => {
     await expect(
-      identityProvider(storedUser()).verifyCredentials('new@example.com', 'Str0ngPass!'),
+      identityProvider(storedUser()).verifyCredentials('new@example.com', 'Str0ngPass!', 'tenant'),
     ).rejects.toBeInstanceOf(EmailNotVerifiedError);
   });
 
   it('admits the same user once the token is cleared', async () => {
     const user = await identityProvider(
       storedUser({ emailVerificationToken: null }),
-    ).verifyCredentials('new@example.com', 'Str0ngPass!');
+    ).verifyCredentials('new@example.com', 'Str0ngPass!', 'tenant');
 
     expect(user.toPrimitives().id).toBe('user-1');
   });
@@ -53,7 +53,7 @@ describe('login refuses an unverified address', () => {
       { verify: vi.fn(async () => false) } as never,
     );
 
-    await expect(provider.verifyCredentials('new@example.com', 'wrong')).rejects.toBeInstanceOf(InvalidCredentialsError);
+    await expect(provider.verifyCredentials('new@example.com', 'wrong', 'tenant')).rejects.toBeInstanceOf(InvalidCredentialsError);
   });
 
   it('reports a wrong password before it reports the unverified address', async () => {
@@ -63,7 +63,7 @@ describe('login refuses an unverified address', () => {
     );
 
     await expect(
-      provider.verifyCredentials('new@example.com', 'wrong'),
+      provider.verifyCredentials('new@example.com', 'wrong', 'tenant'),
     ).rejects.toBeInstanceOf(InvalidCredentialsError);
   });
 });
