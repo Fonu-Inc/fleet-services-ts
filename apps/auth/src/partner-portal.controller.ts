@@ -226,19 +226,19 @@ export class PartnerPortalController {
 
   @Post('stock')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Send units for approval: rows of { modelId, imei }. The batch is refused if any row is wrong.' })
+  @ApiOperation({ summary: 'Add units of approved models to stock: rows of { modelId, imei }. The batch is refused if any row is wrong.' })
   async restock(@Body() body: { rows?: unknown }, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.portal.addRestock(bearer(authorization), body?.rows)), 'Units sent for approval');
+    return ok(await mapped(() => this.portal.addRestock(bearer(authorization), body?.rows)), 'Units added to stock');
   }
 
   @Post('stock/csv')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Send units for approval as CSV with manufacturer, model and imei columns' })
+  @ApiOperation({ summary: 'Add units of approved models to stock as CSV with manufacturer, model and imei columns' })
   @ApiConsumes('multipart/form-data')
   @ApiBody(FILE_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
   async restockCsv(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file)), 'Units sent for approval');
+    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file)), 'Units added to stock');
   }
 
   @Get('waitlist')
