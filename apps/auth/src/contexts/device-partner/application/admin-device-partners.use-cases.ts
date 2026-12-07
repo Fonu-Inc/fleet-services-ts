@@ -194,6 +194,16 @@ export class AdminDevicePartnersUseCases {
   async approveModel(token: string, id: string) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const model = await this.foundModel(id);
+    if (model.pendingRevision) {
+      const { submittedAt: _submitted, ...revision } = model.pendingRevision;
+      const next: StoredPartnerModel = {
+        ...model, ...revision, pendingRevision: null, revisionRejectionReason: null,
+        reviewedBy: staff.id, reviewedAt: new Date(), updatedAt: new Date(),
+      };
+      await this.repo.saveModel(next);
+      await this.auditModel(staff, 'approved', next);
+      return toModelView(next);
+    }
     if (model.status === 'approved') throw new DevicePartnerStateError('This model is already approved');
     let catalog = await this.catalog.findByManufacturerAndModel(model.manufacturer, model.model);
     if (!catalog) {
@@ -221,6 +231,13 @@ export class AdminDevicePartnersUseCases {
   async rejectModel(token: string, id: string, reason: unknown) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const model = await this.foundModel(id);
+    if (model.pendingRevision) {
+      // The live version stays approved; only the proposed one is turned down.
+      const next: StoredPartnerModel = { ...model, pendingRevision: null, revisionRejectionReason: reasonOf(reason), updatedAt: new Date() };
+      await this.repo.saveModel(next);
+      await this.auditModel(staff, 'rejected', next);
+      return toModelView(next);
+    }
     if (model.status === 'rejected') throw new DevicePartnerStateError('This model is already rejected');
     const next: StoredPartnerModel = {
       ...model, status: 'rejected', rejectionReason: reasonOf(reason), reviewedBy: staff.id, reviewedAt: new Date(), updatedAt: new Date(),

@@ -31,7 +31,9 @@ const toPartner = (r: Row): StoredDevicePartner => ({
 const toModel = (r: Row): StoredPartnerModel => ({
   id: r.id, partnerId: r.partner_id, catalogId: r.catalog_id, brand: r.brand, manufacturer: r.manufacturer, model: r.model,
   deviceType: r.device_type, features: r.features ?? [], photoKeys: r.photo_keys ?? [], wiringNotes: r.wiring_notes,
-  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], status: r.status, rejectionReason: r.rejection_reason,
+  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], version: r.version ?? 1, smsPasswordEnc: r.sms_password_enc ?? null,
+  pendingRevision: r.pending_revision ?? null, revisionRejectionReason: r.revision_rejection_reason ?? null,
+  status: r.status, rejectionReason: r.rejection_reason,
   reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at), createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
 });
 
@@ -49,7 +51,7 @@ const toKyc = (r: Row): StoredKyc => ({
 
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-export type ModelAwaitingAlert = { id: string; manufacturer: string; model: string; companyName: string };
+export type ModelAwaitingAlert = { id: string; manufacturer: string; model: string; companyName: string; newVersion: number | null };
 
 @Injectable()
 export class DevicePartnerRepository {
@@ -134,14 +136,17 @@ export class DevicePartnerRepository {
 
   async saveModel(m: StoredPartnerModel): Promise<void> {
     await this.sql(`insert into device_partner_models (id,partner_id,catalog_id,brand,manufacturer,model,device_type,features,photo_keys,wiring_notes,
-        commands,setup_sequence,status,rejection_reason,reviewed_by,reviewed_at,created_at,updated_at)
-      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?,?,?,?,?,?)
+        commands,setup_sequence,version,sms_password_enc,pending_revision,revision_rejection_reason,status,rejection_reason,reviewed_by,reviewed_at,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?,?,?::jsonb,?,?,?,?,?,?,?)
       on conflict (id) do update set catalog_id=excluded.catalog_id, brand=excluded.brand, manufacturer=excluded.manufacturer, model=excluded.model,
         device_type=excluded.device_type, features=excluded.features, photo_keys=excluded.photo_keys, wiring_notes=excluded.wiring_notes,
-        commands=excluded.commands, setup_sequence=excluded.setup_sequence, status=excluded.status, rejection_reason=excluded.rejection_reason,
+        commands=excluded.commands, setup_sequence=excluded.setup_sequence, version=excluded.version, sms_password_enc=excluded.sms_password_enc,
+        pending_revision=excluded.pending_revision, revision_rejection_reason=excluded.revision_rejection_reason,
+        status=excluded.status, rejection_reason=excluded.rejection_reason,
         reviewed_by=excluded.reviewed_by, reviewed_at=excluded.reviewed_at, updated_at=excluded.updated_at`,
     [m.id, m.partnerId, m.catalogId, m.brand, m.manufacturer, m.model, m.deviceType, json(m.features), json(m.photoKeys), m.wiringNotes,
-      json(m.commands), json(m.setupSequence), m.status, m.rejectionReason, m.reviewedBy, m.reviewedAt, m.createdAt, m.updatedAt]);
+      json(m.commands), json(m.setupSequence), m.version, m.smsPasswordEnc, m.pendingRevision ? json(m.pendingRevision) : null,
+      m.revisionRejectionReason, m.status, m.rejectionReason, m.reviewedBy, m.reviewedAt, m.createdAt, m.updatedAt]);
   }
 
   async model(id: string): Promise<StoredPartnerModel | null> {
@@ -159,7 +164,9 @@ export class DevicePartnerRepository {
     const where: string[] = [];
     const params: unknown[] = [];
     if (filters.partnerId) { where.push('m.partner_id = ?'); params.push(filters.partnerId); }
-    if (filters.status) { where.push('m.status = ?'); params.push(filters.status); }
+    // A revision of an approved model waits for review like a new model does.
+    if (filters.status === 'waiting') where.push(`(m.status = 'waiting' or m.pending_revision is not null)`);
+    else if (filters.status) { where.push('m.status = ?'); params.push(filters.status); }
     const rows = await this.sql(`select m.*, p.company_name from device_partner_models m join device_partners p on p.id = m.partner_id
       ${where.length ? `where ${where.join(' and ')}` : ''} order by m.created_at desc, m.id`, params);
     return rows.map((r) => ({ ...toModel(r), companyName: r.company_name }));
@@ -171,10 +178,12 @@ export class DevicePartnerRepository {
    */
   async claimModelsForApprovalAlert(holdMinutes: number): Promise<ModelAwaitingAlert[]> {
     const rows = await this.sql(`update device_partner_models m set approval_alert_at = greatest(now(), m.updated_at) from device_partners p
-      where p.id = m.partner_id and m.status = 'waiting' and (m.approval_alert_at is null or m.approval_alert_at < m.updated_at)
+      where p.id = m.partner_id and (m.status = 'waiting' or m.pending_revision is not null)
+        and (m.approval_alert_at is null or m.approval_alert_at < m.updated_at)
         and not exists (select 1 from device_partner_models r where r.approval_alert_at > now() - make_interval(mins => ?))
-      returning m.id, m.manufacturer, m.model, p.company_name`, [holdMinutes]);
-    return rows.map((r) => ({ id: r.id as string, manufacturer: r.manufacturer as string, model: r.model as string, companyName: r.company_name as string }));
+      returning m.id, m.manufacturer, m.model, p.company_name, (m.pending_revision->>'version')::int new_version`, [holdMinutes]);
+    return rows.map((r) => ({ id: r.id as string, manufacturer: r.manufacturer as string, model: r.model as string,
+      companyName: r.company_name as string, newVersion: (r.new_version as number | null) ?? null }));
   }
 
   async insertRestocks(rows: StoredRestock[]): Promise<void> {

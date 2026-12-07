@@ -21,7 +21,7 @@ const LISTED = 20;
 /** One alert for every model waiting that admins have not been told about yet. */
 export function deviceApprovalAlert(models: ModelAwaitingAlert[]): RaisedAlert {
   const n = models.length;
-  const lines = models.slice(0, LISTED).map((m) => `- ${m.companyName}: ${m.manufacturer} ${m.model}`);
+  const lines = models.slice(0, LISTED).map((m) => `- ${m.companyName}: ${m.manufacturer} ${m.model}${m.newVersion ? ` (new version v${m.newVersion})` : ""}`);
   if (n > LISTED) lines.push(`- and ${n - LISTED} more`);
   return {
     alertType: 'device_approvals',

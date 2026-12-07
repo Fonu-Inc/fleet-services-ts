@@ -26,6 +26,18 @@ export function toModelView(m: StoredPartnerModel, available?: number) {
     wiringNotes: m.wiringNotes,
     commands: m.commands,
     setupSequence: m.setupSequence,
+    version: m.version,
+    // The password itself never leaves the server, only whether there is one.
+    smsPasswordSet: m.smsPasswordEnc !== null,
+    pendingRevision: m.pendingRevision && {
+      version: m.pendingRevision.version,
+      wiringNotes: m.pendingRevision.wiringNotes,
+      commands: m.pendingRevision.commands,
+      setupSequence: m.pendingRevision.setupSequence,
+      smsPasswordSet: m.pendingRevision.smsPasswordEnc !== null,
+      submittedAt: m.pendingRevision.submittedAt,
+    },
+    revisionRejectionReason: m.revisionRejectionReason,
     status: m.status,
     rejectionReason: m.rejectionReason,
     available: available ?? null,

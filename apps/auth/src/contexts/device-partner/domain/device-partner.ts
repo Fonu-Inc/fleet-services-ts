@@ -33,6 +33,16 @@ export const PARTNER_MODEL_FEATURES = [
 ] as const;
 export type PartnerModelFeature = (typeof PARTNER_MODEL_FEATURES)[number];
 
+/** The fields an approved model can change, waiting for approval as its next version. */
+export type PartnerModelRevision = {
+  version: number;
+  wiringNotes: string | null;
+  commands: { name: string; command: string; description?: string }[];
+  setupSequence: string[];
+  smsPasswordEnc: string | null;
+  submittedAt: string;
+};
+
 export type StoredPartnerModel = {
   id: string;
   partnerId: string;
@@ -46,6 +56,14 @@ export type StoredPartnerModel = {
   wiringNotes: string | null;
   commands: { name: string; command: string; description?: string }[];
   setupSequence: string[];
+  /** Starts at 1; goes up each time admin approves a revision. */
+  version: number;
+  /** Encrypted with SecretCipherService; never returned by the API. */
+  smsPasswordEnc: string | null;
+  /** An edit to an approved model, waiting for admin approval. The live fields above stay in use until then. */
+  pendingRevision: PartnerModelRevision | null;
+  /** Why admin turned down the last revision; cleared by the next one. */
+  revisionRejectionReason: string | null;
   status: PartnerModelStatus;
   rejectionReason: string | null;
   reviewedBy: string | null;

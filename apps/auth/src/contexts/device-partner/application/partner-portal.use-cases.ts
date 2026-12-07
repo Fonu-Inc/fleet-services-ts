@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { AppConfigService } from '@shared/config';
+import { SecretCipherService } from '@shared/crypto';
 import { isLuhnValid } from '@shared/devices';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
@@ -62,6 +63,8 @@ const paging = (q: { page?: number; limit?: number }) => ({
 export type PartnerModelInput = {
   brand?: unknown; manufacturer?: unknown; model?: unknown; deviceType?: unknown; features?: unknown;
   wiringNotes?: unknown; commands?: unknown; setupSequence?: unknown;
+  /** Write-only. Leave out to keep the current one; '' or null removes it. */
+  smsPassword?: unknown;
 };
 export type RestockRowInput = { modelId?: unknown; imei?: unknown };
 
@@ -84,6 +87,7 @@ export class PartnerPortalUseCases {
     @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(AdminDevicePartnersUseCases) private readonly admin: AdminDevicePartnersUseCases,
+    @Inject(SecretCipherService) private readonly cipher: SecretCipherService,
   ) {}
 
   async getStarted(token: string) {
@@ -232,6 +236,7 @@ export class PartnerPortalUseCases {
     const now = new Date();
     const model: StoredPartnerModel = {
       id: randomUUID(), partnerId: caller.partner.id, catalogId: null, ...details, photoKeys: [], status: 'waiting',
+      version: 1, smsPasswordEnc: this.smsPassword(input, null), pendingRevision: null, revisionRejectionReason: null,
       rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: now, updatedAt: now,
     };
     await this.repo.saveModel(model);
@@ -240,23 +245,25 @@ export class PartnerPortalUseCases {
   }
 
   /**
-   * An approved model keeps its identity and approval; only its installation
-   * notes change. A waiting or rejected one can change anything and goes back for review.
+   * An approved model keeps its identity, and its installation details change only through a new version:
+   * the edit waits as a pending revision for admin approval while the live version stays in use.
+   * A waiting or rejected one can change anything and goes back for review.
    */
   async updateModel(token: string, id: string, input: PartnerModelInput) {
     const caller = await this.caller(token, 'installer.models.manage');
     const model = await this.ownModel(caller.partner.id, id);
-    const details = this.modelDetails(input, model);
+    // Fields left out of an edit keep the pending version's values, not the live one's.
+    const details = this.modelDetails(input, model.pendingRevision ? { ...model, ...model.pendingRevision } : model);
     if (model.status === 'approved' && (details.manufacturer !== model.manufacturer || details.model !== model.model
       || details.brand !== model.brand || details.deviceType !== model.deviceType || details.features.join() !== model.features.join())) {
-      throw new DevicePartnerStateError('An approved model only takes changes to its wiring notes, commands and setup steps');
+      throw new DevicePartnerStateError('An approved model only takes changes to its wiring notes, commands, setup steps and SMS password');
     }
+    if (model.status === 'approved') return toModelView(await this.revise(model, details, input));
     const clash = await this.repo.modelByPair(caller.partner.id, details.manufacturer, details.model);
     if (clash && clash.id !== model.id) throw new DevicePartnerStateError('You have already added this manufacturer and model');
-    const resubmit = model.status !== 'approved';
     const next: StoredPartnerModel = {
-      ...model, ...details, updatedAt: new Date(),
-      ...(resubmit ? { status: 'waiting' as const, rejectionReason: null, reviewedBy: null, reviewedAt: null } : {}),
+      ...model, ...details, smsPasswordEnc: this.smsPassword(input, model.smsPasswordEnc), updatedAt: new Date(),
+      status: 'waiting', rejectionReason: null, reviewedBy: null, reviewedAt: null,
     };
     await this.repo.saveModel(next);
     return toModelView(next);
@@ -398,6 +405,34 @@ export class PartnerPortalUseCases {
   private async waitlistFor(partnerId: string) {
     const approved = (await this.repo.models({ partnerId, status: 'approved' })).map((m) => ({ manufacturer: m.manufacturer, model: m.model }));
     return this.waitlist.dashboard(approved);
+  }
+
+  /** Starts, replaces or withdraws the next version of an approved model, measured against the live one. */
+  private async revise(model: StoredPartnerModel, details: ReturnType<PartnerPortalUseCases['modelDetails']>, input: PartnerModelInput) {
+    const base = model.pendingRevision ?? model;
+    const smsPasswordEnc = this.smsPassword(input, base.smsPasswordEnc);
+    const sameAsLive = details.wiringNotes === model.wiringNotes && JSON.stringify(details.commands) === JSON.stringify(model.commands)
+      && JSON.stringify(details.setupSequence) === JSON.stringify(model.setupSequence)
+      && (input.smsPassword === undefined ? smsPasswordEnc === model.smsPasswordEnc : false);
+    const next: StoredPartnerModel = {
+      ...model, revisionRejectionReason: sameAsLive ? model.revisionRejectionReason : null, updatedAt: new Date(),
+      pendingRevision: sameAsLive ? null : {
+        version: model.version + 1, wiringNotes: details.wiringNotes, commands: details.commands, setupSequence: details.setupSequence,
+        smsPasswordEnc, submittedAt: new Date().toISOString(),
+      },
+    };
+    await this.repo.saveModel(next);
+    return next;
+  }
+
+  /** The stored SMS password after this input: kept when left out, removed when blank, else encrypted. */
+  private smsPassword(input: PartnerModelInput, current: string | null): string | null {
+    if (input.smsPassword === undefined) return current;
+    if (input.smsPassword === null || input.smsPassword === '') return null;
+    if (typeof input.smsPassword !== 'string' || input.smsPassword.length > 64 || /\s/.test(input.smsPassword)) {
+      return fail('smsPassword', 'smsPassword must be up to 64 characters with no spaces');
+    }
+    return this.cipher.encrypt(input.smsPassword).ciphertext;
   }
 
   private modelDetails(input: PartnerModelInput, current: StoredPartnerModel | null) {
