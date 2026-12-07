@@ -5,7 +5,7 @@ import {
   describeMismatch,
   readString,
   verdictFrom,
-} from "@auth/onboarding/infrastructure/kyb/kyb-http";
+} from "@auth/kyc/infrastructure/kyb/kyb-http";
 
 describe("Registry name comparison", () => {
   it("accepts the company suffix variations a registry holds", () => {
@@ -32,6 +32,60 @@ describe("Registry name comparison", () => {
     expect(compareName("Company name", "Arne Logistics Ltd", null).matched).toBe(
       false,
     );
+  });
+
+  it("ignores case", () => {
+    expect(compareName("Company name", "Arne Logistics", "ARNE logistics").matched).toBe(true);
+  });
+
+  it("ignores punctuation and hyphens, which a certificate and a form spell differently", () => {
+    expect(
+      compareName("Company name", "Arne Logistics Nigeria", "ARNE-LOGISTICS NIG.").matched,
+    ).toBe(true);
+    expect(compareName("Company name", "St. Mary Haulage", "ST MARY HAULAGE").matched).toBe(true);
+  });
+
+  it("ignores repeated spaces", () => {
+    expect(compareName("Company name", "Arne  Logistics", "Arne   Logistics").matched).toBe(true);
+  });
+
+  it("ignores a company suffix wherever the registry puts it", () => {
+    for (const registryName of [
+      "Arne Logistics Limited",
+      "Limited Arne Logistics",
+      "Arne Limited Logistics",
+      "Arne Logistics Plc",
+      "Arne Logistics Nigeria",
+    ]) {
+      expect(compareName("Company name", "Arne Logistics", registryName).matched).toBe(true);
+    }
+  });
+});
+
+/**
+ * These differences are meant to fail.
+ *
+ * The applicant has to enter the name exactly as it appears on the ID: a name
+ * that reads almost right is what a borrowed identity looks like, and a
+ * registry answer that agrees with "almost" is not evidence of anything. A
+ * reviewer sees the mismatch and the compared fields, and decides.
+ */
+describe("Name differences that must not be smoothed over", () => {
+  it("fails on a different word order", () => {
+    expect(compareName("Name", "Arne Logistics", "Logistics Arne").matched).toBe(false);
+  });
+
+  it("fails when the registry has a middle name the applicant did not type", () => {
+    expect(compareName("Name", "Ada Obi", "Ada Grace Obi").matched).toBe(false);
+  });
+
+  it("fails when the applicant typed a middle name the registry does not hold", () => {
+    expect(compareName("Name", "Ada Grace Obi", "Ada Obi").matched).toBe(false);
+  });
+
+  it("fails on an initial against a full name, in either direction", () => {
+    expect(compareName("Name", "A Obi", "Ada Obi").matched).toBe(false);
+    expect(compareName("Name", "Ada Obi", "A Obi").matched).toBe(false);
   });
 });
 

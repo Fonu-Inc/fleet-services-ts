@@ -35,6 +35,7 @@ export default defineConfig({
       "@auth/support": path.resolve(__dirname, "apps/auth/src/contexts/support"),
       "@auth/sims": path.resolve(__dirname, "apps/auth/src/contexts/sims"),
       "@auth/device-partner": path.resolve(__dirname, "apps/auth/src/contexts/device-partner"),
+      "@auth/kyc": path.resolve(__dirname, "apps/auth/src/contexts/kyc"),
       "@fleet/shared": path.resolve(__dirname, "apps/fleet/src/contexts/fleet/shared"),
       "@auth/templates": path.resolve(__dirname, "apps/auth/src/templates"),
     },

@@ -7,6 +7,9 @@ const PLACEHOLDER_SECRETS = new Set(["replace-me", "change-me", "truckmoov", "re
 
 @Injectable()
 export class AppConfigService {
+  /** One warning per misconfigured value per process, not one per request. */
+  private warnedKycTimeout = false;
+
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {
     this.validateSecrets();
   }
@@ -365,16 +368,60 @@ export class AppConfigService {
   }
 
   /**
+   * How the registry walk is conducted.
+   *
+   * The order is a deployment decision: promoting a provider is moving it left
+   * here, not a code change. The timeout is per provider call, because an
+   * applicant is waiting — a vendor that has not answered in ten seconds is not
+   * going to be the one that answers.
+   */
+  get kyc() {
+    // Trimmed, lower-cased and de-duplicated so a stray space or a repeated
+    // name cannot silently reorder the walk or make a provider look unknown.
+    const providerOrder = [
+      ...new Set(
+        this.config
+          .get<string>("KYC_PROVIDER_ORDER", "qoreid,dojah")
+          .split(",")
+          .map((name) => name.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+
+    const rawTimeout = this.config.get<string>("KYC_PROVIDER_TIMEOUT_MS", "10000");
+    const timeout = Number(rawTimeout);
+    // setTimeout treats NaN, a negative number and anything past 2^31-1 as
+    // "fire now", which would turn every provider call into an instant timeout
+    // and send every application to a human. A typo has to fall back to the
+    // documented default instead.
+    const valid = Number.isFinite(timeout) && timeout >= 1_000 && timeout <= 60_000;
+    if (!valid && !this.warnedKycTimeout) {
+      this.warnedKycTimeout = true;
+      console.warn(
+        `[AppConfigService] WARNING: KYC_PROVIDER_TIMEOUT_MS=${rawTimeout} is not between 1000 and 60000; using 10000`,
+      );
+    }
+
+    return {
+      providerOrder,
+      providerTimeoutMs: valid ? Math.floor(timeout) : 10_000,
+    };
+  }
+
+  /**
    * The self-hosted OCR service onboarding documents are read by.
    *
    * Unset means no extraction is attempted, which leaves a decision exactly
    * where it would have been: an extraction can only contradict a registry
    * answer or support one, never carry a decision on its own.
+   *
+   * There is no token setting here: the extractor accepts only a projected
+   * service-account token, read through ServiceCaller for the `doc-extractor`
+   * audience. A static secret would be the one credential nobody rotates.
    */
   get documentExtraction() {
     return {
       serviceUrl: this.config.get<string>("DOC_EXTRACTOR_URL", ""),
-      authToken: this.config.get<string>("DOC_EXTRACTOR_AUTH_TOKEN", ""),
     };
   }
 

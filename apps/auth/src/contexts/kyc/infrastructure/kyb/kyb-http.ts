@@ -1,28 +1,10 @@
-import type {
-  KybCheckResult,
-  KybVerificationCheck,
-} from '@auth/onboarding/domain/ports/kyb-verification.port';
-
-export const KYB_REQUEST_TIMEOUT_MS = 15_000;
+import type { KybCheckResult } from '../../domain/kyc';
+import type { KycProviderFailure } from '../../domain/provider';
 
 export type KybFieldComparison = KybCheckResult['fields'][number];
 
-export function unavailable(
-  check: KybVerificationCheck,
-  reference: string,
-  provider: string,
-  summary: string,
-): KybCheckResult {
-  return {
-    check,
-    verdict: 'unavailable',
-    reference,
-    summary,
-    fields: [],
-    provider,
-    checkedAt: new Date(),
-  };
-}
+// Re-exported so an adapter reads its whole vocabulary from one module.
+export { unavailable } from '../../domain/kyc';
 
 /**
  * Compares a registry answer with what the applicant typed.
@@ -97,28 +79,56 @@ export function describeMismatch(fields: KybFieldComparison[]): string {
     .join('; ');
 }
 
+/** A body an adapter could read, or why it could not. */
+export type HttpOutcome =
+  | { kind: 'ok'; body: unknown }
+  | { kind: 'failed'; reason: KycProviderFailure };
+
 /**
  * A JSON request that fails as a value rather than as an exception.
  *
- * The caller turns a `null` into an `unavailable` verdict. Letting a vendor
- * outage throw would make it indistinguishable from a registry saying no.
+ * The caller turns a failure into either a second provider or an `unavailable`
+ * verdict. Letting a vendor outage throw would make it indistinguishable from a
+ * registry saying no, and would leave the caller unable to tell a timeout the
+ * breaker should count from a refusal it should not.
+ *
+ * The status is mapped rather than reported, because the same number means
+ * different things downstream: a 401 is a credential problem worth failing
+ * over, a 400 is this applicant's input and is not.
  */
 export async function requestJson(
   url: string,
   init: RequestInit,
-): Promise<unknown | null> {
+  timeoutMs: number,
+): Promise<HttpOutcome> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), KYB_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
-    if (!response.ok) return null;
-    return (await response.json()) as unknown;
-  } catch {
-    return null;
+    if (!response.ok) return { kind: 'failed', reason: failureFor(response.status) };
+    try {
+      return { kind: 'ok', body: (await response.json()) as unknown };
+    } catch {
+      // A 2xx that is not JSON is a broken vendor, not a bad request of ours:
+      // it is worth asking somebody else rather than reporting an answer.
+      return { kind: 'failed', reason: 'http_5xx' };
+    }
+  } catch (error) {
+    return {
+      kind: 'failed',
+      reason: (error as { name?: string } | null)?.name === 'AbortError' ? 'timeout' : 'network',
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function failureFor(status: number): KycProviderFailure {
+  if (status === 401 || status === 403) return 'token_error';
+  if (status === 429) return 'http_429';
+  if (status >= 500) return 'http_5xx';
+  return 'client_error';
 }
 
 export function readString(

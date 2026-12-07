@@ -1,3 +1,5 @@
+import { KYC_DOCUMENT_TYPES } from '@auth/kyc';
+
 export const ONBOARDING_APPLICANT_TYPES = [
   'enterprise',
   'owner_operator',
@@ -5,19 +7,15 @@ export const ONBOARDING_APPLICANT_TYPES = [
 export type OnboardingApplicantType =
   (typeof ONBOARDING_APPLICANT_TYPES)[number];
 
-export const ONBOARDING_DOCUMENT_TYPES = [
-  'customer_request_letter',
-  'cac_document',
-  'tax_certificate_or_tin',
-  'signature_card',
-  'utility_bill',
-  'identification_card',
-  'proof_of_ownership',
-  'vehicle_license',
-  // Produced by signing the indemnity form, never uploaded, so it is a
-  // document type without being a required upload for either applicant type.
-  'signed_indemnity_form',
-] as const;
+/**
+ * The paperwork catalog, owned by the kyc context because extraction is the
+ * only thing that reads it by name.
+ *
+ * Re-exported under the name onboarding already uses: one list, so a type added
+ * for extraction cannot be missing from validation or the other way round. The
+ * kyc context never imports this one, which keeps that direction one-way.
+ */
+export const ONBOARDING_DOCUMENT_TYPES = KYC_DOCUMENT_TYPES;
 export type OnboardingDocumentType =
   (typeof ONBOARDING_DOCUMENT_TYPES)[number];
 

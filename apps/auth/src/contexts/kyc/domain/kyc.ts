@@ -57,6 +57,13 @@ export type VehicleRegistrationQuery = {
   expectedOwnerName: string;
 };
 
+/** The input of one check, before it is narrowed to a provider's own shape. */
+export type KycCheckQuery =
+  | CacRegistrationQuery
+  | TaxIdentificationQuery
+  | IdentityQuery
+  | VehicleRegistrationQuery;
+
 /**
  * A registry the platform can ask about a business, a person or a vehicle.
  *
@@ -80,3 +87,49 @@ export interface KybVerification {
 }
 
 export const KYB_VERIFICATION = Symbol('KYB_VERIFICATION');
+
+/**
+ * A check nothing could answer.
+ *
+ * Silence is never consent: every path that cannot produce an answer produces
+ * this verdict, which routes the application to a person.
+ */
+export function unavailable(
+  check: KybVerificationCheck,
+  reference: string,
+  provider: string,
+  summary: string,
+): KybCheckResult {
+  return {
+    check,
+    verdict: 'unavailable',
+    reference,
+    summary,
+    fields: [],
+    provider,
+    checkedAt: new Date(),
+  };
+}
+
+/**
+ * What was asked, as a masked reference a log line or an audit row may carry.
+ *
+ * The number itself is the applicant's identifier and never leaves the result
+ * object; the registry uses this only where a row has to say which submission
+ * an answer was about.
+ */
+export function referenceOf(
+  check: KybVerificationCheck,
+  query: KycCheckQuery,
+): string {
+  switch (check) {
+    case 'cac_registration':
+      return (query as CacRegistrationQuery).rcNumber;
+    case 'tax_identification':
+      return (query as TaxIdentificationQuery).taxIdentificationNumber;
+    case 'identity':
+      return (query as IdentityQuery).identificationNumber;
+    case 'vehicle_registration':
+      return (query as VehicleRegistrationQuery).registrationNumber;
+  }
+}

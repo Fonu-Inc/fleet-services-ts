@@ -9,19 +9,20 @@ export { OnboardingValidationError } from "./domain/onboarding-application.valid
 export { ONBOARDING_APPLICATION_REPOSITORY } from "./domain/onboarding-application.repository";
 export { OnboardingDeviceInventoryService } from './application/services/onboarding-device-inventory.service';
 export { DRAFT_LIFETIME_MS } from "./domain/onboarding-application.support";
-export {
-  KYB_VERIFICATION,
-  KYB_VERDICTS,
-  KYB_VERIFICATION_CHECKS,
-  type KybCheckResult,
-  type KybVerification,
-} from "./domain/ports/kyb-verification.port";
+// The registry and extraction ports now live in the kyc context. Re-exported
+// here so an onboarding consumer keeps one import, and so nothing that reads
+// this barrel has to know the module moved.
 export {
   DOCUMENT_EXTRACTOR,
   EXTRACTION_FIELDS,
+  KYB_VERIFICATION,
+  KYB_VERDICTS,
+  KYB_VERIFICATION_CHECKS,
   type DocumentExtraction,
   type DocumentExtractor,
-} from "./domain/ports/document-extraction.port";
+  type KybCheckResult,
+  type KybVerification,
+} from "@auth/kyc";
 export {
   ONBOARDING_PAYMENT_REPOSITORY,
   ONBOARDING_PAYMENT_STATUSES,
@@ -260,10 +261,7 @@ export {
 export { IndemnityTemplateBootstrapService } from "./infrastructure/bootstrap/indemnity-template-bootstrap.service";
 export { PdfSignedAgreementRenderer } from "./infrastructure/documents/pdf-signed-agreement.renderer";
 export { AbandonedApplicationSweepService } from "./infrastructure/retention/abandoned-application-sweep.service";
-export { HttpDocumentExtractor } from "./infrastructure/extraction/http-document.extractor";
-export { DojahKybAdapter } from "./infrastructure/kyb/dojah-kyb.adapter";
-export { QoreIdKybAdapter } from "./infrastructure/kyb/qoreid-kyb.adapter";
-export { RoutedKybVerification } from "./infrastructure/kyb/routed-kyb-verification";
+
 export { InMemoryVerificationResultRepository } from "./infrastructure/persistence/in-memory-verification-result.repository";
 export { MikroVerificationResultRepository } from "./infrastructure/persistence/mikro-verification-result.repository";
 export {

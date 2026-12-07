@@ -1,7 +1,7 @@
 import type {
   KybCheckResult,
   KybVerificationCheck,
-} from './ports/kyb-verification.port';
+} from '@auth/kyc';
 import type { OnboardingApplicantType } from './onboarding-application.repository';
 
 export const AUTOMATED_OUTCOMES = [
