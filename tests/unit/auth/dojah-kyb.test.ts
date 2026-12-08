@@ -189,13 +189,20 @@ describe("Dojah NIN fallback", () => {
     expect(result.verdict).toBe("match");
   });
 
-  it("ignores a middle name the registry holds, exactly as QoreID does", async () => {
-    // First and last only, matching QoreID, so failover cannot change the verdict.
+  it("matches the full name as printed on the ID, middle name included", async () => {
     stubVendor({ entity: { first_name: "Ada", middle_name: "Grace", last_name: "Obi" } });
 
-    const result = await answered("identity", identity());
+    const result = await answered("identity", { ...identity(), contactFullName: "Ada Grace Obi" });
 
     expect(result.verdict).toBe("match");
+  });
+
+  it("still fails when the registry has a middle name the applicant did not type", async () => {
+    stubVendor({ entity: { first_name: "Ada", middle_name: "Grace", last_name: "Obi" } });
+
+    const result = await answered("identity", { ...identity(), contactFullName: "Ada Obi" });
+
+    expect(result.verdict).toBe("mismatch");
   });
 
   it("does not support a driver's licence, whose lookup needs a date of birth", async () => {
@@ -250,7 +257,11 @@ describe("Verdict parity between providers", () => {
           });
         }
         return reply(200, {
-          nin: { firstname: person.first, lastname: person.last },
+          nin: {
+            firstname: person.first,
+            middlename: person.middle,
+            lastname: person.last,
+          },
         });
       }),
     );
@@ -270,10 +281,14 @@ describe("Verdict parity between providers", () => {
       },
     ]) as QoreIdKybAdapter;
 
-  async function verdicts(person: Parameters<typeof stubBothVendors>[0]) {
+  async function verdicts(
+    person: Parameters<typeof stubBothVendors>[0],
+    applicant = "Ada Obi",
+  ) {
     stubBothVendors(person);
-    const viaDojah = await adapter().verify("identity", identity() as never);
-    const viaQoreid = await qoreid().verify("identity", identity() as never);
+    const query = { ...identity(), contactFullName: applicant } as never;
+    const viaDojah = await adapter().verify("identity", query);
+    const viaQoreid = await qoreid().verify("identity", query);
     if (viaDojah.kind !== "answered" || viaQoreid.kind !== "answered") {
       throw new Error("expected both providers to answer");
     }
@@ -282,13 +297,13 @@ describe("Verdict parity between providers", () => {
 
   it("gives the same verdict for a matching name, middle name included", async () => {
     expect(
-      await verdicts({ first: "Ada", middle: "Grace", last: "Obi" }),
+      await verdicts({ first: "Ada", middle: "Grace", last: "Obi" }, "Ada Grace Obi"),
     ).toEqual(["match", "match"]);
   });
 
   it("gives the same verdict for a different first name", async () => {
     expect(
-      await verdicts({ first: "Adaeze", middle: "Grace", last: "Obi" }),
+      await verdicts({ first: "Adaeze", middle: "Grace", last: "Obi" }, "Ada Grace Obi"),
     ).toEqual(["mismatch", "mismatch"]);
   });
 });

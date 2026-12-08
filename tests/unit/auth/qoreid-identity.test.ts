@@ -40,15 +40,18 @@ function adapter(config: object = configured) {
   return Reflect.construct(QoreIdKybAdapter, [config]) as QoreIdKybAdapter;
 }
 
-const query = (identificationType: string) => ({
+const query = (identificationType: string, contactFullName = "Ada Obi") => ({
   identificationType,
   identificationNumber: "A10000001",
-  contactFullName: "Ada Obi",
+  contactFullName,
 });
 
 /** An answered result, so tests that expect an answer say so once. */
-async function answered(identificationType: string) {
-  const outcome = await adapter().verify("identity", query(identificationType));
+async function answered(identificationType: string, contactFullName?: string) {
+  const outcome = await adapter().verify(
+    "identity",
+    query(identificationType, contactFullName),
+  );
   if (outcome.kind !== "answered") {
     throw new Error(`expected an answer, got ${outcome.kind}`);
   }
@@ -76,10 +79,21 @@ describe("QoreID identity check", () => {
       "identities/passport/": { passport: { firstname: "Ada", lastname: "Obi", middlename: "Grace" } },
     });
 
-    const result = await answered("passport");
+    const result = await answered("passport", "Ada Grace Obi");
 
     expect(calls[0].url).toBe("https://qoreid.test/v1/ng/identities/passport/A10000001");
+    expect(calls[0].body).toEqual({ firstname: "Ada", middlename: "Grace", lastname: "Obi" });
     expect(result.verdict).toBe("match");
+  });
+
+  it("still fails when the registry has a middle name the applicant did not type", async () => {
+    stubVendor({
+      "identities/passport/": { passport: { firstname: "Ada", lastname: "Obi", middlename: "Grace" } },
+    });
+
+    const result = await answered("passport", "Ada Obi");
+
+    expect(result.verdict).toBe("mismatch");
   });
 
   it("still answers NIN", async () => {

@@ -190,8 +190,12 @@ export class DojahKybAdapter implements KycProvider {
       };
     }
 
-    // First and last only, matching QoreID: a middle name would make failover change the verdict.
-    const registryName = [first, readString(body.body, 'entity', 'last_name')]
+    // Full name as printed on the ID: first, middle when the registry returns it, last.
+    const registryName = [
+      first,
+      readString(body.body, 'entity', 'middle_name'),
+      readString(body.body, 'entity', 'last_name'),
+    ]
       .filter((part): part is string => part !== null)
       .join(' ');
 

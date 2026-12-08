@@ -123,10 +123,13 @@ export class QoreIdKybAdapter implements KycProvider {
     const endpoint = IDENTITY_ENDPOINTS[query.identificationType];
     if (!endpoint) return { kind: 'unsupported' };
 
-    const [firstname = '', ...rest] = query.contactFullName.split(' ');
+    const parts = query.contactFullName.trim().split(/\s+/);
+    const firstname = parts[0] ?? '';
+    const lastname = parts.length > 1 ? parts[parts.length - 1] : '';
+    const middlename = parts.slice(1, -1).join(' ');
     const body = await this.call(
       `identities/${endpoint.path}/${encodeURIComponent(query.identificationNumber)}`,
-      { firstname, lastname: rest.join(' ') },
+      { firstname, lastname, ...(middlename ? { middlename } : {}) },
     );
     if (body.kind === 'failed') return body;
     if (body.body === null) {
@@ -153,7 +156,13 @@ export class QoreIdKybAdapter implements KycProvider {
       compareName(
         'Name on the identification',
         query.contactFullName,
-        `${registryFirst} ${readString(body.body, endpoint.record, 'lastname') ?? ''}`.trim(),
+        [
+          registryFirst,
+          readString(body.body, endpoint.record, 'middlename'),
+          readString(body.body, endpoint.record, 'lastname'),
+        ]
+          .filter((part): part is string => part !== null && part !== '')
+          .join(' '),
       ),
     ];
     return {
