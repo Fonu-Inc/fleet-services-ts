@@ -102,6 +102,13 @@ describe("AppConfigService.kyc", () => {
     ).toBe(4000);
   });
 
+  it("checks device partner KYC unless switched off with false", () => {
+    expect(new AppConfigService(makeConfig({})).kyc.devicePartnerChecksEnabled).toBe(true);
+    expect(
+      new AppConfigService(makeConfig({ DEVICE_PARTNER_KYC_CHECKS_ENABLED: "false" })).kyc.devicePartnerChecksEnabled,
+    ).toBe(false);
+  });
+
   it("reads the provider credentials under their existing names", () => {
     const config = new AppConfigService(
       makeConfig({

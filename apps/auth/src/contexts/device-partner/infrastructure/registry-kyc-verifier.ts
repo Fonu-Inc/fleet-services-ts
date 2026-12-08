@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AppConfigService } from '@shared/config';
 import {
   KYB_VERIFICATION,
   type KybCheckResult,
@@ -32,9 +33,13 @@ const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '
 /** Asks the KYC registries about a partner's company or an installer's ID. */
 @Injectable()
 export class RegistryKycVerifier implements KycVerifier {
-  constructor(@Inject(KYB_VERIFICATION) private readonly registries: KybVerification) {}
+  constructor(
+    @Inject(KYB_VERIFICATION) private readonly registries: KybVerification,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+  ) {}
 
   async verify(record: StoredKyc): Promise<KycVerdict> {
+    if (!this.config.kyc.devicePartnerChecksEnabled) return { status: 'verified', reason: null };
     const context = { subjectType: record.subjectType, subjectId: record.subjectId };
     const f = record.fields;
     const checks: Promise<KybCheckResult>[] = [];
