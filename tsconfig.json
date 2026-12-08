@@ -52,6 +52,8 @@
       "@auth/sims/*": ["apps/auth/src/contexts/sims/*"],
       "@auth/device-partner": ["apps/auth/src/contexts/device-partner"],
       "@auth/device-partner/*": ["apps/auth/src/contexts/device-partner/*"],
+      "@auth/kyc": ["apps/auth/src/contexts/kyc"],
+      "@auth/kyc/*": ["apps/auth/src/contexts/kyc/*"],
       "@fleet/shared/*": ["apps/fleet/src/contexts/fleet/shared/*"],
       "@auth/templates/*": ["apps/auth/src/templates/*"]
     }

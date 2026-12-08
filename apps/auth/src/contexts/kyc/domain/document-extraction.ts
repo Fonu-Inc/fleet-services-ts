@@ -1,5 +1,3 @@
-import type { OnboardingDocumentType } from '../onboarding-application.repository';
-
 export const EXTRACTION_FIELDS = [
   'organization_name',
   'rc_number',
@@ -9,6 +7,20 @@ export const EXTRACTION_FIELDS = [
   'issued_on',
 ] as const;
 export type ExtractionField = (typeof EXTRACTION_FIELDS)[number];
+
+/** The catalog lives here; onboarding re-exports this so the two cannot drift. */
+export const KYC_DOCUMENT_TYPES = [
+  'customer_request_letter',
+  'cac_document',
+  'tax_certificate_or_tin',
+  'signature_card',
+  'utility_bill',
+  'identification_card',
+  'proof_of_ownership',
+  'vehicle_license',
+  'signed_indemnity_form',
+] as const;
+export type KycDocumentType = (typeof KYC_DOCUMENT_TYPES)[number];
 
 export type ExtractedField = {
   field: ExtractionField;
@@ -22,7 +34,7 @@ export type ExtractedField = {
 
 export type DocumentExtraction = {
   documentId: string;
-  documentType: OnboardingDocumentType;
+  documentType: KycDocumentType;
   fields: ExtractedField[];
   /** Named and versioned so a re-run years later can be compared to this one. */
   engine: string;
@@ -32,7 +44,7 @@ export type DocumentExtraction = {
 
 export type DocumentToExtract = {
   documentId: string;
-  documentType: OnboardingDocumentType;
+  documentType: KycDocumentType;
   mimeType: string;
   bytes: Buffer;
 };

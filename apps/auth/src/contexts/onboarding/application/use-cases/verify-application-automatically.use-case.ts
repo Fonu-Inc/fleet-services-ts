@@ -12,14 +12,12 @@ import {
   type StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
+  DOCUMENT_EXTRACTOR,
   KYB_VERIFICATION,
+  type DocumentExtractor,
   type KybCheckResult,
   type KybVerification,
-} from '@auth/onboarding/domain/ports/kyb-verification.port';
-import {
-  DOCUMENT_EXTRACTOR,
-  type DocumentExtractor,
-} from '@auth/onboarding/domain/ports/document-extraction.port';
+} from '@auth/kyc';
 import {
   VERIFICATION_RESULT_REPOSITORY,
   type StoredVerificationResult,

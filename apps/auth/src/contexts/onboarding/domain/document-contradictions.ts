@@ -1,4 +1,4 @@
-import type { DocumentExtraction } from './ports/document-extraction.port';
+import type { DocumentExtraction } from '@auth/kyc';
 import type { StoredOnboardingApplication } from './onboarding-application.repository';
 
 /**

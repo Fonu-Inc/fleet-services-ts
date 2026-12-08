@@ -1,4 +1,4 @@
-import type { KybCheckResult } from './ports/kyb-verification.port';
+import type { KybCheckResult } from '@auth/kyc';
 
 /**
  * A registry answer kept against the application it was asked for.

@@ -7,6 +7,9 @@ const PLACEHOLDER_SECRETS = new Set(["replace-me", "change-me", "truckmoov", "re
 
 @Injectable()
 export class AppConfigService {
+  /** Warn once per process, not per request. */
+  private warnedKycTimeout = false;
+
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {
     this.validateSecrets();
   }
@@ -364,17 +367,47 @@ export class AppConfigService {
     };
   }
 
+  /** Order promotes a provider; the timeout is per call because the applicant waits. */
+  get kyc() {
+    // Normalised so a stray space or repeat cannot reorder the walk.
+    const providerOrder = [
+      ...new Set(
+        this.config
+          .get<string>("KYC_PROVIDER_ORDER", "qoreid,dojah")
+          .split(",")
+          .map((name) => name.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+
+    const rawTimeout = this.config.get<string>("KYC_PROVIDER_TIMEOUT_MS", "10000");
+    const timeout = Number(rawTimeout);
+    // setTimeout fires immediately on NaN or a negative, so a typo must fall back.
+    const valid = Number.isFinite(timeout) && timeout >= 1_000 && timeout <= 60_000;
+    if (!valid && !this.warnedKycTimeout) {
+      this.warnedKycTimeout = true;
+      console.warn(
+        `[AppConfigService] WARNING: KYC_PROVIDER_TIMEOUT_MS=${rawTimeout} is not between 1000 and 60000; using 10000`,
+      );
+    }
+
+    return {
+      providerOrder,
+      providerTimeoutMs: valid ? Math.floor(timeout) : 10_000,
+    };
+  }
+
   /**
    * The self-hosted OCR service onboarding documents are read by.
    *
    * Unset means no extraction is attempted, which leaves a decision exactly
    * where it would have been: an extraction can only contradict a registry
    * answer or support one, never carry a decision on its own.
+   * No token setting: a projected doc-extractor token replaces a static secret nobody rotates.
    */
   get documentExtraction() {
     return {
       serviceUrl: this.config.get<string>("DOC_EXTRACTOR_URL", ""),
-      authToken: this.config.get<string>("DOC_EXTRACTOR_AUTH_TOKEN", ""),
     };
   }
 

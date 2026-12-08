@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { type ServiceCaller, createServiceCaller } from '@shared/identity';
 import {
   EXTRACTION_FIELDS,
   type DocumentExtraction,
@@ -7,7 +8,7 @@ import {
   type DocumentToExtract,
   type ExtractedField,
   type ExtractionField,
-} from '@auth/onboarding/domain/ports/document-extraction.port';
+} from '../../domain/document-extraction';
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
@@ -18,6 +19,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
  * certificates, government IDs and utility bills: keeping them inside our own
  * infrastructure is the point, not a cost saving.
  *
+ * Only a projected doc-extractor token is accepted, so there is no static secret to rotate.
+ *
  * An unreachable service returns an empty extraction rather than throwing. An
  * extraction can only contradict a registry answer or support one, so its
  * absence must leave a decision exactly where it would have been without it.
@@ -25,14 +28,21 @@ const REQUEST_TIMEOUT_MS = 60_000;
 @Injectable()
 export class HttpDocumentExtractor implements DocumentExtractor {
   private readonly logger = new Logger(HttpDocumentExtractor.name);
+  private readonly caller: ServiceCaller;
 
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
-  ) {}
+  ) {
+    this.caller = createServiceCaller(config, 'auth');
+  }
 
   async extract(document: DocumentToExtract): Promise<DocumentExtraction> {
-    const { serviceUrl, authToken } = this.config.documentExtraction;
+    const { serviceUrl } = this.config.documentExtraction;
     if (!serviceUrl) return this.empty(document, 'not configured');
+
+    // No identity: the extractor would refuse, so skip the round trip.
+    const authHeaders = this.caller.headers('doc-extractor');
+    if (!authHeaders) return this.empty(document, 'no service identity');
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -45,7 +55,7 @@ export class HttpDocumentExtractor implements DocumentExtractor {
           signal: controller.signal,
           headers: {
             'content-type': 'application/json',
-            ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+            ...authHeaders,
           },
           body: JSON.stringify({
             documentId: document.documentId,
@@ -56,18 +66,26 @@ export class HttpDocumentExtractor implements DocumentExtractor {
         },
       );
 
-      if (!response.ok) {
-        return this.empty(document, `responded ${response.status}`);
-      }
+      if (!response.ok) return this.empty(document, this.reasonFor(response));
       return this.parse(document, await response.json());
-    } catch (error) {
-      return this.empty(
-        document,
-        error instanceof Error ? error.message : 'unknown error',
-      );
+    } catch {
+      // The message is not carried: a fetch error can quote the request, which carries an ID.
+      return this.empty(document, 'request failed');
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Only the status class matters; the retry hint says nothing about the document. */
+  private reasonFor(response: Response): string {
+    if (response.status === 401 || response.status === 403) {
+      return 'not authorised';
+    }
+    if (response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      return retryAfter ? `try later, retry after ${retryAfter}` : 'try later';
+    }
+    return `responded ${response.status}`;
   }
 
   private parse(document: DocumentToExtract, body: unknown): DocumentExtraction {
@@ -127,6 +145,7 @@ export class HttpDocumentExtractor implements DocumentExtractor {
   }
 
   private empty(document: DocumentToExtract, reason: string): DocumentExtraction {
+    // Internal row key, not an identity number.
     this.logger.warn(
       `document_extraction_unavailable:${document.documentId}:${reason}`,
     );

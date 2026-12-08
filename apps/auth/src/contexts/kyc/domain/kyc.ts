@@ -57,6 +57,12 @@ export type VehicleRegistrationQuery = {
   expectedOwnerName: string;
 };
 
+export type KycCheckQuery =
+  | CacRegistrationQuery
+  | TaxIdentificationQuery
+  | IdentityQuery
+  | VehicleRegistrationQuery;
+
 /**
  * A registry the platform can ask about a business, a person or a vehicle.
  *
@@ -80,3 +86,38 @@ export interface KybVerification {
 }
 
 export const KYB_VERIFICATION = Symbol('KYB_VERIFICATION');
+
+/** Silence is never consent: anything unanswered routes to a person. */
+export function unavailable(
+  check: KybVerificationCheck,
+  reference: string,
+  provider: string,
+  summary: string,
+): KybCheckResult {
+  return {
+    check,
+    verdict: 'unavailable',
+    reference,
+    summary,
+    fields: [],
+    provider,
+    checkedAt: new Date(),
+  };
+}
+
+/** Masked: the full number never leaves the result object. */
+export function referenceOf(
+  check: KybVerificationCheck,
+  query: KycCheckQuery,
+): string {
+  switch (check) {
+    case 'cac_registration':
+      return (query as CacRegistrationQuery).rcNumber;
+    case 'tax_identification':
+      return (query as TaxIdentificationQuery).taxIdentificationNumber;
+    case 'identity':
+      return (query as IdentityQuery).identificationNumber;
+    case 'vehicle_registration':
+      return (query as VehicleRegistrationQuery).registrationNumber;
+  }
+}

@@ -3,7 +3,7 @@ import {
   findDocumentContradictions,
   type DocumentContradiction,
 } from '@auth/onboarding/domain/document-contradictions';
-import type { DocumentExtractor } from '@auth/onboarding/domain/ports/document-extraction.port';
+import type { DocumentExtractor } from '@auth/kyc';
 import type {
   OnboardingApplicationRepository,
   OnboardingDocumentType,

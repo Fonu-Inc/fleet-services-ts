@@ -3,7 +3,7 @@ import {
   CONTRADICTION_CONFIDENCE_FLOOR,
   findDocumentContradictions,
 } from "@auth/onboarding/domain/document-contradictions";
-import type { DocumentExtraction } from "@auth/onboarding/domain/ports/document-extraction.port";
+import type { DocumentExtraction } from "@auth/kyc";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
 
 function application(

@@ -123,6 +123,7 @@ import {
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { RenewalAudit } from './renewal-audit';
+import { KycModule } from '@auth/kyc';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
@@ -744,14 +745,8 @@ import {
   ResendPaymentLinkUseCase,
   ResendChangesRequestedLinkUseCase,
   ApplyAutomatedDecisionUseCase,
-  DojahKybAdapter,
   InMemoryVerificationResultRepository,
-  KYB_VERIFICATION,
   MikroVerificationResultRepository,
-  DOCUMENT_EXTRACTOR,
-  HttpDocumentExtractor,
-  QoreIdKybAdapter,
-  RoutedKybVerification,
   VERIFICATION_RESULT_REPOSITORY,
   VerifyApplicationAutomaticallyUseCase,
   DuplicateIdentityError,
@@ -909,6 +904,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ObjectStorageModule,
     EventBusModule,
     MetricsModule,
+    // Registry checks and extraction: onboarding injects the two exported tokens.
+    KycModule,
   ],
   controllers: [
     DeviceStockWaitlistController,
@@ -2235,12 +2232,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     PaymentNoticeRetrySweep,
     ResendPaymentLinkUseCase,
     ResendChangesRequestedLinkUseCase,
-    HttpDocumentExtractor,
-    { provide: DOCUMENT_EXTRACTOR, useExisting: HttpDocumentExtractor },
-    QoreIdKybAdapter,
-    DojahKybAdapter,
-    RoutedKybVerification,
-    { provide: KYB_VERIFICATION, useExisting: RoutedKybVerification },
     InMemoryVerificationResultRepository,
     MikroVerificationResultRepository,
     {

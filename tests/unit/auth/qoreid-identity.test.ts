@@ -1,11 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QoreIdKybAdapter } from "@auth/onboarding/infrastructure/kyb/qoreid-kyb.adapter";
+import { QoreIdKybAdapter } from "@auth/kyc/infrastructure/kyb/qoreid-kyb.adapter";
 import { validateIdentificationType } from "@auth/onboarding/domain/onboarding-application.validation";
 import { ONBOARDING_IDENTIFICATION_TYPES } from "@auth/onboarding/domain/onboarding-application.repository";
 
-const configured = { kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "id", secret: "s" } } };
+const configured = {
+  kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "id", secret: "s" } },
+  kyc: { providerTimeoutMs: 10_000 },
+};
 
 type Call = { url: string; body: Record<string, string> };
+
+function reply(status: number, body: unknown) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    json: async () => body,
+  };
+}
 
 function stubVendor(answers: Record<string, unknown | null>) {
   const calls: Call[] = [];
@@ -13,14 +25,12 @@ function stubVendor(answers: Record<string, unknown | null>) {
     "fetch",
     vi.fn(async (url: string, init: { body: string }) => {
       if (url.endsWith("/token")) {
-        return { ok: true, json: async () => ({ accessToken: "tok", expiresIn: 3600 }) };
+        return reply(200, { accessToken: "tok", expiresIn: 3600 });
       }
       calls.push({ url, body: JSON.parse(init.body) });
       const key = Object.keys(answers).find((path) => url.includes(path));
       const answer = key ? answers[key] : null;
-      return answer === null
-        ? { ok: false, json: async () => ({}) }
-        : { ok: true, json: async () => answer };
+      return answer === null ? reply(500, {}) : reply(200, answer);
     }),
   );
   return calls;
@@ -30,11 +40,23 @@ function adapter(config: object = configured) {
   return Reflect.construct(QoreIdKybAdapter, [config]) as QoreIdKybAdapter;
 }
 
-const query = (identificationType: string) => ({
+const query = (identificationType: string, contactFullName = "Ada Obi") => ({
   identificationType,
   identificationNumber: "A10000001",
-  contactFullName: "Ada Obi",
+  contactFullName,
 });
+
+/** An answered result, so tests that expect an answer say so once. */
+async function answered(identificationType: string, contactFullName?: string) {
+  const outcome = await adapter().verify(
+    "identity",
+    query(identificationType, contactFullName),
+  );
+  if (outcome.kind !== "answered") {
+    throw new Error(`expected an answer, got ${outcome.kind}`);
+  }
+  return outcome.result;
+}
 
 describe("QoreID identity check", () => {
   beforeEach(() => vi.unstubAllGlobals());
@@ -45,7 +67,7 @@ describe("QoreID identity check", () => {
       "identities/driver-license/": { drivers_license: { firstname: "Ada", lastname: "Obi" } },
     });
 
-    const result = await adapter().verifyIdentity(query("drivers_licence"));
+    const result = await answered("drivers_licence");
 
     expect(calls[0].url).toBe("https://qoreid.test/v1/ng/identities/driver-license/A10000001");
     expect(calls[0].body).toEqual({ firstname: "Ada", lastname: "Obi" });
@@ -57,16 +79,27 @@ describe("QoreID identity check", () => {
       "identities/passport/": { passport: { firstname: "Ada", lastname: "Obi", middlename: "Grace" } },
     });
 
-    const result = await adapter().verifyIdentity(query("passport"));
+    const result = await answered("passport", "Ada Grace Obi");
 
     expect(calls[0].url).toBe("https://qoreid.test/v1/ng/identities/passport/A10000001");
+    expect(calls[0].body).toEqual({ firstname: "Ada", middlename: "Grace", lastname: "Obi" });
     expect(result.verdict).toBe("match");
+  });
+
+  it("still fails when the registry has a middle name the applicant did not type", async () => {
+    stubVendor({
+      "identities/passport/": { passport: { firstname: "Ada", lastname: "Obi", middlename: "Grace" } },
+    });
+
+    const result = await answered("passport", "Ada Obi");
+
+    expect(result.verdict).toBe("mismatch");
   });
 
   it("still answers NIN", async () => {
     const calls = stubVendor({ "identities/nin/": { nin: { firstname: "Ada", lastname: "Obi" } } });
 
-    const result = await adapter().verifyIdentity(query("nin"));
+    const result = await answered("nin");
 
     expect(calls[0].url).toContain("identities/nin/A10000001");
     expect(result.verdict).toBe("match");
@@ -75,7 +108,7 @@ describe("QoreID identity check", () => {
   it("contradicts a different name on the record", async () => {
     stubVendor({ "identities/passport/": { passport: { firstname: "Chinedu", lastname: "Eze" } } });
 
-    const result = await adapter().verifyIdentity(query("passport"));
+    const result = await answered("passport");
 
     expect(result.verdict).toBe("mismatch");
     expect(result.fields[0].matched).toBe(false);
@@ -84,38 +117,122 @@ describe("QoreID identity check", () => {
   it("reports not_found when the registry holds no record", async () => {
     stubVendor({ "identities/driver-license/": { drivers_license: {} } });
 
-    const result = await adapter().verifyIdentity(query("drivers_licence"));
+    const result = await answered("drivers_licence");
 
     expect(result.verdict).toBe("not_found");
   });
 
-  // An outage must read as "could not check", never as a pass or a refusal.
-  it("is unavailable when the vendor does not answer", async () => {
+  // A failure the registry can fail over from, never a refusal verdict.
+  it("reports a failure, not a verdict, when the vendor does not answer", async () => {
     stubVendor({ "identities/passport/": null });
 
-    const result = await adapter().verifyIdentity(query("passport"));
+    const outcome = await adapter().verify("identity", query("passport"));
 
-    expect(result.verdict).toBe("unavailable");
+    expect(outcome).toEqual({ kind: "failed", reason: "http_5xx" });
   });
 
-  it("is unavailable, without a call, for a type it does not handle", async () => {
+  it("does not support a type it has no endpoint for", async () => {
     const calls = stubVendor({});
 
-    const result = await adapter().verifyIdentity(query("voters_card"));
+    const outcome = await adapter().verify("identity", query("voters_card"));
 
-    expect(result.verdict).toBe("unavailable");
+    expect(outcome).toEqual({ kind: "unsupported" });
     expect(calls).toHaveLength(0);
   });
 
   it("is unavailable when no credentials are configured", async () => {
     const calls = stubVendor({});
+    const unconfigured = adapter({
+      kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "", secret: "" } },
+      kyc: { providerTimeoutMs: 10_000 },
+    });
 
-    const result = await adapter({ kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "", secret: "" } } }).verifyIdentity(
-      query("nin"),
+    expect(unconfigured.configured).toBe(false);
+    expect(unconfigured.supports("identity", query("nin"))).toBe(false);
+    expect(await unconfigured.verify("identity", query("nin"))).toEqual({
+      kind: "unsupported",
+    });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("QoreID failure classification", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  function statuses(status: number) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/token")
+          ? reply(200, { accessToken: "tok", expiresIn: 3600 })
+          : reply(status, {}),
+      ),
+    );
+  }
+
+  it("treats a refused credential as a token error", async () => {
+    statuses(401);
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "token_error",
+    });
+  });
+
+  it("treats rate limiting as retryable elsewhere", async () => {
+    statuses(429);
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "http_429",
+    });
+  });
+
+  it("treats a 5xx as the vendor being broken", async () => {
+    statuses(503);
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "http_5xx",
+    });
+  });
+
+  it("treats any other 4xx as a refusal of this input", async () => {
+    statuses(400);
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "client_error",
+    });
+  });
+
+  it("treats an aborted call as a timeout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/token")) return reply(200, { accessToken: "tok", expiresIn: 3600 });
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        throw error;
+      }),
     );
 
-    expect(result.verdict).toBe("unavailable");
-    expect(calls).toHaveLength(0);
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "timeout",
+    });
+  });
+
+  it("treats a thrown socket error as a network failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/token")) return reply(200, { accessToken: "tok", expiresIn: 3600 });
+        throw new Error("ECONNREFUSED");
+      }),
+    );
+
+    expect(await adapter().verify("identity", query("nin"))).toEqual({
+      kind: "failed",
+      reason: "network",
+    });
   });
 });
 
@@ -129,5 +246,64 @@ describe("accepted identification types", () => {
 
   it("no longer accepts a voter's card", () => {
     expect(() => validateIdentificationType("voters_card")).toThrow();
+  });
+});
+
+describe("QoreID call budget", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shares one timeout between the token and the check", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        if (url.endsWith("/token")) {
+          // Abort fires, promise resolves late.
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return reply(200, { accessToken: "tok", expiresIn: 3_600 });
+        }
+        return reply(200, { nin: { firstname: "Ada", lastname: "Obi" } });
+      }),
+    );
+
+    // Separate 10s budgets would take 20s and blow the gateway's 30s read timeout.
+    const outcome = await adapter({
+      kyb: configured.kyb,
+      kyc: { providerTimeoutMs: 5 },
+    }).verify("identity", query("nin"));
+
+    expect(outcome).toEqual({ kind: "failed", reason: "timeout" });
+    expect(calls.filter((url) => !url.endsWith("/token"))).toEqual([]);
+  });
+});
+
+describe("QoreID token cache", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("fetches a new token after a lookup rejects the cached one", async () => {
+    let tokenRequests = 0;
+    let lookups = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/token")) {
+          tokenRequests += 1;
+          return reply(200, { accessToken: `tok-${tokenRequests}`, expiresIn: 3600 });
+        }
+        lookups += 1;
+        return lookups === 1
+          ? reply(401, {})
+          : reply(200, { nin: { firstname: "Ada", lastname: "Obi" } });
+      }),
+    );
+    const qoreid = adapter();
+
+    const first = await qoreid.verify("identity", query("nin"));
+    const second = await qoreid.verify("identity", query("nin"));
+
+    expect(first).toMatchObject({ kind: "failed", reason: "token_error" });
+    expect(second.kind).toBe("answered");
+    expect(tokenRequests).toBe(2);
   });
 });

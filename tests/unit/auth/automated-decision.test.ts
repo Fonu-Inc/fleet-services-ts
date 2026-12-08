@@ -4,7 +4,7 @@ import type {
   KybCheckResult,
   KybVerdict,
   KybVerificationCheck,
-} from "@auth/onboarding/domain/ports/kyb-verification.port";
+} from "@auth/kyc";
 
 function result(
   check: KybVerificationCheck,
