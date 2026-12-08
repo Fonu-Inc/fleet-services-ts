@@ -456,11 +456,14 @@ describe("an installer's jobs", () => {
     expect(active).not.toHaveProperty("countsByStatus");
   });
 
-  it("lists completed jobs only as history, newest first", async () => {
+  it("lists completed and cancelled jobs as history, newest first", async () => {
     const history = await h.jobs.list("user-ada", { scope: "history" });
 
-    expect(history.items.map((j) => [j.jobNumber, j.completedAt])).toEqual([["FL-4", "2026-08-24T15:00:00.000Z"]]);
-    expect((await h.jobs.list("user-ada", { scope: "history", status: "cancelled" })).items).toEqual([]);
+    expect(history.items.map((j) => [j.jobNumber, j.completedAt])).toEqual([
+      ["FL-5", "2026-09-01T09:00:00.000Z"],
+      ["FL-4", "2026-08-24T15:00:00.000Z"],
+    ]);
+    expect((await h.jobs.list("user-ada", { scope: "history", status: "cancelled" })).items.map((j) => j.jobNumber)).toEqual(["FL-5"]);
     const august = await h.jobs.list("user-ada", { scope: "history", completedFrom: "2026-08-01", completedTo: "2026-08-31" });
     expect(august.items.map((j) => j.jobNumber)).toEqual(["FL-4"]);
     await expect(h.jobs.list("user-ada", { scope: "history", completedFrom: "24/08/2026" })).rejects.toBeInstanceOf(OnboardingValidationError);
@@ -595,17 +598,17 @@ describe("the Installation Jobs page", () => {
     expect(await numbers({ search })).toEqual(expected);
   });
 
-  it("searches completed installations the same way, never another installer's", async () => {
+  it("searches past installations the same way, never another installer's", async () => {
     expect(await numbers({ scope: "history", search: "lagos express" })).toEqual(["FL-0998"]);
     expect(await numbers({ scope: "history", search: "0999" })).toEqual(["FL-0999"]);
     expect(await numbers({ scope: "history", search: "northgate" })).toEqual([]);
-    expect(await numbers({ scope: "history", search: "apapa freight" })).toEqual([]);
+    expect(await numbers({ scope: "history", search: "apapa freight" })).toEqual(["FL-0997"]);
   });
 
   it("filters history by Lagos completion day", async () => {
-    expect(await numbers({ scope: "history" })).toEqual(["FL-0999", "FL-0998"]);
+    expect(await numbers({ scope: "history" })).toEqual(["FL-0997", "FL-0999", "FL-0998"]);
     expect(await numbers({ scope: "history", completedFrom: "2026-08-01", completedTo: "2026-08-31" })).toEqual(["FL-0998"]);
-    expect(await numbers({ scope: "history", completedFrom: "2026-09-01" })).toEqual(["FL-0999"]);
+    expect(await numbers({ scope: "history", completedFrom: "2026-09-01" })).toEqual(["FL-0997", "FL-0999"]);
     await expect(h.jobs.list("user-ada", { scope: "history", completedTo: "31-08-2026" })).rejects.toBeInstanceOf(OnboardingValidationError);
   });
 

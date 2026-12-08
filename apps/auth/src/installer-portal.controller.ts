@@ -96,17 +96,17 @@ export class InstallerPortalController {
 
   @Get('jobs')
   @ApiOperation({
-    summary: 'Open jobs, or completed ones with scope=history, with the page counters',
-    description: 'Offers: status=assigned. Issues Reported: status=issue_reported. Cancelled jobs are counted but listed in neither scope.',
+    summary: 'Open jobs, or completed and cancelled ones with scope=history, with the page counters',
+    description: 'Offers: status=assigned. Issues Reported: status=issue_reported.',
   })
-  @ApiQuery({ name: 'scope', required: false, enum: SCOPES, description: 'active (default): every status but completed and cancelled; history: completed' })
+  @ApiQuery({ name: 'scope', required: false, enum: SCOPES, description: 'active (default): every status but completed and cancelled; history: completed and cancelled' })
   @ApiQuery({ name: 'status', required: false, enum: INSTALLATION_ORDER_STATUSES, description: 'Narrows the scope; a status outside it lists nothing' })
   @ApiQuery({ name: 'search', required: false, description: SEARCH_FIELDS })
   @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
-  @ApiOkResponse({ description: 'Page of jobs, soonest first; history by completion, newest first', type: InstallerJobPageResponse })
+  @ApiOkResponse({ description: 'Page of jobs, soonest first; history by completion or cancellation, newest first', type: InstallerJobPageResponse })
   @ApiErrorResponse(400, `"scope must be one of: active, history", "status must be one of: <statuses>", or ${DATE_ERRORS}.`)
   @InstallerErrors()
   async list(

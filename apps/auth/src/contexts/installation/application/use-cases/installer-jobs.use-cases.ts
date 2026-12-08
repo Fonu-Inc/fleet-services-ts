@@ -73,7 +73,7 @@ const TODAY_STATUSES: InstallationOrderStatus[] = ['scheduled', 'in_progress', '
 
 const SCOPES: Record<JobScope, readonly InstallationOrderStatus[]> = {
   active: OPEN_JOB_STATUSES,
-  history: ['completed'],
+  history: ['completed', 'cancelled'],
 };
 
 function isCalendarDay(value: string): boolean {
@@ -166,7 +166,7 @@ export class InstallerJobsUseCases {
   async exportHistory(accessToken: string, query: ExportHistoryQuery): Promise<string> {
     const installer = await this.installer(accessToken);
     const timeZone = exportTimeZone(query.timezone);
-    const filters = jobFilters(installer.id, { ...query, scope: 'history' });
+    const filters = jobFilters(installer.id, { ...query, scope: 'history', status: 'completed' });
     const found = await this.jobs.list(filters, { page: 1, limit: HISTORY_EXPORT_CAP });
     return historyCsv(found.items, timeZone);
   }
