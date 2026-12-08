@@ -9,9 +9,7 @@ export { OnboardingValidationError } from "./domain/onboarding-application.valid
 export { ONBOARDING_APPLICATION_REPOSITORY } from "./domain/onboarding-application.repository";
 export { OnboardingDeviceInventoryService } from './application/services/onboarding-device-inventory.service';
 export { DRAFT_LIFETIME_MS } from "./domain/onboarding-application.support";
-// The registry and extraction ports now live in the kyc context. Re-exported
-// here so an onboarding consumer keeps one import, and so nothing that reads
-// this barrel has to know the module moved.
+// Moved to kyc; re-exported so existing imports keep working.
 export {
   DOCUMENT_EXTRACTOR,
   EXTRACTION_FIELDS,

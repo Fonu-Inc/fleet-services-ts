@@ -3,7 +3,7 @@ import type { KycProviderFailure } from '../../domain/provider';
 
 export type KybFieldComparison = KybCheckResult['fields'][number];
 
-// Re-exported so an adapter reads its whole vocabulary from one module.
+// One import for an adapter's whole vocabulary.
 export { unavailable } from '../../domain/kyc';
 
 /**
@@ -87,14 +87,7 @@ export type HttpOutcome =
 /**
  * A JSON request that fails as a value rather than as an exception.
  *
- * The caller turns a failure into either a second provider or an `unavailable`
- * verdict. Letting a vendor outage throw would make it indistinguishable from a
- * registry saying no, and would leave the caller unable to tell a timeout the
- * breaker should count from a refusal it should not.
- *
- * The status is mapped rather than reported, because the same number means
- * different things downstream: a 401 is a credential problem worth failing
- * over, a 400 is this applicant's input and is not.
+ * Mapped, not thrown: the caller must tell a timeout it should count from a 400 it should not.
  */
 export async function requestJson(
   url: string,
@@ -110,8 +103,7 @@ export async function requestJson(
     try {
       return { kind: 'ok', body: (await response.json()) as unknown };
     } catch {
-      // A 2xx that is not JSON is a broken vendor, not a bad request of ours:
-      // it is worth asking somebody else rather than reporting an answer.
+      // A 2xx that is not JSON is a broken vendor, so try the next one.
       return { kind: 'failed', reason: 'http_5xx' };
     }
   } catch (error) {

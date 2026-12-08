@@ -904,8 +904,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ObjectStorageModule,
     EventBusModule,
     MetricsModule,
-    // Registry checks and document extraction. Exports KYB_VERIFICATION and
-    // DOCUMENT_EXTRACTOR, which the onboarding use cases inject.
+    // Registry checks and extraction: onboarding injects the two exported tokens.
     KycModule,
   ],
   controllers: [

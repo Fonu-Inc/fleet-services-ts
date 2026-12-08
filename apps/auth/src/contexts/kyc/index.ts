@@ -1,5 +1,4 @@
-// Domain ports and types. Onboarding imports these from here; nothing in this
-// context imports onboarding.
+// Domain ports and types; nothing here imports onboarding.
 export {
   KYB_VERIFICATION,
   KYB_VERDICTS,
@@ -50,9 +49,6 @@ export {
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
 
-// Which adapters, repository or breaker exists is this context's business: the
-// barrel offers the ports (above) and the module (below), so onboarding cannot
-// reach a vendor class and a future PR can replace one without touching it.
+// Adapters stay private so a vendor can be replaced without onboarding noticing.
 
-// The module itself
 export { KycModule } from './kyc.module';

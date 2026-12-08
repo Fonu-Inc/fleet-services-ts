@@ -98,8 +98,7 @@ describe("kyc_audit migration", () => {
   it("refuses TRUNCATE, which a row-level trigger would not see", async () => {
     const statements = (await sql()).join("\n");
 
-    // TRUNCATE does not fire row triggers: without its own statement-level
-    // trigger the whole trail can be emptied in one statement.
+    // TRUNCATE fires no row trigger, so it needs its own statement-level one.
     expect(statements).toContain("before truncate on kyc_audit");
     expect(statements).toContain("for each statement execute function kyc_audit_append_only()");
   });

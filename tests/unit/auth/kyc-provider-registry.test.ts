@@ -163,8 +163,7 @@ describe("Provider failover", () => {
 
     for (let i = 0; i < 6; i += 1) await registry.verifyCacRegistration(CAC);
 
-    // Six refusals in a row and it is still asked: the provider is healthy,
-    // the input was not.
+    // Six refusals and still asked: the input was bad, not the provider.
     expect(first.calls).toHaveLength(6);
   });
 
@@ -345,7 +344,7 @@ describe("Registration from configuration", () => {
     expect(names).toEqual(["dojah", "qoreid", "extra"]);
   });
 
-  // One new adapter, one line in the catalogue: the registry itself is untouched.
+  // A new adapter is one catalogue line; the registry is untouched.
   it("uses a provider added as a single registration entry", async () => {
     const fake = stub("fake", answered("fake", "match"));
     const audit = new InMemoryKycAuditRepository();
@@ -428,8 +427,7 @@ describe("A provider that throws, and a misconfigured walk", () => {
     for (let i = 0; i < 5; i += 1) await registry.verifyCacRegistration(CAC);
 
     now += 120_000;
-    // The trial throws: it must report a failure, so the breaker reopens and
-    // the next call skips the provider rather than becoming a second trial.
+    // A throwing trial must report a failure, or the breaker stays open to everyone.
     const trial = await registry.verifyCacRegistration(CAC);
     expect(trial.verdict).toBe("unavailable");
 

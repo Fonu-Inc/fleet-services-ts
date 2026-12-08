@@ -8,15 +8,7 @@ export const EXTRACTION_FIELDS = [
 ] as const;
 export type ExtractionField = (typeof EXTRACTION_FIELDS)[number];
 
-/**
- * The paperwork a set of checks can be about.
- *
- * Deliberately a copy of onboarding's list rather than an import of it: the
- * extraction port now lives here, and this context may not reach into
- * onboarding. The two unions are structurally identical, so the caller passes
- * its own document type without a cast. PR 2 owns reconciling them if the
- * document catalog ever moves too.
- */
+/** The catalog lives here; onboarding re-exports this so the two cannot drift. */
 export const KYC_DOCUMENT_TYPES = [
   'customer_request_letter',
   'cac_document',

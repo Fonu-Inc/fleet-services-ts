@@ -6,13 +6,7 @@ import type {
   KycAuditRepository,
 } from '../../domain/kyc-audit';
 
-/**
- * The trail, in a list.
- *
- * Used by the in-memory backend and by tests. It keeps the same append-only
- * contract as the table — there is no way to change a row — so a test that
- * passes here is testing the same rule the trigger enforces.
- */
+/** Same append-only contract as the table, so tests exercise the real rule. */
 @Injectable()
 export class InMemoryKycAuditRepository implements KycAuditRepository {
   readonly entries: KycAuditEntry[] = [];

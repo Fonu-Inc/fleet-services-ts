@@ -26,29 +26,14 @@ import {
 
 const PROVIDER = 'qoreid';
 
-/**
- * The three identification types the platform accepts, each with its QoreID
- * path segment and the key its record sits under in the response. Adding a type
- * is one row here and one entry in ONBOARDING_IDENTIFICATION_TYPES.
- */
+/** Each type's path segment and response key; a new type also needs an onboarding entry. */
 const IDENTITY_ENDPOINTS: Record<string, { path: string; record: string }> = {
   nin: { path: 'nin', record: 'nin' },
   drivers_licence: { path: 'driver-license', record: 'drivers_license' },
   passport: { path: 'passport', record: 'passport' },
 };
 
-/**
- * QoreID: CAC, NIN, driver's licence, international passport and the FRSC
- * licence plate record.
- *
- * QoreID publishes no TIN endpoint, so tax identification is not answered here
- * and falls to whichever adapter is configured for it.
- *
- * The response field names below come from QoreID's published documentation
- * and have not been exercised against a live account. They are read through
- * `readString` and mapped in one place per check so a correction is a one-line
- * change rather than a hunt.
- */
+/** CAC, NIN, licence, passport and plate; no TIN endpoint, and response fields are unverified live. */
 @Injectable()
 export class QoreIdKybAdapter implements KycProvider {
   readonly name = PROVIDER;
@@ -214,8 +199,7 @@ export class QoreIdKybAdapter implements KycProvider {
     const fields = [
       compareName('Registered owner', query.expectedOwnerName, owner),
     ];
-    // Only compared when the applicant supplied one: a blank chassis number is
-    // a gap in the form, not a disagreement with the registry.
+    // Blank stays blank: a gap in the form is not a disagreement.
     if (query.chassisNumber) {
       fields.push(
         compareExact(
@@ -235,14 +219,7 @@ export class QoreIdKybAdapter implements KycProvider {
     };
   }
 
-  /**
-   * The vendor answered a 2xx with an empty body.
-   *
-   * Today's behaviour, kept: a check whose payload cannot be read reads as no
-   * record rather than as an outage, because QoreID signals "nothing found"
-   * that way. Changing it would change onboarding outcomes, which this change
-   * must not do.
-   */
+  /** An empty 2xx is QoreID saying "no record"; reading it as an outage would change outcomes. */
   private refused(
     check: KybVerificationCheck,
     reference: string,
@@ -277,10 +254,7 @@ export class QoreIdKybAdapter implements KycProvider {
     path: string,
     body: Record<string, string>,
   ): Promise<HttpOutcome> {
-    // Token and check share one budget. They are two calls to the same vendor,
-    // and giving each its own would let a QoreID check take twice the timeout
-    // before Dojah is even tried — past the gateway's own read timeout, which
-    // turns a recoverable failure into a 504 for the applicant.
+    // One budget for token and check: two would outlast the gateway's 30s read timeout.
     const deadline = Date.now() + this.config.kyc.providerTimeoutMs;
     const token = await this.accessToken(deadline);
     if (token.kind === 'failed') return token;
@@ -304,12 +278,7 @@ export class QoreIdKybAdapter implements KycProvider {
     return outcome;
   }
 
-  /**
-   * Cached until shortly before it expires.
-   *
-   * Every check would otherwise open with a token request, which doubles the
-   * calls to a metered vendor and the time an applicant waits.
-   */
+  /** Cached until near expiry; every check would otherwise double the metered calls. */
   private async accessToken(
     deadline: number,
   ): Promise<

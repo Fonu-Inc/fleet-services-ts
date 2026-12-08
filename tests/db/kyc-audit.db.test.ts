@@ -2,12 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbEnabled, getOrm } from "./helper";
 
-/**
- * The rule the in-memory repository can only promise is enforced here by the
- * database: a row of the trail cannot be changed or removed, whoever asks.
- *
- * Skipped when no test database is configured, like the rest of tests/db.
- */
+/** Proves the trigger, not just the repository: a row cannot be changed or removed. */
 describe.skipIf(!dbEnabled)("kyc_audit is append-only (db)", () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
 

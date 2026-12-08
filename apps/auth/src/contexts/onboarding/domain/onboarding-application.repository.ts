@@ -7,14 +7,7 @@ export const ONBOARDING_APPLICANT_TYPES = [
 export type OnboardingApplicantType =
   (typeof ONBOARDING_APPLICANT_TYPES)[number];
 
-/**
- * The paperwork catalog, owned by the kyc context because extraction is the
- * only thing that reads it by name.
- *
- * Re-exported under the name onboarding already uses: one list, so a type added
- * for extraction cannot be missing from validation or the other way round. The
- * kyc context never imports this one, which keeps that direction one-way.
- */
+/** One list: re-exported so extraction and validation cannot drift apart. */
 export const ONBOARDING_DOCUMENT_TYPES = KYC_DOCUMENT_TYPES;
 export type OnboardingDocumentType =
   (typeof ONBOARDING_DOCUMENT_TYPES)[number];

@@ -1,18 +1,6 @@
 import { Migration } from '@mikro-orm/migrations';
 
-/**
- * The registry trail.
- *
- * Append-only is enforced here rather than trusted to the code: an UPDATE, a
- * DELETE and a TRUNCATE raise, so a future query written against this table
- * cannot quietly rewrite or empty what a vendor said. `check` is spelled
- * `check_name` because it is a reserved word in Postgres and would need
- * quoting everywhere it is used.
- *
- * No column carries a vendor payload, a photograph, a date of birth or a full
- * identifier: `provider_reference` is the masked form, and `verification_id`,
- * `subject_type` and `subject_id` stay null until PR 2 fills them.
- */
+/** Append-only by trigger: UPDATE, DELETE and TRUNCATE all raise. */
 export class Migration20261206120000 extends Migration {
   override async up(): Promise<void> {
     this.addSql(`create table if not exists kyc_audit (
@@ -58,9 +46,7 @@ export class Migration20261206120000 extends Migration {
       before update or delete on kyc_audit
       for each row execute function kyc_audit_append_only()`);
 
-    // A DELETE trigger does not see a TRUNCATE: it is a separate statement-level
-    // event. Without this one, `truncate kyc_audit` empties the trail in a
-    // single statement the append-only rule never runs for.
+    // TRUNCATE is statement-level: the row trigger never sees it.
     this.addSql('drop trigger if exists kyc_audit_no_truncate on kyc_audit');
     this.addSql(`create trigger kyc_audit_no_truncate
       before truncate on kyc_audit

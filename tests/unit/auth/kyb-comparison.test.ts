@@ -62,14 +62,7 @@ describe("Registry name comparison", () => {
   });
 });
 
-/**
- * These differences are meant to fail.
- *
- * The applicant has to enter the name exactly as it appears on the ID: a name
- * that reads almost right is what a borrowed identity looks like, and a
- * registry answer that agrees with "almost" is not evidence of anything. A
- * reviewer sees the mismatch and the compared fields, and decides.
- */
+/** Fails on purpose: "almost right" is what a borrowed identity looks like. */
 describe("Name differences that must not be smoothed over", () => {
   it("fails on a different word order", () => {
     expect(compareName("Name", "Arne Logistics", "Logistics Arne").matched).toBe(false);

@@ -4,13 +4,7 @@ import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import type { KycAuditLog, KycAuditRepository } from '../../domain/kyc-audit';
 
-/**
- * The trail, in Postgres.
- *
- * Insert only, by intent and by trigger: a row that could be edited is not an
- * audit trail. There is no finder here yet because nothing reads the table
- * until PR 2's review screen needs it.
- */
+/** Insert only, by intent and by trigger. */
 @Injectable()
 export class MikroKycAuditRepository implements KycAuditRepository {
   constructor(

@@ -8,16 +8,9 @@ import { HttpDocumentExtractor } from './infrastructure/extraction/http-document
 import { InMemoryKycAuditRepository } from './infrastructure/persistence/in-memory-kyc-audit.repository';
 import { MikroKycAuditRepository } from './infrastructure/persistence/mikro-kyc-audit.repository';
 
-/**
- * Registry checks and document extraction.
- *
- * Onboarding consumes the two tokens this module exports and supplies nothing
- * to it: the providers are chosen from configuration here, so which vendor
- * answers a check is never part of a decision's code.
- */
+/** Provides the registry and extraction ports; onboarding supplies nothing. */
 @Module({
-  // AppConfigService is exported by ConfigModule, not registered globally: a
-  // feature module has to import it to resolve its own providers.
+  // ConfigModule is not global: without this import the providers cannot resolve.
   imports: [ConfigModule],
   providers: [
     HttpDocumentExtractor,

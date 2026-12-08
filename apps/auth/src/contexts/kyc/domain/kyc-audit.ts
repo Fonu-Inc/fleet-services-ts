@@ -9,25 +9,18 @@ export type KycAuditOutcome = (typeof KYC_AUDIT_OUTCOMES)[number];
 export const KYC_AUDIT_SUBJECT_TYPES = ['application', 'installer', 'partner'] as const;
 export type KycAuditSubjectType = (typeof KYC_AUDIT_SUBJECT_TYPES)[number];
 
-/**
- * One line of the registry trail.
- *
- * Written for every provider that was asked, every provider that was passed
- * over, and every time the platform changed which provider it leads with. It is
- * what lets a disputed approval be reconstructed months later without keeping
- * the vendor payloads themselves.
- */
+/** Lets a disputed approval be reconstructed without keeping vendor payloads. */
 export type KycAuditLog = {
-  /** Null until PR 2 ties a row to a verification run. */
+  /** Null until PR 2 ties rows to a verification. */
   verificationId: string | null;
   subjectType: KycAuditSubjectType | null;
   subjectId: string | null;
-  /** Null on a switch, which is about providers rather than one check. */
+  /** Null on a switch, which has no single check. */
   check: KybVerificationCheck | null;
   provider: string;
   outcome: KycAuditOutcome;
   verdict: KybVerdict | null;
-  /** Masked. The full identifier stays on the result, never in the trail. */
+  /** Masked; the full identifier never enters the trail. */
   providerReference: string | null;
   latencyMs: number | null;
   reason: string | null;
@@ -39,17 +32,14 @@ export type KycAuditEntry = KycAuditLog & {
   createdAt: Date;
 };
 
-/**
- * Append-only by construction: there is no update and no delete here, and the
- * table itself refuses both.
- */
+/** No update or delete here, and the table refuses both. */
 export interface KycAuditRepository {
   append(log: KycAuditLog): Promise<void>;
 }
 
 export const KYC_AUDIT_REPOSITORY = Symbol('KYC_AUDIT_REPOSITORY');
 
-/** Which run a call belongs to. PR 2 fills these; today they are all null. */
+/** Filled by PR 2; null today. */
 export type KycCallContext = {
   verificationId?: string | null;
   subjectType?: KycAuditSubjectType | null;

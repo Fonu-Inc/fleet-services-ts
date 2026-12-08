@@ -9,11 +9,7 @@ import { HttpDocumentExtractor } from "@auth/kyc/infrastructure/extraction/http-
 import { InMemoryKycAuditRepository } from "@auth/kyc/infrastructure/persistence/in-memory-kyc-audit.repository";
 import { KycModule } from "@auth/kyc/kyc.module";
 
-/**
- * The tokens are what onboarding injects. If the module cannot resolve them the
- * application does not boot at all — this is the check that catches a missing
- * module import before a deploy does.
- */
+/** Catches a missing module import before a deploy: without these tokens the app does not boot. */
 describe("KycModule wiring", () => {
   beforeAll(() => {
     process.env.NODE_ENV = "test";
@@ -41,8 +37,7 @@ describe("KycModule wiring", () => {
       expect(extractor).toBeInstanceOf(HttpDocumentExtractor);
       expect(audit).toBeInstanceOf(InMemoryKycAuditRepository);
 
-      // With no keys configured the walk is empty, but it still answers rather
-      // than throwing — and it writes through the repository DI selected.
+      // Empty walk still answers through the DI-selected repository rather than throwing.
       const answer = await registry.verifyCacRegistration({
         rcNumber: "RC1234567",
         organizationName: "Arne Logistics Ltd",

@@ -8,29 +8,13 @@ export type KycProviderRegistration = {
   create(config: AppConfigService): KycProvider;
 };
 
-/**
- * The providers this build knows about.
- *
- * Adding one is a new adapter and one line here. The registry, the breaker and
- * the audit trail take the list, so nothing else has to learn the name.
- *
- * A provider whose keys are unset is dropped by `buildKycProviders` rather than
- * registered and failing on every call: an environment with one vendor should
- * not spend an outage's worth of timeouts discovering the other is absent.
- */
+/** Add a provider with one line here; unset keys mean it is never registered. */
 export const KYC_PROVIDER_REGISTRATIONS: readonly KycProviderRegistration[] = [
   { name: 'qoreid', create: (config) => new QoreIdKybAdapter(config) },
   { name: 'dojah', create: (config) => new DojahKybAdapter(config) },
 ];
 
-/**
- * The registered providers in KYC_PROVIDER_ORDER order.
- *
- * A name in the order list that no registration answers is ignored; a
- * registered provider the list does not mention follows the listed ones, in
- * declaration order. That way a new registration works without an env change,
- * and the order only has to name what is being promoted.
- */
+/** Listed names first, then unlisted registrations in declaration order. */
 export function buildKycProviders(
   config: AppConfigService,
   registrations: readonly KycProviderRegistration[] = KYC_PROVIDER_REGISTRATIONS,

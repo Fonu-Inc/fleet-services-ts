@@ -190,9 +190,7 @@ describe("Dojah NIN fallback", () => {
   });
 
   it("ignores a middle name the registry holds, exactly as QoreID does", async () => {
-    // Compare only what both providers hold in the same shape: Dojah carries a
-    // middle name for most NIN records and QoreID's field is unverified, so
-    // comparing it on this path would make failover change the verdict.
+    // First and last only, matching QoreID, so failover cannot change the verdict.
     stubVendor({ entity: { first_name: "Ada", middle_name: "Grace", last_name: "Obi" } });
 
     const result = await answered("identity", identity());
@@ -230,9 +228,7 @@ describe("Dojah registration", () => {
 describe("Verdict parity between providers", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // The same applicant and the same record, answered by each vendor in its own
-  // shape. Failover must not change what onboarding decides, so the verdict has
-  // to be identical — including for a middle name only one vendor holds.
+  // One record, two vendor shapes: the verdict must be identical.
   function stubBothVendors(person: {
     first: string;
     middle?: string;

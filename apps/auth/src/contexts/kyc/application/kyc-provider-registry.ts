@@ -19,7 +19,6 @@ import { type Clock, type KycCircuitBreaker, systemClock } from './circuit-break
 export type KycLogger = Pick<Logger, 'debug' | 'log' | 'warn'>;
 
 export type KycProviderRegistryDeps = {
-  /** Already in KYC_PROVIDER_ORDER order, and only those with keys set. */
   providers: readonly KycProvider[];
   audit: KycAuditRepository;
   breaker: KycCircuitBreaker;
@@ -27,24 +26,11 @@ export type KycProviderRegistryDeps = {
   logger?: KycLogger;
 };
 
-/**
- * Asks the providers in order and returns the first clear answer.
- *
- * No Nigerian vendor covers CAC, FIRS and FRSC, so which provider answers a
- * check is a deployment fact rather than something the decision logic should
- * know. Keeping the walk here means the decision logic asks for a verdict and
- * never learns whose it was.
- *
- * Every registered provider is accounted for on every check: the ones that do
- * not answer it are recorded as skipped, so the trail says why the answer came
- * from the vendor it came from. A provider that answered anything at all ends
- * the walk, because a registry saying no is an answer and asking a second
- * vendor would only produce a second opinion about somebody's identity.
- */
+/** Walks providers in order; an answer from any of them ends the walk. */
 export class KycProviderRegistry implements KybVerification {
   private readonly clock: Clock;
   private readonly logger: KycLogger;
-  /** Which provider the platform is currently leading with; null until first use. */
+  /** Current lead, for switch auditing. */
   private active: string | null = null;
 
   constructor(private readonly deps: KycProviderRegistryDeps) {
@@ -195,8 +181,7 @@ export class KycProviderRegistry implements KybVerification {
         `kyc_provider_call:${provider.name}:${check}:${maskIdentifier(reference)}:failed:${outcome.reason}`,
       );
 
-      // A refusal of this input is not a sign the provider is unhealthy, and
-      // asking the next one would spend credit on the same refusal.
+      // A refusal of this input is not a provider fault, and the next would refuse it too.
       if (!isFailoverReason(outcome.reason)) {
         return unavailable(
           check,
@@ -219,17 +204,7 @@ export class KycProviderRegistry implements KybVerification {
     );
   }
 
-  /**
-   * One provider call, as a value.
-   *
-   * An adapter is not supposed to throw, but a bug in one must not take the
-   * applicant's request down with it, and — worse — a half-open breaker whose
-   * trial threw would never see a result and would stay closed to every later
-   * call. An unexpected throw is treated as no answer from this provider: the
-   * walk fails over, the failure is counted, and the trial is released. The
-   * message is not logged because it can quote the request, which carries an
-   * identifier.
-   */
+  /** An adapter must not throw: a thrown trial would never release, so it counts as a failure. */
   private async call(
     provider: KycProvider,
     check: KybVerificationCheck,
@@ -243,13 +218,7 @@ export class KycProviderRegistry implements KybVerification {
     }
   }
 
-  /**
-   * Records the moment the platform's leading provider changes.
-   *
-   * Only a change is audited: the first call simply establishes who is
-   * leading, and writing a switch row for it would make every fresh pod look
-   * like an incident.
-   */
+  /** Only a change is audited: the first call just establishes the lead. */
   private async trackActiveProvider(context: KycCallContext): Promise<void> {
     const next = this.activeProvider();
     const previous = this.active;
@@ -273,7 +242,6 @@ export class KycProviderRegistry implements KybVerification {
     });
   }
 
-  /** The first provider whose breaker is not open. */
   private activeProvider(): string | null {
     return (
       this.deps.providers.find(
@@ -291,10 +259,7 @@ export class KycProviderRegistry implements KybVerification {
     return to > from ? `breaker_open:${previous}` : `breaker_closed:${previous}`;
   }
 
-  /**
-   * A row that could not be written is logged and swallowed: the trail must not
-   * be the reason an applicant's check fails. The gap is visible in the log.
-   */
+  /** Swallowed and logged: the trail must never fail an applicant's check. */
   private async audit(
     context: KycCallContext,
     entry: Omit<KycAuditLog, 'verificationId' | 'subjectType' | 'subjectId'>,

@@ -46,7 +46,7 @@ const query = (identificationType: string) => ({
   contactFullName: "Ada Obi",
 });
 
-/** The answered result, so a test that expects an answer says so once. */
+/** An answered result, so tests that expect an answer say so once. */
 async function answered(identificationType: string) {
   const outcome = await adapter().verify("identity", query(identificationType));
   if (outcome.kind !== "answered") {
@@ -108,8 +108,7 @@ describe("QoreID identity check", () => {
     expect(result.verdict).toBe("not_found");
   });
 
-  // The outcome is what the registry acts on: a failure it can fail over from,
-  // never a verdict an applicant could be refused on.
+  // A failure the registry can fail over from, never a refusal verdict.
   it("reports a failure, not a verdict, when the vendor does not answer", async () => {
     stubVendor({ "identities/passport/": null });
 
@@ -246,7 +245,7 @@ describe("QoreID call budget", () => {
       vi.fn(async (url: string) => {
         calls.push(url);
         if (url.endsWith("/token")) {
-          // A stalled vendor: the abort signal fires but the promise is late.
+          // Abort fires, promise resolves late.
           await new Promise((resolve) => setTimeout(resolve, 30));
           return reply(200, { accessToken: "tok", expiresIn: 3_600 });
         }
@@ -254,9 +253,7 @@ describe("QoreID call budget", () => {
       }),
     );
 
-    // Two calls to the same vendor with their own ten seconds each would take
-    // 20s before failover, past the gateway's read timeout. One budget means a
-    // token that eats it leaves nothing for the check.
+    // Separate 10s budgets would take 20s and blow the gateway's 30s read timeout.
     const outcome = await adapter({
       kyb: configured.kyb,
       kyc: { providerTimeoutMs: 5 },

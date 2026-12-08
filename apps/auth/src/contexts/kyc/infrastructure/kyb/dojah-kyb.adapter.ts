@@ -21,16 +21,7 @@ import {
 
 const PROVIDER = 'dojah';
 
-/**
- * The CAC registration prefixes, mapped to the company type Dojah's CAC lookup
- * demands as a second parameter.
- *
- * Taken from the identifier the applicant already supplies rather than from a
- * new field: the prefix is part of the RC number itself and onboarding already
- * validates it. A number with no prefix this recognises is not sent to Dojah —
- * guessing the type would ask the registry about a different kind of entity and
- * read the answer as a contradiction.
- */
+/** Derived from the RC prefix: guessing the entity type would ask about a different entity. */
 const COMPANY_TYPES: readonly { prefix: string; companyType: string }[] = [
   { prefix: 'RC', companyType: 'COMPANY' },
   { prefix: 'BN', companyType: 'BUSINESS_NAME' },
@@ -47,24 +38,7 @@ function companyTypeOf(rcNumber: string): string | null {
   );
 }
 
-/**
- * Dojah: the TIN check QoreID has no endpoint for, and a fallback for CAC and
- * NIN.
- *
- * It answers CAC and identity as well, but only when the leading provider
- * fails: two providers answering the same check at once would mean two answers
- * to reconcile and two bills for one question.
- *
- * Not answered here, deliberately:
- * - driver's licence, because Dojah's lookup takes a date of birth the
- *   application does not collect, and inventing one would check a stranger;
- * - passport, because the endpoint's required parameters are not confirmed
- *   against an account, and a wrong guess would read as a mismatch;
- * - vehicle registration, which Dojah does not offer.
- *
- * Response field names come from Dojah's published documentation and have not
- * been exercised against a live account.
- */
+/** TIN (QoreID has no endpoint) and a CAC/NIN fallback; response fields are unverified live. */
 @Injectable()
 export class DojahKybAdapter implements KycProvider {
   readonly name = PROVIDER;
@@ -216,12 +190,7 @@ export class DojahKybAdapter implements KycProvider {
       };
     }
 
-    // First and last name only, exactly as QoreID compares them. Dojah holds a
-    // middle name for most NIN records and QoreID's middle-name field is
-    // unverified, so comparing it on one path would mean the same applicant
-    // got a different verdict depending on which provider answered — the one
-    // thing failover must never change. Both providers therefore ignore the
-    // middle name until QoreID's mapping is confirmed against a live account.
+    // First and last only, matching QoreID: a middle name would make failover change the verdict.
     const registryName = [first, readString(body.body, 'entity', 'last_name')]
       .filter((part): part is string => part !== null)
       .join(' ');

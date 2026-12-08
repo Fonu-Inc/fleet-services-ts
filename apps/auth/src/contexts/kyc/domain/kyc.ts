@@ -57,7 +57,6 @@ export type VehicleRegistrationQuery = {
   expectedOwnerName: string;
 };
 
-/** The input of one check, before it is narrowed to a provider's own shape. */
 export type KycCheckQuery =
   | CacRegistrationQuery
   | TaxIdentificationQuery
@@ -88,12 +87,7 @@ export interface KybVerification {
 
 export const KYB_VERIFICATION = Symbol('KYB_VERIFICATION');
 
-/**
- * A check nothing could answer.
- *
- * Silence is never consent: every path that cannot produce an answer produces
- * this verdict, which routes the application to a person.
- */
+/** Silence is never consent: anything unanswered routes to a person. */
 export function unavailable(
   check: KybVerificationCheck,
   reference: string,
@@ -111,13 +105,7 @@ export function unavailable(
   };
 }
 
-/**
- * What was asked, as a masked reference a log line or an audit row may carry.
- *
- * The number itself is the applicant's identifier and never leaves the result
- * object; the registry uses this only where a row has to say which submission
- * an answer was about.
- */
+/** Masked: the full number never leaves the result object. */
 export function referenceOf(
   check: KybVerificationCheck,
   query: KycCheckQuery,

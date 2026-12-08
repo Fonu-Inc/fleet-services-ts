@@ -120,7 +120,7 @@ describe("KYC provider circuit breaker window edges", () => {
     }
     advance(60_000);
 
-    // Four stale failures, one new one: not five, so the breaker stays closed.
+    // Four stale plus one new is not five.
     expect(breaker.failure("qoreid")).toBeNull();
     expect(breaker.state("qoreid")).toBe("closed");
   });

@@ -126,9 +126,7 @@ describe("AppConfigService.documentExtraction", () => {
 });
 
 describe("AppConfigService.kyc timeout safety", () => {
-  // A typo here used to reach setTimeout as NaN or a negative number, which
-  // fires immediately: every provider call would time out and every application
-  // would be routed to a human. A bad value has to fall back to the default.
+  // NaN or negative reaches setTimeout as 0, so a typo must fall back to the default.
   for (const value of ["not-a-number", "0", "-1", "999999999", "1e9"]) {
     it(`falls back to ten seconds for KYC_PROVIDER_TIMEOUT_MS=${value}`, () => {
       const config = new AppConfigService(

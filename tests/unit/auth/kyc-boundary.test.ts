@@ -12,14 +12,7 @@ function sources(directory: string): string[] {
   });
 }
 
-/**
- * The kyc context is a boundary, not a folder.
- *
- * It owns its tables and its vocabulary, and onboarding consumes it through
- * the barrel. An import in this direction would make the two impossible to move
- * apart later — the exact thing this change is for — so it fails the build
- * rather than a review.
- */
+/** A boundary, not a folder: a kyc-to-onboarding import would defeat the split. */
 describe("kyc context boundary", () => {
   const files = sources(KYC);
 
@@ -42,8 +35,7 @@ describe("kyc context boundary", () => {
 
   it("imports nothing from another context at all", () => {
     const offenders = files.filter((file) =>
-      // auth/session and shared libs are platform code every context may use;
-      // another business context is not.
+      // Platform code is allowed; another business context is not.
       /from\s+['"]@auth\/(?!session|kyc)/.test(readFileSync(file, "utf8")),
     );
 
@@ -58,8 +50,7 @@ describe("The document catalog has one owner", () => {
       "@auth/onboarding/domain/onboarding-application.repository"
     );
 
-    // Not merely equal: the same array, so adding a type for extraction cannot
-    // leave validation behind.
+    // Same array, not merely equal: extraction and validation cannot drift.
     expect(onboarding.ONBOARDING_DOCUMENT_TYPES).toBe(kyc.KYC_DOCUMENT_TYPES);
   });
 });
