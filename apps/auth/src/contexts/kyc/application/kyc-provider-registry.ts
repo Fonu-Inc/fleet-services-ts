@@ -153,7 +153,8 @@ export class KycProviderRegistry implements KybVerification {
       }
 
       if (outcome.kind === 'unsupported') {
-        // Nothing was asked, so nothing is counted against the provider.
+        // Nothing was asked, so nothing is counted against the provider, but a claimed trial must be given back.
+        this.deps.breaker.release(provider.name);
         await this.audit(context, {
           check,
           provider: provider.name,
@@ -183,6 +184,10 @@ export class KycProviderRegistry implements KybVerification {
 
       // A refusal of this input is not a provider fault, and the next would refuse it too.
       if (!isFailoverReason(outcome.reason)) {
+        // The provider answered, so it is up: this also closes a half-open trial.
+        if (this.deps.breaker.success(provider.name) === 'closed') {
+          this.logger.log(`kyc_breaker_closed:${provider.name}:${check}`);
+        }
         return unavailable(
           check,
           reference,

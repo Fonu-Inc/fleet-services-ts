@@ -53,6 +53,12 @@ export class KycCircuitBreaker {
     return wasOpen ? 'closed' : null;
   }
 
+  /** Gives back a claimed trial when no call was made, so the next call can be the trial. */
+  release(provider: string): void {
+    const entry = this.entries.get(provider);
+    if (entry) entry.trialInFlight = false;
+  }
+
   /** Counts a failure; reports `opened` on the transition. */
   failure(provider: string): 'opened' | null {
     const entry = this.entryFor(provider);

@@ -435,6 +435,54 @@ describe("A provider that throws, and a misconfigured walk", () => {
     expect(after.verdict).toBe("unavailable");
   });
 
+  it("gives back a half-open trial that came back unsupported, so the next call is the trial", async () => {
+    let now = 1_000;
+    const clock = { now: () => now };
+    let current: KycProviderOutcome = failed("timeout");
+    const flaky = stub("flaky", () => current);
+    const { registry } = harness([flaky], { clock });
+
+    for (let i = 0; i < 5; i += 1) await registry.verifyCacRegistration(CAC);
+
+    now += 120_000;
+    // Nothing was asked, so this trial proves nothing, but it must not keep the claim.
+    current = { kind: "unsupported" };
+    const trial = await registry.verifyCacRegistration(CAC);
+    expect(trial.verdict).toBe("unavailable");
+
+    const callsBefore = flaky.calls.length;
+    current = answered("flaky", "match");
+    const after = await registry.verifyCacRegistration(CAC);
+
+    expect(flaky.calls.length).toBe(callsBefore + 1);
+    expect(after.provider).toBe("flaky");
+  });
+
+  it("closes a half-open breaker whose trial is refused as a client error", async () => {
+    let now = 1_000;
+    const clock = { now: () => now };
+    let current: KycProviderOutcome = failed("timeout");
+    const flaky = stub("flaky", () => current);
+    const { registry } = harness([flaky], { clock });
+
+    for (let i = 0; i < 5; i += 1) await registry.verifyCacRegistration(CAC);
+
+    now += 120_000;
+    current = failed("client_error");
+    await registry.verifyCacRegistration(CAC);
+
+    // One more failure would reopen a half-open breaker, but not a closed one.
+    current = failed("timeout");
+    await registry.verifyCacRegistration(CAC);
+
+    const callsBefore = flaky.calls.length;
+    current = answered("flaky", "match");
+    const after = await registry.verifyCacRegistration(CAC);
+
+    expect(flaky.calls.length).toBe(callsBefore + 1);
+    expect(after.provider).toBe("flaky");
+  });
+
   it("warns at startup about an order name no provider answers", () => {
     const logs: string[] = [];
 
