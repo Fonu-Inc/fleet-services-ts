@@ -15,7 +15,7 @@ function reply(status: number, body: unknown) {
     ok: status >= 200 && status < 300,
     status,
     headers: { get: () => null },
-    json: async () => body,
+    text: async () => (body === undefined ? "" : JSON.stringify(body)),
   };
 }
 
@@ -140,19 +140,17 @@ describe("QoreID identity check", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("is unavailable when no credentials are configured", async () => {
-    const calls = stubVendor({});
+  it("reports itself unconfigured without credentials, so it is never registered", () => {
     const unconfigured = adapter({
       kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "", secret: "" } },
       kyc: { providerTimeoutMs: 10_000 },
     });
 
     expect(unconfigured.configured).toBe(false);
-    expect(unconfigured.supports("identity", query("nin"))).toBe(false);
-    expect(await unconfigured.verify("identity", query("nin"))).toEqual({
-      kind: "unsupported",
-    });
-    expect(calls).toHaveLength(0);
+  });
+
+  it("does not take an inherited object property for an ID type", () => {
+    expect(adapter().supports("identity", query("constructor") as never)).toBe(false);
   });
 });
 
@@ -305,5 +303,45 @@ describe("QoreID token cache", () => {
     expect(first).toMatchObject({ kind: "failed", reason: "token_error" });
     expect(second.kind).toBe("answered");
     expect(tokenRequests).toBe(2);
+  });
+});
+
+describe("QoreID empty replies and tokens", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends an empty 2xx to a person instead of counting it as an outage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/token")
+          ? reply(200, { accessToken: "tok", expiresIn: 3600 })
+          : reply(200, undefined),
+      ),
+    );
+
+    expect(await adapter().verify("identity", query("nin") as never)).toMatchObject({
+      kind: "answered",
+      result: { verdict: "unavailable", provider: "qoreid" },
+    });
+  });
+
+  it("asks for one token when checks run in parallel", async () => {
+    let tokenRequests = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/token")) {
+          tokenRequests += 1;
+          return reply(200, { accessToken: "tok", expiresIn: 3600 });
+        }
+        return reply(200, { nin: { firstname: "Ada", lastname: "Obi" } });
+      }),
+    );
+    const qoreid = adapter();
+
+    await Promise.all([1, 2, 3].map(() => qoreid.verify("identity", query("nin") as never)));
+
+    expect(tokenRequests).toBe(1);
   });
 });

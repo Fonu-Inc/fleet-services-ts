@@ -6,7 +6,7 @@ import type {
   KybCheckResult,
   KybVerification,
   KybVerificationCheck,
-  KycCheckQuery,
+  KycCheckArgs,
   TaxIdentificationQuery,
   VehicleRegistrationQuery,
 } from '../domain/kyc';
@@ -42,55 +42,41 @@ export class KycProviderRegistry implements KybVerification {
     query: CacRegistrationQuery,
     context: KycCallContext = {},
   ): Promise<KybCheckResult> {
-    return this.run('cac_registration', query, context);
+    return this.run(context, ['cac_registration', query]);
   }
 
   async verifyTaxIdentification(
     query: TaxIdentificationQuery,
     context: KycCallContext = {},
   ): Promise<KybCheckResult> {
-    return this.run('tax_identification', query, context);
+    return this.run(context, ['tax_identification', query]);
   }
 
   async verifyIdentity(
     query: IdentityQuery,
     context: KycCallContext = {},
   ): Promise<KybCheckResult> {
-    return this.run('identity', query, context);
+    return this.run(context, ['identity', query]);
   }
 
   async verifyVehicleRegistration(
     query: VehicleRegistrationQuery,
     context: KycCallContext = {},
   ): Promise<KybCheckResult> {
-    return this.run('vehicle_registration', query, context);
+    return this.run(context, ['vehicle_registration', query]);
   }
 
   private async run(
-    check: KybVerificationCheck,
-    query: KycCheckQuery,
     context: KycCallContext,
+    args: KycCheckArgs,
   ): Promise<KybCheckResult> {
-    const reference = referenceOf(check, query);
+    const [check] = args;
+    const reference = referenceOf(...args);
+    const masked = maskIdentifier(reference);
     await this.trackActiveProvider(context);
 
-    const supporting: KycProvider[] = [];
-    for (const provider of this.deps.providers) {
-      if (provider.supports(check, query)) {
-        supporting.push(provider);
-        continue;
-      }
-      await this.audit(context, {
-        check,
-        provider: provider.name,
-        outcome: 'skipped',
-        verdict: null,
-        providerReference: maskIdentifier(reference),
-        latencyMs: null,
-        reason: 'unsupported',
-        event: 'call',
-      });
-    }
+    // What a provider supports never changes, so it is logged, not audited.
+    const supporting = this.deps.providers.filter((provider) => provider.supports(...args));
     if (supporting.length === 0) {
       await this.audit(context, {
         check,
@@ -102,98 +88,56 @@ export class KycProviderRegistry implements KybVerification {
         reason: 'no_provider_supports_check',
         event: 'call',
       });
-      return unavailable(
-        check,
-        reference,
-        'none',
-        'No registry is configured for this check.',
-      );
+      return unavailable(check, reference, 'none', 'No registry is configured for this check.');
     }
+
+    const auditCall = (
+      provider: KycProvider,
+      outcome: KycAuditLog['outcome'],
+      detail: Pick<KycAuditLog, 'verdict' | 'latencyMs' | 'reason'>,
+    ) =>
+      this.audit(context, {
+        check,
+        provider: provider.name,
+        outcome,
+        providerReference: masked,
+        event: 'call',
+        ...detail,
+      });
 
     for (const provider of supporting) {
       if (!this.deps.breaker.allow(provider.name)) {
-        await this.audit(context, {
-          check,
-          provider: provider.name,
-          outcome: 'skipped',
-          verdict: null,
-          providerReference: maskIdentifier(reference),
-          latencyMs: null,
-          reason: 'breaker_open',
-          event: 'call',
-        });
-        this.logger.debug(
-          `kyc_provider_skipped:${provider.name}:${check}:${maskIdentifier(reference)}:breaker_open`,
-        );
+        await auditCall(provider, 'skipped', { verdict: null, latencyMs: null, reason: 'breaker_open' });
+        this.logger.debug(`kyc_provider_skipped:${provider.name}:${check}:${masked}:breaker_open`);
         continue;
       }
 
       const startedAt = this.clock.now();
-      const outcome = await this.call(provider, check, query);
+      const outcome = await this.call(provider, args);
       const latencyMs = this.clock.now() - startedAt;
 
       if (outcome.kind === 'answered') {
-        if (this.deps.breaker.success(provider.name) === 'closed') {
-          this.logger.log(`kyc_breaker_closed:${provider.name}:${check}`);
-        }
-        await this.audit(context, {
-          check,
-          provider: provider.name,
-          outcome: 'answered',
-          verdict: outcome.result.verdict,
-          providerReference: maskIdentifier(outcome.result.reference),
-          latencyMs,
-          reason: null,
-          event: 'call',
-        });
-        this.logger.debug(
-          `kyc_provider_call:${provider.name}:${check}:${maskIdentifier(reference)}:${outcome.result.verdict}`,
-        );
+        this.recordSuccess(provider, check);
+        await auditCall(provider, 'answered', { verdict: outcome.result.verdict, latencyMs, reason: null });
+        this.logger.debug(`kyc_provider_call:${provider.name}:${check}:${masked}:${outcome.result.verdict}`);
         return outcome.result;
       }
 
       if (outcome.kind === 'unsupported') {
         // Nothing was asked, so nothing is counted against the provider, but a claimed trial must be given back.
         this.deps.breaker.release(provider.name);
-        await this.audit(context, {
-          check,
-          provider: provider.name,
-          outcome: 'skipped',
-          verdict: null,
-          providerReference: maskIdentifier(reference),
-          latencyMs,
-          reason: 'unsupported',
-          event: 'call',
-        });
+        await auditCall(provider, 'skipped', { verdict: null, latencyMs, reason: 'unsupported' });
         continue;
       }
 
-      await this.audit(context, {
-        check,
-        provider: provider.name,
-        outcome: 'failed',
-        verdict: null,
-        providerReference: maskIdentifier(reference),
-        latencyMs,
-        reason: outcome.reason,
-        event: 'call',
-      });
-      this.logger.debug(
-        `kyc_provider_call:${provider.name}:${check}:${maskIdentifier(reference)}:failed:${outcome.reason}`,
-      );
+      await auditCall(provider, 'failed', { verdict: null, latencyMs, reason: outcome.reason });
+      this.logger.debug(`kyc_provider_call:${provider.name}:${check}:${masked}:failed:${outcome.reason}`);
 
       // A refusal of this input is not a provider fault, and the next would refuse it too.
       if (!isFailoverReason(outcome.reason)) {
         // The provider answered, so it is up: this also closes a half-open trial.
-        if (this.deps.breaker.success(provider.name) === 'closed') {
-          this.logger.log(`kyc_breaker_closed:${provider.name}:${check}`);
-        }
-        return unavailable(
-          check,
-          reference,
-          provider.name,
-          'The registry refused this request.',
-        );
+        this.recordSuccess(provider, check);
+        return unavailable(check, reference, provider.name, 'The registry refused this request.');
       }
 
       if (this.deps.breaker.failure(provider.name) === 'opened') {
@@ -201,24 +145,21 @@ export class KycProviderRegistry implements KybVerification {
       }
     }
 
-    return unavailable(
-      check,
-      reference,
-      'none',
-      'No registry could answer this check.',
-    );
+    return unavailable(check, reference, 'none', 'No registry could answer this check.');
+  }
+
+  private recordSuccess(provider: KycProvider, check: KybVerificationCheck): void {
+    if (this.deps.breaker.success(provider.name) === 'closed') {
+      this.logger.log(`kyc_breaker_closed:${provider.name}:${check}`);
+    }
   }
 
   /** An adapter must not throw: a thrown trial would never release, so it counts as a failure. */
-  private async call(
-    provider: KycProvider,
-    check: KybVerificationCheck,
-    query: KycCheckQuery,
-  ): Promise<KycProviderOutcome> {
+  private async call(provider: KycProvider, args: KycCheckArgs): Promise<KycProviderOutcome> {
     try {
-      return await provider.verify(check, query);
+      return await provider.verify(...args);
     } catch {
-      this.logger.warn(`kyc_provider_threw:${provider.name}:${check}`);
+      this.logger.warn(`kyc_provider_threw:${provider.name}:${args[0]}`);
       return { kind: 'failed', reason: 'network' };
     }
   }

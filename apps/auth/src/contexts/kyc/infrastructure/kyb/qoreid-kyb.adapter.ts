@@ -3,9 +3,9 @@ import { AppConfigService } from '@shared/config';
 import type {
   CacRegistrationQuery,
   IdentityQuery,
-  KybCheckResult,
   KybVerificationCheck,
-  KycCheckQuery,
+  KycCheckArgs,
+  KycIdentificationType,
   VehicleRegistrationQuery,
 } from '../../domain/kyc';
 import {
@@ -15,24 +15,32 @@ import {
   type KycProviderOutcome,
 } from '../../domain/provider';
 import {
+  answered,
   compareExact,
   compareName,
-  describeMismatch,
   type HttpOutcome,
+  notFound,
   readString,
   requestJson,
   unavailable,
-  verdictFrom,
 } from './kyb-http';
+
+type TokenOutcome =
+  | { kind: 'ok'; value: string }
+  | { kind: 'failed'; reason: KycProviderFailure };
 
 const PROVIDER = KycProviderName.QoreId;
 
 /** Each type's path segment and response key; a new type also needs an onboarding entry. */
-const IDENTITY_ENDPOINTS: Record<string, { path: string; record: string }> = {
+const IDENTITY_ENDPOINTS: Record<KycIdentificationType, { path: string; record: string }> = {
   nin: { path: 'nin', record: 'nin' },
   drivers_licence: { path: 'driver-license', record: 'drivers_license' },
   passport: { path: 'passport', record: 'passport' },
 };
+
+// An own-key check: `in` would also accept "constructor" from an unchecked caller.
+const hasEndpoint = (type: string): boolean =>
+  Object.prototype.hasOwnProperty.call(IDENTITY_ENDPOINTS, type);
 
 /** CAC, NIN, licence, passport and plate; no TIN endpoint, and response fields are unverified live. */
 @Injectable()
@@ -40,6 +48,7 @@ export class QoreIdKybAdapter implements KycProvider {
   readonly name = PROVIDER;
   private readonly logger = new Logger(QoreIdKybAdapter.name);
   private token: { value: string; expiresAt: number } | null = null;
+  private tokenRequest: Promise<TokenOutcome> | null = null;
 
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
@@ -50,8 +59,7 @@ export class QoreIdKybAdapter implements KycProvider {
     return clientId.length > 0 && secret.length > 0;
   }
 
-  supports(check: KybVerificationCheck, query: KycCheckQuery): boolean {
-    if (!this.configured) return false;
+  supports(...[check, query]: KycCheckArgs): boolean {
     switch (check) {
       case 'cac_registration':
       case 'vehicle_registration':
@@ -59,24 +67,19 @@ export class QoreIdKybAdapter implements KycProvider {
       case 'tax_identification':
         return false;
       case 'identity':
-        return (query as IdentityQuery).identificationType in IDENTITY_ENDPOINTS;
+        return hasEndpoint(query.identificationType);
     }
   }
 
-  async verify(
-    check: KybVerificationCheck,
-    query: KycCheckQuery,
-  ): Promise<KycProviderOutcome> {
-    if (!this.supports(check, query)) return { kind: 'unsupported' };
+  async verify(...[check, query]: KycCheckArgs): Promise<KycProviderOutcome> {
     switch (check) {
       case 'cac_registration':
-        return this.cacRegistration(query as CacRegistrationQuery);
+        return this.cacRegistration(query);
       case 'identity':
-        return this.identity(query as IdentityQuery);
+        return this.identity(query);
       case 'vehicle_registration':
-        return this.vehicleRegistration(query as VehicleRegistrationQuery);
+        return this.vehicleRegistration(query);
       case 'tax_identification':
-        // supports() already refused it; this keeps the switch total.
         return { kind: 'unsupported' };
     }
   }
@@ -90,23 +93,12 @@ export class QoreIdKybAdapter implements KycProvider {
     );
     if (body.kind === 'failed') return body;
     if (body.body === null) {
-      return this.refused('cac_registration', query.rcNumber);
+      return this.noAnswer('cac_registration', query.rcNumber);
     }
 
     const companyName = readString(body.body, 'cac', 'companyName');
     if (companyName === null) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'cac_registration',
-          verdict: 'not_found',
-          reference: query.rcNumber,
-          summary: 'No company is registered under this number.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('cac_registration', query.rcNumber, PROVIDER, 'No company is registered under this number.');
     }
 
     const fields = [
@@ -117,12 +109,12 @@ export class QoreIdKybAdapter implements KycProvider {
         readString(body.body, 'cac', 'rcNumber'),
       ),
     ];
-    return { kind: 'answered', result: this.resultOf('cac_registration', query.rcNumber, fields) };
+    return answered('cac_registration', query.rcNumber, PROVIDER, fields);
   }
 
   private async identity(query: IdentityQuery): Promise<KycProviderOutcome> {
+    if (!hasEndpoint(query.identificationType)) return { kind: 'unsupported' };
     const endpoint = IDENTITY_ENDPOINTS[query.identificationType];
-    if (!endpoint) return { kind: 'unsupported' };
 
     const parts = query.contactFullName.trim().split(/\s+/);
     const firstname = parts[0] ?? '';
@@ -134,23 +126,12 @@ export class QoreIdKybAdapter implements KycProvider {
     );
     if (body.kind === 'failed') return body;
     if (body.body === null) {
-      return this.refused('identity', query.identificationNumber);
+      return this.noAnswer('identity', query.identificationNumber);
     }
 
     const registryFirst = readString(body.body, endpoint.record, 'firstname');
     if (registryFirst === null) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'identity',
-          verdict: 'not_found',
-          reference: query.identificationNumber,
-          summary: 'No record is held for this identification number.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('identity', query.identificationNumber, PROVIDER, 'No record is held for this identification number.');
     }
 
     const fields = [
@@ -166,10 +147,7 @@ export class QoreIdKybAdapter implements KycProvider {
           .join(' '),
       ),
     ];
-    return {
-      kind: 'answered',
-      result: this.resultOf('identity', query.identificationNumber, fields),
-    };
+    return answered('identity', query.identificationNumber, PROVIDER, fields);
   }
 
   private async vehicleRegistration(
@@ -181,7 +159,7 @@ export class QoreIdKybAdapter implements KycProvider {
     );
     if (body.kind === 'failed') return body;
     if (body.body === null) {
-      return this.refused('vehicle_registration', query.registrationNumber);
+      return this.noAnswer('vehicle_registration', query.registrationNumber);
     }
 
     const owner = [
@@ -192,18 +170,7 @@ export class QoreIdKybAdapter implements KycProvider {
       .join(' ');
 
     if (owner.length === 0) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'vehicle_registration',
-          verdict: 'not_found',
-          reference: query.registrationNumber,
-          summary: 'No vehicle is registered under this plate.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('vehicle_registration', query.registrationNumber, PROVIDER, 'No vehicle is registered under this plate.');
     }
 
     const fields = [
@@ -219,44 +186,17 @@ export class QoreIdKybAdapter implements KycProvider {
         ),
       );
     }
-    return {
-      kind: 'answered',
-      result: this.resultOf(
-        'vehicle_registration',
-        query.registrationNumber,
-        fields,
-      ),
-    };
+    return answered('vehicle_registration', query.registrationNumber, PROVIDER, fields);
   }
 
-  /** An empty 2xx is QoreID saying "no record"; reading it as an outage would change outcomes. */
-  private refused(
+  /** An empty 2xx answers nothing either way, so a person decides; it is not counted as an outage. */
+  private noAnswer(
     check: KybVerificationCheck,
     reference: string,
   ): KycProviderOutcome {
     return {
       kind: 'answered',
       result: unavailable(check, reference, PROVIDER, 'The registry did not answer.'),
-    };
-  }
-
-  private resultOf(
-    check: KybCheckResult['check'],
-    reference: string,
-    fields: KybCheckResult['fields'],
-  ): KybCheckResult {
-    const verdict = verdictFrom(fields);
-    return {
-      check,
-      verdict,
-      reference,
-      summary:
-        verdict === 'match'
-          ? 'Every checked field matched the registry.'
-          : describeMismatch(fields),
-      fields,
-      provider: PROVIDER,
-      checkedAt: new Date(),
     };
   }
 
@@ -292,15 +232,18 @@ export class QoreIdKybAdapter implements KycProvider {
     return outcome;
   }
 
-  /** Cached until near expiry; every check would otherwise double the metered calls. */
-  private async accessToken(
-    deadline: number,
-  ): Promise<
-    { kind: 'ok'; value: string } | { kind: 'failed'; reason: KycProviderFailure }
-  > {
+  /** Cached until near expiry, and shared by parallel checks: every token request is metered. */
+  private async accessToken(deadline: number): Promise<TokenOutcome> {
     if (this.token && this.token.expiresAt > Date.now()) {
       return { kind: 'ok', value: this.token.value };
     }
+    this.tokenRequest ??= this.requestToken(deadline).finally(() => {
+      this.tokenRequest = null;
+    });
+    return this.tokenRequest;
+  }
+
+  private async requestToken(deadline: number): Promise<TokenOutcome> {
 
     const { baseUrl, clientId, secret } = this.config.kyb.qoreid;
     const outcome = await requestJson(

@@ -1,8 +1,4 @@
-import type {
-  KybCheckResult,
-  KybVerificationCheck,
-  KycCheckQuery,
-} from './kyc';
+import type { KybCheckResult, KycCheckArgs } from './kyc';
 
 /** A verdict is what a person sees; a failure is what the platform does next. */
 export const KYC_PROVIDER_FAILURES = [
@@ -46,9 +42,6 @@ export interface KycProvider {
   readonly name: KycProviderName;
   /** False when keys are unset, so it is never registered. */
   readonly configured: boolean;
-  supports(check: KybVerificationCheck, query: KycCheckQuery): boolean;
-  verify(
-    check: KybVerificationCheck,
-    query: KycCheckQuery,
-  ): Promise<KycProviderOutcome>;
+  supports(...args: KycCheckArgs): boolean;
+  verify(...args: KycCheckArgs): Promise<KycProviderOutcome>;
 }

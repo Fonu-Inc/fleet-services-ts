@@ -3,9 +3,7 @@ import { AppConfigService } from '@shared/config';
 import type {
   CacRegistrationQuery,
   IdentityQuery,
-  KybCheckResult,
-  KybVerificationCheck,
-  KycCheckQuery,
+  KycCheckArgs,
   TaxIdentificationQuery,
 } from '../../domain/kyc';
 import {
@@ -14,13 +12,13 @@ import {
   type KycProviderOutcome,
 } from '../../domain/provider';
 import {
+  answered,
   compareExact,
   compareName,
-  describeMismatch,
   type HttpOutcome,
+  notFound,
   readString,
   requestJson,
-  verdictFrom,
 } from './kyb-http';
 
 const PROVIDER = KycProviderName.Dojah;
@@ -56,32 +54,27 @@ export class DojahKybAdapter implements KycProvider {
     return appId.length > 0 && secretKey.length > 0;
   }
 
-  supports(check: KybVerificationCheck, query: KycCheckQuery): boolean {
-    if (!this.configured) return false;
+  supports(...[check, query]: KycCheckArgs): boolean {
     switch (check) {
       case 'tax_identification':
         return true;
       case 'cac_registration':
-        return companyTypeOf((query as CacRegistrationQuery).rcNumber) !== null;
+        return companyTypeOf(query.rcNumber) !== null;
       case 'identity':
-        return (query as IdentityQuery).identificationType === 'nin';
+        return query.identificationType === 'nin';
       case 'vehicle_registration':
         return false;
     }
   }
 
-  async verify(
-    check: KybVerificationCheck,
-    query: KycCheckQuery,
-  ): Promise<KycProviderOutcome> {
-    if (!this.supports(check, query)) return { kind: 'unsupported' };
+  async verify(...[check, query]: KycCheckArgs): Promise<KycProviderOutcome> {
     switch (check) {
       case 'tax_identification':
-        return this.taxIdentification(query as TaxIdentificationQuery);
+        return this.taxIdentification(query);
       case 'cac_registration':
-        return this.cacRegistration(query as CacRegistrationQuery);
+        return this.cacRegistration(query);
       case 'identity':
-        return this.identity(query as IdentityQuery);
+        return this.identity(query);
       case 'vehicle_registration':
         return { kind: 'unsupported' };
     }
@@ -97,18 +90,7 @@ export class DojahKybAdapter implements KycProvider {
 
     const taxpayerName = readString(body.body, 'entity', 'taxpayer_name');
     if (taxpayerName === null) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'tax_identification',
-          verdict: 'not_found',
-          reference: query.taxIdentificationNumber,
-          summary: 'No taxpayer is registered under this number.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('tax_identification', query.taxIdentificationNumber, PROVIDER, 'No taxpayer is registered under this number.');
     }
 
     const fields = [
@@ -119,14 +101,7 @@ export class DojahKybAdapter implements KycProvider {
         readString(body.body, 'entity', 'tin'),
       ),
     ];
-    return {
-      kind: 'answered',
-      result: this.resultOf(
-        'tax_identification',
-        query.taxIdentificationNumber,
-        fields,
-      ),
-    };
+    return answered('tax_identification', query.taxIdentificationNumber, PROVIDER, fields);
   }
 
   private async cacRegistration(
@@ -142,18 +117,7 @@ export class DojahKybAdapter implements KycProvider {
 
     const companyName = readString(body.body, 'entity', 'company_name');
     if (companyName === null) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'cac_registration',
-          verdict: 'not_found',
-          reference: query.rcNumber,
-          summary: 'No company is registered under this number.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('cac_registration', query.rcNumber, PROVIDER, 'No company is registered under this number.');
     }
 
     const fields = [
@@ -164,10 +128,7 @@ export class DojahKybAdapter implements KycProvider {
         readString(body.body, 'entity', 'rc_number'),
       ),
     ];
-    return {
-      kind: 'answered',
-      result: this.resultOf('cac_registration', query.rcNumber, fields),
-    };
+    return answered('cac_registration', query.rcNumber, PROVIDER, fields);
   }
 
   private async identity(query: IdentityQuery): Promise<KycProviderOutcome> {
@@ -180,18 +141,7 @@ export class DojahKybAdapter implements KycProvider {
 
     const first = readString(body.body, 'entity', 'first_name');
     if (first === null) {
-      return {
-        kind: 'answered',
-        result: {
-          check: 'identity',
-          verdict: 'not_found',
-          reference: query.identificationNumber,
-          summary: 'No record is held for this identification number.',
-          fields: [],
-          provider: PROVIDER,
-          checkedAt: new Date(),
-        },
-      };
+      return notFound('identity', query.identificationNumber, PROVIDER, 'No record is held for this identification number.');
     }
 
     // Full name as printed on the ID: first, middle when the registry returns it, last.
@@ -206,30 +156,7 @@ export class DojahKybAdapter implements KycProvider {
     const fields = [
       compareName('Name on the identification', query.contactFullName, registryName),
     ];
-    return {
-      kind: 'answered',
-      result: this.resultOf('identity', query.identificationNumber, fields),
-    };
-  }
-
-  private resultOf(
-    check: KybCheckResult['check'],
-    reference: string,
-    fields: KybCheckResult['fields'],
-  ): KybCheckResult {
-    const verdict = verdictFrom(fields);
-    return {
-      check,
-      verdict,
-      reference,
-      summary:
-        verdict === 'match'
-          ? 'Every checked field matched the registry.'
-          : describeMismatch(fields),
-      fields,
-      provider: PROVIDER,
-      checkedAt: new Date(),
-    };
+    return answered('identity', query.identificationNumber, PROVIDER, fields);
   }
 
   private async get(path: string): Promise<HttpOutcome> {

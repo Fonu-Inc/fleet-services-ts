@@ -167,7 +167,7 @@ describe("Provider failover", () => {
     expect(first.calls).toHaveLength(6);
   });
 
-  it("skips a provider that does not answer the check", async () => {
+  it("skips a provider that does not answer the check, without an audit row", async () => {
     const first = stub("first", answered("first", "match"), { supports: false });
     const second = stub("second", answered("second", "match"));
     const { registry, audit } = harness([first, second]);
@@ -176,7 +176,8 @@ describe("Provider failover", () => {
 
     expect(answer.provider).toBe("second");
     expect(first.calls).toHaveLength(0);
-    expect(audit.entries[0]).toMatchObject({ provider: "first", outcome: "skipped", reason: "unsupported" });
+    // A fixed capability says nothing about this call, so only the answer is audited.
+    expect(audit.entries.map((entry) => entry.provider)).toEqual(["second"]);
   });
 
   it("is unavailable when every provider fails", async () => {

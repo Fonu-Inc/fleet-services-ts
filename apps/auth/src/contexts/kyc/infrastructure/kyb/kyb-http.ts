@@ -1,5 +1,5 @@
-import type { KybCheckResult } from '../../domain/kyc';
-import type { KycProviderFailure } from '../../domain/provider';
+import type { KybCheckResult, KybVerificationCheck } from '../../domain/kyc';
+import type { KycProviderFailure, KycProviderOutcome } from '../../domain/provider';
 
 export type KybFieldComparison = KybCheckResult['fields'][number];
 
@@ -79,6 +79,46 @@ export function describeMismatch(fields: KybFieldComparison[]): string {
     .join('; ');
 }
 
+export function answered(
+  check: KybVerificationCheck,
+  reference: string,
+  provider: string,
+  fields: KybFieldComparison[],
+): KycProviderOutcome {
+  return {
+    kind: 'answered',
+    result: {
+      check,
+      verdict: verdictFrom(fields),
+      reference,
+      summary: describeMismatch(fields),
+      fields,
+      provider,
+      checkedAt: new Date(),
+    },
+  };
+}
+
+export function notFound(
+  check: KybVerificationCheck,
+  reference: string,
+  provider: string,
+  summary: string,
+): KycProviderOutcome {
+  return {
+    kind: 'answered',
+    result: {
+      check,
+      verdict: 'not_found',
+      reference,
+      summary,
+      fields: [],
+      provider,
+      checkedAt: new Date(),
+    },
+  };
+}
+
 /** A body an adapter could read, or why it could not. */
 export type HttpOutcome =
   | { kind: 'ok'; body: unknown }
@@ -100,8 +140,11 @@ export async function requestJson(
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
     if (!response.ok) return { kind: 'failed', reason: failureFor(response.status) };
+    const text = await response.text();
+    // An empty 2xx is an answer with no record, not an outage.
+    if (text.trim() === '') return { kind: 'ok', body: null };
     try {
-      return { kind: 'ok', body: (await response.json()) as unknown };
+      return { kind: 'ok', body: JSON.parse(text) as unknown };
     } catch {
       // A 2xx that is not JSON is a broken vendor, so try the next one.
       return { kind: 'failed', reason: 'http_5xx' };

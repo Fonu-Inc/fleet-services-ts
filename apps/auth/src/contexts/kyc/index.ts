@@ -11,7 +11,10 @@ export {
   type KybVerdict,
   type KybVerification,
   type KybVerificationCheck,
+  type KycCheckArgs,
   type KycCheckQuery,
+  KYC_IDENTIFICATION_TYPES,
+  type KycIdentificationType,
   type TaxIdentificationQuery,
   type VehicleRegistrationQuery,
 } from './domain/kyc';

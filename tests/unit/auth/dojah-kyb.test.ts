@@ -20,7 +20,7 @@ function reply(status: number, body: unknown) {
     ok: status >= 200 && status < 300,
     status,
     headers: { get: () => null },
-    json: async () => body,
+    text: async () => (body === undefined ? "" : JSON.stringify(body)),
   };
 }
 
@@ -228,7 +228,6 @@ describe("Dojah registration", () => {
     });
 
     expect(unconfigured.configured).toBe(false);
-    expect(unconfigured.supports("tax_identification", tin())).toBe(false);
   });
 });
 

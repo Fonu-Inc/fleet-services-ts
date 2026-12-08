@@ -45,8 +45,11 @@ export type TaxIdentificationQuery = {
   organizationName: string;
 };
 
+export const KYC_IDENTIFICATION_TYPES = ['nin', 'drivers_licence', 'passport'] as const;
+export type KycIdentificationType = (typeof KYC_IDENTIFICATION_TYPES)[number];
+
 export type IdentityQuery = {
-  identificationType: string;
+  identificationType: KycIdentificationType;
   identificationNumber: string;
   contactFullName: string;
 };
@@ -62,6 +65,13 @@ export type KycCheckQuery =
   | TaxIdentificationQuery
   | IdentityQuery
   | VehicleRegistrationQuery;
+
+/** A check paired with its own query, so a mismatched pair does not compile. */
+export type KycCheckArgs =
+  | [check: 'cac_registration', query: CacRegistrationQuery]
+  | [check: 'tax_identification', query: TaxIdentificationQuery]
+  | [check: 'identity', query: IdentityQuery]
+  | [check: 'vehicle_registration', query: VehicleRegistrationQuery];
 
 /**
  * A registry the platform can ask about a business, a person or a vehicle.
@@ -105,19 +115,16 @@ export function unavailable(
   };
 }
 
-/** Masked: the full number never leaves the result object. */
-export function referenceOf(
-  check: KybVerificationCheck,
-  query: KycCheckQuery,
-): string {
+/** The identifier sent to the registry for this check. */
+export function referenceOf(...[check, query]: KycCheckArgs): string {
   switch (check) {
     case 'cac_registration':
-      return (query as CacRegistrationQuery).rcNumber;
+      return query.rcNumber;
     case 'tax_identification':
-      return (query as TaxIdentificationQuery).taxIdentificationNumber;
+      return query.taxIdentificationNumber;
     case 'identity':
-      return (query as IdentityQuery).identificationNumber;
+      return query.identificationNumber;
     case 'vehicle_registration':
-      return (query as VehicleRegistrationQuery).registrationNumber;
+      return query.registrationNumber;
   }
 }
