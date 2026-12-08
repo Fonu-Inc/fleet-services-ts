@@ -92,6 +92,12 @@ export function validateKycFields(subject: KycSubject, input: Record<string, unk
   }
 
   if (has('firstName')) out.firstName = text('firstName', input.firstName, 60);
+  if (has('middleName')) {
+    const middle = String(input.middleName ?? '').replace(/\s+/g, ' ').trim();
+    if (middle.length > 60) fail('middleName', 'middleName must be at most 60 characters');
+    if (/\d/.test(middle)) fail('middleName', 'middleName must not contain digits');
+    out.middleName = middle || null;
+  }
   if (has('lastName')) out.lastName = text('lastName', input.lastName, 60);
   if (has('phoneNumber')) out.phoneNumber = validateNigerianPhone(input.phoneNumber, 'phoneNumber');
   if (has('lga')) {
@@ -140,20 +146,9 @@ export const isKycCleared = (status: KycStatus | undefined) => status === 'verif
 
 export type KycVerdict = { status: 'verified' | 'rejected' | 'manual_review' | 'verifying'; reason: string | null };
 
-/**
- * Checks submitted KYC details against an identity provider (VerifyMe, QoreID).
- * The provider-backed implementation is being built separately; until then the
- * stub accepts what was submitted.
- */
+/** Checks submitted KYC details against the identity registries. */
 export interface KycVerifier {
   verify(record: StoredKyc): Promise<KycVerdict>;
 }
 
 export const KYC_VERIFIER = Symbol('KYC_VERIFIER');
-
-// shortcut: accepts every submission unchecked; replace with the provider-backed verifier once it exists.
-export class StoredOnlyKycVerifier implements KycVerifier {
-  async verify(): Promise<KycVerdict> {
-    return { status: 'verified', reason: null };
-  }
-}

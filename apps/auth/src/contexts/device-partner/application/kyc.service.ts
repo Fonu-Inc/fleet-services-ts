@@ -20,7 +20,7 @@ import {
 const MAX_KYC_BYTES = 5 * 1024 * 1024;
 const URL_TTL_SECONDS = 300;
 /** Changing these after verification sends the KYC back to be checked again. */
-const CHECKED_FIELDS = ['companyName', 'contactName', 'cacNumber', 'tin', 'firstName', 'lastName', 'idType', 'idNumber'];
+const CHECKED_FIELDS = ['companyName', 'contactName', 'cacNumber', 'tin', 'firstName', 'middleName', 'lastName', 'idType', 'idNumber'];
 
 /** Values held on the account row that count towards KYC (an installer's name and contact details). */
 export type KycOverlay = Record<string, unknown>;

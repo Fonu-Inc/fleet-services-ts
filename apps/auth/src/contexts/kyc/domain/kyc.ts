@@ -1,3 +1,5 @@
+import type { KycCallContext } from './kyc-audit';
+
 export const KYB_VERIFICATION_CHECKS = [
   'cac_registration',
   'tax_identification',
@@ -85,13 +87,21 @@ export type KycCheckArgs =
  * the same thing as a registry saying no.
  */
 export interface KybVerification {
-  verifyCacRegistration(query: CacRegistrationQuery): Promise<KybCheckResult>;
+  verifyCacRegistration(
+    query: CacRegistrationQuery,
+    context?: KycCallContext,
+  ): Promise<KybCheckResult>;
   verifyTaxIdentification(
     query: TaxIdentificationQuery,
+    context?: KycCallContext,
   ): Promise<KybCheckResult>;
-  verifyIdentity(query: IdentityQuery): Promise<KybCheckResult>;
+  verifyIdentity(
+    query: IdentityQuery,
+    context?: KycCallContext,
+  ): Promise<KybCheckResult>;
   verifyVehicleRegistration(
     query: VehicleRegistrationQuery,
+    context?: KycCallContext,
   ): Promise<KybCheckResult>;
 }
 
