@@ -275,6 +275,10 @@ export class QoreIdKybAdapter implements KycProvider {
       },
       Math.max(deadline - Date.now(), 1),
     );
+    // A revoked token would otherwise fail every call until the cached expiry.
+    if (outcome.kind === 'failed' && outcome.reason === 'token_error') {
+      this.token = null;
+    }
     return outcome;
   }
 

@@ -263,3 +263,33 @@ describe("QoreID call budget", () => {
     expect(calls.filter((url) => !url.endsWith("/token"))).toEqual([]);
   });
 });
+
+describe("QoreID token cache", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("fetches a new token after a lookup rejects the cached one", async () => {
+    let tokenRequests = 0;
+    let lookups = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/token")) {
+          tokenRequests += 1;
+          return reply(200, { accessToken: `tok-${tokenRequests}`, expiresIn: 3600 });
+        }
+        lookups += 1;
+        return lookups === 1
+          ? reply(401, {})
+          : reply(200, { nin: { firstname: "Ada", lastname: "Obi" } });
+      }),
+    );
+    const qoreid = adapter();
+
+    const first = await qoreid.verify("identity", query("nin"));
+    const second = await qoreid.verify("identity", query("nin"));
+
+    expect(first).toMatchObject({ kind: "failed", reason: "token_error" });
+    expect(second.kind).toBe("answered");
+    expect(tokenRequests).toBe(2);
+  });
+});
