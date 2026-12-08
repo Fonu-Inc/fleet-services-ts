@@ -1,4 +1,4 @@
-import { PORTALS, type Portal } from "@shared/identity";
+import { ACCOUNT_SCOPES, type AccountScope } from "@shared/access";
 import { Inject, Injectable } from "@nestjs/common";
 import { AUTH_NOTIFIER, type AuthNotifier } from "@auth/session/domain/ports/auth-notifier.port";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
@@ -7,7 +7,7 @@ import { USER_REPOSITORY, type UserRepository } from "../../domain/ports/user-re
 export type ResendVerificationCommand = {
   email: string;
   /** The app asking; left out, every account the email has is considered. */
-  portal?: Portal;
+  portal?: AccountScope;
 };
 
 @Injectable()
@@ -25,7 +25,7 @@ export class ResendVerificationUseCase {
   // address turns this endpoint into a way to enumerate accounts.
   async execute(command: ResendVerificationCommand) {
     const email = command.email.trim();
-    for (const portal of command.portal ? [command.portal] : PORTALS) {
+    for (const portal of command.portal ? [command.portal] : ACCOUNT_SCOPES) {
       const user = await this.userRepo.findByEmail(email, portal);
       if (!user?.emailVerificationToken) continue;
       const verificationToken = this.idGenerator.generate();

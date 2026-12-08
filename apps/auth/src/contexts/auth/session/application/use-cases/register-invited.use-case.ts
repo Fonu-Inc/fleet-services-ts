@@ -1,4 +1,4 @@
-import { portalOfRole } from "@shared/access";
+import { accountScopeOfRole } from "@shared/access";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
@@ -65,7 +65,7 @@ export class RegisterInvitedUseCase {
       throw new ForbiddenError("This invitation cannot be accepted");
     }
 
-    const existing = await this.userRepo.findByEmail(invite.email, portalOfRole(invite.role));
+    const existing = await this.userRepo.findByEmail(invite.email, accountScopeOfRole(invite.role));
     if (existing) throw new EmailTakenError();
 
     const fullName = await this.fullNameFor(invite, command.fullName);
@@ -90,7 +90,7 @@ export class RegisterInvitedUseCase {
       },
     });
 
-    if (INSTALLER_PORTAL_ROLES.includes(role)) await this.installers.activate(invite.email, id);
+    if (INSTALLER_PORTAL_ROLES.includes(role)) await this.installers.activate(invite.email, id, role);
     await this.inviteRepo.markAccepted(command.inviteToken);
 
     const user = AuthUser.create({

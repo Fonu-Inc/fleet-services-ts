@@ -1,12 +1,12 @@
-import { PORTALS, type Portal } from "@shared/identity";
+import { ACCOUNT_SCOPES, type AccountScope } from "@shared/access";
 import { IsEmail, IsIn, IsOptional } from "class-validator";
 
 export class ForgotPasswordDto {
   @IsEmail()
   identifier!: string;
 
-  /** The app asking. Left out, every account the email has in any app is handled. */
+  /** The account asked about: tenant, admin, installer or partner. Left out, every account the email has is handled. */
   @IsOptional()
-  @IsIn(PORTALS)
-  portal?: Portal;
+  @IsIn(ACCOUNT_SCOPES)
+  portal?: AccountScope;
 }

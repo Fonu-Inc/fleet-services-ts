@@ -1,4 +1,4 @@
-import type { Portal } from '@shared/identity';
+import type { AccountScope } from '@shared/access';
 export type UserProfile = {
   fullName: string | null;
   phoneNumber: string | null;
@@ -102,7 +102,7 @@ export function normalizeStoredUser(user: StoredUser): StoredUser {
 
 export interface UserRepository {
   /** An email has at most one account per app, so the lookup names the app. */
-  findByEmail(email: string, portal: Portal): Promise<StoredUser | null>;
+  findByEmail(email: string, scope: AccountScope): Promise<StoredUser | null>;
   findById(id: string): Promise<StoredUser | null>;
   findAll(): Promise<StoredUser[]>;
   findAllByTenant(tenantId: string): Promise<StoredUser[]>;

@@ -5,6 +5,7 @@ import type {
   PasswordResetEmail,
   VerificationEmail,
 } from "@auth/session/domain/ports/auth-notifier.port";
+import { Role } from "@shared/rbac";
 import { AppConfigService } from "@shared/config";
 import { MailerService } from "@shared/mailer";
 import { INSTALLER_PORTAL_ROLES } from "@shared/identity";
@@ -45,6 +46,8 @@ export class MailerAuthNotifier implements AuthNotifier {
     // can show the invited address before the invited-registration call runs.
     inviteLink.searchParams.set("invite", input.inviteToken);
     inviteLink.searchParams.set("email", input.email);
+    // A partner shares the installer app with installers; the flag sends it to its own sign-in afterwards.
+    if (input.role === Role.DEVICE_PARTNER) inviteLink.searchParams.set("account", "partner");
 
     await this.mailer.send({
       to: input.email,
@@ -60,7 +63,9 @@ export class MailerAuthNotifier implements AuthNotifier {
 
   async sendPasswordResetEmail(input: PasswordResetEmail): Promise<void> {
     const portalUrl = INSTALLER_PORTAL_ROLES.includes(input.role ?? "") ? this.config.app.installerAppUrl : this.config.app.frontendUrl;
-    const resetLink = `${portalUrl}${this.config.app.emailVerificationPath}?token=${input.resetToken}&type=reset-password`;
+    // A partner shares the installer app with installers; the flag sends it back to its own sign-in.
+    const account = input.role === Role.DEVICE_PARTNER ? "&account=partner" : "";
+    const resetLink = `${portalUrl}${this.config.app.emailVerificationPath}?token=${input.resetToken}&type=reset-password${account}`;
 
     await this.mailer.send({
       to: input.email,

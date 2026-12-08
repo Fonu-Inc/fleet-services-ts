@@ -14,7 +14,7 @@ export async function knownInviteeName(
   installers?: InstallerAccounts,
   applications?: OnboardingApplicationRepository,
 ): Promise<string | null> {
-  if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return (await installers?.invited(invite.email))?.fullName ?? null;
+  if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return (await installers?.invited(invite.email, invite.role))?.fullName ?? null;
   const application = await applications?.findLatestByTenantId(invite.tenantId);
   if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
   return application.contactFullName.trim() || null;

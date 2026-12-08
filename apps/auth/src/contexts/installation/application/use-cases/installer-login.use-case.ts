@@ -34,8 +34,9 @@ export class InstallerLoginUseCase {
     @Optional() @Inject(DevicePartnerRepository) private readonly partners?: DevicePartnerRepository,
   ) {}
 
-  async execute(command: LoginCommand): Promise<LoginStart> {
-    const user = await this.login.verifyForAudience(command, 'installer');
+  /** `account` is the identity asked for: partners sign in from /partner/auth, installers from /auth. */
+  async execute(command: LoginCommand & { account?: 'installer' | 'partner' }): Promise<LoginStart> {
+    const user = await this.login.verifyForAudience(command, 'installer', command.account ?? 'installer');
     const installer = await this.activeAccount(user.id, user.role);
     const started = await this.twoFactor.begin('installer', user);
     if (started.kind === 'session') await this.touch(installer);

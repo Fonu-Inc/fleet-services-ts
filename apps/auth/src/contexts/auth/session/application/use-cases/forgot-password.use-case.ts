@@ -1,4 +1,4 @@
-import { PORTALS, type Portal } from "@shared/identity";
+import { ACCOUNT_SCOPES, type AccountScope } from "@shared/access";
 import { Inject, Injectable } from "@nestjs/common";
 import { AUTH_NOTIFIER, type AuthNotifier } from "@auth/session/domain/ports/auth-notifier.port";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
@@ -8,7 +8,7 @@ import { PASSWORD_RESET_STORE, type PasswordResetStore } from "../../domain/port
 export type ForgotPasswordCommand = {
   identifier: string;
   /** The app asking; left out, each account the email has gets its own link. */
-  portal?: Portal;
+  portal?: AccountScope;
 };
 
 const SENT = "If an account uses that email, a password reset link is on its way.";
@@ -28,7 +28,7 @@ export class ForgotPasswordUseCase {
 
   // Same answer for a known and an unknown address, so this cannot enumerate accounts.
   async execute(command: ForgotPasswordCommand) {
-    const found = await Promise.all((command.portal ? [command.portal] : PORTALS).map((p) => this.userRepo.findByEmail(command.identifier, p)));
+    const found = await Promise.all((command.portal ? [command.portal] : ACCOUNT_SCOPES).map((p) => this.userRepo.findByEmail(command.identifier, p)));
     const users = found.filter((u): u is NonNullable<typeof u> => u !== null);
     for (const user of users) await this.sendReset(command.identifier, user);
     return { message: SENT, users: users.map((u) => ({ id: u.id, tenantId: u.tenantId, email: u.email })) };

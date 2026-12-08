@@ -99,8 +99,21 @@ export function portalOfRole(role: string): PermissionPortal {
   return (PREDEFINED_ROLES as Partial<Record<string, PredefinedRole>>)[role]?.portal ?? "tenant";
 }
 
-/** Role ids that sign in to an app other than tenant: an account is unique per email within its app. */
-export const NON_TENANT_ROLE_IDS: Readonly<Record<Exclude<PermissionPortal, "tenant">, readonly number[]>> = {
-  admin: Object.entries(ROLE_IDS).filter(([r]) => portalOfRole(r) === "admin").map(([, id]) => id),
-  installer: Object.entries(ROLE_IDS).filter(([r]) => portalOfRole(r) === "installer").map(([, id]) => id),
+/**
+ * The identities one email can hold, one account each: the three apps, with
+ * device partners apart from installers although both use the installer app
+ * (partners sign in at its /partner/auth).
+ */
+export const ACCOUNT_SCOPES = ["tenant", "admin", "installer", "partner"] as const;
+export type AccountScope = (typeof ACCOUNT_SCOPES)[number];
+
+export function accountScopeOfRole(role: string): AccountScope {
+  return role === Role.DEVICE_PARTNER ? "partner" : portalOfRole(role);
+}
+
+/** Role ids of every scope but tenant, which holds all other roles; auth_users_email_scope_unique uses the same split. */
+export const NON_TENANT_ROLE_IDS: Readonly<Record<Exclude<AccountScope, "tenant">, readonly number[]>> = {
+  admin: Object.entries(ROLE_IDS).filter(([r]) => accountScopeOfRole(r) === "admin").map(([, id]) => id),
+  installer: Object.entries(ROLE_IDS).filter(([r]) => accountScopeOfRole(r) === "installer").map(([, id]) => id),
+  partner: Object.entries(ROLE_IDS).filter(([r]) => accountScopeOfRole(r) === "partner").map(([, id]) => id),
 };

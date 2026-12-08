@@ -1,3 +1,4 @@
+import type { AccountScope } from '@shared/access';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TenantOrganizationTypeReader } from '../../../../../tenant-organization-type.reader';
 import { AuthUser } from '../../domain/entities/auth-user.entity';
@@ -61,11 +62,12 @@ export class LoginUseCase {
   }
 
   /** Checks the password and the portal without opening a session yet. */
-  async verifyForAudience(command: LoginCommand, audience: LoginAudience): Promise<AuthUser> {
+  /** `scope` picks the account where one login serves two: the installer app's installers and device partners. */
+  async verifyForAudience(command: LoginCommand, audience: LoginAudience, scope?: AccountScope): Promise<AuthUser> {
     const user = await this.identityProvider.verifyCredentials(
       command.email,
       command.password,
-      audience === 'system' ? 'admin' : audience,
+      scope ?? (audience === 'system' ? 'admin' : audience),
     );
     this.assertAudience(user, audience);
     return user;

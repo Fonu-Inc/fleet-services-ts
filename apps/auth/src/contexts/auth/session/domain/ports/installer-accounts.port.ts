@@ -6,9 +6,10 @@ export type InvitedInstaller = { fullName: string };
  */
 export interface InstallerAccounts {
   /** The installer waiting on an invite to this address, or null. */
-  invited(email: string): Promise<InvitedInstaller | null>;
+  /** `role` says which identity: one email can be both an installer and a device partner. */
+  invited(email: string, role: string): Promise<InvitedInstaller | null>;
   /** Links the new sign-in and makes the installer active. */
-  activate(email: string, userId: string): Promise<void>;
+  activate(email: string, userId: string, role: string): Promise<void>;
 }
 
 export const INSTALLER_ACCOUNTS = Symbol('INSTALLER_ACCOUNTS');

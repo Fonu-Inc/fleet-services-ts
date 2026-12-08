@@ -1,8 +1,7 @@
 import { sql } from "@mikro-orm/core";
 import { Inject, Injectable } from "@nestjs/common";
-import { NON_TENANT_ROLE_IDS } from "@shared/access";
+import { NON_TENANT_ROLE_IDS, type AccountScope } from "@shared/access";
 import { AppConfigService } from "@shared/config";
-import type { Portal } from "@shared/identity";
 import {
   type DispatcherPreferences,
   type NotificationPreferences,
@@ -18,10 +17,10 @@ import {
   mapRoleNameToId,
 } from "./persistence/auth-orm";
 
-/** Matches the roles that sign in to one app; the auth_users_email_portal_unique index uses the same split. */
-export function roleIdsOf(portal: Portal) {
-  const all = [...NON_TENANT_ROLE_IDS.admin, ...NON_TENANT_ROLE_IDS.installer];
-  return portal === "tenant" ? { $nin: all } : { $in: [...NON_TENANT_ROLE_IDS[portal]] };
+/** Matches the roles of one account scope; the auth_users_email_scope_unique index uses the same split. */
+export function roleIdsOf(scope: AccountScope) {
+  const all = [...NON_TENANT_ROLE_IDS.admin, ...NON_TENANT_ROLE_IDS.installer, ...NON_TENANT_ROLE_IDS.partner];
+  return scope === "tenant" ? { $nin: all } : { $in: [...NON_TENANT_ROLE_IDS[scope]] };
 }
 
 function toStoredUser(record: AuthUserRecord): StoredUser {
@@ -37,10 +36,10 @@ function toStoredUser(record: AuthUserRecord): StoredUser {
 export class MikroUserRepository implements UserRepository {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
-  async findByEmail(email: string, portal: Portal): Promise<StoredUser | null> {
+  async findByEmail(email: string, scope: AccountScope): Promise<StoredUser | null> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    const record = await em.findOne(AuthUserRecord, { [sql.lower("email")]: email.toLowerCase(), roleId: roleIdsOf(portal) });
+    const record = await em.findOne(AuthUserRecord, { [sql.lower("email")]: email.toLowerCase(), roleId: roleIdsOf(scope) });
     return record ? normalizeStoredUser(toStoredUser(record)) : null;
   }
 

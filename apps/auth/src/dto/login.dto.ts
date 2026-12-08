@@ -1,4 +1,4 @@
-import { IsString, MinLength } from "class-validator";
+import { IsString, MinLength, IsIn, IsOptional } from "class-validator";
 
 export class LoginDto {
   /** Email address */
@@ -9,4 +9,9 @@ export class LoginDto {
   @IsString()
   @MinLength(8)
   password!: string;
+
+  /** Installer app only: which of the email's accounts, `installer` (default) or `partner`. */
+  @IsOptional()
+  @IsIn(['installer', 'partner'])
+  account?: 'installer' | 'partner';
 }

@@ -1,3 +1,4 @@
+import { Role } from '@shared/rbac';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
   InstallerAccounts,
@@ -20,19 +21,21 @@ export class InstallerAccountsAdapter implements InstallerAccounts {
     private readonly partners?: DevicePartnerRepository,
   ) {}
 
-  async invited(email: string): Promise<InvitedInstaller | null> {
-    const partner = await this.partners?.partner('email', email);
-    if (partner) return partner.status === 'invited' && !partner.userId ? { fullName: partner.contactName } : null;
+  async invited(email: string, role: string): Promise<InvitedInstaller | null> {
+    if (role === Role.DEVICE_PARTNER) {
+      const partner = await this.partners?.partner('email', email);
+      return partner?.status === 'invited' && !partner.userId ? { fullName: partner.contactName } : null;
+    }
     const installer = await this.installers.findByEmail(email);
     if (installer?.status !== 'invited' || installer.userId) return null;
     return { fullName: installer.fullName };
   }
 
-  async activate(email: string, userId: string): Promise<void> {
+  async activate(email: string, userId: string, role: string): Promise<void> {
     const now = new Date();
-    const partner = await this.partners?.partner('email', email);
-    if (partner) {
-      await this.partners!.savePartner({ ...partner, userId, status: 'active', updatedAt: now });
+    if (role === Role.DEVICE_PARTNER) {
+      const partner = await this.partners?.partner('email', email);
+      if (partner) await this.partners!.savePartner({ ...partner, userId, status: 'active', updatedAt: now });
       return;
     }
     const installer = await this.installers.findByEmail(email);

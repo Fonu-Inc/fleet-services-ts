@@ -26,7 +26,9 @@ export {
   type PermissionKey,
   type PermissionPortal,
 } from "./catalog";
-export { NON_TENANT_ROLE_IDS, PREDEFINED_ROLES, portalOfRole, predefinedRole, type PredefinedRole } from "./predefined-roles";
+export {
+  ACCOUNT_SCOPES, NON_TENANT_ROLE_IDS, PREDEFINED_ROLES, accountScopeOfRole, portalOfRole, predefinedRole, type AccountScope, type PredefinedRole,
+} from "./predefined-roles";
 export { ACCESS_CHANGED_SUBJECT, AccessClient, type RemoteAccess } from "./access-client";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";
 export { OnResource, REQUIREMENT_KEY, Requires, SignedIn, neededPermissions, type Requirement } from "./requirements";

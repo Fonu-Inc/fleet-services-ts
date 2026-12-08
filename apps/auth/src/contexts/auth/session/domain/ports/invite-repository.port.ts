@@ -1,4 +1,4 @@
-import type { Portal } from '@shared/identity';
+import type { AccountScope } from '@shared/access';
 
 export type StoredInvite = {
   id: string;
@@ -17,7 +17,7 @@ export interface InviteRepository {
   findById(id: string): Promise<StoredInvite | null>;
   findByToken(token: string): Promise<StoredInvite | null>;
   /** The pending invite for this email into the given app, if any. */
-  findByEmail(email: string, portal: Portal): Promise<StoredInvite | null>;
+  findByEmail(email: string, scope: AccountScope): Promise<StoredInvite | null>;
   findPendingByEmailForTenant(
     tenantId: string,
     email: string,
