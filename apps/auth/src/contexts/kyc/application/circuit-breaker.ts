@@ -3,6 +3,9 @@ export type Clock = { now(): number };
 
 export const systemClock: Clock = { now: () => Date.now() };
 
+/** Injected so a test can move the retry schedule without sleeping. */
+export const KYC_CLOCK = Symbol('KYC_CLOCK');
+
 export const BREAKER_FAILURE_THRESHOLD = 5;
 export const BREAKER_FAILURE_WINDOW_MS = 60_000;
 /** Open for this long, then one trial is let through. */

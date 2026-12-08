@@ -1,23 +1,50 @@
 import { Module } from '@nestjs/common';
 import { AppConfigService, ConfigModule } from '@shared/config';
+import { ObjectStorageModule } from '@shared/object-storage';
+import { systemClock, KYC_CLOCK } from './application/circuit-breaker';
 import { createKycRegistry } from './application/create-kyc-registry';
+import { KycResultListeners } from './application/kyc-result-listeners';
+import { KycVerifications } from './application/kyc-verifications';
 import { DOCUMENT_EXTRACTOR } from './domain/document-extraction';
 import { KYC_AUDIT_REPOSITORY, type KycAuditRepository } from './domain/kyc-audit';
 import { KYB_VERIFICATION } from './domain/kyc';
+import {
+  KYC_VERIFICATION_REPOSITORY,
+  type KycVerificationRepository,
+} from './domain/verification-repository';
 import { HttpDocumentExtractor } from './infrastructure/extraction/http-document.extractor';
 import { InMemoryKycAuditRepository } from './infrastructure/persistence/in-memory-kyc-audit.repository';
+import { InMemoryKycVerificationRepository } from './infrastructure/persistence/in-memory-kyc-verification.repository';
 import { MikroKycAuditRepository } from './infrastructure/persistence/mikro-kyc-audit.repository';
+import { MikroKycVerificationRepository } from './infrastructure/persistence/mikro-kyc-verification.repository';
+import { KycVerificationSweep } from './infrastructure/sweep/kyc-verification.sweep';
 
 /** Provides the registry and extraction ports; onboarding supplies nothing. */
 @Module({
   // ConfigModule is not global: without this import the providers cannot resolve.
-  imports: [ConfigModule],
+  imports: [ConfigModule, ObjectStorageModule],
   providers: [
     HttpDocumentExtractor,
     { provide: DOCUMENT_EXTRACTOR, useExisting: HttpDocumentExtractor },
 
     InMemoryKycAuditRepository,
     MikroKycAuditRepository,
+    InMemoryKycVerificationRepository,
+    MikroKycVerificationRepository,
+    {
+      provide: KYC_VERIFICATION_REPOSITORY,
+      inject: [
+        InMemoryKycVerificationRepository,
+        MikroKycVerificationRepository,
+        AppConfigService,
+      ],
+      useFactory: (
+        inMemory: InMemoryKycVerificationRepository,
+        mikro: MikroKycVerificationRepository,
+        config: AppConfigService,
+      ): KycVerificationRepository =>
+        config.persistence.backend === 'in-memory' ? inMemory : mikro,
+    },
     {
       provide: KYC_AUDIT_REPOSITORY,
       inject: [
@@ -38,7 +65,18 @@ import { MikroKycAuditRepository } from './infrastructure/persistence/mikro-kyc-
       useFactory: (config: AppConfigService, audit: KycAuditRepository) =>
         createKycRegistry(config, audit),
     },
+
+    { provide: KYC_CLOCK, useValue: systemClock },
+    KycResultListeners,
+    KycVerifications,
+    KycVerificationSweep,
   ],
-  exports: [KYB_VERIFICATION, DOCUMENT_EXTRACTOR],
+  exports: [
+    KYB_VERIFICATION,
+    DOCUMENT_EXTRACTOR,
+    KYC_VERIFICATION_REPOSITORY,
+    KycResultListeners,
+    KycVerifications,
+  ],
 })
 export class KycModule {}

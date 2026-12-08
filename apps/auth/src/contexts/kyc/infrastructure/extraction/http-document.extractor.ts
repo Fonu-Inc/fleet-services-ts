@@ -4,6 +4,7 @@ import { type ServiceCaller, createServiceCaller } from '@shared/identity';
 import {
   EXTRACTION_FIELDS,
   type DocumentExtraction,
+  type DocumentExtractionOutcome,
   type DocumentExtractor,
   type DocumentToExtract,
   type ExtractedField,
@@ -66,7 +67,9 @@ export class HttpDocumentExtractor implements DocumentExtractor {
         },
       );
 
-      if (!response.ok) return this.empty(document, this.reasonFor(response));
+      if (!response.ok) {
+        return this.empty(document, this.reasonFor(response), this.outcomeFor(response));
+      }
       return this.parse(document, await response.json());
     } catch {
       // The message is not carried: a fetch error can quote the request, which carries an ID.
@@ -74,6 +77,12 @@ export class HttpDocumentExtractor implements DocumentExtractor {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** A refusal of this document is final; a refusal of the request or an outage is not. */
+  private outcomeFor(response: Response): DocumentExtractionOutcome {
+    if ([401, 403, 429].includes(response.status)) return 'unavailable';
+    return response.status >= 500 ? 'unavailable' : 'rejected';
   }
 
   /** Only the status class matters; the retry hint says nothing about the document. */
@@ -102,6 +111,7 @@ export class HttpDocumentExtractor implements DocumentExtractor {
     return {
       documentId: document.documentId,
       documentType: document.documentType,
+      outcome: 'extracted',
       fields,
       engine: typeof payload.engine === 'string' ? payload.engine : 'unknown',
       engineVersion:
@@ -144,7 +154,11 @@ export class HttpDocumentExtractor implements DocumentExtractor {
     ];
   }
 
-  private empty(document: DocumentToExtract, reason: string): DocumentExtraction {
+  private empty(
+    document: DocumentToExtract,
+    reason: string,
+    outcome: DocumentExtractionOutcome = 'unavailable',
+  ): DocumentExtraction {
     // Internal row key, not an identity number.
     this.logger.warn(
       `document_extraction_unavailable:${document.documentId}:${reason}`,
@@ -152,6 +166,7 @@ export class HttpDocumentExtractor implements DocumentExtractor {
     return {
       documentId: document.documentId,
       documentType: document.documentType,
+      outcome,
       fields: [],
       engine: 'none',
       engineVersion: reason,
