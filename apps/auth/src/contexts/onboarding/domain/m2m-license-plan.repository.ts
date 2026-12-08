@@ -15,6 +15,8 @@ export type StoredM2mLicensePlan = {
   description: string;
   perDeviceYear1Ngn: number;
   perDeviceRenewalNgn: number;
+  /** Per device per month; null means the plan is sold annually only. */
+  perDeviceMonthlyNgn: number | null;
   validityDays: number;
   components: string[] | null;
   lastPriceChangedAt: Date | null;

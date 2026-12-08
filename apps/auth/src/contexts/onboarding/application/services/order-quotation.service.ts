@@ -136,7 +136,7 @@ export class OrderQuotationService {
         description: plan?.description ?? null,
         quantity: summary.deviceCount,
         unitPriceKobo: toKobo(summary.perDeviceNgn),
-        validityDays: plan?.validityDays ?? null,
+        validityDays: summary.periodDays,
         components: plan?.components ?? null,
         isRenewal: false,
       },

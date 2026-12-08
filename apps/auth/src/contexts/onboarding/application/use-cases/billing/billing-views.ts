@@ -8,6 +8,7 @@ export function toPlanView(plan: StoredM2mLicensePlan) {
     description: plan.description,
     perDeviceYear1Ngn: plan.perDeviceYear1Ngn,
     perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
+    perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
     validityDays: plan.validityDays,
     components: plan.components ?? [],
     isActive: plan.isActive,

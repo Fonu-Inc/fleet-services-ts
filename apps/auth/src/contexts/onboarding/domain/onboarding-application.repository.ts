@@ -1,3 +1,4 @@
+import type { BillingCycle } from './billing-cycle';
 import { KYC_DOCUMENT_TYPES } from '@auth/kyc';
 
 export const ONBOARDING_APPLICANT_TYPES = [
@@ -131,6 +132,8 @@ export type StoredOnboardingApplication = {
   identificationNumber: string | null;
   /** The M2M licence the applicant chose, priced per device at payment. */
   m2mPlanCode: string | null;
+  /** Monthly or annual; sets the order price, licence period length and renewals. */
+  billingCycle: BillingCycle;
   /** Telecom Master: reuse an MTN number ('existing') or have MTN allocate one ('new'). */
   telecomMasterNumberType?: 'existing' | 'new' | null;
   /** Only with 'existing'; 234XXXXXXXXXX like telecom_master_requests.msisdn. */

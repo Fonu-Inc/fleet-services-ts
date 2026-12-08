@@ -1,3 +1,4 @@
+import { storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { Inject, Injectable } from '@nestjs/common';
 import type { OnboardingStage } from '@auth/onboarding/domain/onboarding-stage';
 import { AppConfigService } from '@shared/config';
@@ -46,6 +47,7 @@ function toStored(r: OnboardingApplicationRecord): StoredOnboardingApplication {
       null,
     identificationNumber: r.identificationNumber ?? null,
     m2mPlanCode: r.m2mPlanCode ?? null,
+    billingCycle: storedBillingCycle(r.billingCycle),
     telecomMasterNumberType:
       (r.telecomMasterNumberType as StoredOnboardingApplication['telecomMasterNumberType']) ?? null,
     telecomMasterMsisdn: r.telecomMasterMsisdn ?? null,

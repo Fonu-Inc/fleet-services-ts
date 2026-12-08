@@ -602,6 +602,9 @@ async function priceApplication(
       'The chosen M2M licence plan is no longer available',
     );
   }
+  if (application.billingCycle === 'monthly' && plan.perDeviceMonthlyNgn === null) {
+    throw new ApplicationNotPayableError('The chosen M2M licence plan is no longer sold monthly');
+  }
 
   const requested = requestedDeviceCount(
     await applications.findDeviceRequestsByApplicationId(application.id),
@@ -618,6 +621,7 @@ async function priceApplication(
     installationFeeFor(application.applicantType, installationFeesFrom(stored)),
     await loadTaxRateBp(settings),
     deviceCount > 0 && application.telecomMasterNumberType === 'new' ? telecomMasterSimNgnFrom(stored) : 0,
+    application.billingCycle,
   );
   return deviceCount < requested ? { ...order, requestedDeviceCount: requested } : order;
 }

@@ -26,7 +26,7 @@ import {
 } from '@auth/onboarding/domain/onboarding-application.support';
 import { loadApplicationView } from './support/load-application-view';
 import { enforceIdentityClaims } from './support/enforce-identity-claims';
-import { resolveM2mPlanCode } from './support/resolve-m2m-plan';
+import { resolveBillingCycle, resolveM2mPlanCode } from './support/resolve-m2m-plan';
 
 @Injectable()
 export class UpdateOnboardingApplicationUseCase {
@@ -56,6 +56,7 @@ export class UpdateOnboardingApplicationUseCase {
 
     const details = validateApplicationDetails(command, application);
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
+    const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, application.billingCycle);
     if (details.businessEmail !== application.businessEmail) {
       await this.assertEmailIsFree(details.businessEmail, application.id);
     }
@@ -64,6 +65,7 @@ export class UpdateOnboardingApplicationUseCase {
       ...application,
       ...details,
       m2mPlanCode,
+      billingCycle,
       returningCustomer:
         command.returningCustomer === undefined
           ? application.returningCustomer ?? false

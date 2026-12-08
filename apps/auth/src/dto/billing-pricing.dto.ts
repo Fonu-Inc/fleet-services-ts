@@ -27,6 +27,8 @@ export class CreateLicensePlanDto {
   @IsInt() @Min(1) perDeviceYear1Ngn!: number;
   @ApiProperty({ description: 'Whole naira per device at renewal.' })
   @IsInt() @Min(1) perDeviceRenewalNgn!: number;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month. Leave out to sell annually only.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ default: 365 }) @IsOptional() @IsInt() @Min(1) validityDays?: number;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
@@ -43,6 +45,8 @@ export class UpdateLicensePlanDto {
   @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number;
   @ApiPropertyOptional({ description: 'Whole naira. A change needs a reason.' })
   @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month; null stops monthly billing. A change needs a reason.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ description: 'Required when a price changes.' })
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional({ description: 'YYYY-MM-DD, Africa/Lagos, not in the future. Defaults to today.' })
@@ -85,6 +89,7 @@ export class LicensePlanViewSchema {
   @ApiProperty() description!: string;
   @ApiProperty() perDeviceYear1Ngn!: number;
   @ApiProperty() perDeviceRenewalNgn!: number;
+  @ApiProperty({ type: Number, nullable: true }) perDeviceMonthlyNgn!: number | null;
   @ApiProperty() validityDays!: number;
   @ApiProperty({ type: [String] }) components!: string[];
   @ApiProperty() isActive!: boolean;

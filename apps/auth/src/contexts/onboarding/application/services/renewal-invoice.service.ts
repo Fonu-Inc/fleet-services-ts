@@ -6,6 +6,7 @@ import {
   type BillingSettingsRepository,
 } from '@auth/onboarding/domain/billing-settings.repository';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import { renewalLeadDaysFor, standingTerms } from '@auth/onboarding/domain/billing-cycle';
 import {
   INVOICE_REPOSITORY,
   type InvoiceRepository,
@@ -27,6 +28,7 @@ import {
   renewalLineName,
   seedPeriodDates,
   type RenewalPricing,
+  withinLeadWindow,
 } from '@auth/onboarding/domain/licence-renewal';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
@@ -157,7 +159,7 @@ export class RenewalInvoiceService {
     let failed = 0;
     for (const period of due) {
       try {
-        if (await this.issueFor(period, now, settings.graceDays)) issued += 1;
+        if (await this.issueFor(period, now, settings.graceDays, today, settings.renewalLeadDays)) issued += 1;
       } catch (error) {
         failed += 1;
         this.logger.error(`renewal_issue_failed:${period.tenantId}:${errorText(error)}`);
@@ -222,7 +224,12 @@ export class RenewalInvoiceService {
     if (!facts || !plan) return false;
 
     const taxRateBp = await loadTaxRateBp(this.billingSettings);
-    const pricing = priceRenewal(plan, billableDeviceCount(period.deviceCount, facts.fleetDeviceCount), taxRateBp);
+    const terms = standingTerms(plan, facts.billingCycle);
+    const pricing = priceRenewal(
+      { perDeviceRenewalNgn: terms.renewalPerDeviceNgn },
+      billableDeviceCount(period.deviceCount, facts.fleetDeviceCount),
+      taxRateBp,
+    );
     if (!this.differs(invoice, line, pricing)) return false;
     const { totals } = pricing;
     const updated = await this.invoices.updateRenewalAmounts(invoice.id, {
@@ -253,10 +260,17 @@ export class RenewalInvoiceService {
     );
   }
 
-  private async issueFor(period: StoredLicencePeriod, now: Date, graceDays: number): Promise<boolean> {
+  private async issueFor(
+    period: StoredLicencePeriod,
+    now: Date,
+    graceDays: number,
+    today: string,
+    leadDays: number,
+  ): Promise<boolean> {
     if (period.tenantId === SYSTEM_TENANT_ID) return false;
     const facts = await this.facts.facts(period.tenantId, period.applicationId);
     if (!facts || facts.terminated || !facts.hasUser) return false;
+    if (!withinLeadWindow(period.periodEnd, today, renewalLeadDaysFor(facts.billingCycle, leadDays))) return false;
 
     const planCode = facts.applicationPlanCode ?? period.planCode;
     const plan = await this.plans.findByCode(planCode);
@@ -273,14 +287,15 @@ export class RenewalInvoiceService {
     if (deviceCount <= 0) return false;
 
     const taxRateBp = await loadTaxRateBp(this.billingSettings);
-    const pricing = priceRenewal(plan, deviceCount, taxRateBp);
+    const terms = standingTerms(plan, facts.billingCycle);
+    const pricing = priceRenewal({ perDeviceRenewalNgn: terms.renewalPerDeviceNgn }, deviceCount, taxRateBp);
     if (pricing.totals.totalKobo <= 0) {
       this.logger.warn(`renewal_zero_total:${period.tenantId}`);
       return false;
     }
     if (planCode !== period.planCode) await this.periods.release(period.id, planCode);
 
-    const invoice = await this.build({ period, facts, plan, email, pricing, taxRateBp, now });
+    const invoice = await this.build({ period, facts, plan, validityDays: terms.validityDays, email, pricing, taxRateBp, now });
     const result = await this.invoices.createRenewal(invoice, period.id);
     if (!result.created) return false;
 
@@ -301,6 +316,7 @@ export class RenewalInvoiceService {
     period: StoredLicencePeriod;
     facts: RenewalFacts;
     plan: StoredM2mLicensePlan;
+    validityDays: number;
     email: string;
     pricing: RenewalPricing;
     taxRateBp: number;
@@ -345,7 +361,7 @@ export class RenewalInvoiceService {
           description: null,
           quantity: pricing.deviceCount,
           unitPriceKobo: pricing.unitPriceKobo,
-          validityDays: plan.validityDays,
+          validityDays: input.validityDays,
           components: plan.components,
           isRenewal: true,
         },

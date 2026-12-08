@@ -63,6 +63,7 @@ export class M2mLicensePlansBootstrapService implements OnApplicationBootstrap {
       const inserted = await this.plans.insertIfMissing({
         id: `m2m-license-plan-${seed.code}`,
         ...seed,
+        perDeviceMonthlyNgn: null,
         validityDays: DEFAULT_VALIDITY_DAYS,
         components: null,
         lastPriceChangedAt: null,

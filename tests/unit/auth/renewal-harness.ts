@@ -54,7 +54,7 @@ export function facts(over: Partial<RenewalFacts> = {}): RenewalFacts {
   return {
     applicationPlanCode: "m2m_standard", customerName: "Acme Logistics", customerType: "enterprise",
     billingEmail: "billing@acme.test", adminEmail: "admin@acme.test", fleetDeviceCount: 0,
-    hasUser: true, terminated: false, ...over,
+    hasUser: true, terminated: false, billingCycle: "annual", ...over,
   };
 }
 

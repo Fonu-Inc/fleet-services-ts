@@ -15,6 +15,7 @@ import {
 import { success, toPlanView } from './billing-views';
 import {
   optionalDescription,
+  optionalMonthlyPrice,
   requireCode,
   requireComponents,
   requireName,
@@ -27,6 +28,7 @@ export type CreateLicensePlanInput = {
   description?: unknown;
   perDeviceYear1Ngn: unknown;
   perDeviceRenewalNgn: unknown;
+  perDeviceMonthlyNgn?: unknown;
   validityDays?: unknown;
   components?: unknown;
   isActive?: boolean;
@@ -52,6 +54,7 @@ export class CreateLicensePlanUseCase {
       description: optionalDescription(input.description),
       perDeviceYear1Ngn: requirePositiveInt('perDeviceYear1Ngn', input.perDeviceYear1Ngn),
       perDeviceRenewalNgn: requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
+      perDeviceMonthlyNgn: optionalMonthlyPrice(input.perDeviceMonthlyNgn),
       validityDays: requireValidityDays(input.validityDays ?? DEFAULT_VALIDITY_DAYS),
       components:
         input.components === undefined ? null : requireComponents(input.components),
@@ -74,6 +77,7 @@ export class CreateLicensePlanUseCase {
       metadata: {
         perDeviceYear1Ngn: plan.perDeviceYear1Ngn,
         perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
+        perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
         validityDays: plan.validityDays,
         isActive: plan.isActive,
       },

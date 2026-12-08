@@ -161,9 +161,9 @@ export class DeviceStockWaitlistService {
   private async onboardingQuote(applicationId:string,quantity:number) {
     const application=await this.applications.findById(applicationId);
     const plan=application?.m2mPlanCode && await this.plans.findByCode(application.m2mPlanCode);
-    if(!application || !plan) throw new ConflictException('Pricing for this request is unavailable');
+    if(!application || !plan || (application.billingCycle==='monthly' && plan.perDeviceMonthlyNgn===null)) throw new ConflictException('Pricing for this request is unavailable');
     const [fees,tax]=await Promise.all([loadInstallationFees(this.settings),loadTaxRateBp(this.settings)]);
-    return buildOrderSummary(plan,quantity,installationFeeFor(application.applicantType,fees),tax);
+    return buildOrderSummary(plan,quantity,installationFeeFor(application.applicantType,fees),tax,0,application.billingCycle);
   }
   async checkout(id:string,offerId:string,token:unknown,reviewedAmount:unknown) {
     this.authenticate(id,token);

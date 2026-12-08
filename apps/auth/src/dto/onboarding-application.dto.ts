@@ -66,6 +66,14 @@ export class OnboardingApplicationDto {
 
   @Allow()
   @ApiPropertyOptional({
+    enum: ['monthly', 'annual'],
+    default: 'annual',
+    description: 'Billing cycle. Monthly needs a plan with perDeviceMonthlyNgn. Left out, the saved cycle is kept.',
+  })
+  billingCycle?: string;
+
+  @Allow()
+  @ApiPropertyOptional({
     example: 'RC1234567',
     description: 'CAC registration number. Needed for automated verification.',
   })

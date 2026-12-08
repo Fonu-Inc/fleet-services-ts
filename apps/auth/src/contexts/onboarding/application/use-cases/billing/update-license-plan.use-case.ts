@@ -24,6 +24,7 @@ import {
 import { success, toPlanView, toPriceChangeView } from './billing-views';
 import {
   optionalDescription,
+  optionalMonthlyPrice,
   requireComponents,
   requireName,
   requireValidityDays,
@@ -36,6 +37,8 @@ export type UpdateLicensePlanInput = {
   components?: unknown;
   perDeviceYear1Ngn?: unknown;
   perDeviceRenewalNgn?: unknown;
+  /** Null stops selling the plan monthly. */
+  perDeviceMonthlyNgn?: unknown;
   reason?: unknown;
   effectiveDate?: string;
 };
@@ -109,6 +112,14 @@ function priceDeltas(
       newPriceNgn: requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
     });
   }
+  if (input.perDeviceMonthlyNgn !== undefined) {
+    // History rows hold whole naira, so 0 stands for "not sold monthly".
+    deltas.push({
+      field: 'monthly',
+      oldPriceNgn: existing.perDeviceMonthlyNgn ?? 0,
+      newPriceNgn: optionalMonthlyPrice(input.perDeviceMonthlyNgn) ?? 0,
+    });
+  }
   return deltas;
 }
 
@@ -138,6 +149,7 @@ function applyEdits(
         : requireComponents(input.components),
     perDeviceYear1Ngn: newPrice('year1', existing.perDeviceYear1Ngn),
     perDeviceRenewalNgn: newPrice('renewal', existing.perDeviceRenewalNgn),
+    perDeviceMonthlyNgn: newPrice('monthly', existing.perDeviceMonthlyNgn ?? 0) || null,
     lastPriceChangedAt: changed.length > 0 ? now : existing.lastPriceChangedAt,
     updatedAt: now,
   };
@@ -149,6 +161,7 @@ const EDITABLE_FIELDS = [
   'validityDays',
   'perDeviceYear1Ngn',
   'perDeviceRenewalNgn',
+  'perDeviceMonthlyNgn',
 ] as const;
 
 function describeEdits(

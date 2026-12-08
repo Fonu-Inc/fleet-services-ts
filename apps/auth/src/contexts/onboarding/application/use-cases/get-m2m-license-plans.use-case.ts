@@ -34,6 +34,8 @@ export class GetM2mLicensePlansUseCase {
           description: plan.description,
           perDeviceYear1Ngn: plan.perDeviceYear1Ngn,
           perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
+          perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
+          validityDays: plan.validityDays,
         })),
         telecomMasterSimNgn,
       },

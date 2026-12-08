@@ -253,6 +253,7 @@ export function toApplicationView(
       role: application.contactRole,
     },
     m2mPlanCode: application.m2mPlanCode,
+    billingCycle: application.billingCycle,
     telecomMaster: {
       numberType: application.telecomMasterNumberType ?? null,
       msisdn: application.telecomMasterMsisdn ?? null,

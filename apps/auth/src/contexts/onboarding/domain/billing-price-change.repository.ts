@@ -4,6 +4,7 @@ export type PriceChangeItemType = (typeof PRICE_CHANGE_ITEM_TYPES)[number];
 export const PRICE_CHANGE_FIELDS = [
   'year1',
   'renewal',
+  'monthly',
   'enterprise',
   'owner_operator',
   'unit_price',

@@ -7,6 +7,7 @@ export class OnboardingApplicationRecord {
   billingEmailVerifiedAt?: Date | null;
   stage?: string | null;
   m2mPlanCode?: string | null;
+  billingCycle?: string;
   rcNumber?: string | null;
   taxIdentificationNumber?: string | null;
   identificationType?: string | null;
@@ -78,6 +79,7 @@ export const OnboardingApplicationRecordSchema =
       identificationType: { fieldName: 'identification_type', type: 'string', length: 32, nullable: true },
       identificationNumber: { fieldName: 'identification_number', type: 'string', length: 24, nullable: true, index: true },
       m2mPlanCode: { fieldName: 'm2m_plan_code', type: 'string', length: 64, nullable: true },
+      billingCycle: { fieldName: 'billing_cycle', type: 'string', length: 16, default: 'annual' },
       billingEmail: { fieldName: 'billing_email', type: 'string', length: 254, nullable: true },
       billingEmailVerifiedAt: { fieldName: 'billing_email_verified_at', type: 'datetime', nullable: true },
       streetAddress: { fieldName: 'street_address', type: 'string', length: 200 },
@@ -252,6 +254,7 @@ export class M2mLicensePlanRecord {
   description!: string;
   perDeviceYear1Ngn!: number;
   perDeviceRenewalNgn!: number;
+  perDeviceMonthlyNgn!: number | null;
   validityDays!: number;
   components!: string[] | null;
   lastPriceChangedAt!: Date | null;
@@ -272,6 +275,7 @@ export const M2mLicensePlanRecordSchema =
       description: { type: 'string', length: 255 },
       perDeviceYear1Ngn: { fieldName: 'per_device_year1_ngn', type: 'number' },
       perDeviceRenewalNgn: { fieldName: 'per_device_renewal_ngn', type: 'number' },
+      perDeviceMonthlyNgn: { fieldName: 'per_device_monthly_ngn', type: 'number', nullable: true },
       validityDays: { fieldName: 'validity_days', type: 'number', default: 365 },
       components: { fieldName: 'components', type: 'json', nullable: true },
       lastPriceChangedAt: { fieldName: 'last_price_changed_at', type: 'datetime', nullable: true },

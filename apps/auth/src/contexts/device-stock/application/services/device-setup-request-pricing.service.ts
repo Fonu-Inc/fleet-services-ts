@@ -18,6 +18,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { OnboardingApplicantType } from '@auth/onboarding/domain/onboarding-application.repository';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
+import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
 
 export const FIRST_M2M_PLAN_REQUIRED = 'FIRST_M2M_PLAN_REQUIRED';
@@ -26,6 +27,7 @@ type FirstPurchaseSource = {
   id: string;
   plan_code: string;
   customer_type: OnboardingApplicantType;
+  billing_cycle: string;
 };
 
 export class DeviceSetupRequestUnpricedError extends Error {
@@ -73,7 +75,7 @@ export class DeviceSetupRequestPricingService {
       planCode: plan.code,
       planName: plan.name,
       quantity,
-      licencePerDeviceKobo: toKobo(plan.perDeviceYear1Ngn),
+      licencePerDeviceKobo: toKobo(standingTerms(plan, storedBillingCycle(facts?.billingCycle ?? first?.billing_cycle)).firstPerDeviceNgn),
       installationPerDeviceKobo: toKobo(installationFeeFor(customerType, fees)),
     });
     if (!(charges.totalKobo > 0)) throw new DeviceSetupRequestUnpricedError('the prices come to nothing');
@@ -85,13 +87,13 @@ export class DeviceSetupRequestPricingService {
       exists(select 1 from tenant_terminations where tenant_id=?) as blocked`, [tenantId, tenantId]);
     if (blocked?.blocked) return null;
 
-    const [application] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code, applicant_type as customer_type
+    const [application] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code, applicant_type as customer_type, billing_cycle
       from onboarding_applications where tenant_id=? and status='approved' and stage='fleet_ready'
         and m2m_plan_code is not null order by created_at desc, id desc limit 1`, [tenantId]);
     if (application) return application;
 
     const [legacy] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code,
-      organization_type as customer_type from system_tenant_onboardings
+      organization_type as customer_type, 'annual' as billing_cycle from system_tenant_onboardings
       where tenant_id=? and status='managed' and organization_type in ('enterprise','owner_operator')
       order by created_at desc, id desc limit 1`, [tenantId]);
     if (!legacy || legacy.plan_code) return legacy ?? null;
@@ -118,9 +120,10 @@ export class DeviceSetupRequestPricingService {
     if (!source) return;
     const plan = await this.plans.findByCode(source.plan_code);
     if (!plan || plan.validityDays <= 0) throw new DeviceSetupRequestUnpricedError('the M2M licence validity is unavailable');
+    const { validityDays } = standingTerms(plan, storedBillingCycle(source.billing_cycle));
     await tx.execute(`insert into tenant_licence_periods
       (tenant_id, application_id, plan_code, device_count, period_start, period_end)
       values (?,?,?,?,?::date,?::date) on conflict do nothing`,
-    [tenantId, source.id, plan.code, quantity, start, addDaysToDate(start, plan.validityDays)]);
+    [tenantId, source.id, plan.code, quantity, start, addDaysToDate(start, validityDays)]);
   }
 }

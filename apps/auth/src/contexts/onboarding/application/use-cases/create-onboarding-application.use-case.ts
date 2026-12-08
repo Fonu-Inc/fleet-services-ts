@@ -40,7 +40,7 @@ import {
 } from '@auth/onboarding/domain/onboarding-application.validation';
 import { normalizeMtnNumber } from '@auth/sims/application/use-cases/telecom-master.use-cases';
 import { enforceIdentityClaims } from './support/enforce-identity-claims';
-import { resolveM2mPlanCode } from './support/resolve-m2m-plan';
+import { resolveBillingCycle, resolveM2mPlanCode } from './support/resolve-m2m-plan';
 
 export type CreateOnboardingApplicationCommand = {
   applicantType: unknown;
@@ -59,6 +59,7 @@ export type CreateOnboardingApplicationCommand = {
   identificationType?: unknown;
   identificationNumber?: unknown;
   m2mPlanCode?: unknown;
+  billingCycle?: unknown;
   telecomMasterNumberType?: unknown;
   telecomMasterMsisdn?: unknown;
 };
@@ -81,6 +82,7 @@ export class CreateOnboardingApplicationUseCase {
   async execute(command: CreateOnboardingApplicationCommand) {
     const details = validateApplicationDetails(command);
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
+    const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, 'annual');
     await this.assertEmailIsFree(details.businessEmail);
 
     const now = new Date();
@@ -91,6 +93,7 @@ export class CreateOnboardingApplicationUseCase {
       tokenHash: hashApplicationToken(token),
       ...details,
       m2mPlanCode,
+      billingCycle,
       billingEmail: null,
       billingEmailVerifiedAt: null,
       emailVerifiedAt: null,

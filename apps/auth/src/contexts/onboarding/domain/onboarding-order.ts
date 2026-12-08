@@ -1,6 +1,7 @@
 import type { OnboardingApplicantType } from './onboarding-application.repository';
 import type { StoredM2mLicensePlan } from './m2m-license-plan.repository';
 import { computeTotals, koboToNgn } from './quotation-totals';
+import { cycleTerms, type BillingCycle } from './billing-cycle';
 
 /**
  * What installing one device costs when no price has been set.
@@ -30,6 +31,9 @@ export function installationFeeFor(
 export type OnboardingOrderSummary = {
   planCode: string;
   planName: string;
+  billingCycle: BillingCycle;
+  /** Days the first period lasts: 30 for monthly, the plan's validity for annual. */
+  periodDays: number;
   deviceCount: number;
   /** Set when only part of the original request is payable in this order. */
   requestedDeviceCount?: number;
@@ -62,12 +66,15 @@ export function buildOrderSummary(
   installationFeePerDeviceNgn: number,
   taxRateBp = 0,
   telecomMasterSimNgn = 0,
+  billingCycle: BillingCycle = 'annual',
 ): OnboardingOrderSummary {
-  const devicesNgn = plan.perDeviceYear1Ngn * deviceCount;
+  const terms = cycleTerms(plan, billingCycle);
+  if (!terms) throw new Error(`Plan ${plan.code} is not sold monthly`);
+  const devicesNgn = terms.firstPerDeviceNgn * deviceCount;
   const installationNgn = installationFeePerDeviceNgn * deviceCount;
   const totals = computeTotals(
     [
-      { quantity: deviceCount, unitPriceKobo: toKobo(plan.perDeviceYear1Ngn) },
+      { quantity: deviceCount, unitPriceKobo: toKobo(terms.firstPerDeviceNgn) },
       { quantity: deviceCount, unitPriceKobo: toKobo(installationFeePerDeviceNgn) },
       ...(telecomMasterSimNgn > 0
         ? [{ quantity: 1, unitPriceKobo: toKobo(telecomMasterSimNgn) }]
@@ -80,8 +87,10 @@ export function buildOrderSummary(
   return {
     planCode: plan.code,
     planName: plan.name,
+    billingCycle,
+    periodDays: terms.validityDays,
     deviceCount,
-    perDeviceNgn: plan.perDeviceYear1Ngn,
+    perDeviceNgn: terms.firstPerDeviceNgn,
     devicesNgn,
     installationNgn,
     installationPerDeviceNgn: installationFeePerDeviceNgn,
@@ -90,7 +99,7 @@ export function buildOrderSummary(
     taxRateBp,
     taxNgn: koboToNgn(totals.taxKobo),
     totalNgn: koboToNgn(totals.totalKobo),
-    renewalPerDeviceNgn: plan.perDeviceRenewalNgn,
+    renewalPerDeviceNgn: terms.renewalPerDeviceNgn,
   };
 }
 

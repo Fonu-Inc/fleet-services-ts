@@ -1,3 +1,4 @@
+import type { BillingCycle } from './billing-cycle';
 import type { OnboardingApplicantType } from './onboarding-application.repository';
 
 export const LICENCE_PERIOD_STATUSES = ['active', 'renewed', 'ended'] as const;
@@ -38,6 +39,7 @@ export type PurchaseSeed = {
 
 export type RenewalFacts = {
   applicationPlanCode: string | null;
+  billingCycle: BillingCycle;
   customerName: string;
   customerType: OnboardingApplicantType;
   billingEmail: string | null;

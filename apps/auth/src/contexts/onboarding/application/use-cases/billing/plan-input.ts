@@ -1,4 +1,5 @@
 import { BillingValidationError } from '@auth/onboarding/domain/billing-errors';
+import { requirePositiveInt } from '@auth/onboarding/domain/billing-pricing';
 
 const CODE_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const MAX_COMPONENTS = 20;
@@ -56,4 +57,9 @@ export function requireComponents(value: unknown): string[] {
     );
   }
   return (value as string[]).map((item) => item.trim());
+}
+
+/** Null (or absent) means the plan is sold annually only. */
+export function optionalMonthlyPrice(value: unknown): number | null {
+  return value === undefined || value === null ? null : requirePositiveInt('perDeviceMonthlyNgn', value);
 }

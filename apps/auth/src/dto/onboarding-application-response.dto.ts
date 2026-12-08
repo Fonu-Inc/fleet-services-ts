@@ -103,6 +103,7 @@ export class OnboardingApplicationViewSchema {
   @ApiProperty({ type: OnboardingContactSchema })
   contact!: OnboardingContactSchema;
   @ApiProperty(NULLABLE_STRING) m2mPlanCode!: string | null;
+  @ApiProperty({ enum: ['monthly', 'annual'] }) billingCycle!: string;
   @ApiProperty({ type: OnboardingRegistrySchema })
   registry!: OnboardingRegistrySchema;
   @ApiProperty({ type: [OnboardingVehicleSchema] })
@@ -189,6 +190,9 @@ export class M2mPlanSchema {
   @ApiProperty() description!: string;
   @ApiProperty() perDeviceYear1Ngn!: number;
   @ApiProperty() perDeviceRenewalNgn!: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Per device per month; null when the plan is sold annually only.' })
+  perDeviceMonthlyNgn!: number | null;
+  @ApiProperty({ description: 'Days an annual period lasts.' }) validityDays!: number;
 }
 
 export class M2mPlansDataSchema {

@@ -81,9 +81,9 @@ export class MikroM2mLicensePlanRepository implements M2mLicensePlanRepository {
     const rows = await em.getConnection().execute<Array<{ id: string }>>(
       `insert into "m2m_license_plans"
          ("id", "code", "name", "description", "per_device_year1_ngn",
-          "per_device_renewal_ngn", "validity_days", "components",
+          "per_device_renewal_ngn", "per_device_monthly_ngn", "validity_days", "components",
           "last_price_changed_at", "sort_order", "is_active", "created_at", "updated_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
        on conflict ("code") do nothing
        returning "id"`,
       [
@@ -93,6 +93,7 @@ export class MikroM2mLicensePlanRepository implements M2mLicensePlanRepository {
         plan.description,
         plan.perDeviceYear1Ngn,
         plan.perDeviceRenewalNgn,
+        plan.perDeviceMonthlyNgn,
         plan.validityDays,
         plan.components === null ? null : JSON.stringify(plan.components),
         plan.lastPriceChangedAt,
