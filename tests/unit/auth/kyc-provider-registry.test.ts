@@ -7,7 +7,7 @@ import type {
   KybVerificationCheck,
   KycCheckQuery,
 } from "@auth/kyc/domain/kyc";
-import type { KycProvider, KycProviderFailure, KycProviderOutcome } from "@auth/kyc/domain/provider";
+import type { KycProvider, KycProviderFailure, KycProviderName, KycProviderOutcome } from "@auth/kyc/domain/provider";
 import { InMemoryKycAuditRepository } from "@auth/kyc/infrastructure/persistence/in-memory-kyc-audit.repository";
 import { KYC_PROVIDER_REGISTRATIONS, buildKycProviders } from "@auth/kyc/infrastructure/kyb/provider-catalogue";
 
@@ -41,7 +41,7 @@ function stub(
 ): Stub {
   const calls: KybVerificationCheck[] = [];
   return {
-    name,
+    name: name as KycProviderName,
     configured: options.configured ?? true,
     calls,
     supports: () => options.supports ?? true,

@@ -30,6 +30,7 @@ export {
   FAILOVER_REASONS,
   KYC_PROVIDER_FAILURES,
   isFailoverReason,
+  KycProviderName,
   type KycProvider,
   type KycProviderFailure,
   type KycProviderOutcome,

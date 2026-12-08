@@ -373,7 +373,7 @@ export class AppConfigService {
     const providerOrder = [
       ...new Set(
         this.config
-          .get<string>("KYC_PROVIDER_ORDER", "qoreid,dojah")
+          .get<string>("KYC_PROVIDER_ORDER", "")
           .split(",")
           .map((name) => name.trim().toLowerCase())
           .filter(Boolean),

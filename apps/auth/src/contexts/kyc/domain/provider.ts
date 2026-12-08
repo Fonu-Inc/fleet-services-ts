@@ -17,6 +17,12 @@ export const KYC_PROVIDER_FAILURES = [
 ] as const;
 export type KycProviderFailure = (typeof KYC_PROVIDER_FAILURES)[number];
 
+/** Every provider name lives here; adding a provider starts with a new member. */
+export enum KycProviderName {
+  QoreId = 'qoreid',
+  Dojah = 'dojah',
+}
+
 /** `client_error` is excluded: another vendor would refuse the same input. */
 export const FAILOVER_REASONS: readonly KycProviderFailure[] = [
   'timeout',
@@ -37,7 +43,7 @@ export type KycProviderOutcome =
 
 /** `supports` is routing, so it must only accept inputs the platform actually collects. */
 export interface KycProvider {
-  readonly name: string;
+  readonly name: KycProviderName;
   /** False when keys are unset, so it is never registered. */
   readonly configured: boolean;
   supports(check: KybVerificationCheck, query: KycCheckQuery): boolean;

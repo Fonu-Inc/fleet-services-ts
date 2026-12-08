@@ -257,7 +257,7 @@ export class KycProviderRegistry implements KybVerification {
 
   private switchReason(previous: string, next: string | null): string {
     if (next === null) return `all_breakers_open:${previous}`;
-    const names = this.deps.providers.map((provider) => provider.name);
+    const names: string[] = this.deps.providers.map((provider) => provider.name);
     const from = names.indexOf(previous);
     const to = names.indexOf(next);
     if (from === -1) return `provider_removed:${previous}`;

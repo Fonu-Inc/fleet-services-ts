@@ -8,7 +8,11 @@ import type {
   KycCheckQuery,
   TaxIdentificationQuery,
 } from '../../domain/kyc';
-import type { KycProvider, KycProviderOutcome } from '../../domain/provider';
+import {
+  type KycProvider,
+  KycProviderName,
+  type KycProviderOutcome,
+} from '../../domain/provider';
 import {
   compareExact,
   compareName,
@@ -19,7 +23,7 @@ import {
   verdictFrom,
 } from './kyb-http';
 
-const PROVIDER = 'dojah';
+const PROVIDER = KycProviderName.Dojah;
 
 /** Derived from the RC prefix: guessing the entity type would ask about a different entity. */
 const COMPANY_TYPES: readonly { prefix: string; companyType: string }[] = [

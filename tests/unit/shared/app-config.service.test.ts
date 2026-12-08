@@ -83,8 +83,8 @@ describe("AppConfigService.eventAcceptUnsigned", () => {
 });
 
 describe("AppConfigService.kyc", () => {
-  it("leads with QoreID and then Dojah unless told otherwise", () => {
-    expect(new AppConfigService(makeConfig({})).kyc.providerOrder).toEqual(["qoreid", "dojah"]);
+  it("leaves the order empty when unset, so the catalogue order applies", () => {
+    expect(new AppConfigService(makeConfig({})).kyc.providerOrder).toEqual([]);
   });
 
   it("takes the order from KYC_PROVIDER_ORDER, ignoring blanks", () => {

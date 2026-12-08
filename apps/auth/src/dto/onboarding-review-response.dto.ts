@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { StandardApiResponse } from '@shared/openapi';
+import { KycProviderName } from '@auth/kyc';
 import {
   KYB_VERDICTS,
   KYB_VERIFICATION_CHECKS,
@@ -118,7 +119,7 @@ export class ReviewVerificationSchema {
   @ApiProperty({ enum: [...KYB_VERDICTS] }) verdict!: string;
   @ApiProperty() summary!: string;
   @ApiProperty({ type: [VerificationFieldSchema] }) fields!: VerificationFieldSchema[];
-  @ApiProperty({ example: 'dojah' }) provider!: string;
+  @ApiProperty({ example: KycProviderName.Dojah }) provider!: string;
   @ApiProperty({ format: 'date-time' }) checkedAt!: string;
 }
 

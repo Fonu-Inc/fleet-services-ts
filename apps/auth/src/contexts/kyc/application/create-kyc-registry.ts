@@ -27,7 +27,7 @@ export function createKycRegistry(
   const providers = buildKycProviders(config, registrations);
 
   // Warned at startup: a misspelt name or missing keys is otherwise silent.
-  const known = new Set(registrations.map((registration) => registration.name));
+  const known = new Set<string>(registrations.map((registration) => registration.name));
   const unknown = config.kyc.providerOrder.filter((name) => !known.has(name));
   if (unknown.length > 0) {
     logger.warn(

@@ -8,10 +8,11 @@ import type {
   KycCheckQuery,
   VehicleRegistrationQuery,
 } from '../../domain/kyc';
-import type {
-  KycProvider,
-  KycProviderFailure,
-  KycProviderOutcome,
+import {
+  type KycProvider,
+  type KycProviderFailure,
+  KycProviderName,
+  type KycProviderOutcome,
 } from '../../domain/provider';
 import {
   compareExact,
@@ -24,7 +25,7 @@ import {
   verdictFrom,
 } from './kyb-http';
 
-const PROVIDER = 'qoreid';
+const PROVIDER = KycProviderName.QoreId;
 
 /** Each type's path segment and response key; a new type also needs an onboarding entry. */
 const IDENTITY_ENDPOINTS: Record<string, { path: string; record: string }> = {
