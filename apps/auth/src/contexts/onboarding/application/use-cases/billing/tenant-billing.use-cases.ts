@@ -15,8 +15,11 @@ import {
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 import {
   LICENCE_PERIOD_REPOSITORY,
+  RENEWAL_FACTS_READER,
   type LicencePeriodRepository,
+  type RenewalFactsReader,
 } from '@auth/onboarding/domain/licence-period.repository';
+import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -149,15 +152,17 @@ export class GetTenantLicenceUseCase {
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Inject(INVOICE_REPOSITORY) private readonly invoices: InvoiceRepository,
     @Inject(TENANT_FIELD_ACTIVITY_READER) private readonly usage: TenantFieldActivityReader,
+    @Inject(RENEWAL_FACTS_READER) private readonly facts: RenewalFactsReader,
   ) {}
 
   async execute(tenantId: string, now = new Date()) {
     const period = await this.periods.findActiveByTenant(tenantId);
     if (!period) return success(null);
-    const [plan, invoice, usage] = await Promise.all([
+    const [plan, invoice, usage, facts] = await Promise.all([
       this.plans.findByCode(period.planCode),
       this.invoices.findLatestPaidPlanInvoice(tenantId),
       this.usage.usageCounts(tenantId),
+      this.facts.facts(tenantId, period.applicationId),
     ]);
     const line = invoice?.lines.find((candidate) => candidate.kind === 'plan');
     return success({
@@ -170,7 +175,7 @@ export class GetTenantLicenceUseCase {
       status: period.status,
       renewalInvoiceId: period.renewalInvoiceId,
       pricePerDeviceNgn: line ? koboToNgn(line.unitPriceKobo) : null,
-      renewalPricePerDeviceNgn: plan?.perDeviceRenewalNgn ?? null,
+      renewalPricePerDeviceNgn: plan ? standingTerms(plan, storedBillingCycle(facts?.billingCycle)).renewalPerDeviceNgn : null,
       totalPaidNgn: invoice ? koboToNgn(invoice.amountPaidKobo) : null,
       validityDays: line?.validityDays ?? plan?.validityDays ?? null,
       invoiceNumber: invoice?.number ?? null,

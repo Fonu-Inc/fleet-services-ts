@@ -108,7 +108,7 @@ export async function buildRenewals(start = "2026-10-01T09:00:00+01:00") {
   const tenantViews = {
     list: new ListTenantInvoicesUseCase(invoices, periods, settings),
     get: new GetTenantInvoiceUseCase(invoices, payments, periods, settings),
-    licence: new GetTenantLicenceUseCase(periods, plans, invoices, fieldActivity),
+    licence: new GetTenantLicenceUseCase(periods, plans, invoices, fieldActivity, factsReader),
   };
 
   const at = (date: string, hour = 9) => {
