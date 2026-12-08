@@ -4,6 +4,7 @@ import type {
   CacRegistrationQuery,
   IdentityQuery,
   KybVerificationCheck,
+  TaxIdentificationQuery,
   KycCheckArgs,
   KycIdentificationType,
   VehicleRegistrationQuery,
@@ -42,7 +43,7 @@ const IDENTITY_ENDPOINTS: Record<KycIdentificationType, { path: string; record: 
 const hasEndpoint = (type: string): boolean =>
   Object.prototype.hasOwnProperty.call(IDENTITY_ENDPOINTS, type);
 
-/** CAC, NIN, licence, passport and plate; no TIN endpoint, and response fields are unverified live. */
+/** CAC, TIN, NIN, licence, passport and plate; response fields are unverified live. */
 @Injectable()
 export class QoreIdKybAdapter implements KycProvider {
   readonly name = PROVIDER;
@@ -62,10 +63,9 @@ export class QoreIdKybAdapter implements KycProvider {
   supports(...[check, query]: KycCheckArgs): boolean {
     switch (check) {
       case 'cac_registration':
+      case 'tax_identification':
       case 'vehicle_registration':
         return true;
-      case 'tax_identification':
-        return false;
       case 'identity':
         return hasEndpoint(query.identificationType);
     }
@@ -80,7 +80,7 @@ export class QoreIdKybAdapter implements KycProvider {
       case 'vehicle_registration':
         return this.vehicleRegistration(query);
       case 'tax_identification':
-        return { kind: 'unsupported' };
+        return this.taxIdentification(query);
     }
   }
 
@@ -110,6 +110,23 @@ export class QoreIdKybAdapter implements KycProvider {
       ),
     ];
     return answered('cac_registration', query.rcNumber, PROVIDER, fields);
+  }
+
+  /** FIRS answers by TIN alone; the taxpayer name it returns is compared here. */
+  private async taxIdentification(
+    query: TaxIdentificationQuery,
+  ): Promise<KycProviderOutcome> {
+    const tin = query.taxIdentificationNumber;
+    const body = await this.call(`identities/tin/${encodeURIComponent(tin)}`, null, 'v2');
+    if (body.kind === 'failed') return body;
+    if (body.body === null) return this.noAnswer('tax_identification', tin);
+
+    const taxpayerName = readString(body.body, 'tin', 'taxpayerName');
+    if (taxpayerName === null) {
+      return notFound('tax_identification', tin, PROVIDER, 'No taxpayer is registered under this TIN.');
+    }
+    const fields = [compareName('Taxpayer name', query.organizationName, taxpayerName)];
+    return answered('tax_identification', tin, PROVIDER, fields);
   }
 
   private async identity(query: IdentityQuery): Promise<KycProviderOutcome> {
@@ -200,9 +217,11 @@ export class QoreIdKybAdapter implements KycProvider {
     };
   }
 
+  /** A null body is a GET; the rest are POSTs. */
   private async call(
     path: string,
-    body: Record<string, string>,
+    body: Record<string, string> | null,
+    version: 'v1' | 'v2' = 'v1',
   ): Promise<HttpOutcome> {
     // One budget for token and check: two would outlast the gateway's 30s read timeout.
     const deadline = Date.now() + this.config.kyc.providerTimeoutMs;
@@ -213,16 +232,18 @@ export class QoreIdKybAdapter implements KycProvider {
 
     const base = this.config.kyb.qoreid.baseUrl.replace(/\/+$/, '');
     const outcome = await requestJson(
-      `${base}/v1/ng/${path}`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json',
-          authorization: `Bearer ${token.value}`,
-        },
-        body: JSON.stringify(body),
-      },
+      `${base}/${version}/ng/${path}`,
+      body === null
+        ? { method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${token.value}` } }
+        : {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json',
+              authorization: `Bearer ${token.value}`,
+            },
+            body: JSON.stringify(body),
+          },
       Math.max(deadline - Date.now(), 1),
     );
     // A revoked token would otherwise fail every call until the cached expiry.

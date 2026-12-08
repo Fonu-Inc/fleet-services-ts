@@ -8,7 +8,7 @@ const configured = {
   kyc: { providerTimeoutMs: 10_000 },
 };
 
-type Call = { url: string; body: Record<string, string> };
+type Call = { url: string; method: string; body: Record<string, string> | null };
 
 function reply(status: number, body: unknown) {
   return {
@@ -23,11 +23,11 @@ function stubVendor(answers: Record<string, unknown | null>) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string, init: { body: string }) => {
+    vi.fn(async (url: string, init: { method: string; body?: string }) => {
       if (url.endsWith("/token")) {
         return reply(200, { accessToken: "tok", expiresIn: 3600 });
       }
-      calls.push({ url, body: JSON.parse(init.body) });
+      calls.push({ url, method: init.method, body: init.body === undefined ? null : JSON.parse(init.body) });
       const key = Object.keys(answers).find((path) => url.includes(path));
       const answer = key ? answers[key] : null;
       return answer === null ? reply(500, {}) : reply(200, answer);
@@ -343,5 +343,43 @@ describe("QoreID empty replies and tokens", () => {
     await Promise.all([1, 2, 3].map(() => qoreid.verify("identity", query("nin") as never)));
 
     expect(tokenRequests).toBe(1);
+  });
+});
+
+describe("QoreID TIN check", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tin = { taxIdentificationNumber: "12345678-0001", organizationName: "Bunch Dillon Ltd" };
+
+  async function tinResult() {
+    const outcome = await adapter().verify("tax_identification", tin);
+    if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
+    return outcome.result;
+  }
+
+  it("is supported", () => {
+    expect(adapter().supports("tax_identification", tin)).toBe(true);
+  });
+
+  it("asks the v2 TIN endpoint by GET and matches the taxpayer name", async () => {
+    const calls = stubVendor({ "identities/tin/": { tin: { tin: "12345678-0001", taxpayerName: "BUNCH DILLON LIMITED" } } });
+
+    const result = await tinResult();
+
+    expect(calls[0]).toEqual({ url: "https://qoreid.test/v2/ng/identities/tin/12345678-0001", method: "GET", body: null });
+    expect(result).toMatchObject({ check: "tax_identification", verdict: "match", provider: "qoreid" });
+  });
+
+  it("calls a different taxpayer a mismatch", async () => {
+    stubVendor({ "identities/tin/": { tin: { taxpayerName: "Another Company Limited" } } });
+
+    expect((await tinResult()).verdict).toBe("mismatch");
+  });
+
+  it("calls a reply without a taxpayer not found", async () => {
+    stubVendor({ "identities/tin/": { tin: {} } });
+
+    expect((await tinResult()).verdict).toBe("not_found");
   });
 });
