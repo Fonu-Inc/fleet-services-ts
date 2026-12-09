@@ -788,6 +788,8 @@ export class DriversController extends BaseFleetController {
 
   @Post("behavior/geofence-alerts/read")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  // Read state is the caller's own, so whoever may read the feed may mark it.
+  @Requires("tenant.drivers.read")
   @ApiOperation({
     summary: "Mark geofence alerts read",
     description: "Read state is per person: clearing the panel does not clear it for colleagues.",
