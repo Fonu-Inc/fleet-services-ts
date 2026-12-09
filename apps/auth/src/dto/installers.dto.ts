@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
+import { INSTALLER_REPORT_REASONS } from '../contexts/installation/domain/ports/installer-reports.port';
 import {
   ArrayMaxSize,
   IsArray,
@@ -72,3 +73,15 @@ export class CreateInstallerDto {
 
 /** The email is the installer's sign-in, so it is never edited here. */
 export class UpdateInstallerDto extends PartialType(OmitType(CreateInstallerDto, ['email'] as const)) {}
+
+export class ReportInstallerDto {
+  @ApiProperty({ enum: INSTALLER_REPORT_REASONS })
+  @IsIn(INSTALLER_REPORT_REASONS as unknown as string[])
+  reason!: string;
+
+  @ApiPropertyOptional({ description: 'What happened; required when reason is other.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  details?: string;
+}

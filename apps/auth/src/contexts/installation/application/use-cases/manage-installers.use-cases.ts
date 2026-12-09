@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
@@ -18,7 +18,7 @@ import type { InviteRepository } from '@auth/session/domain/ports/invite-reposit
 import type { SessionStore } from '@auth/session/domain/ports/session-store.port';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
+import { OnboardingValidationError, validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
 import {
   DEFAULT_MAX_ACTIVE_JOBS,
   installerFullName,
@@ -35,6 +35,18 @@ import {
   INSTALLATION_ORDER_REPOSITORY,
   type InstallationOrderRepository,
 } from '@auth/installation/domain/installation-order.repository';
+import {
+  EMPTY_INSTALLER_PROFILE,
+  INSTALLER_PROFILES,
+  type InstallerProfile,
+  type InstallerProfiles,
+} from '@auth/installation/domain/ports/installer-profiles.port';
+import {
+  INSTALLER_REPORT_REASONS,
+  INSTALLER_REPORTS,
+  type InstallerReportReason,
+  type InstallerReports,
+} from '@auth/installation/domain/ports/installer-reports.port';
 import { AccessResolver } from '../../../../access-resolver';
 import { ActivityLogService } from '../../../../activity-log.service';
 import {
@@ -54,6 +66,8 @@ const MAX_PAGE_SIZE = 100;
 
 export type ListInstallersQuery = { search?: string; status?: InstallerStatus; page?: number; limit?: number };
 export type CreateInstallerInput = InstallerDetailsInput & { email?: unknown };
+export type ReportInstallerInput = { reason?: unknown; details?: unknown };
+export type ListInstallerReportsQuery = { installerId?: string; partnerId?: string; page?: number; limit?: number };
 
 /**
  * What platform admins do from the Installers page: add an installer (which
@@ -78,6 +92,8 @@ export class ManageInstallersUseCases {
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
     // Optional preserves direct use-case tests; Nest always supplies it.
     @Inject(AppConfigService) private readonly config?: AppConfigService,
+    @Optional() @Inject(INSTALLER_PROFILES) private readonly profiles?: InstallerProfiles,
+    @Optional() @Inject(INSTALLER_REPORTS) private readonly reports?: InstallerReports,
   ) {}
 
   async list(accessToken: string, query: ListInstallersQuery) {
@@ -86,7 +102,11 @@ export class ManageInstallersUseCases {
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)));
     const found = await this.installers.list({ search: query.search, status: query.status }, { page, limit });
     const counts = await this.installers.countByStatus();
-    const jobs = tallyJobs(await this.orders.countByInstaller(found.items.map((i) => i.id)));
+    const ids = found.items.map((i) => i.id);
+    const [jobs, profiles] = await Promise.all([
+      this.orders.countByInstaller(ids).then(tallyJobs),
+      this.profilesOf(ids),
+    ]);
     return {
       summary: {
         total: counts.invited + counts.active + counts.suspended,
@@ -94,7 +114,10 @@ export class ManageInstallersUseCases {
         invited: counts.invited,
         suspended: counts.suspended,
       },
-      items: found.items.map((installer) => toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs))),
+      items: found.items.map((installer) => ({
+        ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
+        ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+      })),
       page,
       limit,
       total: found.total,
@@ -120,10 +143,17 @@ export class ManageInstallersUseCases {
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)));
     const found = await this.installers.list({ search: query.search, status: query.status, partnerId }, { page, limit });
     const counts = await this.installers.countByStatus(partnerId);
-    const jobs = tallyJobs(await this.orders.countByInstaller(found.items.map((i) => i.id)));
+    const ids = found.items.map((i) => i.id);
+    const [jobs, profiles] = await Promise.all([
+      this.orders.countByInstaller(ids).then(tallyJobs),
+      this.profilesOf(ids),
+    ]);
     return {
       summary: { total: counts.invited + counts.active + counts.suspended, active: counts.active, invited: counts.invited, suspended: counts.suspended },
-      items: found.items.map((installer) => toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs))),
+      items: found.items.map((installer) => ({
+        ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
+        ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+      })),
       page,
       limit,
       total: found.total,
@@ -138,6 +168,51 @@ export class ManageInstallersUseCases {
       phoneNumber: validateNigerianPhone(input.phoneNumber, 'phoneNumber'),
       state: null, city: null, serviceAreas: [], capabilities: [], maxActiveJobs: DEFAULT_MAX_ACTIVE_JOBS,
     }, partnerId);
+  }
+
+  /** Reports the installer to their device partner, who sees it in their portal. */
+  async reportToPartner(accessToken: string, id: string, input: ReportInstallerInput) {
+    const staff = await this.staff(accessToken, 'admin.installers.manage');
+    const installer = await this.found(id);
+    if (!installer.partnerId) throw new InstallerStateError('This installer has no device partner to report to');
+    if (!(INSTALLER_REPORT_REASONS as readonly unknown[]).includes(input.reason)) {
+      throw new OnboardingValidationError('reason', `reason must be one of: ${INSTALLER_REPORT_REASONS.join(', ')}`);
+    }
+    const details = typeof input.details === 'string' ? input.details.trim().slice(0, 1000) || null : null;
+    if (input.reason === 'other' && !details) throw new OnboardingValidationError('details', 'Describe the problem');
+    const report = {
+      id: this.ids.generate(),
+      installerId: installer.id,
+      partnerId: installer.partnerId,
+      reason: input.reason as InstallerReportReason,
+      details,
+      reportedBy: { id: staff.id, email: staff.email, role: staff.role },
+      createdAt: new Date(),
+    };
+    await this.reportStore().add(report);
+    await this.audit(staff, 'system.installer.reported', 'Installer reported to their device partner', installer);
+    return report;
+  }
+
+  async listReports(accessToken: string, query: ListInstallerReportsQuery) {
+    await this.staff(accessToken, 'admin.installers.read');
+    return this.reportsPage(query);
+  }
+
+  async listReportsForPartner(partnerId: string, query: Omit<ListInstallerReportsQuery, 'partnerId'>) {
+    return this.reportsPage({ ...query, partnerId });
+  }
+
+  private async reportsPage(query: ListInstallerReportsQuery) {
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)));
+    const found = await this.reportStore().list({ installerId: query.installerId, partnerId: query.partnerId, page, limit });
+    return { items: found.items, page, limit, total: found.total };
+  }
+
+  private reportStore(): InstallerReports {
+    if (!this.reports) throw new InstallerStateError('Installer reports need the database');
+    return this.reports;
   }
 
   async getForPartner(partnerId: string, id: string) {
@@ -254,8 +329,18 @@ export class ManageInstallersUseCases {
   }
 
   private async view(installer: StoredInstaller) {
-    const jobs = tallyJobs(await this.orders.countByInstaller([installer.id]));
-    return toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs));
+    const [jobs, profiles] = await Promise.all([
+      this.orders.countByInstaller([installer.id]).then(tallyJobs),
+      this.profilesOf([installer.id]),
+    ]);
+    return {
+      ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
+      ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+    };
+  }
+
+  private profilesOf(ids: string[]): Promise<Map<string, InstallerProfile>> {
+    return this.profiles?.profiles(ids) ?? Promise.resolve(new Map());
   }
 
   private capacity(fallback: number = DEFAULT_MAX_ACTIVE_JOBS): number {

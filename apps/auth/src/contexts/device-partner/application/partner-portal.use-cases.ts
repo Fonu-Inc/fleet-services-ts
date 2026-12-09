@@ -186,6 +186,11 @@ export class PartnerPortalUseCases {
     return { ...found, items: found.items.map((i: { id: string }) => ({ ...i, kycStatus: kyc.get(i.id) ?? 'not_started' })) };
   }
 
+  async listInstallerReports(token: string, query: { installerId?: string; page?: number; limit?: number }) {
+    const { partner } = await this.caller(token, 'installer.team.read');
+    return this.installers.listReportsForPartner(partner.id, query);
+  }
+
   async getInstaller(token: string, id: string) {
     const { partner } = await this.caller(token, 'installer.team.read');
     const installer = await this.installers.getForPartner(partner.id, id);

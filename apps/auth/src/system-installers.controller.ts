@@ -25,7 +25,7 @@ import {
   type InstallerStatus,
 } from './contexts/installation/domain/installer';
 import { ManageInstallersUseCases } from './contexts/installation/application/use-cases/manage-installers.use-cases';
-import { CreateInstallerDto, UpdateInstallerDto } from './dto/installers.dto';
+import { CreateInstallerDto, ReportInstallerDto, UpdateInstallerDto } from './dto/installers.dto';
 
 function bearer(authorization?: string): string {
   const [scheme, token] = (authorization ?? '').split(' ');
@@ -85,6 +85,24 @@ export class SystemInstallersController {
     return ok(await mapped(() => this.installers.list(bearer(authorization), query)));
   }
 
+  @Get('reports')
+  @Requires('admin.installers.read')
+  @ApiOperation({ summary: 'Reports sent to device partners about their installers, newest first' })
+  @ApiQuery({ name: 'installerId', required: false })
+  @ApiQuery({ name: 'partnerId', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async reports(
+    @Query('installerId') installerId?: string,
+    @Query('partnerId') partnerId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { installerId: installerId || undefined, partnerId: partnerId || undefined, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.installers.listReports(bearer(authorization), query)));
+  }
+
   @Get(':id')
   @Requires('admin.installers.read')
   @ApiOperation({ summary: 'One installer' })
@@ -104,6 +122,13 @@ export class SystemInstallersController {
   @ApiOperation({ summary: "Edit an installer's details; the email cannot change" })
   async update(@Param('id') id: string, @Body() body: UpdateInstallerDto, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.installers.update(bearer(authorization), id, body)), 'Installer updated');
+  }
+
+  @Post(':id/report')
+  @Requires('admin.installers.manage')
+  @ApiOperation({ summary: "Report an installer to their device partner: reason and details" })
+  async report(@Param('id') id: string, @Body() body: ReportInstallerDto, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.installers.reportToPartner(bearer(authorization), id, body)), 'Installer reported');
   }
 
   @Post(':id/suspend')

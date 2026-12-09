@@ -120,6 +120,20 @@ export class PartnerPortalController {
     return ok(await mapped(() => this.portal.listInstallers(bearer(authorization), query)));
   }
 
+  @Get('installer-reports')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Reports Fonu sent about the partner installers, newest first' })
+  @ApiQuery({ name: 'installerId', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async installerReports(
+    @Query('installerId') installerId?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { installerId: installerId || undefined, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.listInstallerReports(bearer(authorization), query)));
+  }
+
   @Post('installers')
   @OnResource('installer.team')
   @ApiOperation({ summary: 'Invite an installer: firstName, lastName, email, phoneNumber' })
