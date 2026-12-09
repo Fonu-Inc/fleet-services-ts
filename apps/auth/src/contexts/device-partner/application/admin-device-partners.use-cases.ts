@@ -163,11 +163,12 @@ export class AdminDevicePartnersUseCases {
     const found = await this.repo.kycSubmissions(query, { page, limit });
     return {
       summary: found.summary,
-      items: found.items.map(({ kyc, name, email, partner }) => ({
+      items: found.items.map(({ kyc, name, email, phone, partner }) => ({
         subjectType: kyc.subjectType,
         subjectId: kyc.subjectId,
         name,
         email,
+        phone,
         partner,
         status: kyc.status,
         failed: isKycFailed(kyc),

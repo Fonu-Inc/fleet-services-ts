@@ -21,3 +21,10 @@ export function oneOf<T extends string>(field: string, value: string | undefined
   if (!(allowed as readonly string[]).includes(value)) throw new BadRequestException(`${field} must be one of: ${allowed.join(', ')}`);
   return value as T;
 }
+
+export function isoDate(field: string, value: string | undefined): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestException(`${field} must be an ISO date`);
+  return date;
+}

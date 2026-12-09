@@ -50,7 +50,7 @@ const toKyc = (r: Row): StoredKyc => ({
   updatedAt: new Date(r.updated_at),
 });
 
-export type KycSubmissionFilter = { subjectType?: KycSubject; status?: KycStatus | 'failed'; q?: string };
+export type KycSubmissionFilter = { subjectType?: KycSubject; statuses?: (KycStatus | 'failed')[]; q?: string; from?: Date; to?: Date };
 
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -122,18 +122,31 @@ export class DevicePartnerRepository {
         or trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) ilike ? or coalesce(ip.company_name, '') ilike ?)`);
       params.push(...Array(4).fill(like(filter.q)));
     }
+    if (filter.from) {
+      where.push('k.submitted_at >= ?');
+      params.push(filter.from);
+    }
+    if (filter.to) {
+      where.push('k.submitted_at <= ?');
+      params.push(filter.to);
+    }
     const from = `from kyc_records k
       left join device_partners p on k.subject_type = 'partner' and p.id::text = k.subject_id
       left join installers i on k.subject_type = 'installer' and i.id::text = k.subject_id
       left join device_partners ip on ip.id = i.partner_id
       where ${where.join(' and ')}`;
-    const statusWhere = filter.status === 'failed'
-      ? ` and k.status = 'rejected' and k.decided_by->>'kind' = 'system'`
-      : filter.status ? ' and k.status = ?' : '';
-    const statusParams = filter.status && filter.status !== 'failed' ? [filter.status] : [];
+    const statuses = filter.statuses ?? [];
+    const plain = statuses.filter((s) => s !== 'failed');
+    const anyOf = [
+      ...(statuses.includes('failed') ? [`(k.status = 'rejected' and k.decided_by->>'kind' = 'system')`] : []),
+      ...(plain.length ? ['k.status in (select jsonb_array_elements_text(?::jsonb))'] : []),
+    ];
+    const statusWhere = anyOf.length ? ` and (${anyOf.join(' or ')})` : '';
+    const statusParams = plain.length ? [json(plain)] : [];
     const [rows, counts] = await Promise.all([
       this.sql(`select k.*, p.company_name as partner_company, p.email as partner_email,
           trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) as installer_name, i.email as installer_email,
+          coalesce(p.phone_number, i.phone_number) as phone,
           ip.id::text as installer_partner_id, ip.company_name as installer_company, count(*) over () as total
         ${from}${statusWhere} order by k.submitted_at desc nulls last, k.updated_at desc limit ? offset ?`,
       [...params, ...statusParams, page.limit, (page.page - 1) * page.limit]),
@@ -154,6 +167,7 @@ export class DevicePartnerRepository {
         kyc: toKyc(r),
         name: r.subject_type === 'partner' ? (r.partner_company ?? '') : (r.installer_name ?? ''),
         email: (r.subject_type === 'partner' ? r.partner_email : r.installer_email) ?? null,
+        phone: (r.phone as string | null) ?? null,
         partner: r.subject_type === 'partner'
           ? { id: r.subject_id as string, companyName: (r.partner_company ?? '') as string }
           : r.installer_partner_id ? { id: r.installer_partner_id as string, companyName: (r.installer_company ?? '') as string } : null,
