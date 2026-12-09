@@ -31,7 +31,7 @@ const toPartner = (r: Row): StoredDevicePartner => ({
 const toModel = (r: Row): StoredPartnerModel => ({
   id: r.id, partnerId: r.partner_id, catalogId: r.catalog_id, brand: r.brand, manufacturer: r.manufacturer, model: r.model,
   deviceType: r.device_type, features: r.features ?? [], photoKeys: r.photo_keys ?? [], wiringNotes: r.wiring_notes,
-  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], version: r.version ?? 1, smsPasswordEnc: r.sms_password_enc ?? null,
+  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], sampleImei: r.sample_imei ?? null, version: r.version ?? 1, smsPasswordEnc: r.sms_password_enc ?? null,
   pendingRevision: r.pending_revision ?? null, revisionRejectionReason: r.revision_rejection_reason ?? null,
   status: r.status, rejectionReason: r.rejection_reason,
   reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at), createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
@@ -194,16 +194,16 @@ export class DevicePartnerRepository {
 
   async saveModel(m: StoredPartnerModel): Promise<void> {
     await this.sql(`insert into device_partner_models (id,partner_id,catalog_id,brand,manufacturer,model,device_type,features,photo_keys,wiring_notes,
-        commands,setup_sequence,version,sms_password_enc,pending_revision,revision_rejection_reason,status,rejection_reason,reviewed_by,reviewed_at,created_at,updated_at)
-      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?,?,?::jsonb,?,?,?,?,?,?,?)
+        commands,setup_sequence,sample_imei,version,sms_password_enc,pending_revision,revision_rejection_reason,status,rejection_reason,reviewed_by,reviewed_at,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?::jsonb,?::jsonb,?,?,?,?::jsonb,?,?,?,?,?,?,?)
       on conflict (id) do update set catalog_id=excluded.catalog_id, brand=excluded.brand, manufacturer=excluded.manufacturer, model=excluded.model,
         device_type=excluded.device_type, features=excluded.features, photo_keys=excluded.photo_keys, wiring_notes=excluded.wiring_notes,
-        commands=excluded.commands, setup_sequence=excluded.setup_sequence, version=excluded.version, sms_password_enc=excluded.sms_password_enc,
+        commands=excluded.commands, setup_sequence=excluded.setup_sequence, sample_imei=excluded.sample_imei, version=excluded.version, sms_password_enc=excluded.sms_password_enc,
         pending_revision=excluded.pending_revision, revision_rejection_reason=excluded.revision_rejection_reason,
         status=excluded.status, rejection_reason=excluded.rejection_reason,
         reviewed_by=excluded.reviewed_by, reviewed_at=excluded.reviewed_at, updated_at=excluded.updated_at`,
     [m.id, m.partnerId, m.catalogId, m.brand, m.manufacturer, m.model, m.deviceType, json(m.features), json(m.photoKeys), m.wiringNotes,
-      json(m.commands), json(m.setupSequence), m.version, m.smsPasswordEnc, m.pendingRevision ? json(m.pendingRevision) : null,
+      json(m.commands), json(m.setupSequence), m.sampleImei ?? null, m.version, m.smsPasswordEnc, m.pendingRevision ? json(m.pendingRevision) : null,
       m.revisionRejectionReason, m.status, m.rejectionReason, m.reviewedBy, m.reviewedAt, m.createdAt, m.updatedAt]);
   }
 

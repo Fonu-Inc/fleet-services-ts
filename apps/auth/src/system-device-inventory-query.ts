@@ -2,6 +2,7 @@ import { BadRequestException, applyDecorators } from '@nestjs/common';
 import { ApiQuery } from '@nestjs/swagger';
 import {
   DEVICE_LIFECYCLE_STATUSES,
+  DEVICE_PROVISION_STATUSES,
   DEVICE_STATUSES,
   lifecycleStatusesFor,
 } from '@shared/devices';
@@ -35,6 +36,8 @@ export type DeviceInventoryFilters = {
   status?: string;
   lifecycleStatus?: string;
   lastSeenDays?: number;
+  /** Registration on the tracking platform; failed leaves decommissioned units out. */
+  provisionStatus?: string;
   hideFaulty: boolean;
   ids?: string[];
 };
@@ -102,6 +105,7 @@ export function parseDeviceInventoryQuery(
         DEVICE_LIFECYCLE_STATUSES,
       ),
       lastSeenDays,
+      provisionStatus: oneOf('provisionStatus', raw.provisionStatus, DEVICE_PROVISION_STATUSES),
       hideFaulty: text(raw.hideFaulty) === 'true',
       ids: ids?.length ? ids : undefined,
     },
@@ -198,6 +202,11 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
     match.push("last_seen >= now() - (?::int * interval '1 day')");
     matchParams.push(filters.lastSeenDays);
   }
+  if (filters.provisionStatus) {
+    match.push("coalesce(provision_status, 'pending') = ?");
+    matchParams.push(filters.provisionStatus);
+    if (filters.provisionStatus === 'failed') match.push("coalesce(lifecycle_status, '') <> 'decommissioned'");
+  }
   if (filters.ids) {
     match.push(`id in (${filters.ids.map(() => '?').join(', ')})`);
     matchParams.push(...filters.ids);
@@ -237,6 +246,7 @@ export function ApiInventoryFilters() {
     }),
     query('lifecycleStatus', { enum: [...DEVICE_LIFECYCLE_STATUSES] }),
     query('lastSeenDays', { enum: [...LAST_SEEN_DAYS] }),
+    query('provisionStatus', { enum: [...DEVICE_PROVISION_STATUSES], description: 'Registration on the tracking platform' }),
     query('hideFaulty', { enum: ['true', 'false'] }),
   );
 }

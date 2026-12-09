@@ -270,6 +270,13 @@ export type StoredOnboardingVerificationCode = {
   createdAt: Date;
 };
 
+/** Counts for the review queue: a period on the submission date (else creation), optionally leaving one applicant type out. */
+export type OnboardingReviewCountFilters = {
+  excludeApplicantType?: OnboardingApplicantType;
+  from?: Date;
+  to?: Date;
+};
+
 export type OnboardingApplicationQueueFilters = {
   status?: OnboardingApplicationStatus;
   applicantType?: OnboardingApplicantType;
@@ -292,6 +299,8 @@ export interface OnboardingApplicationRepository {
     businessEmail: string,
   ): Promise<StoredOnboardingApplication | null>;
   /** The review queue, newest first: drafts only when asked for by status. See inReviewQueue. */
+  /** Non-draft applications per status. */
+  countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>>;
   findForReview(filters?: OnboardingApplicationQueueFilters): Promise<{
     items: StoredOnboardingApplication[];
     total: number;

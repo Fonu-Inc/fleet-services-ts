@@ -65,6 +65,7 @@ import {
   ListOnboardingApplicationsUseCase,
   OnboardingValidationError,
   ONBOARDING_APPLICANT_TYPES,
+  type OnboardingApplicantType,
   ChangesLinkNotResendableError,
   ChangesLinkResentTooSoonError,
   PaymentLinkNotResendableError,
@@ -213,13 +214,34 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
     description: 'The four cards above the review queue.',
   })
   @ApiOkResponse({ description: 'Review counters', type: ReviewCountersResponse })
+  @ApiQuery({ name: 'excludeApplicantType', required: false, enum: [...ONBOARDING_APPLICANT_TYPES] })
+  @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time; on the submission date, else creation' })
+  @ApiQuery({ name: 'dateTo', required: false, description: 'ISO date or time, inclusive' })
   @AdminErrors()
-  async summary(@Headers('authorization') authorization?: string) {
+  async summary(
+    @Headers('authorization') authorization?: string,
+    @Query('excludeApplicantType') excludeApplicantType?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+  ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    if (excludeApplicantType && !(ONBOARDING_APPLICANT_TYPES as readonly string[]).includes(excludeApplicantType)) {
+      throw new BadRequestException(`excludeApplicantType must be one of: ${ONBOARDING_APPLICANT_TYPES.join(', ')}`);
+    }
+    const dateOf = (field: string, value?: string) => {
+      if (!value) return undefined;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new BadRequestException(`${field} must be an ISO date`);
+      return date;
+    };
 
     try {
-      return await this.getOnboardingReviewSummaryUseCase.execute(accessToken);
+      return await this.getOnboardingReviewSummaryUseCase.execute(accessToken, {
+        excludeApplicantType: excludeApplicantType as OnboardingApplicantType | undefined,
+        from: dateOf('dateFrom', dateFrom),
+        to: dateOf('dateTo', dateTo),
+      });
     } catch (error) {
       rethrowActorError(error);
       throw error;

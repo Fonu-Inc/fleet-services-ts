@@ -12,6 +12,7 @@ import {
 } from './onboarding-orm';
 import type {
   OnboardingApplicationQueueFilters,
+  OnboardingReviewCountFilters,
   OnboardingApplicationRepository,
   OnboardingApplicationStatus,
   OnboardingVerificationChannel,
@@ -292,6 +293,29 @@ export class MikroOnboardingApplicationRepository
       { orderBy: { createdAt: 'desc' } },
     );
     return record ? toStored(record) : null;
+  }
+
+  async countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>> {
+    const em = await this.em();
+    const where: string[] = [`status <> 'draft'`];
+    const params: unknown[] = [];
+    if (filters.excludeApplicantType) {
+      where.push('applicant_type <> ?');
+      params.push(filters.excludeApplicantType);
+    }
+    if (filters.from) {
+      where.push('coalesce(submitted_at, created_at) >= ?');
+      params.push(filters.from);
+    }
+    if (filters.to) {
+      where.push('coalesce(submitted_at, created_at) <= ?');
+      params.push(filters.to);
+    }
+    const rows: { status: OnboardingApplicationStatus; count: string }[] = await em.getConnection().execute(
+      `select status, count(*) as count from onboarding_applications where ${where.join(' and ')} group by status`,
+      params,
+    );
+    return Object.fromEntries(rows.map((row) => [row.status, Number(row.count)]));
   }
 
   async findForReview(filters?: OnboardingApplicationQueueFilters): Promise<{

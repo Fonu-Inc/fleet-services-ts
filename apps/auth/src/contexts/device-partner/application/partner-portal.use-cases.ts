@@ -63,10 +63,20 @@ const paging = (q: { page?: number; limit?: number }) => ({
 export type PartnerModelInput = {
   brand?: unknown; manufacturer?: unknown; model?: unknown; deviceType?: unknown; features?: unknown;
   wiringNotes?: unknown; commands?: unknown; setupSequence?: unknown;
+  /** Optional: one unit of the model, 15 digits. */
+  sampleImei?: unknown;
   /** Write-only. Leave out to keep the current one; '' or null removes it. */
   smsPassword?: unknown;
 };
 export type RestockRowInput = { modelId?: unknown; imei?: unknown };
+
+function sampleImeiOf(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  const imei = String(value).replace(/\s+/g, '');
+  if (!/^\d{15}$/.test(imei)) return fail('sampleImei', 'IMEI must be exactly 15 digits');
+  if (!isLuhnValid(imei)) return fail('sampleImei', 'IMEI fails the check-digit test');
+  return imei;
+}
 
 /** The device partner's own portal: setup and KYC, installers, models, stock, the waitlist for its models, and its installations. */
 @Injectable()
@@ -452,6 +462,7 @@ export class PartnerPortalUseCases {
       wiringNotes: pick('wiringNotes', (v) => (v == null || v === '' ? null : notes('wiringNotes', v, 1, 4000)), current ? current.wiringNotes : undefined),
       commands: pick('commands', (v) => this.commands(v), current?.commands),
       setupSequence: pick('setupSequence', (v) => this.steps(v), current?.setupSequence),
+      sampleImei: pick('sampleImei', (v) => sampleImeiOf(v), current ? current.sampleImei : undefined),
     };
   }
 

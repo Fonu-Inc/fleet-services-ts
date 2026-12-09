@@ -56,6 +56,8 @@ export type StoredPartnerModel = {
   wiringNotes: string | null;
   commands: { name: string; command: string; description?: string }[];
   setupSequence: string[];
+  /** A unit of this model, so admin can check it on the platform before approving. */
+  sampleImei: string | null;
   /** Starts at 1; goes up each time admin approves a revision. */
   version: number;
   /** Encrypted with SecretCipherService; never returned by the API. */

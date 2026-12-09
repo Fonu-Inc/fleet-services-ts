@@ -11,6 +11,7 @@ import {
   ONBOARDING_APPLICANT_TYPES,
   type OnboardingApplicantType,
   type OnboardingApplicationQueueFilters,
+  type OnboardingReviewCountFilters,
   type OnboardingApplicationRepository,
   type OnboardingApplicationStatus,
   type StoredOnboardingApplication,
@@ -433,21 +434,18 @@ export class GetOnboardingReviewSummaryUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
   ) {}
 
-  async execute(accessToken: string) {
+  async execute(accessToken: string, filters: OnboardingReviewCountFilters = {}) {
     await ensureSystemActor(accessToken, this.tokenService, this.users);
 
-    // A high limit rather than a count query: the queue is small by nature,
-    // and an application nobody has decided on does not stay in it for long.
-    const { items } = await this.applications.findForReview({ limit: 1000 });
-
-    const countOf = (...statuses: string[]) =>
-      items.filter((application) => statuses.includes(application.status)).length;
+    const counts = await this.applications.countForReview(filters);
+    const countOf = (...statuses: OnboardingApplicationStatus[]) =>
+      statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
 
     return {
       status: true,
       message: 'success',
       data: {
-        total: items.length,
+        total: Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0),
         // Submitted and under review are both waiting on the platform; the
         // screen makes no distinction between them.
         pendingReview: countOf('submitted', 'under_review'),

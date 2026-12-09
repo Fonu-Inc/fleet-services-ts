@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   OnboardingApplicationQueueFilters,
+  OnboardingReviewCountFilters,
   OnboardingApplicationRepository,
   OnboardingApplicationStatus,
   OnboardingVerificationChannel,
@@ -146,6 +147,18 @@ export class InMemoryOnboardingApplicationRepository
         )
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null
     );
+  }
+
+  async countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>> {
+    const counts: Partial<Record<OnboardingApplicationStatus, number>> = {};
+    for (const application of this.applications.values()) {
+      const at = application.submittedAt ?? application.createdAt;
+      if (application.status === 'draft') continue;
+      if (filters.excludeApplicantType && application.applicantType === filters.excludeApplicantType) continue;
+      if ((filters.from && at < filters.from) || (filters.to && at > filters.to)) continue;
+      counts[application.status] = (counts[application.status] ?? 0) + 1;
+    }
+    return counts;
   }
 
   async findForReview(filters?: OnboardingApplicationQueueFilters): Promise<{
