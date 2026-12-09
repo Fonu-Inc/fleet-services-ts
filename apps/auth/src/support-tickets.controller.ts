@@ -190,21 +190,26 @@ export class SupportTicketsController extends BaseAuthController {
 
   @Get('export')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Export my tickets as CSV' })
+  @ApiOperation({
+    summary: 'Export my tickets as CSV',
+    description: 'Ticket number, title, category, channel, status, priority, reporter, and created / resolved / closed as local dates.',
+  })
+  @ApiQuery({ name: 'timezone', required: false, type: String, description: 'IANA zone for the dates; Africa/Lagos by default' })
   @ApiProduces('text/csv')
   @ApiOkResponse({ description: 'CSV file' })
   async export(
     @Res({ passthrough: false }) res: any,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('timezone') timezone?: string,
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
     const csv = await this.runSupport(() =>
-      this.exportMySupportTicketsUseCase.execute(accessToken, { status, search }),
+      this.exportMySupportTicketsUseCase.execute(accessToken, { status, search }, timezone),
     );
 
-    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename=my-support-tickets.csv');
     res.send(csv);
   }

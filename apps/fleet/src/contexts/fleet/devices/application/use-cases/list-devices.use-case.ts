@@ -21,6 +21,7 @@ const LAST_SEEN_BUCKET_MS: Record<Exclude<LastSeenBucket, "never">, number> = {
 export type ListDevicesFilters = {
   query?: string;
   manufacturer?: string;
+  manufacturerIn?: string[];
   tenantId: string;
   /**
    * The status dropdown. Not a repository filter: `online`, `offline`,
@@ -31,7 +32,8 @@ export type ListDevicesFilters = {
   lifecycleStatus?: DeviceLifecycleStatus;
   assigned?: boolean;
   vehicleId?: string;
-  lastSeenBucket?: LastSeenBucket;
+  /** Several buckets match a device in any of them. */
+  lastSeenBuckets?: LastSeenBucket[];
 };
 
 @Injectable()
@@ -43,12 +45,16 @@ export class ListDevicesUseCase {
   ) {}
 
   async execute(filters: ListDevicesFilters) {
-    const { lastSeenBucket, statusFilter, ...rest } = filters;
+    const { lastSeenBuckets = [], statusFilter, ...rest } = filters;
     const resolved: Parameters<DeviceRepository["findAll"]>[0] = { ...rest };
-    if (lastSeenBucket === "never") {
+    if (lastSeenBuckets.includes("never")) {
       resolved.lastSeenIsNull = true;
-    } else if (lastSeenBucket) {
-      resolved.lastSeenAfter = new Date(Date.now() - LAST_SEEN_BUCKET_MS[lastSeenBucket]);
+    }
+    const windows = lastSeenBuckets
+      .filter((bucket): bucket is Exclude<LastSeenBucket, "never"> => bucket !== "never")
+      .map((bucket) => LAST_SEEN_BUCKET_MS[bucket]);
+    if (windows.length > 0) {
+      resolved.lastSeenAfter = new Date(Date.now() - Math.max(...windows));
     }
     const devices = await this.deviceRepository.findAll(resolved);
     return applyDeviceStatusFilter(

@@ -14,6 +14,7 @@ import { isVehicleAllowed, onlyAllowedVehicles, type AllowedVehicleIds } from ".
 import { knownVehicleId, resolveVehicleReference } from "./vehicle-reference";
 import { toCsv } from "./utils/csv";
 import { lagosToday } from "./utils/lagos-date";
+import { exportAmount, exportDate, humanize } from "./utils/export-format";
 
 export class MaintenanceRecordNotFoundError extends Error {}
 
@@ -133,9 +134,35 @@ export class MaintenanceRecordsUseCase {
     };
   }
 
-  async export(tenantId: string, allowed?: AllowedVehicleIds): Promise<string> {
-    const records = onlyAllowedVehicles(await this.repo.findAllByTenant(tenantId), allowed);
-    const headers = ["id", "vehicleId", "maintenanceType", "status", "priority", "scheduledDate", "completedDate", "cost", "currency", "technician"];
-    return toCsv(records, headers);
+  async export(tenantId: string, allowed?: AllowedVehicleIds, filters?: MaintenanceRecordFilters): Promise<string> {
+    const records = await this.list(tenantId, filters, allowed);
+    const today = lagosToday();
+    const headers = [
+      "Vehicle",
+      "Maintenance Type",
+      "Description",
+      "Status",
+      "Priority",
+      "Scheduled Date",
+      "Completed Date",
+      "Cost",
+      "Currency",
+      "Technician",
+    ];
+    return toCsv(
+      records.map((r) => ({
+        "Vehicle": r.vehicleRegistrationNumber ?? "",
+        "Maintenance Type": humanize(r.maintenanceType),
+        "Description": r.description ?? "",
+        "Status": r.status === "scheduled" && (r.scheduledDate ?? "") < today && r.scheduledDate ? "Overdue" : humanize(r.status),
+        "Priority": humanize(r.priority),
+        "Scheduled Date": exportDate(r.scheduledDate),
+        "Completed Date": exportDate(r.completedDate),
+        "Cost": exportAmount(r.cost),
+        "Currency": r.cost === null ? "" : r.currency,
+        "Technician": r.technician ?? "",
+      })),
+      headers,
+    );
   }
 }

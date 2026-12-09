@@ -349,6 +349,7 @@ import { RateLimitGuard } from "./rate-limit.guard";
 import { EntitlementReaderService } from "./entitlement-reader.service";
 import { QuotaService } from "./quota.service";
 import { InternalFleetController } from "./internal-fleet.controller";
+import { InternalStorageController } from "./internal-storage.controller";
 import { TenantHoldUseCases } from "./contexts/fleet/tenant-hold/application/tenant-hold.use-cases";
 import { TENANT_HOLD_REPOSITORY } from "./contexts/fleet/tenant-hold/domain/tenant-hold.repository";
 import { InMemoryTenantHoldRepository } from "./contexts/fleet/tenant-hold/infrastructure/in-memory-tenant-hold.repository";
@@ -374,6 +375,7 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
   imports: [DiscoveryModule, ConfigModule, LoggerModule, EventBusModule, ObjectStorageModule, MetricsModule, MailerModule],
   controllers: [
     InternalFleetController,
+    InternalStorageController,
     FleetController,
     VehiclesController,
     DevicesController,
@@ -1049,6 +1051,7 @@ export class AppModule implements NestModule {
         // roles guard sees no user and refuses every internal call with a 401,
         // which callers were quietly reading as "fleet is unreachable".
         InternalFleetController,
+        InternalStorageController,
       );
   }
 }

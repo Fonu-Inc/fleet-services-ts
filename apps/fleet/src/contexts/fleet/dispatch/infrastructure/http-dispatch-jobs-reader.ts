@@ -15,6 +15,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const JOBS_PAGE_SIZE = 100;
 // shortcut: stops at 5,000 jobs per tenant, move aggregates into Go once a tenant gets near it.
 const MAX_JOBS_PAGES = 50;
+const JOBS_PAGE_CONCURRENCY = 6;
 
 type DispatchJobEnvelope = {
   status?: boolean;
@@ -102,34 +103,45 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
 
     // Pages are read newest first, so a job created mid-read shifts the rest down and repeats; keep each id once.
     const jobs = new Map<string, DispatchJob>();
-    try {
-      for (let page = 1; page <= MAX_JOBS_PAGES; page++) {
-        const res = await axios.get<DispatchJobEnvelope>(`${this.baseUrl()}/dispatch/jobs`, {
-          params: {
-            ...(filters?.status ? { status: filters.status } : {}),
-            ...(filters?.driverId ? { driver_id: filters.driverId } : {}),
-            ...(filters?.vehicleId ? { vehicle_id: filters.vehicleId } : {}),
-            page,
-            limit: JOBS_PAGE_SIZE,
-            enrich: "false",
-          },
-          headers,
-          timeout: REQUEST_TIMEOUT_MS,
-          validateStatus: () => true,
-        });
-
-        // A list missing later pages would look complete to reports and money figures, so any failed page empties it.
-        if (res.status < 200 || res.status >= 300 || !Array.isArray(res.data?.data)) {
-          this.logger.warn(`dispatch read returned ${res.status} on page ${page}; degrading to empty jobs`);
-          return [];
-        }
-
-        for (const job of res.data.data.map((j) => this.toDomain(j))) jobs.set(job.id, job);
-        const totalPages = res.data.meta?.totalPages;
-        const done = totalPages !== undefined ? page >= totalPages : res.data.data.length < JOBS_PAGE_SIZE;
-        if (done) return [...jobs.values()];
+    const fetchPage = async (page: number) => {
+      const res = await axios.get<DispatchJobEnvelope>(`${this.baseUrl()}/dispatch/jobs`, {
+        params: {
+          ...(filters?.status ? { status: filters.status } : {}),
+          ...(filters?.driverId ? { driver_id: filters.driverId } : {}),
+          ...(filters?.vehicleId ? { vehicle_id: filters.vehicleId } : {}),
+          page,
+          limit: JOBS_PAGE_SIZE,
+          enrich: "false",
+        },
+        headers,
+        timeout: REQUEST_TIMEOUT_MS,
+        validateStatus: () => true,
+      });
+      // A list missing later pages would look complete to reports and money figures, so any failed page empties it.
+      if (res.status < 200 || res.status >= 300 || !Array.isArray(res.data?.data)) {
+        this.logger.warn(`dispatch read returned ${res.status} on page ${page}; degrading to empty jobs`);
+        return null;
       }
-      this.logger.warn(`dispatch read stopped at ${MAX_JOBS_PAGES} pages (${jobs.size} jobs)`);
+      for (const job of res.data.data.map((j) => this.toDomain(j))) jobs.set(job.id, job);
+      return { count: res.data.data.length, totalPages: res.data.meta?.totalPages };
+    };
+
+    try {
+      const first = await fetchPage(1);
+      if (!first) return [];
+      const knownTotal = first.totalPages;
+      if (knownTotal === undefined ? first.count < JOBS_PAGE_SIZE : knownTotal <= 1) return [...jobs.values()];
+
+      const lastPage = Math.min(knownTotal ?? MAX_JOBS_PAGES, MAX_JOBS_PAGES);
+      for (let start = 2; start <= lastPage; start += JOBS_PAGE_CONCURRENCY) {
+        const batch = Array.from({ length: Math.min(JOBS_PAGE_CONCURRENCY, lastPage - start + 1) }, (_, i) => start + i);
+        const pages = await Promise.all(batch.map(fetchPage));
+        if (pages.some((page) => page === null)) return [];
+        if (knownTotal === undefined && pages.some((page) => page!.count < JOBS_PAGE_SIZE)) return [...jobs.values()];
+      }
+      if ((knownTotal ?? MAX_JOBS_PAGES + 1) > MAX_JOBS_PAGES) {
+        this.logger.warn(`dispatch read stopped at ${MAX_JOBS_PAGES} pages (${jobs.size} jobs)`);
+      }
       return [...jobs.values()];
     } catch (err) {
       this.logger.warn(`dispatch read failed: ${(err as Error).message}; degrading to empty jobs`);

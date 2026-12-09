@@ -10,6 +10,7 @@ import type {
   AuditLogQuery,
 } from "./activity-log.types";
 import { toHashableActivityEntry } from "./activity-log.repository";
+import { AUDIT_VERB_PATTERNS } from "./audit-verb";
 import type { ActivityLogRepository, ChainVerification } from "./activity-log.repository";
 
 @Injectable()
@@ -116,6 +117,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
     const rows = await em.find(ActivityLogRecord, buildAcrossTenantsWhere(filters), {
       orderBy: { occurredAt: "desc", recordedAt: "desc" },
       limit: limitOrDefault(filters.limit),
+      ...(filters.offset ? { offset: filters.offset } : {}),
     });
 
     return rows.map(toEntry);
@@ -154,6 +156,15 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       resourceTypes: resourceTypes.map((row) => row.entity_type),
       services: services.map((row) => row.service),
     };
+  }
+
+  async entityTypesForTenant(tenantId: string): Promise<string[]> {
+    const connection = (await this.orm()).em.getConnection();
+    const rows = await connection.execute<Array<{ entity_type: string }>>(
+      `select distinct entity_type from activity_logs where tenant_id = ? order by entity_type`,
+      [tenantId],
+    );
+    return rows.map((row) => row.entity_type);
   }
 
   async listChainTenantIds(): Promise<string[]> {
@@ -238,7 +249,11 @@ function buildAcrossTenantsWhere(filters: AuditLogQuery): FilterQuery<ActivityLo
     };
   }
 
-  const clauses = [actorClause(filters.actor), searchClause(filters.search)].filter(
+  const clauses = [
+    actorClause(filters.actor),
+    searchClause(filters.search),
+    filters.verb ? { action: { $re: AUDIT_VERB_PATTERNS[filters.verb] } } : null,
+  ].filter(
     (clause) => clause !== null,
   );
   if (clauses.length > 0) where.$and = clauses as never;

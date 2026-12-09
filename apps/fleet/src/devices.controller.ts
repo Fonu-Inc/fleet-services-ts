@@ -128,7 +128,7 @@ export class DevicesController extends BaseFleetController {
     description: "Lists standalone GPS/IoT devices for the fleet admin Devices inventory page.",
   })
   @ApiQuery({ name: "query", required: false, type: String })
-  @ApiQuery({ name: "manufacturer", required: false, type: String })
+  @ApiQuery({ name: "manufacturer", required: false, type: String, description: "One manufacturer, or several comma-separated." })
   @ApiQuery({
     name: "status",
     required: false,
@@ -137,7 +137,7 @@ export class DevicesController extends BaseFleetController {
   })
   @ApiQuery({ name: "lifecycleStatus", required: false, enum: ["registered", "config_pending", "configured", "verified_online", "assignable", "assigned", "faulty", "decommissioned"] })
   @ApiQuery({ name: "assigned", required: false, enum: ["true", "false"] })
-  @ApiQuery({ name: "lastSeenBucket", required: false, enum: ["5min", "1hr", "24hr", "7day", "never"] })
+  @ApiQuery({ name: "lastSeenBucket", required: false, type: String, description: "One of 5min, 1hr, 24hr, 7day, never, or several comma-separated." })
   @ApiOkResponse({ type: DeviceListResponse })
   async listDevices(@Query() query: DeviceListQueryDto, @Req() req: FleetRequestContext): Promise<DeviceListResponse> {
     const devices = await this.listDevicesUseCase.execute(this.listFilters(query, req));
@@ -588,12 +588,18 @@ export class DevicesController extends BaseFleetController {
   private listFilters(query: DeviceListQueryDto, req: FleetRequestContext) {
     return {
       query: query.query,
-      manufacturer: query.manufacturer,
+      ...manufacturerFilter(query.manufacturer),
       statusFilter: query.status,
       lifecycleStatus: query.lifecycleStatus,
       assigned: this.parseOptionalBoolean(query.assigned, "assigned"),
-      lastSeenBucket: query.lastSeenBucket,
+      lastSeenBuckets: query.lastSeenBucket,
       tenantId: this.tenantIdFromRequest(req),
     };
   }
+}
+
+function manufacturerFilter(raw: string | undefined): { manufacturer?: string; manufacturerIn?: string[] } {
+  const names = (raw ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+  if (names.length === 0) return {};
+  return names.length === 1 ? { manufacturer: names[0] } : { manufacturerIn: names };
 }

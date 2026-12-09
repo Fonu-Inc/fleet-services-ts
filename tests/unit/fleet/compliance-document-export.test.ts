@@ -58,8 +58,8 @@ describe("compliance documents export", () => {
     const csv = await useCase.export("tenant-a", { documentType: "insurance", status: "valid" });
 
     expect(csv.split("\n")).toEqual([
-      "id,vehicleId,documentType,documentName,issueDate,expiryDate,status,reminderDays",
-      "valid-ins,veh-1,insurance,Insurance,2026-01-01,2030-01-01,valid,30",
+      "Vehicle,Document Type,Document Name,Licence Number,Issue Date,Expiry Date,Status",
+      ",Insurance,Insurance,,2026-01-01,2030-01-01,Valid",
     ]);
   });
 

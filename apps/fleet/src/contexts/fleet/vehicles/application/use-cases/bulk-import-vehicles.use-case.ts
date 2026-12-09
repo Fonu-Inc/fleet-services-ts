@@ -58,10 +58,12 @@ export class BulkImportVehiclesUseCase {
     ).length;
     await assertRoomForActiveVehicles(this.vehicleRepository, this.quotaService, tenantId, activations);
 
-    for (const { item, plateNumber, existingVehicle } of rows) {
+    for (const { item, registrationNumber, existingVehicle } of rows) {
+      const plateNumber = item.plateNumber?.trim() || undefined;
       if (existingVehicle) {
         const updatedVehicle = existingVehicle.update({
           plateNumber,
+          registrationNumber,
           vin: item.vin,
           make: item.make,
           model: item.model,
@@ -81,7 +83,8 @@ export class BulkImportVehiclesUseCase {
 
       const createdVehicle = Vehicle.create({
         id: this.runtime.generateId(),
-        plateNumber,
+        plateNumber: plateNumber ?? registrationNumber,
+        registrationNumber,
         vin: item.vin ?? null,
         make: item.make ?? null,
         model: item.model,
@@ -113,14 +116,14 @@ export class BulkImportVehiclesUseCase {
     const seen = new Set<string>();
     const rows = [];
     for (const item of items) {
-      const plateNumber = item.registrationNumber ?? item.plateNumber ?? "";
-      const key = plateNumber.trim().toUpperCase();
+      const registrationNumber = (item.registrationNumber?.trim() || item.plateNumber?.trim()) ?? "";
+      const key = registrationNumber.toUpperCase();
       if (key && seen.has(key)) {
         throw new FleetRuleError(`plate ${key} appears more than once in the file`);
       }
       seen.add(key);
-      const existingVehicle = await this.vehicleRepository.findByPlateNumber(plateNumber, tenantId);
-      rows.push({ item, plateNumber, existingVehicle });
+      const existingVehicle = await this.vehicleRepository.findByPlateNumber(registrationNumber, tenantId);
+      rows.push({ item, registrationNumber, existingVehicle });
     }
     return rows;
   }

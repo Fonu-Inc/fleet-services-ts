@@ -52,6 +52,10 @@ export class InMemoryVehicleRepository implements VehicleRepository {
     });
   }
 
+  async countActiveByTenant(tenantId: string): Promise<number> {
+    return Array.from(this.data.values()).filter((vehicle) => vehicle.tenantId === tenantId && vehicle.status === "active").length;
+  }
+
   async listIdsAndOwnersByTenant(tenantId: string): Promise<Array<{ id: string; ownerOperatorId: string | null }>> {
     return Array.from(this.data.values())
       .filter((vehicle) => vehicle.tenantId === tenantId)
@@ -64,12 +68,17 @@ export class InMemoryVehicleRepository implements VehicleRepository {
     return vehicle;
   }
 
+  async findByIds(ids: string[], tenantId: string): Promise<Vehicle[]> {
+    const wanted = new Set(ids);
+    return Array.from(this.data.values()).filter((vehicle) => wanted.has(vehicle.id) && vehicle.tenantId === tenantId);
+  }
+
   async findByPlateNumber(plateNumber: string, tenantId: string): Promise<Vehicle | null> {
     const normalizedPlate = plateNumber.trim().toUpperCase();
     return (
       Array.from(this.data.values()).find(
         (vehicle) =>
-          vehicle.plateNumber === normalizedPlate
+          (vehicle.plateNumber === normalizedPlate || vehicle.registrationNumber === normalizedPlate)
           && vehicle.tenantId === tenantId.trim(),
       ) ?? null
     );

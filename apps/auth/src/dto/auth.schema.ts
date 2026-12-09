@@ -126,6 +126,9 @@ export class OrganizationUserSchema {
   @ApiProperty({ nullable: true })
   userId!: string | null;
 
+  @ApiProperty({ nullable: true, description: 'Pending invites only: the id the invite routes take' })
+  inviteId!: string | null;
+
   @ApiProperty()
   email!: string;
 
@@ -194,6 +197,25 @@ export class InviteActionDataSchema {
 export class InviteActionResponse extends StandardApiResponse<InviteActionDataSchema> {
   @ApiProperty({ type: InviteActionDataSchema })
   data!: InviteActionDataSchema;
+}
+
+export class PendingInviteActionDataSchema {
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty()
+  inviteId!: string;
+
+  @ApiProperty()
+  email!: string;
+
+  @ApiProperty()
+  role!: string;
+}
+
+export class PendingInviteActionResponse extends StandardApiResponse<PendingInviteActionDataSchema> {
+  @ApiProperty({ type: PendingInviteActionDataSchema })
+  data!: PendingInviteActionDataSchema;
 }
 
 export class RemoveOrganizationUserDataSchema {

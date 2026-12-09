@@ -22,7 +22,12 @@ export interface VehicleRepository {
   findAll(filters: VehicleFilters): Promise<Vehicle[]>;
   /** Ids only, for callers that need to know what exists and nothing about it. */
   listIdsAndOwnersByTenant(tenantId: string): Promise<Array<{ id: string; ownerOperatorId: string | null }>>;
+  /** Counted in the database, for the plan allowance check. */
+  countActiveByTenant(tenantId: string): Promise<number>;
   findById(id: string, tenantId: string): Promise<Vehicle | null>;
+  /** The named vehicles this tenant holds, in one query; unknown ids are left out. */
+  findByIds(ids: string[], tenantId: string): Promise<Vehicle[]>;
+  /** Matches the plate or the registration number. */
   findByPlateNumber(plateNumber: string, tenantId: string): Promise<Vehicle | null>;
   findByAssignedDriverId(driverId: string, tenantId: string): Promise<Vehicle | null>;
   /** All vehicles owned by this operator, for scoping compliance/document views. */

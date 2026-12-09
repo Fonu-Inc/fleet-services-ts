@@ -20,6 +20,7 @@ export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
 
 export type VehicleCsvRow = {
   registrationNumber: string;
+  plateNumber: string | null;
   vin: string | null;
   make: string | null;
   model: string;
@@ -42,6 +43,12 @@ export const VEHICLE_CSV_COLUMNS: readonly VehicleCsvColumn[] = [
     required: true,
     example: "LAG-234-XY",
     note: "Matches an existing vehicle by registration and updates it; otherwise creates one.",
+  },
+  {
+    header: "plate_number",
+    required: false,
+    example: "LAG-234-XY",
+    note: "Number plate, when it differs from the registration. Defaults to registration_number on a new vehicle.",
   },
   { header: "vin", required: false, example: "WDB9634031L123456", note: "Exactly 17 characters when supplied." },
   { header: "make", required: false, example: "Mercedes-Benz", note: "" },
@@ -80,6 +87,7 @@ export function buildVehicleCsvExport(vehicles: VehicleCsvRow[]): string {
     VEHICLE_CSV_COLUMNS,
     vehicles.map((vehicle) => [
       vehicle.registrationNumber,
+      vehicle.plateNumber,
       vehicle.vin,
       vehicle.make,
       vehicle.model,
@@ -104,43 +112,56 @@ export function parseVehicleCsv(content: string): VehicleCsvParseResult {
 }
 
 function toRow(record: Record<string, string>): VehicleCsvRow {
+  // Every problem in the row is reported at once, so one fix-up pass is enough.
+  const problems: string[] = [];
+  const read = <T>(fn: () => T, fallback: T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error));
+      return fallback;
+    }
+  };
+
   const registrationNumber = record["registration_number"];
-  if (!registrationNumber) throw new VehicleCsvError("registration_number is required");
+  if (!registrationNumber) problems.push("registration_number is required");
 
   const model = record["model"];
-  if (!model) throw new VehicleCsvError("model is required");
+  if (!model) problems.push("model is required");
 
   const vin = record["vin"] || null;
   if (vin !== null && vin.length !== 17) {
-    throw new VehicleCsvError("vin must be exactly 17 characters when supplied");
+    problems.push("vin must be exactly 17 characters when supplied");
   }
 
-  const year = optionalNumber(record["year"], "year");
+  const year = read(() => optionalNumber(record["year"], "year"), null);
   if (year !== null && (year < 1990 || year > new Date().getFullYear() + 1)) {
-    throw new VehicleCsvError("year is out of range");
+    problems.push("year is out of range");
   }
 
-  const type = optionalEnum(record["type"], FLEET_VEHICLE_TYPES as readonly string[], "type");
-  const fuelType = optionalEnum(record["fuel_type"], FLEET_FUEL_TYPES as readonly string[], "fuel_type");
-  const status = optionalEnum(record["status"], FLEET_ASSET_STATUSES as readonly string[], "status");
+  const type = read(() => optionalEnum(record["type"], FLEET_VEHICLE_TYPES as readonly string[], "type"), null);
+  const fuelType = read(() => optionalEnum(record["fuel_type"], FLEET_FUEL_TYPES as readonly string[], "fuel_type"), null);
+  const status = read(() => optionalEnum(record["status"], FLEET_ASSET_STATUSES as readonly string[], "status"), null);
   // capacity_tons is still read so files exported before units existed import
   // unchanged, and they meant tons.
   const legacyTons = record["capacity_tons"];
-  const capacity = optionalNumber(record["capacity"] || legacyTons, "capacity");
-  let capacityUnit: VehicleCapacityUnit;
+  const capacity = read(() => optionalNumber(record["capacity"] || legacyTons, "capacity"), null);
+  let capacityUnit: VehicleCapacityUnit | null;
   try {
     capacityUnit = legacyTons && !record["capacity"]
       ? "tons"
       : normalizeCapacityUnit(record["capacity_unit"]);
   } catch (error) {
-    throw new VehicleCsvError(
-      error instanceof VehicleCapacityError ? error.message : "capacity_unit is invalid",
-    );
+    capacityUnit = null;
+    problems.push(error instanceof VehicleCapacityError ? error.message : "capacity_unit is invalid");
   }
-  assertCsvCapacity(capacity, capacityUnit);
+  if (capacityUnit) read(() => assertCsvCapacity(capacity, capacityUnit), undefined);
+
+  if (problems.length > 0 || !capacityUnit) throw new VehicleCsvError(problems.join("; "));
 
   return {
     registrationNumber,
+    plateNumber: record["plate_number"] || null,
     vin,
     make: record["make"] || null,
     model,

@@ -43,7 +43,6 @@ import {
   DeleteFuelRecordUseCase,
   UpdateFuelRecordUseCase,
   RecordFuelUseCase,
-  FUEL_RECORD_FIELDS,
   type FuelRecordProps,
 } from "./contexts/fleet/fuel";
 import {
@@ -73,8 +72,21 @@ import {
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { toCsv } from "./utils/csv";
+import { exportAmount, exportDateTime, humanize } from "./utils/export-format";
 
-type FuelListRow = FuelRecordView & FuelRecordProps;
+type FuelListRow = FuelRecordView & FuelRecordProps & { vehicleRegistrationNumber?: string | null };
+
+const FUEL_EXPORT_HEADERS = [
+  "Date",
+  "Vehicle",
+  "Driver",
+  "Fuel Type",
+  "Litres",
+  "Price per Litre (NGN)",
+  "Total Cost (NGN)",
+  "Station",
+  "Odometer (km)",
+] as const;
 
 @ApiTags("Fuel")
 @Portals("tenant")
@@ -421,8 +433,18 @@ export class FuelController extends BaseFleetController {
   ): Promise<void> {
     const records = await this.filteredFuelRecords(this.tenantIdFromRequest(req), query, req);
     const csv = toCsv(
-      records.map((record) => ({ ...record, auditTrail: JSON.stringify(record.auditTrail) })),
-      FUEL_RECORD_FIELDS,
+      records.map((record) => ({
+        "Date": exportDateTime(record.recordedAt),
+        "Vehicle": record.vehicleRegistrationNumber ?? record.vehiclePlateNumber ?? "",
+        "Driver": record.driverName ?? "",
+        "Fuel Type": humanize(record.fuelType),
+        "Litres": record.liters,
+        "Price per Litre (NGN)": exportAmount(record.pricePerLiter),
+        "Total Cost (NGN)": exportAmount(record.totalCost),
+        "Station": record.station ?? "",
+        "Odometer (km)": record.odometer ?? "",
+      })),
+      FUEL_EXPORT_HEADERS,
     );
     res.setHeader("Content-Disposition", `attachment; filename="fuel.csv"`);
     res.send(csv);

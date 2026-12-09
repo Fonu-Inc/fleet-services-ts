@@ -1,27 +1,38 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  ArrayMaxSize, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength,
+  ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import type { PaymentMethod } from '../contexts/onboarding/domain/payment-method';
+import { normalizeMtnNumber } from '../contexts/sims/application/use-cases/telecom-master.use-cases';
+
+/** The payment methods a wallet top-up can be paid with: mobile money only. */
+export const MOBILE_MONEY_PROVIDERS = ['mtn_momo'] as const satisfies readonly PaymentMethod[];
+
+const MTN_NUMBER_MESSAGE = 'mobileNumber must be an MTN Nigeria mobile number, e.g. 08031234567';
+const toMtnNumber = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? normalizeMtnNumber(value) ?? value : value;
 
 export class TopUpWalletDto {
   @ApiProperty({ description: 'Amount in Naira' }) @IsNumber() @Min(1) amount!: number;
-  @ApiProperty() @IsString() mobileMoneyProvider!: string;
-  @ApiProperty() @IsString() mobileNumber!: string;
+  @ApiProperty({ enum: MOBILE_MONEY_PROVIDERS }) @IsIn(MOBILE_MONEY_PROVIDERS) mobileMoneyProvider!: string;
+  @ApiProperty({ example: '08031234567', description: 'MTN Nigeria number; stored as 234XXXXXXXXXX' })
+  @Transform(toMtnNumber) @IsString() @Matches(/^234\d{10}$/, { message: MTN_NUMBER_MESSAGE }) mobileNumber!: string;
 }
 
 export class SaveSpendingLimitDto {
   @ApiProperty({ description: 'Monthly limit in Naira' }) @IsNumber() @Min(0) monthlyLimit!: number;
-  @ApiProperty() @IsInt() @Min(1) resetDayOfMonth!: number;
-  @ApiProperty() @IsString() alertEmail!: string;
+  @ApiProperty() @IsInt() @Min(1) @Max(28) resetDayOfMonth!: number;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsEmail() alertEmail?: string | null;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) notifyAtPercentages?: number[];
 }
 
 export class SaveAutoTopUpDto {
   @ApiProperty({ description: 'Threshold in Naira' }) @IsNumber() @Min(0) thresholdAmount!: number;
   @ApiProperty({ description: 'Top-up amount in Naira' }) @IsNumber() @Min(1) topUpAmount!: number;
-  @ApiProperty() @IsString() paymentProvider!: string;
-  @ApiProperty() @IsString() mobileNumber!: string;
+  @ApiProperty({ enum: MOBILE_MONEY_PROVIDERS }) @IsIn(MOBILE_MONEY_PROVIDERS) paymentProvider!: string;
+  @ApiProperty({ example: '08031234567', description: 'MTN Nigeria number; stored as 234XXXXXXXXXX' })
+  @Transform(toMtnNumber) @IsString() @Matches(/^234\d{10}$/, { message: MTN_NUMBER_MESSAGE }) mobileNumber!: string;
 }
 
 export class AllocateBundleDto {

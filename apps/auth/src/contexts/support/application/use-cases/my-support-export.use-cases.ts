@@ -1,14 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { escapeCsvValue } from '@shared/csv';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import { resolveActorUser } from '@auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { FleetFactsService } from '../../../../fleet-facts.service';
+import { csvDateTime, csvTable, exportTimeZone, humanize } from '../../../../readable-csv';
 import {
   SUPPORT_TICKET_REPOSITORY,
+  ticketDisplayId,
   type SupportTicketRepository,
 } from '../../domain/support-ticket.repository';
+import { withReporterNames } from './list-my-support-tickets.use-case';
+import { CATEGORY_LABELS, CHANNEL_LABELS } from './my-support.use-cases';
 
 /**
  * What the wizard shows under "Context auto-attached", before the ticket
@@ -53,19 +56,18 @@ export class PreviewTicketContextUseCase {
   }
 }
 
-const CSV_COLUMNS = [
-  'id',
-  'subject',
-  'category',
-  'channel',
-  'status',
-  'priority',
-  'contextType',
-  'contextId',
-  'createdAt',
-  'resolvedAt',
-  'closedAt',
-] as const;
+const CSV_HEADERS = [
+  'Ticket',
+  'Title',
+  'Category',
+  'Channel',
+  'Status',
+  'Priority',
+  'Reported by',
+  'Created',
+  'Resolved',
+  'Closed',
+];
 
 @Injectable()
 export class ExportMySupportTicketsUseCase {
@@ -75,30 +77,38 @@ export class ExportMySupportTicketsUseCase {
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly tickets: SupportTicketRepository,
   ) {}
 
-  async execute(accessToken: string, filters: { status?: string; search?: string }) {
+  /** Labels, reporter names and local dates, in the zone given (Africa/Lagos by default). */
+  async execute(accessToken: string, filters: { status?: string; search?: string }, timezone?: string) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.users);
     // Tenant-scoped read, not the platform-wide one: an export is exactly the
     // place a scoping mistake becomes somebody else's data on disk.
-    const tickets = await this.tickets.findAllForTenant(actor.tenantId, filters);
+    const tickets = await withReporterNames(this.users, await this.tickets.findAllForTenant(actor.tenantId, filters));
+    const zone = exportTimeZone(timezone);
 
-    const rows = tickets.map((ticket) =>
-      [
-        ticket.id,
+    return csvTable(
+      CSV_HEADERS,
+      tickets.map((ticket) => [
+        ticketDisplayId(ticket.ticketNumber),
         ticket.subject,
-        ticket.category,
-        ticket.channel ?? '',
-        ticket.status,
-        ticket.priority,
-        ticket.contextType,
-        ticket.contextId ?? '',
-        ticket.createdAt.toISOString(),
-        ticket.resolvedAt?.toISOString() ?? '',
-        ticket.closedAt?.toISOString() ?? '',
-      ]
-        .map(escapeCsvValue)
-        .join(','),
+        CATEGORY_LABELS[ticket.category] ?? humanize(ticket.category),
+        ticket.channel ? (CHANNEL_LABELS[ticket.channel] ?? humanize(ticket.channel)) : '',
+        TICKET_STATUS_LABELS[ticket.status] ?? humanize(ticket.status),
+        humanize(ticket.priority),
+        ticket.reporterName ?? '',
+        csvDateTime(ticket.createdAt, zone),
+        csvDateTime(ticket.resolvedAt, zone),
+        csvDateTime(ticket.closedAt, zone),
+      ]),
     );
-
-    return [CSV_COLUMNS.join(','), ...rows].join('\n');
   }
 }
+
+/** As the tickets screen labels them. */
+const TICKET_STATUS_LABELS: Record<string, string> = {
+  open: 'Open',
+  in_progress: 'In Progress',
+  waiting_on_tenant: 'Awaiting Response',
+  escalated: 'Escalated',
+  resolved: 'Resolved',
+  closed: 'Closed',
+};

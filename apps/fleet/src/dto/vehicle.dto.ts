@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from "@nestjs/swagger";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import { PaginationQueryDto } from "@shared/pagination";
 import {
   IsArray,
@@ -252,8 +252,9 @@ export class DeviceListQueryDto extends PaginationQueryDto {
   assigned?: string;
 
   @IsOptional()
-  @IsIn(LAST_SEEN_BUCKETS)
-  lastSeenBucket?: typeof LAST_SEEN_BUCKETS[number];
+  @Transform(({ value }) => (typeof value === "string" ? value.split(",").map((v) => v.trim()).filter(Boolean) : value))
+  @IsIn(LAST_SEEN_BUCKETS, { each: true })
+  lastSeenBucket?: Array<typeof LAST_SEEN_BUCKETS[number]>;
 }
 
 export class VehicleImportItemDto {
@@ -381,7 +382,7 @@ export class RecommendDriversQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(50)
+  @Max(500)
   limit?: number;
 }
 
@@ -415,12 +416,12 @@ export class RecommendVehiclesQueryDto {
   @IsNumber()
   pickupLng?: number;
 
-  @ApiPropertyOptional({ description: "Default 10, at most 50" })
+  @ApiPropertyOptional({ description: "Default 10, at most 500" })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(50)
+  @Max(500)
   limit?: number;
 }
 

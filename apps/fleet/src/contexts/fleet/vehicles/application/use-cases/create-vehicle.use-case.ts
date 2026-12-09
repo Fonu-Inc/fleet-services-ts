@@ -48,10 +48,13 @@ export class CreateVehicleUseCase {
     const tenantId = command.tenantId ?? this.runtime.getDefaultTenantId();
     const status = command.status ?? "active";
 
-    // The UI posts registrationNumber, but older integrations still use plateNumber.
-    const plateNumber = command.registrationNumber ?? command.plateNumber;
-    if (plateNumber?.trim() && (await this.vehicleRepository.findByPlateNumber(plateNumber, tenantId))) {
-      throw new FleetRuleError(`vehicle with plate ${plateNumber.trim().toUpperCase()} already exists`);
+    // Either field alone identifies the vehicle; the other falls back to it.
+    const plateNumber = command.plateNumber?.trim() || command.registrationNumber?.trim();
+    const registrationNumber = command.registrationNumber?.trim() || plateNumber;
+    for (const identifier of new Set([plateNumber, registrationNumber])) {
+      if (identifier && (await this.vehicleRepository.findByPlateNumber(identifier, tenantId))) {
+        throw new FleetRuleError(`vehicle with plate ${identifier.toUpperCase()} already exists`);
+      }
     }
 
     // Only an active vehicle consumes the plan allowance, so creating an
@@ -63,6 +66,7 @@ export class CreateVehicleUseCase {
     const vehicle = Vehicle.create({
       id: this.runtime.generateId(),
       plateNumber: plateNumber ?? "",
+      registrationNumber,
       vin: command.vin ?? null,
       make: command.make ?? null,
       model: command.model,
@@ -94,10 +98,9 @@ export async function assertRoomForActiveVehicles(
   additional: number,
 ): Promise<void> {
   if (additional <= 0) return;
-  const active = await vehicleRepository.findAll({ tenantId, status: "active" });
 
   try {
-    await quotaService.assertRoomFor(tenantId, "vehicles", active.length, additional);
+    await quotaService.assertRoomFor(tenantId, "vehicles", () => vehicleRepository.countActiveByTenant(tenantId), additional);
   } catch (error) {
     if (error instanceof FleetQuotaExceededError) {
       throw new VehicleQuotaExceededError(error.limit, error.current);

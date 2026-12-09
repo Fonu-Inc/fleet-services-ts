@@ -21,6 +21,7 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from "@shared/http";
+import { noImportableRowsMessage } from "@shared/csv";
 import {
   ApiBody,
   ApiConsumes,
@@ -418,6 +419,7 @@ export class VehiclesController extends BaseFleetController {
     const csv = buildVehicleCsvExport(
       vehicles.map((v) => ({
         registrationNumber: String(v["registrationNumber"] ?? v["plateNumber"] ?? ""),
+        plateNumber: (v["plateNumber"] as string | null) ?? null,
         vin: (v["vin"] as string | null) ?? null,
         make: (v["make"] as string | null) ?? null,
         model: String(v["model"] ?? ""),
@@ -587,7 +589,7 @@ export class VehiclesController extends BaseFleetController {
     if (parsed.rows.length === 0) {
       throw new BadRequestException(
         parsed.errors.length > 0
-          ? `No importable rows. First problem on line ${parsed.errors[0].line}: ${parsed.errors[0].message}`
+          ? noImportableRowsMessage(parsed.errors)
           : "The CSV contained no vehicle rows",
       );
     }
@@ -600,7 +602,7 @@ export class VehiclesController extends BaseFleetController {
       ownerOperatorId,
       items: parsed.rows.map((row) => ({
         registrationNumber: row.registrationNumber,
-        plateNumber: row.registrationNumber,
+        plateNumber: row.plateNumber ?? undefined,
         vin: row.vin ?? undefined,
         make: row.make ?? undefined,
         model: row.model,

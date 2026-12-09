@@ -209,12 +209,16 @@ export class FleetFinancialsUseCase {
     const completedJobs = jobs.filter((j) => j.status === "delivered" && inRange(j.deliveredAt ?? j.updatedAt, from, to));
     const completedMaint = maintRecords.filter((r) => r.status === "completed" && inRange(r.completedDate, from, to));
 
+    const jobsByVehicle = groupByVehicle(completedJobs, (j) => j.assignedVehicleId);
+    const fuelByVehicle = groupByVehicle(fuelRecords, (f) => f.vehicleId);
+    const maintByVehicle = groupByVehicle(completedMaint, (r) => r.vehicleId);
+
     const rows = vehicles.map((v) => {
-      const vehicleJobs = completedJobs.filter((j) => j.assignedVehicleId === v.id);
+      const vehicleJobs = jobsByVehicle.get(v.id) ?? [];
       const revenue = vehicleJobs.reduce((sum, j) => sum + (j.amountNgn ?? 0), 0);
-      const vehicleFuelRecords = fuelRecords.filter((f) => f.vehicleId === v.id);
+      const vehicleFuelRecords = fuelByVehicle.get(v.id) ?? [];
       const actualFuelCost = vehicleFuelRecords.reduce((sum, f) => sum + (f.liters ?? 0) * (f.pricePerLiter ?? 0), 0);
-      const vehicleMaintRecords = completedMaint.filter((r) => r.vehicleId === v.id);
+      const vehicleMaintRecords = maintByVehicle.get(v.id) ?? [];
       const actualMaintCost = vehicleMaintRecords.reduce((sum, r) => sum + (r.cost ?? 0), 0);
 
       const cfg = configByVehicle.get(v.id);
@@ -278,7 +282,8 @@ export class FleetFinancialsUseCase {
   ): Promise<ProfitInputs> {
     const [vehicles, jobs, fuelRecords, maintRecords, configs] = await Promise.all([
       this.vehiclesIn(tenantId, allowedVehicleIds),
-      this.dispatchJobs.listJobs(tenantId),
+      // Only delivered jobs earn revenue, so the rest are not paged over from dispatch.
+      this.dispatchJobs.listJobs(tenantId, { status: "delivered" }),
       this.fuelRepo.findAll({ tenantId, from: window.from, to: window.to }).then((rs) => rs.map((r) => r.toPrimitives())),
       this.maintRepo.findAllByTenant(tenantId),
       this.getConfigs(tenantId),
@@ -421,4 +426,16 @@ export class FleetFinancialsUseCase {
   async exportCostBreakdown(tenantId: string, allowedVehicleIds?: AllowedVehicleIds): Promise<string> {
     return renderCostBreakdownCsv(await this.computeProfitability(tenantId, 1, {}, allowedVehicleIds));
   }
+}
+
+function groupByVehicle<T>(items: T[], vehicleIdOf: (item: T) => string | null | undefined): Map<string, T[]> {
+  const byVehicle = new Map<string, T[]>();
+  for (const item of items) {
+    const vehicleId = vehicleIdOf(item);
+    if (!vehicleId) continue;
+    const list = byVehicle.get(vehicleId);
+    if (list) list.push(item);
+    else byVehicle.set(vehicleId, [item]);
+  }
+  return byVehicle;
 }

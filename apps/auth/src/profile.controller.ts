@@ -8,6 +8,7 @@ import {
   Inject,
   Headers,
   Patch,
+  Post,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -33,8 +34,11 @@ import {
   GetProfileUseCase,
   InvalidSettingsError,
   GetDispatcherPreferencesUseCase,
+  ChangePasswordUseCase,
+  IncorrectCurrentPasswordError,
 } from './contexts/auth/session';
-import { DispatcherPreferencesResponse, NotificationPreferencesResponse, ProfileResponse } from './dto/auth.schema';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { AuthResponse, DispatcherPreferencesResponse, NotificationPreferencesResponse, ProfileResponse } from './dto/auth.schema';
 import { UpdateDispatcherPreferencesDto } from './dto/update-dispatcher-preferences.dto';
 import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -52,6 +56,7 @@ export class ProfileController extends BaseAuthController {
     @Inject(UpdateNotificationPreferencesUseCase) private readonly updateNotificationPreferencesUseCase: UpdateNotificationPreferencesUseCase,
     @Inject(GetDispatcherPreferencesUseCase) private readonly getDispatcherPreferencesUseCase: GetDispatcherPreferencesUseCase,
     @Inject(UpdateDispatcherPreferencesUseCase) private readonly updateDispatcherPreferencesUseCase: UpdateDispatcherPreferencesUseCase,
+    @Inject(ChangePasswordUseCase) private readonly changePasswordUseCase: ChangePasswordUseCase,
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
   ) {
     super(activityLogService);
@@ -128,6 +133,54 @@ export class ProfileController extends BaseAuthController {
       return result;
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError)
+        throw new ForbiddenException(error.message);
+      if (error instanceof UserNotFoundError)
+        throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
+  @Post('change-password')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change my password',
+    description:
+      'Checks the current password, sets the new one (at least 8 characters, as at sign-up), ends every session of this user, this one included, and returns a new token pair.',
+  })
+  @ApiOkResponse({ type: AuthResponse })
+  @ApiBadRequestResponse({
+    description: 'Wrong current password (field currentPassword), a new password equal to the current one (field newPassword), or a body that fails validation',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'System accounts use their own route' })
+  async changePassword(
+    @Body(BodyOrDataPipe) payload: ChangePasswordDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+
+    try {
+      const session = await this.changePasswordUseCase.execute({
+        accessToken,
+        currentPassword: payload.currentPassword,
+        newPassword: payload.newPassword,
+      });
+      await this.tryRecordActivityFromAccessToken(session.accessToken, {
+        service: 'auth',
+        action: 'profile.password.changed',
+        entityType: 'user',
+        entityId: session.user.id,
+        summary: 'Password changed; other sessions signed out',
+        metadata: { email: session.user.email },
+      });
+      return session;
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      // 400, not 401: a 401 would send the client into a token refresh and retry.
+      if (error instanceof IncorrectCurrentPasswordError)
+        throw new BadRequestException({ message: error.message, field: error.field });
       if (error instanceof ForbiddenError)
         throw new ForbiddenException(error.message);
       if (error instanceof UserNotFoundError)

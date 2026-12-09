@@ -47,7 +47,7 @@ import {
   MaintenanceProfileListResponse,
   MessageResponse,
 } from "./dto/fleet.schema";
-import { CreateMaintenanceProfileDto } from "./dto/maintenance-profile.dto";
+import { CreateMaintenanceProfileDto, UpdateMaintenanceProfileDto } from "./dto/maintenance-profile.dto";
 import { CreateMaintenanceRecordDto, UpdateMaintenanceRecordDto } from "./dto/maintenance-record.dto";
 import { MaintenanceProfilesUseCase, MaintenanceProfileNotFoundError } from "./maintenance-profiles.use-case";
 import { MaintenanceRecordsUseCase, MaintenanceRecordNotFoundError } from "./maintenance-records.use-case";
@@ -123,6 +123,33 @@ export class MaintenanceController extends BaseFleetController {
     this.assertAmongOwned(await this.ownedVehicleIds(tenantId, req), [body.vehicleId]);
     const data = await this.runFleetUseCase(() => this.maintenanceProfilesUseCase.create(tenantId, body));
     return { status: true, message: "success", data };
+  }
+
+  @Patch("profiles/:id")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @ApiOperation({ summary: "Update maintenance profile" })
+  @ApiOkResponse({ description: "Updated", type: MaintenanceProfileResponse })
+  async updateMaintenanceProfile(
+    @Param("id") id: string,
+    @Body() body: UpdateMaintenanceProfileDto,
+    @Req() req: FleetRequestContext,
+  ) {
+    try {
+      const tenantId = this.tenantIdFromRequest(req);
+      const allowed = await this.ownedVehicleIds(tenantId, req);
+      const data = await this.runFleetUseCase(() => this.maintenanceProfilesUseCase.update(tenantId, id, body, allowed));
+      await this.recordActivity(req, {
+        entityType: "vehicle",
+        entityId: data.vehicleId,
+        action: "maintenance_profile.updated",
+        summary: "Maintenance profile updated",
+        metadata: { profileId: id, fields: Object.keys(body) },
+      });
+      return { status: true, message: "success", data };
+    } catch (e) {
+      if (e instanceof MaintenanceProfileNotFoundError) throw new NotFoundException("Maintenance profile not found");
+      throw e;
+    }
   }
 
   @Delete("profiles/:id")
@@ -234,11 +261,29 @@ export class MaintenanceController extends BaseFleetController {
 
   @Get("records/export")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "Export maintenance records as CSV" })
+  @ApiOperation({
+    summary: "Export maintenance records as CSV",
+    description: "Takes the same filters as the records list and exports the rows it shows.",
+  })
+  @ApiQuery({ name: "vehicleId", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["scheduled", "in_progress", "completed", "cancelled", "overdue"] })
+  @ApiQuery({ name: "priority", required: false, enum: ["low", "medium", "high", "critical"] })
+  @ApiQuery({ name: "maintenanceType", required: false, type: String })
+  @ApiQuery({ name: "search", required: false, type: String })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async exportMaintenanceRecords(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportMaintenanceRecords(
+    @Req() req: FleetRequestContext,
+    @Res({ passthrough: false }) res: any,
+    @Query() query: Partial<Record<"vehicleId" | "status" | "priority" | "maintenanceType" | "search", string>> = {},
+  ) {
     const tenantId = this.tenantIdFromRequest(req);
-    const csv = await this.maintenanceRecordsUseCase.export(tenantId, await this.ownedVehicleIds(tenantId, req));
+    const csv = await this.maintenanceRecordsUseCase.export(tenantId, await this.ownedVehicleIds(tenantId, req), {
+      vehicleId: query.vehicleId || undefined,
+      status: (query.status || undefined) as never,
+      priority: (query.priority || undefined) as never,
+      maintenanceType: query.maintenanceType || undefined,
+      search: query.search || undefined,
+    });
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=maintenance-records.csv");
     res.send(csv);

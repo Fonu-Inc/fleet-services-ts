@@ -7,6 +7,7 @@ import type {
   AuditLogQuery,
 } from "./activity-log.types";
 import { toHashableActivityEntry } from "./activity-log.repository";
+import { AUDIT_VERB_PATTERNS } from "./audit-verb";
 import type { ActivityLogRepository, ChainVerification } from "./activity-log.repository";
 
 type StoredEntry = ActivityLogEntry & { seq: number; prevHash: string; rowHash: string };
@@ -68,7 +69,7 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
   async queryAcrossTenants(filters: AuditLogQuery): Promise<ActivityLogEntry[]> {
     return this.matchAcrossTenants(filters)
       .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
-      .slice(0, filters.limit ?? 100);
+      .slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 100));
   }
 
   async countAcrossTenants(filters: AuditLogQuery): Promise<number> {
@@ -85,6 +86,10 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     if (filters.service) results = results.filter((e) => e.service === filters.service);
     if (filters.from) results = results.filter((e) => new Date(e.occurredAt) >= filters.from!);
     if (filters.to) results = results.filter((e) => new Date(e.occurredAt) <= filters.to!);
+    if (filters.verb) {
+      const pattern = new RegExp(AUDIT_VERB_PATTERNS[filters.verb]);
+      results = results.filter((e) => pattern.test(e.action));
+    }
 
     if (filters.actor?.trim()) {
       const term = filters.actor.trim().toLowerCase();
@@ -113,6 +118,10 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     }
 
     return results;
+  }
+
+  async entityTypesForTenant(tenantId: string): Promise<string[]> {
+    return [...new Set(this.all().filter((e) => e.tenantId === tenantId).map((e) => e.entityType))].sort();
   }
 
   async filterOptions(): Promise<AuditFilterOptions> {

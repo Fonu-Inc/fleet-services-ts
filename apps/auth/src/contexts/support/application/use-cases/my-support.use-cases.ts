@@ -94,7 +94,7 @@ export class GetSupportOptionsUseCase {
   }
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
+export const CATEGORY_LABELS: Record<string, string> = {
   device_tracking: 'Device & Tracking',
   sim_connectivity: 'SIM & Connectivity',
   messaging: 'Messaging (WhatsApp / SMS / Calls)',
@@ -106,7 +106,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   other: 'Other',
 };
 
-const CHANNEL_LABELS: Record<string, string> = {
+export const CHANNEL_LABELS: Record<string, string> = {
   device: 'Device & Tracking',
   sim: 'SIM & Connectivity',
   vehicle: 'Vehicle',

@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsIn, IsISO8601, IsNumber, IsOptional, IsString, MaxLength, Min, MinLength } from "class-validator";
 import type { MaintenanceIntervalType, MaintenanceMileageSource } from "../maintenance-profile.repository";
@@ -84,3 +84,5 @@ export class CreateMaintenanceProfileDto {
   @Min(0)
   nextDueMileage?: number | null;
 }
+
+export class UpdateMaintenanceProfileDto extends PartialType(CreateMaintenanceProfileDto) {}

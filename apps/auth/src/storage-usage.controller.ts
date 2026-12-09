@@ -6,8 +6,9 @@ import { rethrowActorError } from './base.controller';
 import { BillingActorResolver } from './billing-actor';
 import { bearerToken } from './billing-controller.support';
 import { TenantStorageUsageResponse } from './dto/storage-usage.dto';
+import { FLEET_STORAGE_KEYS, FleetStorageClient } from './fleet-storage.client';
 import { StorageQuotaService } from './storage-quota.service';
-import { BYTES_PER_GB } from './storage-usage.repository';
+import { BYTES_PER_GB, type StorageUsage } from './storage-usage.repository';
 import { SUBSCRIPTION_PLAN_REPOSITORY, type SubscriptionPlanRepository } from './subscription-plan.repository';
 import { KYC_DOCUMENT_REPOSITORY, type KycDocumentRepository } from './tenant-kyc-document.repository';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
@@ -24,10 +25,15 @@ export class StorageUsageController {
     @Inject(KYC_DOCUMENT_REPOSITORY) private readonly kycDocuments: KycDocumentRepository,
     @Inject(TENANT_ONBOARDING_REPOSITORY) private readonly onboarding: TenantOnboardingRepository,
     @Inject(SUBSCRIPTION_PLAN_REPOSITORY) private readonly plans: SubscriptionPlanRepository,
+    @Inject(FleetStorageClient) private readonly fleetStorage: FleetStorageClient,
   ) {}
 
   @Get('usage')
-  @ApiOperation({ summary: 'Storage used against the plan limit, with KYC documents broken out' })
+  @ApiOperation({
+    summary: 'Storage used against the plan limit, broken out by category',
+    description:
+      'usedBytes is the sum of every category: fleet files (PODs, waybills, compliance) as fleet counts them now, KYC documents, and other files (logos, ticket attachments, fetched email). When fleet cannot be reached its categories read null and its last reported total is used.',
+  })
   @ApiOkResponse({ type: TenantStorageUsageResponse })
   @ApiNotFoundResponse({ description: "Owner operator inside another company: storage is the company's" })
   async usage(@Headers('authorization') authorization?: string) {
@@ -45,19 +51,38 @@ export class StorageUsageController {
     }
 
     const planCode = onboarding?.subscription?.planCode;
-    const [report, kycDocs, plan] = await Promise.all([
+    const [report, kycDocs, plan, fleet] = await Promise.all([
       this.quota.report(actor.tenantId),
       this.kycDocuments.findAllByTenantId(actor.tenantId),
       planCode ? this.plans.findByCode(planCode) : null,
+      this.fleetStorage.categories(actor.tenantId),
     ]);
+
+    const kyc = { files: kycDocs.length, bytes: kycDocs.reduce((sum, doc) => sum + (doc.fileSize ?? 0), 0) };
+    const counted = (source: StorageUsage['source']) =>
+      report.breakdown.find((row) => row.source === source)?.bytesUsed ?? 0;
+    const otherBytes = counted('media') + counted('mailbox') + counted('support_tickets');
+    const fleetCategories = FLEET_STORAGE_KEYS.map((key) => {
+      const found = fleet?.find((category) => category.key === key);
+      return { key, files: found?.files ?? null, bytes: found ? found.bytes ?? 0 : null, unsizedFiles: found?.unsizedFiles ?? 0 };
+    });
+    const fleetBytes = fleet
+      ? fleetCategories.reduce((sum, category) => sum + (category.bytes ?? 0), 0)
+      : counted('fleet_documents');
+
     return {
       status: true,
       message: 'success',
       data: {
-        usedBytes: report.usedBytes,
+        usedBytes: fleetBytes + kyc.bytes + otherBytes,
         planName: plan?.name ?? null,
         limitBytes: report.limitGb === null ? null : report.limitGb * BYTES_PER_GB,
-        kyc: { files: kycDocs.length, bytes: kycDocs.reduce((sum, doc) => sum + (doc.fileSize ?? 0), 0) },
+        kyc,
+        categories: [
+          ...fleetCategories,
+          { key: 'kyc', files: kyc.files, bytes: kyc.bytes, unsizedFiles: 0 },
+          { key: 'other', files: null, bytes: otherBytes, unsizedFiles: 0 },
+        ],
       },
     };
   }

@@ -34,6 +34,10 @@ export type RecommendedDriver = {
   status: string;
   assignedVehicleId: string | null;
   vehicle: RecommendedVehicle | null;
+  licenseExpiryDate: string | null;
+  /** False when the driver cannot take the job now; unavailableReason says why. */
+  available: boolean;
+  unavailableReason: string | null;
   score: number;
   distanceKm: number | null;
   reasons: string[];
@@ -60,7 +64,7 @@ export class RecommendDriversUseCase {
     const [allDrivers, allVehicles, jobs] = await Promise.all([
       this.driverRepo.findAll({ tenantId }),
       this.vehicleRepo.findAll({ tenantId }),
-      this.dispatchJobs.listJobs(tenantId),
+      this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") }),
     ]);
     const vehicles = ownedVehicleIds ? allVehicles.filter((v) => ownedVehicleIds.has(v.id)) : allVehicles;
     const drivers = ownedVehicleIds
@@ -76,19 +80,20 @@ export class RecommendDriversUseCase {
     const limit = query.limit && query.limit > 0 ? query.limit : 10;
     const fixes = await this.positions.findByVehicleIds(tenantId, [...vehicleById.keys()], pickupOf(query));
 
+    const today = new Date().toISOString().slice(0, 10);
     const ranked = drivers
       .filter((d) => d.status !== "suspended")
       .map((d) => {
         const vehicle = vehicleById.get(d.assignedVehicleId ?? "") ?? null;
-        return this.rank(d, vehicle, vehicle ? fixes.get(vehicle.id) : undefined, query, busyDriverIds.has(d.id));
+        return this.rank(d, vehicle, vehicle ? fixes.get(vehicle.id) : undefined, query, busyDriverIds.has(d.id), today);
       })
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => Number(b.available) - Number(a.available) || b.score - a.score);
 
     return ranked.slice(0, limit);
   }
 
   private rank(
-    driver: { id: string; name: string; status: string; assignedVehicleId: string | null },
+    driver: { id: string; name: string; status: string; assignedVehicleId: string | null; licenseExpiryDate: string | null },
     vehicle: {
       id: string;
       plateNumber: string;
@@ -100,11 +105,13 @@ export class RecommendDriversUseCase {
     fix: VehiclePosition | undefined,
     query: RecommendDriversQuery,
     onActiveJob: boolean,
+    today: string,
   ): RecommendedDriver {
     const reasons: string[] = [];
 
-    const availability = onActiveJob ? 0.05 : driver.status === "available" ? 1 : driver.status === "active" ? 0.6 : 0.1;
-    reasons.push(onActiveJob ? "on active dispatch job" : driver.status);
+    const unavailableReason = driverUnavailableReason(driver, onActiveJob, today);
+    const availability = unavailableReason ? 0 : driver.status === "available" ? 1 : 0.6;
+    reasons.push(unavailableReason ?? driver.status);
 
     let capacity = 0.7;
     const requiredKg = requiredWeightKg(query);
@@ -154,11 +161,27 @@ export class RecommendDriversUseCase {
       vehicle: vehicle
         ? { id: vehicle.id, plateNumber: vehicle.plateNumber, type: vehicle.type, capacity: vehicle.capacity, status: vehicle.status }
         : null,
+      licenseExpiryDate: driver.licenseExpiryDate,
+      available: unavailableReason === null,
+      unavailableReason,
       score,
       distanceKm: distanceKm == null ? null : Math.round(distanceKm * 10) / 10,
       reasons,
     };
   }
+}
+
+/** Why the driver cannot be put on a job now, or null when they can. */
+function driverUnavailableReason(
+  driver: { status: string; licenseExpiryDate: string | null },
+  onActiveJob: boolean,
+  today: string,
+): string | null {
+  const expiry = driver.licenseExpiryDate?.slice(0, 10);
+  if (expiry && expiry < today) return `licence expired on ${expiry}`;
+  if (onActiveJob) return "on active dispatch job";
+  if (driver.status !== "available" && driver.status !== "active") return driver.status;
+  return null;
 }
 
 function requiredWeightKg(query: RecommendDriversQuery): number | null {

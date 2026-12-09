@@ -60,8 +60,14 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
       const rows = await orm.em
         .getConnection()
         .execute<Array<{ tenant_id: string; bytes: string }>>(
-          `select "tenant_id", coalesce(sum("size_bytes"), 0) as bytes
-             from "fleet_documents" group by "tenant_id"`,
+          // Every category the storage screen shows (see StorageUsageService), not PODs alone.
+          `select "tenant_id", coalesce(sum("bytes"), 0) as bytes from (
+             select "tenant_id", "size_bytes" as bytes from "fleet_documents"
+             union all
+             select "tenant_id", "image_bytes" from "fleet_waybills" where "image_key" is not null
+             union all
+             select "tenant_id", "file_size" from "fleet_compliance_documents" where "file_url" is not null
+           ) as files group by "tenant_id"`,
         );
 
       for (const row of rows) {

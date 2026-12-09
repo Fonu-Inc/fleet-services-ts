@@ -8,7 +8,7 @@ import { SPENDING_LIMIT_REPOSITORY, type SpendingLimitRepository } from './spend
 type Payload = {
   monthlyLimit: number;
   resetDayOfMonth: number;
-  alertEmail: string;
+  alertEmail?: string | null;
   notifyAtPercentages?: number[];
 };
 
@@ -33,7 +33,7 @@ export class SaveSpendingLimitUseCase {
       monthlyLimitKobo: Math.round(payload.monthlyLimit * 100),
       spentThisMonthKobo: existing?.spentThisMonthKobo ?? 0,
       resetDayOfMonth: payload.resetDayOfMonth,
-      alertEmail: payload.alertEmail,
+      alertEmail: payload.alertEmail?.trim() || null,
       notifyAtPercentages: payload.notifyAtPercentages ?? existing?.notifyAtPercentages ?? [80, 100],
       windowStartedOn: existing?.windowStartedOn ?? null,
       notifiedPercentages: existing?.notifiedPercentages ?? [],

@@ -67,6 +67,9 @@ import {
   RefreshUseCase,
   RegisterInvitedUseCase,
   RemoveOrganizationUserUseCase,
+  RevokePendingInviteUseCase,
+  UpdatePendingInviteUseCase,
+  ChangePasswordUseCase,
   ResendPendingInviteUseCase,
   ResetPasswordUseCase,
   SESSION_STORE,
@@ -110,6 +113,9 @@ import { SystemBillingInvoicesController } from './system-billing-invoices.contr
 import { SystemBillingEnforcementController } from './system-billing-enforcement.controller';
 import { TenantBillingController } from './tenant-billing.controller';
 import { StorageUsageController } from './storage-usage.controller';
+import { FleetStorageClient } from './fleet-storage.client';
+import { TenantAuditLogController } from './tenant-audit-log.controller';
+import { TenantAuditLogUseCases } from './tenant-audit-log.use-cases';
 import {
   GetTenantPaymentUseCase,
   GetTenantQuotationUseCase,
@@ -947,6 +953,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InternalAdminNotificationsController,
     SystemAiController,
     SystemAuditController,
+    TenantAuditLogController,
     TwoFactorController,
     CommunicationRatesController,
     OrganisationUpgradesController,
@@ -1052,6 +1059,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? noop : mikro),
     },
     ListAuditLogUseCase,
+    TenantAuditLogUseCases,
     GetAuditFilterOptionsUseCase,
     VerifyAuditChainsUseCase,
     BeginTwoFactorEnrolmentUseCase,
@@ -1510,6 +1518,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     UpdatePlanEntitlementsUseCase,
     StorageQuotaService,
     FleetFactsService,
+    FleetStorageClient,
     PlatformAlertPublisher,
     TenantNotificationPublisher,
     RequestOrganisationUpgradeUseCase,
@@ -1656,6 +1665,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DeleteSystemAdminUseCase,
     ResendPendingInviteUseCase,
     RemoveOrganizationUserUseCase,
+    RevokePendingInviteUseCase,
+    UpdatePendingInviteUseCase,
+    ChangePasswordUseCase,
     GetNotificationPreferencesUseCase,
     UpdateNotificationPreferencesUseCase,
     GetDispatcherPreferencesUseCase,

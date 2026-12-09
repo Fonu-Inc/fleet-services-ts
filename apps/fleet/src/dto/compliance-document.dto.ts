@@ -21,6 +21,12 @@ export class CreateComplianceDocumentDto {
   @MaxLength(200)
   documentName!: string;
 
+  @ApiPropertyOptional({ nullable: true, description: "Licence or certificate number printed on the document" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  documentNumber?: string | null;
+
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
   @IsISO8601()

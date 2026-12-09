@@ -8,6 +8,7 @@ export type StoredComplianceDocument = {
   vehicleId: string | null;
   documentType: string;
   documentName: string;
+  documentNumber?: string | null;
   issueDate: string | null;
   expiryDate: string | null;
   reminderDays: number;

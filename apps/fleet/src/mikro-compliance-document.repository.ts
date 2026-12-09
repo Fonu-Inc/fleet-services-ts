@@ -38,7 +38,9 @@ export class MikroComplianceDocumentRepository implements ComplianceDocumentRepo
     if (filters?.search) {
       const q = filters.search.toLowerCase();
       result = result.filter((r) =>
-        r.documentName.toLowerCase().includes(q) || r.documentType.toLowerCase().includes(q),
+        r.documentName.toLowerCase().includes(q)
+        || r.documentType.toLowerCase().includes(q)
+        || (r.documentNumber ?? "").toLowerCase().includes(q),
       );
     }
     if (filters?.issueDateFrom) result = result.filter((r) => (r.issueDate ?? "") >= filters.issueDateFrom!);

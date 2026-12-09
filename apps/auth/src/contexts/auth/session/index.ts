@@ -12,6 +12,7 @@ export { TokenBelongsToInviteError } from "./domain/errors/token-belongs-to-invi
 export { UserNotFoundError } from "./domain/errors/user-not-found.error";
 export { ForbiddenError } from "./domain/errors/forbidden.error";
 export { InvalidSettingsError } from "./domain/errors/invalid-settings.error";
+export { IncorrectCurrentPasswordError } from "./domain/errors/incorrect-current-password.error";
 
 // Domain ports
 export { IDENTITY_PROVIDER } from "./domain/ports/identity-provider.port";
@@ -48,6 +49,7 @@ export { AuthPersistenceHealthCheck } from "./infrastructure/auth-health-check.a
 // Use cases
 export { LoginUseCase } from "./application/use-cases/login.use-case";
 export { ChangeSystemPasswordUseCase } from "./application/use-cases/change-system-password.use-case";
+export { ChangePasswordUseCase } from "./application/use-cases/change-password.use-case";
 export { CreateSystemAdminUseCase } from "./application/use-cases/create-system-admin.use-case";
 export { RefreshUseCase } from "./application/use-cases/refresh.use-case";
 export { GetMeUseCase } from "./application/use-cases/get-me.use-case";
@@ -73,6 +75,7 @@ export { UpdateSystemAdminStatusUseCase } from "./application/use-cases/update-s
 export { DeleteSystemAdminUseCase } from "./application/use-cases/delete-system-admin.use-case";
 export { ResendPendingInviteUseCase } from "./application/use-cases/resend-pending-invite.use-case";
 export { RemoveOrganizationUserUseCase } from "./application/use-cases/remove-organization-user.use-case";
+export { RevokePendingInviteUseCase, UpdatePendingInviteUseCase } from "./application/use-cases/manage-pending-invite.use-cases";
 export { GetNotificationPreferencesUseCase } from "./application/use-cases/get-notification-preferences.use-case";
 export { UpdateNotificationPreferencesUseCase } from "./application/use-cases/update-notification-preferences.use-case";
 export { GetDispatcherPreferencesUseCase } from "./application/use-cases/get-dispatcher-preferences.use-case";

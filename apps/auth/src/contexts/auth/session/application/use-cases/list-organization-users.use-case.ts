@@ -32,6 +32,8 @@ export type OrgUserFilters = {
 
 type OrganizationUserView = {
   userId: string | null;
+  /** Set on pending invites only: what revoking or editing the invite addresses. */
+  inviteId: string | null;
   email: string;
   role: string;
   tenantId: string;
@@ -115,6 +117,7 @@ export class ListOrganizationUsersUseCase {
       })
       .map((inv) => ({
         userId: null,
+        inviteId: inv.id,
         email: inv.email,
         role: inv.role,
         tenantId: inv.tenantId,
@@ -133,6 +136,7 @@ export class ListOrganizationUsersUseCase {
   ): OrganizationUserView {
     return {
       userId: user.id,
+      inviteId: null,
       email: user.email,
       role: user.role,
       tenantId: user.tenantId,

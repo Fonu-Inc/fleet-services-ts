@@ -19,6 +19,8 @@ export type SettleWalletTopUpOutcome =
 
 type SettleResult = { outcome: SettleWalletTopUpOutcome; tenantId: string | null };
 
+const PROVIDER_LABELS: Record<string, string> = { mtn_momo: 'MTN MoMo', card: 'Card', bank_transfer: 'Bank transfer' };
+
 /**
  * Credits a tenant wallet for a confirmed top-up.
  *
@@ -85,7 +87,7 @@ export class SettleWalletTopUpUseCase {
       category: 'top_up',
       quantity: 1,
       unitRateKobo: topUp.amountKobo,
-      reason: `Wallet top-up via ${topUp.provider}`,
+      reason: `Wallet top-up via ${PROVIDER_LABELS[topUp.provider] ?? topUp.provider}`,
       reference: topUp.reference,
       idempotencyKey: `topup:${topUp.reference}`,
     });

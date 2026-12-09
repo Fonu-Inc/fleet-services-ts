@@ -213,6 +213,18 @@ export class ListTenantBillingActivityUseCase {
         resource: `${request.referenceNumber} — ${devices(request.quantity)}`,
         impactKobo: null,
       })),
+      ...requests
+        .filter((request) => request.status === 'cancelled')
+        .map((request) => {
+          const at = request.timeline.find((entry) => entry.status === 'cancelled')?.at;
+          return {
+            id: `device-request:${request.id}:cancelled`,
+            occurredAt: at ? new Date(at) : request.updatedAt,
+            event: 'Device Request Cancelled',
+            resource: `${request.referenceNumber} — ${devices(request.quantity)}`,
+            impactKobo: null,
+          };
+        }),
     ];
   }
 

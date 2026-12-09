@@ -21,6 +21,7 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from "@shared/http";
+import { noImportableRowsMessage } from "@shared/csv";
 import {
   ApiBody,
   ApiConsumes,
@@ -418,7 +419,7 @@ export class DriversController extends BaseFleetController {
     if (parsed.rows.length === 0) {
       throw new BadRequestException(
         parsed.errors.length > 0
-          ? `No importable rows. First problem on line ${parsed.errors[0].line}: ${parsed.errors[0].message}`
+          ? noImportableRowsMessage(parsed.errors)
           : "The CSV contained no driver rows",
       );
     }

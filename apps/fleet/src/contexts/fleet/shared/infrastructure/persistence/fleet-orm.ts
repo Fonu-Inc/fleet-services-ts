@@ -17,6 +17,7 @@ export type DbConfig = {
 export class VehicleRecord {
   id!: string;
   plateNumber!: string;
+  registrationNumber?: string | null;
   vin?: string | null;
   make?: string | null;
   model!: string;
@@ -110,6 +111,7 @@ export const VehicleRecordSchema = new EntitySchema<VehicleRecord>({
   properties: {
     id: { type: "string", primary: true },
     plateNumber: { type: "string", length: 64 },
+    registrationNumber: { fieldName: "registration_number", type: "string", length: 64, nullable: true },
     vin: { type: "string", length: 17, nullable: true },
     make: { type: "string", length: 64, nullable: true },
     model: { type: "string", length: 128 },
@@ -142,6 +144,7 @@ export const VehicleRecordSchema = new EntitySchema<VehicleRecord>({
   },
   indexes: [
     { properties: ["tenantId", "plateNumber"] },
+    { properties: ["tenantId", "registrationNumber"] },
     { properties: ["tenantId", "status"] },
     { properties: ["tenantId", "vin"] },
     { properties: ["assignedDriverId"] },
@@ -812,6 +815,7 @@ export class ComplianceDocumentRecord {
   vehicleId!: string | null;
   documentType!: string;
   documentName!: string;
+  documentNumber?: string | null;
   issueDate!: string | null;
   expiryDate!: string | null;
   reminderDays!: number;
@@ -834,6 +838,7 @@ export const ComplianceDocumentRecordSchema = new EntitySchema<ComplianceDocumen
     vehicleId: { type: "string", length: 255, nullable: true },
     documentType: { type: "string", length: 64 },
     documentName: { type: "string", length: 255 },
+    documentNumber: { fieldName: "document_number", type: "string", length: 100, nullable: true },
     issueDate: { type: "string", length: 10, nullable: true },
     expiryDate: { type: "string", length: 10, nullable: true },
     reminderDays: { type: "integer", defaultRaw: "30" },

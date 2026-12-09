@@ -41,6 +41,8 @@ import {
   InvalidSettingsError,
   ResendPendingInviteUseCase,
   InviteNotFoundError,
+  RevokePendingInviteUseCase,
+  UpdatePendingInviteUseCase,
 } from './contexts/auth/session';
 import {
   OrganizationSettingsResponse,
@@ -48,11 +50,13 @@ import {
   InviteActionResponse,
   RemoveOrganizationUserResponse,
   OrganizationUserResponse,
+  PendingInviteActionResponse,
 } from './dto/auth.schema';
 import { ResendInviteDto } from './dto/resend-invite.dto';
 import { UpdateOrganizationSettingsDto } from './dto/update-organization-settings.dto';
 import { UpdateOrganizationUserStatusDto } from './dto/update-organization-user-status.dto';
 import { UpdateOrganizationUserDto } from './dto/update-organization-user.dto';
+import { UpdatePendingInviteDto } from './dto/update-pending-invite.dto';
 import { Portals, OnResource, SignedIn } from '@shared/access';
 
 @ApiTags('Organization')
@@ -68,6 +72,8 @@ export class OrganizationController extends BaseAuthController {
     @Inject(UpdateOrganizationSettingsUseCase) private readonly updateOrganizationSettingsUseCase: UpdateOrganizationSettingsUseCase,
     @Inject(ResendPendingInviteUseCase) private readonly resendPendingInviteUseCase: ResendPendingInviteUseCase,
     @Inject(RemoveOrganizationUserUseCase) private readonly removeOrganizationUserUseCase: RemoveOrganizationUserUseCase,
+    @Inject(RevokePendingInviteUseCase) private readonly revokePendingInviteUseCase: RevokePendingInviteUseCase,
+    @Inject(UpdatePendingInviteUseCase) private readonly updatePendingInviteUseCase: UpdatePendingInviteUseCase,
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
   ) {
     super(activityLogService);
@@ -105,6 +111,86 @@ export class OrganizationController extends BaseAuthController {
         entityId: payload.email,
         summary: 'Pending organization invite resent',
         metadata: { email: payload.email },
+      });
+      return result;
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError)
+        throw new ForbiddenException(error.message);
+      if (error instanceof InviteNotFoundError)
+        throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
+  @Patch('invites/:inviteId')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Change a pending invite',
+    description:
+      'Changes the role a still-pending invite grants. The link already sent keeps working and registers with the new role.',
+  })
+  @ApiOkResponse({ type: PendingInviteActionResponse })
+  @ApiBadRequestResponse({ description: 'role is not an invitable role' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiNotFoundResponse({ description: 'No pending invite with this id in your organisation' })
+  @ApiForbiddenResponse({ description: 'Caller may not invite users, or may not grant this role' })
+  async updatePendingInvite(
+    @Param('inviteId') inviteId: string,
+    @Body(BodyOrDataPipe) payload: UpdatePendingInviteDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+
+    try {
+      const result = await this.updatePendingInviteUseCase.execute({ accessToken, inviteId, role: payload.role });
+      await this.tryRecordActivityFromAccessToken(accessToken, {
+        service: 'auth',
+        action: 'organization.invite.updated',
+        entityType: 'invite',
+        entityId: inviteId,
+        summary: `Pending invite for ${result.email} changed to ${result.role}`,
+        metadata: { email: result.email, role: result.role, previousRole: result.previousRole },
+      });
+      return result;
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError)
+        throw new ForbiddenException(error.message);
+      if (error instanceof InviteNotFoundError)
+        throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
+  @Delete('invites/:inviteId')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Revoke a pending invite',
+    description:
+      'Withdraws a still-pending invite. Its link stops working at once: validating or registering with it answers not found.',
+  })
+  @ApiOkResponse({ type: PendingInviteActionResponse })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiNotFoundResponse({ description: 'No pending invite with this id in your organisation' })
+  @ApiForbiddenResponse({ description: 'Caller may not manage invites' })
+  async revokePendingInvite(
+    @Param('inviteId') inviteId: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+
+    try {
+      const result = await this.revokePendingInviteUseCase.execute({ accessToken, inviteId });
+      await this.tryRecordActivityFromAccessToken(accessToken, {
+        service: 'auth',
+        action: 'organization.invite.revoked',
+        entityType: 'invite',
+        entityId: inviteId,
+        summary: `Pending invite for ${result.email} revoked`,
+        metadata: { email: result.email, role: result.role },
       });
       return result;
     } catch (error) {

@@ -150,3 +150,10 @@ export function parseCsvRecords<T>(
 
   return { rows, errors };
 }
+
+/** The 400 message when no row could be imported: every broken line, up to a readable limit. */
+export function noImportableRowsMessage(errors: CsvRowError[], limit = 10): string {
+  const listed = errors.slice(0, limit).map((error) => `Line ${error.line}: ${error.message}`);
+  const more = errors.length > limit ? ` (and ${errors.length - limit} more line(s))` : "";
+  return `No importable rows. ${listed.join(". ")}${more}`;
+}

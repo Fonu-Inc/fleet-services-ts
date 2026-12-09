@@ -57,8 +57,8 @@ describe("an owner operator's fuel reads", () => {
 
     await fuelController().exportFuel({} as never, owner, res);
 
-    expect(body).toContain("v1");
-    expect(body).not.toContain("v2");
+    expect(body).toContain("V1");
+    expect(body).not.toContain("V2");
   });
 
   it("totals the summary over their own vehicles only", async () => {

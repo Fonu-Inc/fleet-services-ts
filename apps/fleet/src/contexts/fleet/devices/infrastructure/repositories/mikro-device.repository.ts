@@ -115,6 +115,7 @@ export class MikroDeviceRepository implements DeviceRepository {
       {
         tenantId: filters.tenantId,
         ...(filters?.manufacturer ? { manufacturer: filters.manufacturer } : {}),
+        ...(filters?.manufacturerIn?.length ? { manufacturer: { $in: filters.manufacturerIn } } : {}),
         ...(filters?.status ? { status: filters.status } : {}),
         ...(filters?.lifecycleStatus ? { lifecycleStatus: filters.lifecycleStatus } : {}),
         ...(filters?.lifecycleStatusIn
@@ -130,8 +131,13 @@ export class MikroDeviceRepository implements DeviceRepository {
           : filters.assigned
             ? { vehicleId: { $ne: null } }
             : { vehicleId: null }),
-        ...(filters?.lastSeenIsNull ? { lastSeen: null } : {}),
-        ...(filters?.lastSeenAfter ? { lastSeen: { $gte: filters.lastSeenAfter } } : {}),
+        ...(filters?.lastSeenIsNull && filters?.lastSeenAfter
+          ? { $or: [{ lastSeen: null }, { lastSeen: { $gte: filters.lastSeenAfter } }] }
+          : filters?.lastSeenIsNull
+            ? { lastSeen: null }
+            : filters?.lastSeenAfter
+              ? { lastSeen: { $gte: filters.lastSeenAfter } }
+              : {}),
       },
       { orderBy: { createdAt: "asc" } },
     );

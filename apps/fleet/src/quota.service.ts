@@ -51,7 +51,8 @@ export class QuotaService {
   async assertRoomFor(
     tenantId: string,
     resource: QuotaResource,
-    currentCount: number,
+    /** A function is only called when the plan has a finite quota, so unlimited tenants skip the count. */
+    currentCount: number | (() => Promise<number>),
     additional: number,
   ): Promise<void> {
     if (!tenantId || additional <= 0) return;
@@ -62,6 +63,7 @@ export class QuotaService {
     // No plan, no entitlement for this resource, or unlimited: nothing to
     // enforce. An absent quota is not zero.
     if (quota === undefined || quota === "unlimited") return;
+    if (typeof currentCount === "function") currentCount = await currentCount();
     if (currentCount + additional <= quota) return;
 
     // Only block refuses. A plan set to warn or bill the overage keeps working.

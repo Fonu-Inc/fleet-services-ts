@@ -122,7 +122,7 @@ export class Vehicle {
     return new Vehicle({
       ...props,
       plateNumber: props.plateNumber.trim().toUpperCase(),
-      registrationNumber: props.plateNumber.trim().toUpperCase(),
+      registrationNumber: (props.registrationNumber?.trim() || props.plateNumber).trim().toUpperCase(),
       vin: props.vin?.trim().toUpperCase() || null,
       make: props.make?.trim() || null,
       model: props.model.trim(),
@@ -156,9 +156,8 @@ export class Vehicle {
     return this.props.plateNumber;
   }
 
-  get registrationNumber() {
-    // Expose the UI field name without duplicating storage for the same identifier.
-    return this.props.plateNumber;
+  get registrationNumber(): string {
+    return this.props.registrationNumber ?? this.props.plateNumber;
   }
 
   get vin() {
@@ -232,6 +231,7 @@ export class Vehicle {
 
   update(values: {
     plateNumber?: string;
+    registrationNumber?: string;
     vin?: string | null;
     make?: string | null;
     model?: string;
@@ -246,6 +246,7 @@ export class Vehicle {
     return Vehicle.create({
       id: this.id,
       plateNumber: values.plateNumber ?? this.plateNumber,
+      registrationNumber: values.registrationNumber ?? this.registrationNumber,
       vin: values.vin === undefined ? this.vin : values.vin,
       make: values.make === undefined ? this.make : values.make,
       model: values.model ?? this.model,

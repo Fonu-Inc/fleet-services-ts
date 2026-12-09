@@ -41,18 +41,20 @@ export class UpdateVehicleUseCase {
     if (!existingVehicle) {
       throw new VehicleNotFoundError(command.id);
     }
-    const plateNumber = command.registrationNumber ?? command.plateNumber;
+    const plateNumber = command.plateNumber?.trim() || undefined;
+    const registrationNumber = command.registrationNumber?.trim() || undefined;
     await this.assertPlateFree(plateNumber, command.tenantId, existingVehicle.id);
+    await this.assertPlateFree(registrationNumber, command.tenantId, existingVehicle.id);
     if (command.status === "active" && existingVehicle.status !== "active") {
       await assertRoomForActiveVehicles(this.vehicleRepository, this.quotaService, command.tenantId, 1);
     }
 
-    // Keep the same aliasing rule on updates so the UI never has to know about plateNumber.
     // tenantId is never taken from the command here — it's only used above to
     // scope the lookup. Passing it through would let a caller reassign this
     // vehicle into their own tenant.
     const updatedVehicle = existingVehicle.update({
       plateNumber,
+      registrationNumber,
       vin: command.vin,
       make: command.make,
       model: command.model,

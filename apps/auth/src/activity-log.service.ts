@@ -238,6 +238,12 @@ export class ActivityLogService {
   }
 
   async queryForAccessToken(accessToken: string, filters: ActivityLogQuery): Promise<ActivityLogEntry[]> {
+    const actor = await this.tenantViewerForAccessToken(accessToken);
+    return this.repository.query(actor.tenantId, filters);
+  }
+
+  /** The caller, when they may read their own tenant's log; the tenant scope every tenant read uses. */
+  async tenantViewerForAccessToken(accessToken: string) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
     if (actor.tenantId === SYSTEM_TENANT_ID) {
       throw new ForbiddenError("System accounts must use the system activity log endpoint");
@@ -245,7 +251,7 @@ export class ActivityLogService {
     if (!VIEWER_ROLES.has(actor.role)) {
       throw new ForbiddenError("You are not permitted to view activity logs");
     }
-    return this.repository.query(actor.tenantId, filters);
+    return actor;
   }
 
   async querySystemForAccessToken(

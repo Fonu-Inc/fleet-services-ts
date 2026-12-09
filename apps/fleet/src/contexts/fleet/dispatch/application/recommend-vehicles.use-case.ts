@@ -1,4 +1,8 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
+import {
+  MAINTENANCE_RECORD_REPOSITORY,
+  type MaintenanceRecordRepository,
+} from "../../../../maintenance-record.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import {
   VEHICLE_POSITION_REPOSITORY,
@@ -27,6 +31,9 @@ export type RecommendedVehicleRank = {
   fuelType: string | null;
   status: string;
   capacityWeightKg: number | null;
+  /** False when the vehicle cannot take the job now; unavailableReason says why. */
+  available: boolean;
+  unavailableReason: string | null;
   score: number;
   distanceKm: number | null;
   reasons: string[];
@@ -48,12 +55,11 @@ type Factor = { value: number; reason?: string };
 const WEIGHTS = { availability: 0.35, capacity: 0.25, type: 0.1, fuel: 0.05, proximity: 0.15, freshness: 0.1 };
 const PROXIMITY_MAX_KM = 50;
 const FRESH_WINDOW_MS = 3_600_000;
-const UNUSABLE_STATUSES = new Set(["maintenance", "decommissioned"]);
 
 /**
  * Ranks vehicles for a job the way recommend-drivers ranks drivers. A vehicle
- * on an active job or out of service is kept but sinks, so the dispatcher
- * still sees why it was not offered first.
+ * on an active job, in the workshop or out of service is kept but marked
+ * unavailable and listed last, so the dispatcher still sees why.
  */
 @Injectable()
 export class RecommendVehiclesUseCase {
@@ -61,6 +67,7 @@ export class RecommendVehiclesUseCase {
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepo: VehicleRepository,
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
     @Inject(VEHICLE_POSITION_REPOSITORY) private readonly positions: VehiclePositionRepository,
+    @Optional() @Inject(MAINTENANCE_RECORD_REPOSITORY) private readonly maintenance?: MaintenanceRecordRepository,
   ) {}
 
   async execute(
@@ -68,10 +75,12 @@ export class RecommendVehiclesUseCase {
     query: RecommendVehiclesQuery,
     ownedVehicleIds: ReadonlySet<string> | null = null,
   ): Promise<RecommendedVehicleRank[]> {
-    const [allVehicles, jobs] = await Promise.all([
+    const [allVehicles, jobs, workshop] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId }),
-      this.dispatchJobs.listJobs(tenantId),
+      this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") }),
+      this.maintenance?.findAllByTenant(tenantId, { status: "in_progress" }) ?? [],
     ]);
+    const inWorkshop = new Map(workshop.map((record) => [record.vehicleId, record.maintenanceType]));
     const vehicles = ownedVehicleIds ? allVehicles.filter((v) => ownedVehicleIds.has(v.id)) : allVehicles;
     const busy = new Set(
       jobs
@@ -83,8 +92,8 @@ export class RecommendVehiclesUseCase {
     const fixes = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id), pickupOf(query));
 
     return vehicles
-      .map((vehicle) => this.rank(vehicle, fixes.get(vehicle.id), query, busy.has(vehicle.id)))
-      .sort((a, b) => b.score - a.score)
+      .map((vehicle) => this.rank(vehicle, fixes.get(vehicle.id), query, busy.has(vehicle.id), inWorkshop.get(vehicle.id)))
+      .sort((a, b) => Number(b.available) - Number(a.available) || b.score - a.score)
       .slice(0, limit);
   }
 
@@ -93,10 +102,12 @@ export class RecommendVehiclesUseCase {
     fix: VehiclePosition | undefined,
     query: RecommendVehiclesQuery,
     onActiveJob: boolean,
+    workshopWork: string | undefined,
   ): RecommendedVehicleRank {
     const distanceKm = fix?.distanceKm ?? null;
+    const unavailableReason = vehicleUnavailableReason(vehicle, onActiveJob, workshopWork);
     const factors = {
-      availability: availabilityOf(vehicle, onActiveJob),
+      availability: unavailableReason ? { value: 0, reason: unavailableReason } : { value: 1, reason: "free" },
       capacity: capacityFit(vehicle.capacityWeightKg, query.requiredWeightKg),
       type: match(vehicle.type, query.vehicleType, "type"),
       fuel: match(vehicle.fuelType ?? null, query.fuelType, "fuel"),
@@ -117,6 +128,8 @@ export class RecommendVehiclesUseCase {
       fuelType: vehicle.fuelType ?? null,
       status: vehicle.status,
       capacityWeightKg: vehicle.capacityWeightKg,
+      available: unavailableReason === null,
+      unavailableReason,
       score: Math.round(100 * score),
       distanceKm: distanceKm == null ? null : Math.round(distanceKm * 10) / 10,
       reasons: Object.values(factors).flatMap((factor) => (factor.reason ? [factor.reason] : [])),
@@ -124,10 +137,12 @@ export class RecommendVehiclesUseCase {
   }
 }
 
-function availabilityOf(vehicle: Candidate, onActiveJob: boolean): Factor {
-  if (onActiveJob) return { value: 0.05, reason: "on active dispatch job" };
-  if (UNUSABLE_STATUSES.has(vehicle.status)) return { value: 0, reason: vehicle.status };
-  return vehicle.status === "active" ? { value: 1, reason: "free" } : { value: 0.3, reason: vehicle.status };
+/** Why the vehicle cannot be put on a job now, or null when it can. */
+function vehicleUnavailableReason(vehicle: Candidate, onActiveJob: boolean, workshopWork: string | undefined): string | null {
+  if (onActiveJob) return "on active dispatch job";
+  if (workshopWork !== undefined) return `in workshop: ${workshopWork || "maintenance"}`;
+  if (vehicle.status !== "active") return vehicle.status;
+  return null;
 }
 
 function capacityFit(capacityKg: number | null, requiredKg: number | undefined): Factor {

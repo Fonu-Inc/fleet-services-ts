@@ -115,8 +115,8 @@ describe("an owner operator's maintenance records", () => {
     const csv = await exported((res) => controller.exportMaintenanceRecords(opOne, res));
 
     expect(summary.data).toMatchObject({ total: 1, totalCostNgn: 100 });
-    expect(csv).toContain("r-v1");
-    expect(csv).not.toContain("r-v2");
+    expect(csv).toContain("OP1-PLATE");
+    expect(csv).not.toContain("OP2-PLATE");
   });
 
   it("reads, changes and deletes another owner's record as not found", async () => {

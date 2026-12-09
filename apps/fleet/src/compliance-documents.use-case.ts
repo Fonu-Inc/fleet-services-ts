@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import {
   COMPLIANCE_DOCUMENT_REPOSITORY,
@@ -9,7 +9,9 @@ import {
   computeDocumentStatus,
 } from "./compliance-document.repository";
 import { ComplianceReminderWindowService } from "./compliance-reminder-window.service";
-import { csvCell } from "./utils/csv";
+import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
+import { exportDate, humanize } from "./utils/export-format";
+import { toCsv } from "./utils/csv";
 
 export class ComplianceDocumentNotFoundError extends Error {}
 
@@ -28,11 +30,20 @@ export type ComplianceDocumentListFilters = ComplianceDocumentFilters & {
   expiringTo?: string;
 };
 
-const EXPORT_HEADERS = ["id", "vehicleId", "documentType", "documentName", "issueDate", "expiryDate", "status", "reminderDays"] as const;
+const EXPORT_HEADERS = [
+  "Vehicle",
+  "Document Type",
+  "Document Name",
+  "Licence Number",
+  "Issue Date",
+  "Expiry Date",
+  "Status",
+] as const;
 
 export type CreateComplianceDocumentInput = {
   documentType: string;
   documentName: string;
+  documentNumber?: string | null;
   vehicleId?: string | null;
   issueDate?: string | null;
   expiryDate?: string | null;
@@ -49,7 +60,25 @@ export class ComplianceDocumentsUseCase {
     private readonly repo: ComplianceDocumentRepository,
     @Inject(ComplianceReminderWindowService)
     private readonly reminderWindow: ComplianceReminderWindowService,
+    @Optional() @Inject(VEHICLE_REPOSITORY)
+    private readonly vehicles?: Pick<VehicleRepository, "findByIds">,
   ) {}
+
+  /** The vehicle's registration and plate on each row, read in one query. */
+  private async withVehicles<T extends StoredComplianceDocument>(tenantId: string, docs: T[]) {
+    const ids = [...new Set(docs.map((d) => d.vehicleId).filter((id): id is string => !!id))];
+    const vehicles = this.vehicles && ids.length > 0 ? await this.vehicles.findByIds(ids, tenantId) : [];
+    const byId = new Map(vehicles.map((v) => [v.id, v]));
+    return docs.map((d) => {
+      const vehicle = d.vehicleId ? byId.get(d.vehicleId) : undefined;
+      return {
+        ...d,
+        documentNumber: d.documentNumber ?? null,
+        vehicleRegistrationNumber: vehicle?.registrationNumber ?? null,
+        vehiclePlateNumber: vehicle?.plateNumber ?? null,
+      };
+    });
+  }
 
   private async findOwned(tenantId: string, id: string, owned: OwnedVehicles): Promise<StoredComplianceDocument> {
     const doc = await this.repo.findById(id, tenantId);
@@ -63,7 +92,9 @@ export class ComplianceDocumentsUseCase {
   }
 
   async list(tenantId: string, filters?: ComplianceDocumentListFilters) {
-    const docs = await this.repo.findAllByTenant(tenantId, filters);
+    // Search runs after the vehicles are resolved so a registration matches too.
+    const { search, ...repoFilters } = filters ?? {};
+    const docs = await this.repo.findAllByTenant(tenantId, repoFilters);
     let withStatus = docs.map((d) => this.withStatus(d));
     if (filters?.status) withStatus = withStatus.filter((d) => d.status === filters.status);
 
@@ -74,7 +105,13 @@ export class ComplianceDocumentsUseCase {
         withinWindow(d.issueDate, filters?.issuedFrom, filters?.issuedTo) &&
         withinWindow(d.expiryDate, filters?.expiringFrom, filters?.expiringTo),
     );
-    return withStatus;
+    const rows = await this.withVehicles(tenantId, withStatus);
+    const query = search?.trim().toLowerCase();
+    if (!query) return rows;
+    return rows.filter((d) =>
+      [d.documentName, d.documentType, d.documentNumber, d.vehicleRegistrationNumber, d.vehiclePlateNumber]
+        .some((value) => (value ?? "").toLowerCase().includes(query)),
+    );
   }
 
   async create(tenantId: string, data: CreateComplianceDocumentInput, owned: OwnedVehicles = null) {
@@ -85,6 +122,7 @@ export class ComplianceDocumentsUseCase {
       vehicleId: data.vehicleId ?? null,
       documentType: data.documentType,
       documentName: data.documentName,
+      documentNumber: data.documentNumber?.trim() || null,
       issueDate: data.issueDate ?? null,
       expiryDate: data.expiryDate ?? null,
       reminderDays: data.reminderDays ?? 30,
@@ -123,7 +161,7 @@ export class ComplianceDocumentsUseCase {
       ...filters,
       includeSuperseded: true,
     });
-    return docs.map((d) => this.withStatus(d));
+    return this.withVehicles(tenantId, docs.map((d) => this.withStatus(d)));
   }
 
   async delete(tenantId: string, id: string, owned: OwnedVehicles = null) {
@@ -192,8 +230,18 @@ export class ComplianceDocumentsUseCase {
 
   async export(tenantId: string, filters?: ComplianceDocumentListFilters): Promise<string> {
     const docs = await this.list(tenantId, filters);
-    const rows = docs.map((doc) => EXPORT_HEADERS.map((header) => csvCell(doc[header])).join(","));
-    return [EXPORT_HEADERS.join(","), ...rows].join("\n");
+    return toCsv(
+      docs.map((doc) => ({
+        "Vehicle": doc.vehicleRegistrationNumber ?? "",
+        "Document Type": humanize(doc.documentType),
+        "Document Name": doc.documentName,
+        "Licence Number": doc.documentNumber ?? "",
+        "Issue Date": exportDate(doc.issueDate),
+        "Expiry Date": exportDate(doc.expiryDate),
+        "Status": humanize(doc.status),
+      })),
+      EXPORT_HEADERS,
+    );
   }
 }
 

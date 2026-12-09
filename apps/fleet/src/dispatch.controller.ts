@@ -104,7 +104,7 @@ export class DispatchController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
   @ApiOperation({
     summary: "Rank vehicles for a job by availability, capacity, type, fuel, and proximity",
-    description: "Same shape and scoring approach as recommend-drivers. A vehicle on an active dispatch job (assigned through loaded) or in maintenance still appears, ranked low, with the reason.",
+    description: "Same shape and scoring approach as recommend-drivers. A vehicle on an active dispatch job (assigned through loaded), in the workshop (an in-progress maintenance record) or not active still appears, marked available: false and listed last, with the reason.",
   })
   @ApiOkResponse({ type: RecommendVehiclesResponse })
   async recommendVehicles(@Query() query: RecommendVehiclesQueryDto, @Req() req: FleetRequestContext): Promise<RecommendVehiclesResponse> {

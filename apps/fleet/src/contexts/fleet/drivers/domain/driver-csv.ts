@@ -103,22 +103,41 @@ export function parseDriverCsv(content: string): DriverCsvParseResult {
 }
 
 function toRow(record: Record<string, string>): DriverCsvRow {
+  // Every problem in the row is reported at once, so one fix-up pass is enough.
+  const problems: string[] = [];
+  const read = <T>(fn: () => T, fallback: T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : String(error));
+      return fallback;
+    }
+  };
+
   const firstName = record["first_name"];
   const lastName = record["last_name"];
   const licenseNumber = record["license_number"];
-  if (!firstName) throw new DriverCsvError("first_name is required");
-  if (!lastName) throw new DriverCsvError("last_name is required");
-  if (!licenseNumber) throw new DriverCsvError("license_number is required");
+  if (!firstName) problems.push("first_name is required");
+  if (!lastName) problems.push("last_name is required");
+  if (!licenseNumber) problems.push("license_number is required");
 
   const email = record["email"] || null;
   if (email !== null && !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
-    throw new DriverCsvError("email is not a valid address");
+    problems.push("email is not a valid address");
   }
 
   const licenseExpiryDate = record["license_expiry"] || null;
   if (licenseExpiryDate !== null && !Number.isFinite(Date.parse(licenseExpiryDate))) {
-    throw new DriverCsvError("license_expiry must be a date");
+    problems.push("license_expiry must be a date");
   }
+
+  const preferredChannel = read(
+    () => optionalEnum(record["preferred_channel"], DRIVER_COMMUNICATION_PREFERENCES as readonly string[], "preferred_channel"),
+    null,
+  );
+  const status = read(() => optionalEnum(record["status"], DRIVER_CSV_STATUSES as readonly string[], "status"), null);
+
+  if (problems.length > 0) throw new DriverCsvError(problems.join("; "));
 
   return {
     firstName,
@@ -127,12 +146,8 @@ function toRow(record: Record<string, string>): DriverCsvRow {
     email,
     licenseNumber,
     licenseExpiryDate,
-    preferredChannel: optionalEnum(
-      record["preferred_channel"],
-      DRIVER_COMMUNICATION_PREFERENCES as readonly string[],
-      "preferred_channel",
-    ),
-    status: optionalEnum(record["status"], DRIVER_CSV_STATUSES as readonly string[], "status"),
+    preferredChannel,
+    status,
   };
 }
 

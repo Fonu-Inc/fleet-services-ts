@@ -1,3 +1,5 @@
+import type { AuditVerb } from "./audit-verb";
+
 export type ActivityLogMetadata = Record<string, unknown>;
 
 export type ActivityLogEntry = {
@@ -45,7 +47,11 @@ export type AuditLogQuery = {
   to?: Date;
   /** Free text across every displayed field. */
   search?: string;
+  /** Create, update or delete, read off the action's last segment (see audit-verb.ts). */
+  verb?: AuditVerb;
   limit?: number;
+  /** Rows to skip, for paging; newest first. */
+  offset?: number;
 };
 
 /** The distinct values behind the filter panel's dropdowns. */

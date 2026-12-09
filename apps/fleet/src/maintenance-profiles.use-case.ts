@@ -36,6 +36,21 @@ export type CreateMaintenanceProfileInput = {
   nextDueMileage?: number | null;
 };
 
+const UPDATABLE_FIELDS = [
+  "serviceType",
+  "serviceLabel",
+  "intervalType",
+  "mileageSource",
+  "intervalDays",
+  "intervalMonths",
+  "intervalKm",
+  "lastServiceDate",
+  "lastServiceMileage",
+  "currentMileage",
+  "nextDueDate",
+  "nextDueMileage",
+] as const;
+
 @Injectable()
 export class MaintenanceProfilesUseCase {
   constructor(
@@ -89,6 +104,21 @@ export class MaintenanceProfilesUseCase {
       throw new MaintenanceProfileNotFoundError();
     }
     return profile;
+  }
+
+  async update(tenantId: string, id: string, data: Partial<CreateMaintenanceProfileInput>, allowed?: AllowedVehicleIds) {
+    const profile = await this.findProfile(tenantId, id, allowed);
+    const changes: Partial<StoredMaintenanceProfile> = {};
+    for (const key of UPDATABLE_FIELDS) {
+      if (data[key] !== undefined) (changes as Record<string, unknown>)[key] = data[key];
+    }
+    if (data.vehicleId !== undefined && data.vehicleId !== profile.vehicleId) {
+      if (!isVehicleAllowed(data.vehicleId, allowed)) throw new MaintenanceProfileNotFoundError();
+      changes.vehicleId = await knownVehicleId(this.vehicles, data.vehicleId, tenantId);
+    }
+    const updated: StoredMaintenanceProfile = { ...profile, ...changes, updatedAt: new Date() };
+    await this.repo.save(updated);
+    return { ...updated, lifecycleStatus: computeLifecycleStatus(updated) };
   }
 
   async delete(tenantId: string, id: string, allowed?: AllowedVehicleIds) {

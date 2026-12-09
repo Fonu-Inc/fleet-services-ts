@@ -62,7 +62,7 @@ describe("fuel export", () => {
   it("exports only the rows the list filters keep, with formula cells neutralised", async () => {
     const listFuel = {
       execute: vi.fn(async () => [
-        fuelRow({ id: "keep", station: "=HYPERLINK(\"x\")" }),
+        fuelRow({ id: "keep", driverName: "keep", station: "=HYPERLINK(\"x\")" }),
         fuelRow({ id: "petrol", fuelType: "petrol" }),
       ]),
     };
@@ -87,7 +87,7 @@ describe("fuel export", () => {
     await controller.exportFuel({} as never, req, res);
 
     expect(res.send).toHaveBeenCalledWith(
-      "id,tenantId,vehicleId,driverId,vehicleType,fuelType,liters,pricePerLiter,totalCost,station,odometer,recordedAt,recordedBy,deletedAt,auditTrail,vehiclePlateNumber,driverName",
+      "Date,Vehicle,Driver,Fuel Type,Litres,Price per Litre (NGN),Total Cost (NGN),Station,Odometer (km)",
     );
   });
 });

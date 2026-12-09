@@ -51,14 +51,22 @@ export class DriverGroupsUseCase {
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
   ) {}
 
-  list(tenantId: string): Promise<DriverGroup[]> {
-    return this.groups.listByTenant(tenantId);
+  async list(tenantId: string): Promise<DriverGroup[]> {
+    return this.withoutDeletedDrivers(tenantId, await this.groups.listByTenant(tenantId));
   }
 
   async get(tenantId: string, id: string): Promise<DriverGroup> {
     const group = await this.groups.findById(tenantId, id);
     if (!group) throw new DriverGroupNotFoundError();
-    return group;
+    return (await this.withoutDeletedDrivers(tenantId, [group]))[0];
+  }
+
+  /** Deleting a driver leaves its membership rows behind; they are not shown or kept. */
+  private async withoutDeletedDrivers(tenantId: string, groups: DriverGroup[]): Promise<DriverGroup[]> {
+    const ids = [...new Set(groups.flatMap((group) => group.driverIds))];
+    if (ids.length === 0) return groups;
+    const known = new Set((await this.drivers.findByIds(ids, tenantId)).map((driver) => driver.id));
+    return groups.map((group) => ({ ...group, driverIds: group.driverIds.filter((driverId) => known.has(driverId)) }));
   }
 
   async create(tenantId: string, input: DriverGroupInput, now = new Date()): Promise<DriverGroup> {

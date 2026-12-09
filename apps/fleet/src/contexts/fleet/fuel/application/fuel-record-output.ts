@@ -19,6 +19,7 @@ export type FuelRecordOutput = {
   deletedAt: string | null;
   auditTrail: AuditEntry[];
   vehiclePlateNumber: string | null;
+  vehicleRegistrationNumber?: string | null;
   driverName: string | null;
 };
 
@@ -71,6 +72,7 @@ export async function toFuelRecordOutput(
     deletedAt: record.deletedAt,
     auditTrail: record.auditTrail,
     vehiclePlateNumber: vehicle?.plateNumber ?? null,
+    vehicleRegistrationNumber: vehicle?.registrationNumber ?? null,
     driverName: driver?.name ?? null,
   };
 }

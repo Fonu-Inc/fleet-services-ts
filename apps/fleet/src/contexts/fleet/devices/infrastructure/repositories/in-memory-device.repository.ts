@@ -96,6 +96,9 @@ export class InMemoryDeviceRepository implements DeviceRepository {
       if (filters?.manufacturer && device.manufacturer !== filters.manufacturer) {
         return false;
       }
+      if (filters?.manufacturerIn?.length && !filters.manufacturerIn.includes(device.manufacturer)) {
+        return false;
+      }
       if (filters?.status && device.status !== filters.status) {
         return false;
       }
@@ -118,12 +121,11 @@ export class InMemoryDeviceRepository implements DeviceRepository {
         if (!device.verifiedAt) return false;
         if (Date.parse(device.verifiedAt) < filters.verifiedAfter.getTime()) return false;
       }
-      if (filters?.lastSeenIsNull && device.lastSeen) {
-        return false;
-      }
-      if (filters?.lastSeenAfter) {
-        if (!device.lastSeen) return false;
-        if (Date.parse(device.lastSeen) < filters.lastSeenAfter.getTime()) return false;
+      if (filters?.lastSeenIsNull || filters?.lastSeenAfter) {
+        const never = !device.lastSeen;
+        const recent = !!device.lastSeen && !!filters.lastSeenAfter
+          && Date.parse(device.lastSeen) >= filters.lastSeenAfter.getTime();
+        if (!((filters.lastSeenIsNull && never) || recent)) return false;
       }
       if (filters?.vehicleId && device.vehicleId !== filters.vehicleId) {
         return false;

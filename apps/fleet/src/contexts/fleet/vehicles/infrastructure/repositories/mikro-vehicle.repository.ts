@@ -22,6 +22,7 @@ export class MikroVehicleRepository implements VehicleRepository {
     await em.upsert(VehicleRecord, {
       id: vehicle.id,
       plateNumber: vehicle.plateNumber,
+      registrationNumber: vehicle.registrationNumber,
       vin: vehicle.vin,
       make: vehicle.make,
       model: vehicle.model,
@@ -55,6 +56,15 @@ export class MikroVehicleRepository implements VehicleRepository {
     return records.map((record) => ({ id: String(record.id), ownerOperatorId: record.ownerOperatorId ?? null }));
   }
 
+  async countActiveByTenant(tenantId: string): Promise<number> {
+    const orm = await getFleetOrm(this.config.db);
+    // toDomain reads an unrecognised status as active, so it counts here too.
+    return orm.em.fork().count(VehicleRecord, {
+      tenantId,
+      status: { $nin: ["inactive", "maintenance", "decommissioned"] },
+    });
+  }
+
   async findAll(filters: VehicleFilters): Promise<Vehicle[]> {
     const orm = await getFleetOrm(this.config.db);
     const em = orm.em.fork();
@@ -85,6 +95,7 @@ export class MikroVehicleRepository implements VehicleRepository {
       return [
         record.id,
         record.plateNumber,
+        record.registrationNumber ?? "",
         record.vin ?? "",
         record.make ?? "",
         record.model,
@@ -106,6 +117,13 @@ export class MikroVehicleRepository implements VehicleRepository {
     return record ? this.toDomain(record) : null;
   }
 
+  async findByIds(ids: string[], tenantId: string): Promise<Vehicle[]> {
+    if (ids.length === 0) return [];
+    const orm = await getFleetOrm(this.config.db);
+    const records = await orm.em.fork().find(VehicleRecord, { tenantId, id: { $in: ids } });
+    return records.map((record) => this.toDomain(record));
+  }
+
   // The vehicle's cost settings go with it: they price nothing once it is gone.
   async deleteById(id: string, tenantId: string): Promise<void> {
     const orm = await getFleetOrm(this.config.db);
@@ -118,9 +136,10 @@ export class MikroVehicleRepository implements VehicleRepository {
   async findByPlateNumber(plateNumber: string, tenantId: string): Promise<Vehicle | null> {
     const orm = await getFleetOrm(this.config.db);
     const em = orm.em.fork();
+    const key = plateNumber.trim().toUpperCase();
     const record = await em.findOne(VehicleRecord, {
-      plateNumber: plateNumber.trim().toUpperCase(),
       tenantId: tenantId.trim(),
+      $or: [{ plateNumber: key }, { registrationNumber: key }],
     });
     return record ? this.toDomain(record) : null;
   }
@@ -149,6 +168,7 @@ export class MikroVehicleRepository implements VehicleRepository {
     return Vehicle.create({
       id: record.id,
       plateNumber: record.plateNumber,
+      registrationNumber: record.registrationNumber ?? undefined,
       vin: record.vin ?? null,
       make: record.make ?? null,
       model: record.model,

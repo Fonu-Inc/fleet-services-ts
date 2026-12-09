@@ -9,6 +9,7 @@ export type DeviceFilters = {
   tenantId: string;
   query?: string;
   manufacturer?: string;
+  manufacturerIn?: string[];
   status?: DeviceStatus;
   lifecycleStatus?: DeviceLifecycleStatus;
   lifecycleStatusIn?: DeviceLifecycleStatus[];
@@ -16,6 +17,7 @@ export type DeviceFilters = {
   verifiedAfter?: Date;
   assigned?: boolean;
   vehicleId?: string;
+  /** With lastSeenIsNull also set, a device matching either is kept. */
   lastSeenAfter?: Date;
   lastSeenIsNull?: boolean;
 };

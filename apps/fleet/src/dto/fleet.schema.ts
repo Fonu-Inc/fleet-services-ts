@@ -901,6 +901,9 @@ export class RecommendedDriverSchema {
   @ApiProperty() status!: string;
   @ApiProperty({ nullable: true }) assignedVehicleId!: string | null;
   @ApiProperty({ type: RecommendedVehicleSchema, nullable: true }) vehicle!: RecommendedVehicleSchema | null;
+  @ApiProperty({ nullable: true }) licenseExpiryDate!: string | null;
+  @ApiProperty({ description: "False when the driver cannot take a job now: licence expired, on an active job or offline" }) available!: boolean;
+  @ApiProperty({ nullable: true }) unavailableReason!: string | null;
   @ApiProperty() score!: number;
   @ApiProperty({ nullable: true }) distanceKm!: number | null;
   @ApiProperty({ type: String, isArray: true }) reasons!: string[];
@@ -920,6 +923,8 @@ export class RecommendedVehicleRankSchema {
   @ApiProperty({ nullable: true }) fuelType!: string | null;
   @ApiProperty() status!: string;
   @ApiProperty({ nullable: true }) capacityWeightKg!: number | null;
+  @ApiProperty({ description: "False when the vehicle cannot take a job now: on an active job, in the workshop or not active" }) available!: boolean;
+  @ApiProperty({ nullable: true }) unavailableReason!: string | null;
   @ApiProperty({ description: "0-100, higher is a better fit" }) score!: number;
   @ApiProperty({ nullable: true }) distanceKm!: number | null;
   @ApiProperty({ type: String, isArray: true }) reasons!: string[];
@@ -1681,6 +1686,10 @@ export class ComplianceDocumentSchema {
   @ApiProperty({ nullable: true }) vehicleId!: string | null;
   @ApiProperty() documentType!: string;
   @ApiProperty() documentName!: string;
+  @ApiProperty({ nullable: true, description: "Licence or certificate number" }) documentNumber!: string | null;
+  @ApiProperty({ nullable: true, description: "Registration of the vehicle the document belongs to" })
+  vehicleRegistrationNumber!: string | null;
+  @ApiProperty({ nullable: true }) vehiclePlateNumber!: string | null;
   @ApiProperty({ nullable: true }) issueDate!: string | null;
   @ApiProperty({ nullable: true }) expiryDate!: string | null;
   @ApiProperty() reminderDays!: number;
