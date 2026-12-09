@@ -635,11 +635,13 @@ export class VehiclesController extends BaseFleetController {
   @Get(":id")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
   @ApiOperation({ summary: "Get vehicle by ID" })
+  @ApiQuery({ name: "view", required: false, enum: ["summary"], description: "summary returns the vehicle alone, without devices, maintenance records or trips." })
   @ApiOkResponse({ type: VehicleResponse })
-  async getVehicle(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<VehicleResponse> {
+  async getVehicle(@Param("id") id: string, @Req() req: FleetRequestContext, @Query("view") view?: string): Promise<VehicleResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
     const vehicle = await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId));
+    if (view === "summary") return vehicle as unknown as VehicleResponse;
     const [devices, maintenanceRecords, trips] = await Promise.all([
       this.listDevicesUseCase.execute({ tenantId, vehicleId: id }).catch(() => []),
       this.maintenanceRecordsUseCase.list(tenantId, { vehicleId: id }).catch(() => []),

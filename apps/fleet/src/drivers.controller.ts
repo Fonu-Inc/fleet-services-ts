@@ -304,7 +304,7 @@ export class DriversController extends BaseFleetController {
 
     const tripsByDriver = new Map<string, number>();
     for (const job of jobs) {
-      if (!job.assignedDriverId) continue;
+      if (!job.assignedDriverId || job.status === "cancelled") continue;
       tripsByDriver.set(job.assignedDriverId, (tripsByDriver.get(job.assignedDriverId) ?? 0) + 1);
     }
 

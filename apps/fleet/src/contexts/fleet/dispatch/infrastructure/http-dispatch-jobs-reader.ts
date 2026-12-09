@@ -111,6 +111,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
             ...(filters?.vehicleId ? { vehicle_id: filters.vehicleId } : {}),
             page,
             limit: JOBS_PAGE_SIZE,
+            enrich: "false",
           },
           headers,
           timeout: REQUEST_TIMEOUT_MS,

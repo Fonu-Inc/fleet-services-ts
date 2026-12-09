@@ -23,6 +23,7 @@ import {
 import { ALERT_REPOSITORY, type AlertRepository } from "../../../alerts/domain/alert.repository";
 
 const TRIP_HISTORY_LIMIT = 20;
+const RECENT_EVENT_LIMIT = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
@@ -50,8 +51,19 @@ export class DriverDetailUseCase {
     ]);
 
     const scores = scoreBehaviorEvents(events);
+    // A dimension with no events behind it is unknown, not a clean 100.
+    const dimension = (score: number) => (events.length > 0 ? score : null);
     const driverJobs = jobs.filter((job) => job.assignedDriverId === driverId);
-    const driverAlerts = alerts.filter((alert) => alert.status === "open" || alert.status === "escalated");
+    const trips = driverJobs.filter((job) => job.status !== "cancelled");
+    const timed = trips.filter((job) => job.punctuality?.onTime != null);
+    const onTime = timed.filter((job) => job.punctuality?.onTime === true).length;
+    const jobIds = new Set(driverJobs.map((job) => job.id));
+    const driverAlerts = alerts.filter(
+      (alert) =>
+        (alert.status === "open" || alert.status === "escalated") &&
+        ((alert.jobId !== null && jobIds.has(alert.jobId)) ||
+          (driver.assignedVehicleId !== null && alert.vehicleId === driver.assignedVehicleId)),
+    );
 
     return {
       driver: {
@@ -61,7 +73,7 @@ export class DriverDetailUseCase {
         email: driver.email ?? null,
         status: driver.status,
         preferredChannel: driver.communicationPreference,
-        totalTrips: driverJobs.length,
+        totalTrips: trips.length,
       },
       header: {
         behaviorScore: scores.overall,
@@ -75,11 +87,23 @@ export class DriverDetailUseCase {
         eventsRecorded: events.length,
         windowDays: BEHAVIOR_WINDOW_DAYS,
         dimensions: [
-          { key: "braking", label: "Braking", weightPercent: 30, score: scores.braking, events: scores.counts.hardBrake },
-          { key: "speed", label: "Speed control", weightPercent: 30, score: scores.speed, events: scores.counts.speeding },
-          { key: "acceleration", label: "Acceleration", weightPercent: 20, score: scores.acceleration, events: scores.counts.hardAccel },
-          { key: "cornering", label: "Cornering", weightPercent: 20, score: scores.cornering, events: scores.counts.sharpTurn },
+          { key: "braking", label: "Braking", weightPercent: 30, score: dimension(scores.braking), events: scores.counts.hardBrake },
+          { key: "speed", label: "Speed control", weightPercent: 30, score: dimension(scores.speed), events: scores.counts.speeding },
+          { key: "acceleration", label: "Acceleration", weightPercent: 20, score: dimension(scores.acceleration), events: scores.counts.hardAccel },
+          { key: "cornering", label: "Cornering", weightPercent: 20, score: dimension(scores.cornering), events: scores.counts.sharpTurn },
         ],
+      },
+      recentEvents: events.slice(0, RECENT_EVENT_LIMIT).map((event) => ({
+        id: event.id,
+        type: event.type,
+        severity: event.severity,
+        speedKph: event.speedKph,
+        occurredAt: event.occurredAt.toISOString(),
+      })),
+      punctuality: {
+        tripsTimed: timed.length,
+        onTime,
+        onTimePercent: timed.length > 0 ? Math.round((onTime / timed.length) * 100) : null,
       },
       contact: {
         phone: driver.phone ?? null,
