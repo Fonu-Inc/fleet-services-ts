@@ -1,0 +1,166 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ActivityLogService } from '../../../../activity-log.service';
+import {
+  KycResultListeners,
+  type KybCheckResult,
+  type KycResultListener,
+  type KycStoredCheckResult,
+  type KycVerification,
+} from '@auth/kyc';
+import { decideAutomatically } from '@auth/onboarding/domain/automated-decision';
+import {
+  ONBOARDING_APPLICATION_REPOSITORY,
+  type OnboardingApplicationRepository,
+  type StoredOnboardingApplication,
+} from '@auth/onboarding/domain/onboarding-application.repository';
+import {
+  VERIFICATION_RESULT_REPOSITORY,
+  type StoredVerificationResult,
+  type VerificationResultRepository,
+} from '@auth/onboarding/domain/verification-result.repository';
+import {
+  ApproveOnboardingApplicationUseCase,
+  RejectOnboardingApplicationUseCase,
+} from '../use-cases/decide-onboarding-application.use-cases';
+import { REVIEWABLE_STATUSES } from '../use-cases/review-onboarding-application.use-cases';
+
+/**
+ * Turns a finished verification into the application's decision.
+ *
+ * Repeatable: a hand-back that failed half way is retried by the sweep, and a
+ * second call must reach the same place as the first.
+ */
+@Injectable()
+export class OnboardingKycListener implements KycResultListener {
+  readonly subjectType = 'onboarding_application' as const;
+  private readonly logger = new Logger(OnboardingKycListener.name);
+
+  constructor(
+    @Inject(ONBOARDING_APPLICATION_REPOSITORY)
+    private readonly applications: OnboardingApplicationRepository,
+    @Inject(ApproveOnboardingApplicationUseCase)
+    private readonly approve: ApproveOnboardingApplicationUseCase,
+    @Inject(RejectOnboardingApplicationUseCase)
+    private readonly reject: RejectOnboardingApplicationUseCase,
+    @Inject(VERIFICATION_RESULT_REPOSITORY)
+    private readonly results: VerificationResultRepository,
+    @Inject(ActivityLogService) private readonly activityLog: ActivityLogService,
+    @Inject(KycResultListeners) listeners: KycResultListeners,
+  ) {
+    listeners.register(this);
+  }
+
+  async onFinal(
+    verification: KycVerification,
+    results: readonly KycStoredCheckResult[],
+  ): Promise<void> {
+    const application = await this.applications.findById(
+      verification.subjectId,
+    );
+    // Deleted since it was submitted, or a person has already decided: nothing to apply.
+    if (!application || !REVIEWABLE_STATUSES.includes(application.status)) {
+      return;
+    }
+
+    try {
+      // The reviewer's evidence: which registry said what, for this application.
+      await this.results.replaceForApplication(
+        application.id,
+        results.map((result) => asStoredResult(application.id, result)),
+      );
+
+      if (verification.state === 'passed') {
+        await this.approve.executeAsSystem(application.id);
+        await this.recordDecision(application.id, 'approve');
+        return;
+      }
+
+      const decision = decideAutomatically(
+        application.applicantType,
+        results.map(asCheckResult),
+        verification.contradiction ? [verification.contradiction] : [],
+      );
+
+      if (verification.state === 'failed') {
+        await this.reject.executeAsSystem(application.id, decision.reason);
+        await this.recordDecision(application.id, 'reject');
+        return;
+      }
+
+      // A machine that said no may not reject here, so a person confirms the detail.
+      await this.markUnderReview(
+        application,
+        decision.outcome === 'manual_review'
+          ? decision.reason
+          : `The checks need a person to confirm them: ${decision.reason}`,
+      );
+      await this.recordDecision(application.id, 'manual review');
+    } catch (error) {
+      this.logger.error(
+        `onboarding_kyc_apply_failed:${application.reference}:${errorName(error)}`,
+      );
+      await this.markUnderReview(application, 'Automated checks could not be completed.');
+      await this.recordDecision(application.id, 'manual review');
+    }
+  }
+
+  /** The timeline entry the submit response used to carry, now that deciding is asynchronous. */
+  private async recordDecision(
+    applicationId: string,
+    outcome: 'approve' | 'reject' | 'manual review',
+  ): Promise<void> {
+    try {
+      await this.activityLog.record({
+        tenantId: 'system',
+        service: 'auth',
+        action: 'onboarding.application.automated_decision',
+        entityType: 'onboarding_application',
+        entityId: applicationId,
+        summary: `Automated decision: ${outcome}`,
+        actorId: null,
+        actorRole: null,
+        actorName: null,
+        metadata: { applicationId },
+      });
+    } catch {
+      // The trail is a record of the decision, never a reason for it to fail.
+    }
+  }
+
+  private async markUnderReview(
+    application: StoredOnboardingApplication,
+    reason: string,
+  ): Promise<void> {
+    const now = new Date();
+    // Never overrides a decision that landed while the checks ran.
+    if (!(await this.applications.transitionStatus(application.id, ['submitted'], 'under_review', now))) {
+      return;
+    }
+
+    const current = await this.applications.findById(application.id);
+    if (!current) return;
+    await this.applications.save({
+      ...current,
+      // Held on the application so the queue shows why a person is needed.
+      decisionReason: reason,
+      updatedAt: now,
+    });
+  }
+}
+
+/** The decision text only needs the verdicts; the provider fields stayed in kyc. */
+function asCheckResult(result: KycStoredCheckResult): KybCheckResult {
+  return { ...result, fields: [] };
+}
+
+/** The reviewer's copy keeps the same id, so a retried hand-back rewrites one row. */
+function asStoredResult(
+  applicationId: string,
+  result: KycStoredCheckResult,
+): StoredVerificationResult {
+  return { ...result, fields: [], id: result.id, applicationId };
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : 'unknown';
+}

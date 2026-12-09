@@ -41,11 +41,6 @@ export {
   type VerificationResultRepository,
 } from "./domain/verification-result.repository";
 export {
-  CONTRADICTION_CONFIDENCE_FLOOR,
-  findDocumentContradictions,
-  type DocumentContradiction,
-} from "./domain/document-contradictions";
-export {
   AUTOMATED_OUTCOMES,
   decideAutomatically,
   REQUIRED_CHECKS_BY_APPLICANT_TYPE,
@@ -200,12 +195,13 @@ export { ApplicationPaymentNoticeService } from "./application/services/applicat
 export { OnboardingProvisioningService } from "./application/services/onboarding-provisioning.service";
 export { OnboardingStageSweepService } from "./infrastructure/sweeps/onboarding-stage-sweep.service";
 export { UnpaidOnboardingSweepService } from "./infrastructure/sweeps/unpaid-onboarding-sweep.service";
+export { OnboardingVerificationSweepService } from "./infrastructure/sweeps/onboarding-verification-sweep.service";
 export { RefundReconciliationSweep } from "./infrastructure/sweeps/refund-reconciliation-sweep.service";
 export { PaymentNoticeRetrySweep } from "./infrastructure/sweeps/payment-notice-retry-sweep.service";
 export { DeleteOnboardingApplicationDocumentUseCase } from "./application/use-cases/delete-onboarding-application-document.use-case";
-export { ApplyAutomatedDecisionUseCase } from "./application/use-cases/apply-automated-decision.use-case";
 export { DuplicateIdentityError } from "./application/use-cases/support/enforce-identity-claims";
-export { VerifyApplicationAutomaticallyUseCase } from "./application/use-cases/verify-application-automatically.use-case";
+export { OnboardingKycListener } from "./application/listeners/onboarding-kyc.listener";
+export { onboardingVerificationRequest } from "./application/kyc-request";
 export { GetM2mLicensePlansUseCase } from "./application/use-cases/get-m2m-license-plans.use-case";
 export { GetOnboardingApplicationTimelineUseCase } from "./application/use-cases/get-application-timeline.use-case";
 export { SetBillingEmailUseCase } from "./application/use-cases/set-billing-email.use-case";

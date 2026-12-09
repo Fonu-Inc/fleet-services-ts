@@ -203,6 +203,23 @@ export class InMemoryOnboardingApplicationRepository
       .slice(0, limit);
   }
 
+  async findSubmittedBefore(
+    submittedBefore: Date,
+    limit: number,
+  ): Promise<StoredOnboardingApplication[]> {
+    return [...this.applications.values()]
+      .filter(
+        (application) =>
+          application.status === 'submitted' &&
+          (application.submittedAt?.getTime() ?? 0) < submittedBefore.getTime(),
+      )
+      .sort(
+        (a, b) =>
+          (a.submittedAt?.getTime() ?? 0) - (b.submittedAt?.getTime() ?? 0),
+      )
+      .slice(0, limit);
+  }
+
   async findApprovedAtStage(
     stage: OnboardingStage,
     limit: number,

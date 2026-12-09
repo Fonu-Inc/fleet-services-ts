@@ -51,7 +51,9 @@ export class OnboardingActivityInterceptor implements NestInterceptor {
   private async recordAll(applicationId: string, activity: ApplicationActivity, body: ResponseBody) {
     await this.record(applicationId, activity.action, activity.summary, 'Applicant');
     const decision = body?.data?.automatedDecision;
-    if (decision) {
+    // The verification finishes after the response now; its listener records
+    // the decision when it is actually made.
+    if (decision && decision !== 'in_progress') {
       await this.record(applicationId, 'automated_decision', `Automated decision: ${decision.replace('_', ' ')}`, null);
     }
   }

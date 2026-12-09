@@ -142,6 +142,7 @@ import { CARRIER_USAGE_FEEDS } from './carrier-usage-feed';
 import { RecordBundleUsageUseCase } from './record-bundle-usage.use-case';
 import { RenewalAudit } from './renewal-audit';
 import { KycModule } from '@auth/kyc';
+import { InternalKycVerificationsController } from './internal-kyc-verifications.controller';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
@@ -770,6 +771,7 @@ import {
   OnboardingProvisioningService,
   OnboardingStageSweepService,
   UnpaidOnboardingSweepService,
+  OnboardingVerificationSweepService,
   ReviewOnboardingPaymentMismatchUseCase,
   RefundOnboardingPaymentUseCase,
   ApplicationPaymentNoticeService,
@@ -779,11 +781,10 @@ import {
   PaymentNoticeRetrySweep,
   ResendPaymentLinkUseCase,
   ResendChangesRequestedLinkUseCase,
-  ApplyAutomatedDecisionUseCase,
+  OnboardingKycListener,
   InMemoryVerificationResultRepository,
   MikroVerificationResultRepository,
   VERIFICATION_RESULT_REPOSITORY,
-  VerifyApplicationAutomaticallyUseCase,
   DuplicateIdentityError,
   IDENTITY_CLAIM_REPOSITORY,
   InMemoryIdentityClaimRepository,
@@ -965,6 +966,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InternalNotificationRecipientsController,
     InternalTenantContactController,
     InternalOnboardingGateController,
+    InternalKycVerificationsController,
     InternalOtpController,
     SystemInstallersController,
     SystemDevicePartnersController,
@@ -2306,6 +2308,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DeviceAllocationSweepService,
     OnboardingStageSweepService,
     UnpaidOnboardingSweepService,
+    OnboardingVerificationSweepService,
     ReviewOnboardingPaymentMismatchUseCase,
     RefundOnboardingPaymentUseCase,
     ApplicationPaymentNoticeService,
@@ -2330,8 +2333,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
         config: AppConfigService,
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
-    VerifyApplicationAutomaticallyUseCase,
-    ApplyAutomatedDecisionUseCase,
+    OnboardingKycListener,
     IndemnityTemplateBootstrapService,
     AddApplicationVehicleUseCase,
     UpdateApplicationVehicleUseCase,

@@ -362,6 +362,19 @@ export class MikroOnboardingApplicationRepository
     return records.map(toStored);
   }
 
+  async findSubmittedBefore(
+    submittedBefore: Date,
+    limit: number,
+  ): Promise<StoredOnboardingApplication[]> {
+    const em = await this.em();
+    const records = await em.find(
+      OnboardingApplicationRecord,
+      { status: 'submitted', submittedAt: { $lt: submittedBefore } },
+      { orderBy: { submittedAt: 'asc' }, limit },
+    );
+    return records.map(toStored);
+  }
+
   async findApprovedAtStage(
     stage: OnboardingStage,
     limit: number,

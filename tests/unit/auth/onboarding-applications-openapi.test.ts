@@ -10,6 +10,7 @@ import {
   OnboardingApplicationStatusSchema,
   OnboardingApplicationViewSchema,
   SubmittedOnboardingApplicationResponse,
+  SubmittedOnboardingApplicationSchema,
   VerificationCodeSentResponse,
   VerificationResendTooSoonSchema,
 } from "../../../apps/auth/src/dto/onboarding-application-response.dto";
@@ -69,6 +70,14 @@ describe("Onboarding applications OpenAPI contract", () => {
       expect.objectContaining({ name: "x-application-token", required: true }),
     );
     expect(headers("create")).toEqual([]);
+  });
+
+  it("documents the submit decision as still being decided", () => {
+    const decision = property(SubmittedOnboardingApplicationSchema, "automatedDecision") as
+      | { enum?: string[] }
+      | undefined;
+
+    expect(decision?.enum).toContain("in_progress");
   });
 
   it("describes the real submit gate", () => {

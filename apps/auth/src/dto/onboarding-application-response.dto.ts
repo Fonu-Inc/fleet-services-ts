@@ -133,8 +133,11 @@ export class CreatedOnboardingApplicationSchema extends OnboardingApplicationVie
   applicationToken!: string;
 }
 
+/** Submit hands the checks to the queue, so its answer is always the same. */
+export const SUBMIT_DECISION_OUTCOMES = [...AUTOMATED_OUTCOMES, 'in_progress'] as const;
+
 export class SubmittedOnboardingApplicationSchema extends OnboardingApplicationViewSchema {
-  @ApiProperty({ enum: [...AUTOMATED_OUTCOMES] }) automatedDecision!: string;
+  @ApiProperty({ enum: [...SUBMIT_DECISION_OUTCOMES] }) automatedDecision!: string;
 }
 
 export class OnboardingApplicationResponse extends StandardApiResponse<OnboardingApplicationViewSchema> {
