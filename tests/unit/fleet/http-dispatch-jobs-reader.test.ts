@@ -97,7 +97,7 @@ describe("HttpDispatchJobsReader paging", () => {
 
     expect(jobs.map((job) => job.id)).toEqual(["a", "b", "c"]);
     expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(2);
-    expect((vi.mocked(axios.get).mock.calls[1][1] as any).params).toEqual({ status: "delivered", page: 2, limit: 100 });
+    expect((vi.mocked(axios.get).mock.calls[1][1] as any).params).toEqual({ status: "delivered", page: 2, limit: 100, enrich: "false" });
   });
 
   it("stops at the page cap", async () => {
@@ -135,7 +135,7 @@ describe("HttpDispatchJobsReader paging", () => {
     await buildReader().listJobs("t1", { status: "assigned,en-route", driverId: "d1", vehicleId: "v1" });
 
     expect((vi.mocked(axios.get).mock.calls[0][1] as any).params).toEqual({
-      status: "assigned,en-route", driver_id: "d1", vehicle_id: "v1", page: 1, limit: 100,
+      status: "assigned,en-route", driver_id: "d1", vehicle_id: "v1", page: 1, limit: 100, enrich: "false",
     });
   });
 

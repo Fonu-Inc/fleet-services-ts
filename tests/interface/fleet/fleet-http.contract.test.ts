@@ -720,7 +720,7 @@ describe("Fleet HTTP contract", () => {
     const server = app.getHttpServer();
     const empty = await request(server).get("/fleet/fuel/export").set("Authorization", authToken("admin", "fuel-empty"));
     expect(empty.status).toBe(200);
-    expect(empty.text.split("\n")).toEqual([expect.stringMatching(/^id,tenantId,vehicleId,.*,totalCost,.*,driverName$/)]);
+    expect(empty.text.split("\n")).toEqual([expect.stringMatching(/^Date,Vehicle,Driver,.*,Total Cost \(NGN\),.*,Odometer \(km\)$/)]);
 
     const vehicle = await request(server)
       .post("/fleet/vehicles")

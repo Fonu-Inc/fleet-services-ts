@@ -42,6 +42,7 @@ describe("Vehicle CSV", () => {
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows[0]).toEqual({
       registrationNumber: "LAG-234-XY",
+      plateNumber: null,
       vin: "WDB9634031L123456",
       make: "Mercedes-Benz",
       model: "Actros",
@@ -57,10 +58,10 @@ describe("Vehicle CSV", () => {
   it("keeps good rows and reports the bad ones by line", () => {
     const csv = [
       HEADER,
-      "LAG-001-AA,,Volvo,FH16,2023,truck,diesel,40,tons,active",
-      ",,MAN,TGX,2021,truck,diesel,35,tons,active",
-      "LAG-003-CC,,Scania,R450,2023,spaceship,diesel,30,tons,active",
-      "LAG-004-DD,,DAF,XF,2022,truck,diesel,28,tons,active",
+      "LAG-001-AA,,,Volvo,FH16,2023,truck,diesel,40,tons,active",
+      ",,,MAN,TGX,2021,truck,diesel,35,tons,active",
+      "LAG-003-CC,,,Scania,R450,2023,spaceship,diesel,30,tons,active",
+      "LAG-004-DD,,,DAF,XF,2022,truck,diesel,28,tons,active",
     ].join("\n");
 
     const parsed = parseVehicleCsv(csv);

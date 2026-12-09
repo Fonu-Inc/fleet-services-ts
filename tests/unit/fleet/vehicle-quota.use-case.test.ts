@@ -23,8 +23,14 @@ let counter = 0;
  */
 function quotaOf(limit: number | null) {
   return {
-    assertRoomFor: async (_tenantId: string, resource: string, currentCount: number, additional: number) => {
+    assertRoomFor: async (
+      _tenantId: string,
+      resource: string,
+      count: number | (() => Promise<number>),
+      additional: number,
+    ) => {
       if (limit === null) return;
+      const currentCount = typeof count === "function" ? await count() : count;
       if (currentCount + additional > limit) {
         throw new FleetQuotaExceededError(resource as never, limit, currentCount, additional);
       }
