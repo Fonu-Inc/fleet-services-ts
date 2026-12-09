@@ -46,8 +46,11 @@ const toRestock = (r: Row): StoredRestock => ({
 const toKyc = (r: Row): StoredKyc => ({
   subjectType: r.subject_type, subjectId: r.subject_id, status: r.status, fields: r.fields ?? {}, documents: r.documents ?? {},
   submittedAt: date(r.submitted_at), verifiedAt: date(r.verified_at), decisionReason: r.decision_reason,
+  checks: r.checks ?? [], decidedBy: r.decided_by ?? null, decidedAt: date(r.decided_at),
   updatedAt: new Date(r.updated_at),
 });
+
+export type KycSubmissionFilter = { subjectType?: KycSubject; status?: KycStatus | 'failed'; q?: string };
 
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -102,7 +105,59 @@ export class DevicePartnerRepository {
     const [row] = await this.sql('select * from kyc_records where subject_type = ? and subject_id = ?', [subjectType, subjectId]);
     return row ? toKyc(row) : {
       subjectType, subjectId, status: 'not_started', fields: {}, documents: {}, submittedAt: null, verifiedAt: null,
-      decisionReason: null, updatedAt: new Date(),
+      decisionReason: null, checks: [], decidedBy: null, decidedAt: null, updatedAt: new Date(),
+    };
+  }
+
+  /** Submitted KYC of partners and installers, newest first. 'failed' is a rejection by the registry checks. */
+  async kycSubmissions(filter: KycSubmissionFilter, page: { page: number; limit: number }) {
+    const where = [`k.status not in ('not_started', 'in_progress')`];
+    const params: unknown[] = [];
+    if (filter.subjectType) {
+      where.push('k.subject_type = ?');
+      params.push(filter.subjectType);
+    }
+    if (filter.q?.trim()) {
+      where.push(`(coalesce(p.company_name, '') ilike ? or coalesce(p.email, i.email, '') ilike ?
+        or trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) ilike ? or coalesce(ip.company_name, '') ilike ?)`);
+      params.push(...Array(4).fill(like(filter.q)));
+    }
+    const from = `from kyc_records k
+      left join device_partners p on k.subject_type = 'partner' and p.id::text = k.subject_id
+      left join installers i on k.subject_type = 'installer' and i.id::text = k.subject_id
+      left join device_partners ip on ip.id = i.partner_id
+      where ${where.join(' and ')}`;
+    const statusWhere = filter.status === 'failed'
+      ? ` and k.status = 'rejected' and k.decided_by->>'kind' = 'system'`
+      : filter.status ? ' and k.status = ?' : '';
+    const statusParams = filter.status && filter.status !== 'failed' ? [filter.status] : [];
+    const [rows, counts] = await Promise.all([
+      this.sql(`select k.*, p.company_name as partner_company, p.email as partner_email,
+          trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) as installer_name, i.email as installer_email,
+          ip.id::text as installer_partner_id, ip.company_name as installer_company, count(*) over () as total
+        ${from}${statusWhere} order by k.submitted_at desc nulls last, k.updated_at desc limit ? offset ?`,
+      [...params, ...statusParams, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ status: string; failed: boolean; count: string }>(`select k.status,
+          (k.status = 'rejected' and k.decided_by->>'kind' = 'system') as failed, count(*) as count
+        ${from} group by 1, 2`, params),
+    ]);
+    const summary: Record<string, number> = { total: 0, verifying: 0, manual_review: 0, verified: 0, rejected: 0, failed: 0 };
+    for (const c of counts) {
+      summary.total += Number(c.count);
+      summary[c.status] = (summary[c.status] ?? 0) + Number(c.count);
+      if (c.failed) summary.failed += Number(c.count);
+    }
+    return {
+      summary,
+      total: rows.length ? Number(rows[0].total) : 0,
+      items: rows.map((r) => ({
+        kyc: toKyc(r),
+        name: r.subject_type === 'partner' ? (r.partner_company ?? '') : (r.installer_name ?? ''),
+        email: (r.subject_type === 'partner' ? r.partner_email : r.installer_email) ?? null,
+        partner: r.subject_type === 'partner'
+          ? { id: r.subject_id as string, companyName: (r.partner_company ?? '') as string }
+          : r.installer_partner_id ? { id: r.installer_partner_id as string, companyName: (r.installer_company ?? '') as string } : null,
+      })),
     };
   }
 
@@ -115,11 +170,14 @@ export class DevicePartnerRepository {
   }
 
   async saveKyc(k: StoredKyc): Promise<void> {
-    await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,submitted_at,verified_at,decision_reason,updated_at)
-      values (?,?,?,?::jsonb,?::jsonb,?,?,?,?)
+    await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,submitted_at,verified_at,decision_reason,
+        checks,decided_by,decided_at,updated_at)
+      values (?,?,?,?::jsonb,?::jsonb,?,?,?,?::jsonb,?::jsonb,?,?)
       on conflict (subject_type,subject_id) do update set status=excluded.status, fields=excluded.fields,
-        submitted_at=excluded.submitted_at, verified_at=excluded.verified_at, decision_reason=excluded.decision_reason, updated_at=excluded.updated_at`,
-    [k.subjectType, k.subjectId, k.status, json(k.fields), json(k.documents), k.submittedAt, k.verifiedAt, k.decisionReason, k.updatedAt]);
+        submitted_at=excluded.submitted_at, verified_at=excluded.verified_at, decision_reason=excluded.decision_reason,
+        checks=excluded.checks, decided_by=excluded.decided_by, decided_at=excluded.decided_at, updated_at=excluded.updated_at`,
+    [k.subjectType, k.subjectId, k.status, json(k.fields), json(k.documents), k.submittedAt, k.verifiedAt, k.decisionReason,
+      json(k.checks ?? []), k.decidedBy ? json(k.decidedBy) : null, k.decidedAt ?? null, k.updatedAt]);
   }
 
   /**

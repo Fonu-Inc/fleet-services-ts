@@ -8,6 +8,12 @@ export type KycSubject = (typeof KYC_SUBJECTS)[number];
 export const KYC_STATUSES = ['not_started', 'in_progress', 'verifying', 'verified', 'rejected', 'manual_review'] as const;
 export type KycStatus = (typeof KYC_STATUSES)[number];
 
+/** One registry check's outcome. No registry values: those stay in the provider audit. */
+export type KycCheck = { check: string; label: string; verdict: string };
+
+/** Who settled the KYC: the automated registry checks, or an admin. */
+export type KycDecider = { kind: 'system' } | { kind: 'admin'; id: string; email: string };
+
 export type KycDocument = { key: string; fileName: string; mimeType: string; size: number; uploadedAt: string };
 
 export type StoredKyc = {
@@ -19,6 +25,9 @@ export type StoredKyc = {
   submittedAt: Date | null;
   verifiedAt: Date | null;
   decisionReason: string | null;
+  checks: KycCheck[];
+  decidedBy: KycDecider | null;
+  decidedAt: Date | null;
   updatedAt: Date;
 };
 
@@ -144,7 +153,14 @@ export function requiredKycCount(subject: KycSubject): number {
 /** Statuses that keep the portal open. */
 export const isKycCleared = (status: KycStatus | undefined) => status === 'verified';
 
-export type KycVerdict = { status: 'verified' | 'rejected' | 'manual_review' | 'verifying'; reason: string | null };
+export type KycVerdict = {
+  status: 'verified' | 'rejected' | 'manual_review' | 'verifying';
+  reason: string | null;
+  checks?: KycCheck[];
+};
+
+/** Rejected by the registry checks, not by an admin. */
+export const isKycFailed = (k: Pick<StoredKyc, 'status' | 'decidedBy'>) => k.status === 'rejected' && k.decidedBy?.kind === 'system';
 
 /** Checks submitted KYC details against the identity registries. */
 export interface KycVerifier {

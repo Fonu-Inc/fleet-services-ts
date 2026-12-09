@@ -28,12 +28,14 @@ import {
   DevicePartnerNotFoundError, DevicePartnerStateError,
   type DevicePartnerStatus, type PartnerModelStatus, type RestockStatus, type StoredDevicePartner, type StoredPartnerModel,
 } from '../domain/device-partner';
-import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
+import { DevicePartnerRepository, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
+import { isKycFailed } from '../domain/kyc';
 import { KycService } from './kyc.service';
 import { toModelView, toPartnerView } from './partner-views';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
 
 const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
+const LOGO_URL_TTL_SECONDS = 300;
 const FEATURE_TO_CATALOG: Record<string, SystemDeviceFeatureKey> = { obd: 'obd2', fuel_monitoring: 'fuel', sos: 'sos' };
 
 export type InviteDevicePartnerInput = { fullName?: unknown; companyName?: unknown; email?: unknown; phoneNumber?: unknown };
@@ -85,7 +87,10 @@ export class AdminDevicePartnersUseCases {
     await this.staff(token, 'admin.device_partners.read');
     const partner = await this.found(id);
     const record = await this.kyc.record('partner', partner.id);
-    return { ...toPartnerView(partner, record.status), kyc: this.kyc.view(record) };
+    const logoUrl = partner.profile.logoKey
+      ? await this.storage.createPresignedDownloadUrl({ key: partner.profile.logoKey, expiresIn: LOGO_URL_TTL_SECONDS })
+      : null;
+    return { ...toPartnerView(partner, record.status), logoUrl, kyc: this.kyc.adminView(record) };
   }
 
   async invite(token: string, input: InviteDevicePartnerInput) {
@@ -151,11 +156,36 @@ export class AdminDevicePartnersUseCases {
     return { url: await this.kyc.documentUrl(subject, id, type) };
   }
 
+  async kycSubmissions(token: string, query: KycSubmissionFilter & { page?: number; limit?: number }) {
+    await this.staff(token, 'admin.device_partners.read');
+    const page = Math.max(1, Math.floor(query.page ?? 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
+    const found = await this.repo.kycSubmissions(query, { page, limit });
+    return {
+      summary: found.summary,
+      items: found.items.map(({ kyc, name, email, partner }) => ({
+        subjectType: kyc.subjectType,
+        subjectId: kyc.subjectId,
+        name,
+        email,
+        partner,
+        status: kyc.status,
+        failed: isKycFailed(kyc),
+        submittedAt: kyc.submittedAt?.toISOString() ?? null,
+        decidedAt: kyc.decidedAt?.toISOString() ?? null,
+        decidedBy: kyc.decidedBy,
+        decisionReason: kyc.decisionReason,
+        checks: kyc.checks,
+      })),
+      page, limit, total: found.total,
+    };
+  }
+
   async installerKyc(token: string, id: string) {
     await this.staff(token, 'admin.device_partners.read');
     const installer = await this.installers.findById(id);
     if (!installer) throw new DevicePartnerNotFoundError();
-    return this.kyc.view(await this.kyc.record('installer', id), {
+    return this.kyc.adminView(await this.kyc.record('installer', id), {
       firstName: installer.firstName, lastName: installer.lastName, email: installer.email, phoneNumber: installer.phoneNumber,
     });
   }
@@ -165,14 +195,16 @@ export class AdminDevicePartnersUseCases {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     if (subject === 'partner') await this.found(id);
     else if (!(await this.installers.findById(id))) throw new DevicePartnerNotFoundError();
-    const record = await this.kyc.decide(subject, id, approve, approve ? null : reasonOf(reason));
+    const record = await this.kyc.decide(subject, id, approve, approve ? null : reasonOf(reason), {
+      kind: 'admin', id: staff.id, email: staff.email,
+    });
     await applyVerifiedInstallerKyc(this.installers, record);
     await this.activity.record({
       tenantId: SYSTEM_TENANT_ID, service: 'auth', action: `system.kyc.${approve ? 'approved' : 'rejected'}`, entityType: subject,
       entityId: id, summary: `KYC ${approve ? 'approved' : 'rejected'}`, actorId: staff.id, actorRole: staff.role, actorEmail: staff.email,
       metadata: { subject, reason: record.decisionReason },
     });
-    return this.kyc.view(record);
+    return this.kyc.adminView(record);
   }
 
   async models(token: string, status?: PartnerModelStatus) {

@@ -4,6 +4,7 @@ import { Portals, Requires } from '@shared/access';
 import {
   DEVICE_PARTNER_STATUSES, PARTNER_MODEL_STATUSES, RESTOCK_STATUSES,
 } from './contexts/device-partner/domain/device-partner';
+import { KYC_STATUSES, KYC_SUBJECTS } from './contexts/device-partner/domain/kyc';
 import {
   AdminDevicePartnersUseCases, type InviteDevicePartnerInput,
 } from './contexts/device-partner/application/admin-device-partners.use-cases';
@@ -40,6 +41,29 @@ export class SystemDevicePartnersController {
   @ApiOperation({ summary: 'Invite a device partner: fullName, companyName, email, phoneNumber' })
   async invite(@Body() body: InviteDevicePartnerInput, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.partners.invite(bearer(authorization), body ?? {})), 'Device partner invited');
+  }
+
+  @Get('kyc')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status' })
+  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_SUBJECTS })
+  @ApiQuery({ name: 'status', required: false, enum: [...KYC_STATUSES, 'failed'], description: 'failed: rejected by the registry checks' })
+  @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async kycSubmissions(
+    @Query('subjectType') subjectType?: string, @Query('status') status?: string, @Query('search') search?: string,
+    @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = {
+      subjectType: oneOf('subjectType', subjectType, KYC_SUBJECTS),
+      status: oneOf('status', status, [...KYC_STATUSES, 'failed' as const]),
+      q: search,
+      page: numeric(page),
+      limit: numeric(limit),
+    };
+    return ok(await mapped(() => this.partners.kycSubmissions(bearer(authorization), query)));
   }
 
   @Get('models')

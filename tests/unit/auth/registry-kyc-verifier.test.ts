@@ -38,7 +38,7 @@ describe("RegistryKycVerifier", () => {
     const { stub, calls } = registries("match");
     const verdict = await new RegistryKycVerifier(stub, config()).verify(record("installer", INSTALLER));
 
-    expect(verdict).toEqual({ status: "verified", reason: null });
+    expect(verdict).toEqual({ status: "verified", reason: null, checks: [{ check: "identity", label: "ID", verdict: "match" }] });
     expect(calls).toEqual([{
       method: "identity",
       query: { identificationType: "passport", identificationNumber: "A1234567", contactFullName: "John Ade Doe" },
@@ -63,6 +63,7 @@ describe("RegistryKycVerifier", () => {
     expect(calls.map((c) => c.method)).toEqual(["cac", "tin"]);
     expect(verdict.status).toBe("rejected");
     expect(verdict.reason).not.toContain("Jane Roe");
+    expect(verdict.checks?.map((c) => [c.check, c.verdict])).toEqual([["cac_registration", "mismatch"], ["tax_identification", "mismatch"]]);
   });
 
   it("skips the TIN check when the partner gave none", async () => {

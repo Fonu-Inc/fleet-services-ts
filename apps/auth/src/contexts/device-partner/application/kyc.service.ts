@@ -12,7 +12,10 @@ import {
   missingKycItems,
   requiredKycCount,
   validateKycFields,
+  isKycFailed,
+  type KycDecider,
   type KycSubject,
+  type KycVerdict,
   type KycVerifier,
   type StoredKyc,
 } from '../domain/kyc';
@@ -58,6 +61,17 @@ export class KycService {
       submittedAt: record.submittedAt?.toISOString() ?? null,
       verifiedAt: record.verifiedAt?.toISOString() ?? null,
       decisionReason: record.decisionReason,
+    };
+  }
+
+  /** The admin's view: adds the registry check outcomes and who decided. */
+  adminView(record: StoredKyc, overlay: KycOverlay = {}) {
+    return {
+      ...this.view(record, overlay),
+      failed: isKycFailed(record),
+      checks: record.checks,
+      decidedBy: record.decidedBy,
+      decidedAt: record.decidedAt?.toISOString() ?? null,
     };
   }
 
@@ -122,11 +136,13 @@ export class KycService {
   }
 
   /** Admin decision on a KYC the provider could not settle. */
-  async decide(subject: KycSubject, id: string, approve: boolean, reason: string | null): Promise<StoredKyc> {
+  async decide(subject: KycSubject, id: string, approve: boolean, reason: string | null, decidedBy: KycDecider): Promise<StoredKyc> {
     const record = await this.repo.kyc(subject, id);
     if (record.status === 'not_started' || record.status === 'in_progress') throw new OnboardingValidationError('kyc', 'This KYC has not been submitted');
+    const now = new Date();
     const next: StoredKyc = {
-      ...record, status: approve ? 'verified' : 'rejected', verifiedAt: approve ? new Date() : null, decisionReason: reason, updatedAt: new Date(),
+      ...record, status: approve ? 'verified' : 'rejected', verifiedAt: approve ? now : null, decisionReason: reason,
+      decidedBy, decidedAt: now, updatedAt: now,
     };
     await this.repo.saveKyc(next);
     return next;
@@ -134,13 +150,16 @@ export class KycService {
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
     await this.repo.saveKyc(record);
-    const verdict = await this.verifier.verify(record).catch((error: unknown) => {
+    const verdict: KycVerdict = await this.verifier.verify(record).catch((error: unknown) => {
       this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${String(error)}`);
       return { status: 'manual_review' as const, reason: 'The verification provider could not be reached' };
     });
+    const now = new Date();
+    const settled = verdict.status === 'verified' || verdict.status === 'rejected';
     const next: StoredKyc = {
-      ...record, status: verdict.status, decisionReason: verdict.reason,
-      verifiedAt: verdict.status === 'verified' ? new Date() : null, updatedAt: new Date(),
+      ...record, status: verdict.status, decisionReason: verdict.reason, checks: verdict.checks ?? [],
+      decidedBy: settled ? { kind: 'system' } : null, decidedAt: settled ? now : null,
+      verifiedAt: verdict.status === 'verified' ? now : null, updatedAt: now,
     };
     await this.repo.saveKyc(next);
     return next;

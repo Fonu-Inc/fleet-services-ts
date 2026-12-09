@@ -7,7 +7,7 @@ import {
   type KybVerificationCheck,
   type KycIdentificationType,
 } from '@auth/kyc';
-import type { KycVerdict, KycVerifier, StoredKyc } from '../domain/kyc';
+import type { KycCheck, KycVerdict, KycVerifier, StoredKyc } from '../domain/kyc';
 
 const CHECK_LABELS: Record<KybVerificationCheck, string> = {
   cac_registration: 'CAC registration',
@@ -65,9 +65,10 @@ export class RegistryKycVerifier implements KycVerifier {
 function verdictOf(results: KybCheckResult[]): KycVerdict {
   const labels = (verdicts: string[]) =>
     results.filter((r) => verdicts.includes(r.verdict)).map((r) => CHECK_LABELS[r.check]);
+  const checks: KycCheck[] = results.map((r) => ({ check: r.check, label: CHECK_LABELS[r.check], verdict: r.verdict }));
   const failed = labels(['mismatch', 'not_found']);
-  if (failed.length) return { status: 'rejected', reason: `The ${failed.join(' and ')} details do not match the registry.` };
+  if (failed.length) return { status: 'rejected', reason: `The ${failed.join(' and ')} details do not match the registry.`, checks };
   const unchecked = labels(['unavailable']);
-  if (unchecked.length) return { status: 'manual_review', reason: `The ${unchecked.join(' and ')} could not be checked automatically.` };
-  return { status: 'verified', reason: null };
+  if (unchecked.length) return { status: 'manual_review', reason: `The ${unchecked.join(' and ')} could not be checked automatically.`, checks };
+  return { status: 'verified', reason: null, checks };
 }
