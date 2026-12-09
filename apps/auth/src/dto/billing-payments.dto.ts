@@ -37,6 +37,8 @@ export class PaymentRowSchema {
 export class PaymentBreakdownSchema {
   @ApiProperty() planCode!: string;
   @ApiProperty() planName!: string;
+  @ApiProperty({ enum: ['monthly', 'annual'] }) billingCycle!: 'monthly' | 'annual';
+  @ApiProperty({ type: Number, nullable: true, description: 'Days the plan line covers.' }) validityDays!: number | null;
   @ApiProperty() deviceCount!: number;
   @ApiProperty() perDeviceNgn!: number;
   @ApiProperty() devicesNgn!: number;

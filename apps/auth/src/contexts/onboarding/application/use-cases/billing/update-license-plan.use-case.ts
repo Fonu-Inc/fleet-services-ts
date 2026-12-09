@@ -26,6 +26,7 @@ import {
   optionalDescription,
   optionalMonthlyPrice,
   requireComponents,
+  requireMonthlyValidityDays,
   requireName,
   requireValidityDays,
 } from './plan-input';
@@ -34,6 +35,7 @@ export type UpdateLicensePlanInput = {
   name?: unknown;
   description?: unknown;
   validityDays?: unknown;
+  monthlyValidityDays?: unknown;
   components?: unknown;
   perDeviceYear1Ngn?: unknown;
   perDeviceRenewalNgn?: unknown;
@@ -143,6 +145,10 @@ function applyEdits(
       input.validityDays === undefined
         ? existing.validityDays
         : requireValidityDays(input.validityDays),
+    monthlyValidityDays:
+      input.monthlyValidityDays === undefined
+        ? existing.monthlyValidityDays
+        : requireMonthlyValidityDays(input.monthlyValidityDays),
     components:
       input.components === undefined
         ? existing.components
@@ -159,6 +165,7 @@ const EDITABLE_FIELDS = [
   'name',
   'description',
   'validityDays',
+  'monthlyValidityDays',
   'perDeviceYear1Ngn',
   'perDeviceRenewalNgn',
   'perDeviceMonthlyNgn',

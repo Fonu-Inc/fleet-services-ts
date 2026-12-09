@@ -59,6 +59,13 @@ export function requireComponents(value: unknown): string[] {
   return (value as string[]).map((item) => item.trim());
 }
 
+export function requireMonthlyValidityDays(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 366) {
+    throw new BillingValidationError('monthlyValidityDays', 'monthlyValidityDays must be a whole number from 1 to 366');
+  }
+  return value;
+}
+
 /** Null (or absent) means the plan is sold annually only. */
 export function optionalMonthlyPrice(value: unknown): number | null {
   return value === undefined || value === null ? null : requirePositiveInt('perDeviceMonthlyNgn', value);

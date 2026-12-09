@@ -193,6 +193,7 @@ export class M2mPlanSchema {
   @ApiProperty({ type: Number, nullable: true, description: 'Per device per month; null when the plan is sold annually only.' })
   perDeviceMonthlyNgn!: number | null;
   @ApiProperty({ description: 'Days an annual period lasts.' }) validityDays!: number;
+  @ApiProperty({ description: 'Days a monthly period lasts.' }) monthlyValidityDays!: number;
 }
 
 export class M2mPlansDataSchema {

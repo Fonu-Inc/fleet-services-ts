@@ -8,6 +8,7 @@ import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import { MONTHLY_VALIDITY_DAYS } from '@auth/onboarding/domain/billing-cycle';
 
 type M2mLicensePlanSeed = {
   code: string;
@@ -65,6 +66,7 @@ export class M2mLicensePlansBootstrapService implements OnApplicationBootstrap {
         ...seed,
         perDeviceMonthlyNgn: null,
         validityDays: DEFAULT_VALIDITY_DAYS,
+        monthlyValidityDays: MONTHLY_VALIDITY_DAYS,
         components: null,
         lastPriceChangedAt: null,
         isActive: true,

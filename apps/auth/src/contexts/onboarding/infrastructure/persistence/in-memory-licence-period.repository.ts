@@ -12,6 +12,7 @@ import {
   type StoredLicencePeriod,
 } from '@auth/onboarding/domain/licence-period.repository';
 import { nextPeriodDates } from '@auth/onboarding/domain/licence-renewal';
+import type { BillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
   type OnboardingPaymentRepository,
@@ -47,6 +48,21 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
       if (!codes.has(period.tenantId)) codes.set(period.tenantId, period.planCode);
     }
     return codes;
+  }
+
+  /** Billing cycle per application id, for tests. */
+  readonly applicationCycles = new Map<string, BillingCycle>();
+
+  async currentBillingCycles(): Promise<Map<string, BillingCycle>> {
+    const cycles = new Map<string, BillingCycle>();
+    for (const [tenantId] of await this.currentPlanCodes()) {
+      const period = [...this.periods.values()]
+        .filter((candidate) => candidate.tenantId === tenantId)
+        .sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.periodEnd.localeCompare(a.periodEnd))[0];
+      const cycle = period ? this.applicationCycles.get(period.applicationId) : undefined;
+      if (cycle) cycles.set(tenantId, cycle);
+    }
+    return cycles;
   }
 
   async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {

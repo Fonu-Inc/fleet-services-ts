@@ -132,6 +132,7 @@ export class InMemoryPaymentHistoryRepository implements PaymentHistoryRepositor
       quotationNumber: quotation?.number ?? null,
       invoiceNumber: invoice?.number ?? null,
       productName: payment.orderSummary?.planName ?? plan?.name ?? payment.planCode,
+      validityDays: payment.orderSummary?.periodDays ?? null,
     };
   }
 }

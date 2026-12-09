@@ -2,6 +2,7 @@ import type { StoredBillingPriceChange } from '@auth/onboarding/domain/billing-p
 import type { PriceChangeField, PriceChangeItemType } from '@auth/onboarding/domain/billing-price-change.repository';
 import type { StoredBillingSetting } from '@auth/onboarding/domain/billing-settings.repository';
 import type { StoredM2mLicensePlan } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import { MONTHLY_VALIDITY_DAYS } from '@auth/onboarding/domain/billing-cycle';
 import {
   BillingPriceChangeRecord,
   BillingSettingRecord,
@@ -29,6 +30,7 @@ export function toPlan(r: M2mLicensePlanRecord): StoredM2mLicensePlan {
     perDeviceRenewalNgn: Number(r.perDeviceRenewalNgn),
     perDeviceMonthlyNgn: r.perDeviceMonthlyNgn === null || r.perDeviceMonthlyNgn === undefined ? null : Number(r.perDeviceMonthlyNgn),
     validityDays: Number(r.validityDays ?? 365),
+    monthlyValidityDays: Number(r.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS),
     components: Array.isArray(r.components) ? r.components.map(String) : null,
     lastPriceChangedAt: r.lastPriceChangedAt
       ? new Date(r.lastPriceChangedAt)

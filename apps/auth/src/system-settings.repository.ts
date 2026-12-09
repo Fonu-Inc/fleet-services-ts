@@ -115,7 +115,7 @@ export type SystemSettingsSecurity = {
   auditLogging: boolean;
 };
 
-export const SESSION_TIMEOUT_OPTIONS = [15, 30, 60, 120, 480] as const;
+export const SESSION_TIMEOUT_OPTIONS = [15, 30, 60, 120, 240, 480] as const;
 
 export type SystemSettingsRetention = {
   gpsDataRetentionDays: number;

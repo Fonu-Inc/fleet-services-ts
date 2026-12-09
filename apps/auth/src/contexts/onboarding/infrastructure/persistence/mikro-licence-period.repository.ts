@@ -14,6 +14,7 @@ import {
   type StoredLicencePeriod,
 } from '@auth/onboarding/domain/licence-period.repository';
 import { nextPeriodDates } from '@auth/onboarding/domain/licence-renewal';
+import { storedBillingCycle, type BillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { recomputeInvoicePaid } from './mikro-invoice.repository';
 
 type Row = Record<string, unknown>;
@@ -60,6 +61,15 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
         order by tenant_id, (status = 'active') desc, period_end desc`,
     );
     return new Map(rows.map((row) => [String(row.tenant_id), String(row.plan_code)]));
+  }
+
+  async currentBillingCycles(): Promise<Map<string, BillingCycle>> {
+    const rows = await this.run(
+      `select distinct on (p.tenant_id) p.tenant_id, a.billing_cycle from tenant_licence_periods p
+         join onboarding_applications a on a.id = p.application_id
+        order by p.tenant_id, (p.status = 'active') desc, p.period_end desc`,
+    );
+    return new Map(rows.map((row) => [String(row.tenant_id), storedBillingCycle(row.billing_cycle)]));
   }
 
   async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {

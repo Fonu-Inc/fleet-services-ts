@@ -715,6 +715,9 @@ export class SystemTenantListItemSchema {
   @ApiProperty({ enum: ['prepaid', 'postpaid'], nullable: true })
   billingModel!: 'prepaid' | 'postpaid' | null;
 
+  @ApiProperty({ enum: ['monthly', 'annual'], nullable: true, description: 'From the application behind the current licence; null when there is none.' })
+  billingCycle!: 'monthly' | 'annual' | null;
+
   @ApiProperty({ description: 'Number of overdue invoices for this tenant.' })
   overdueInvoices!: number;
 

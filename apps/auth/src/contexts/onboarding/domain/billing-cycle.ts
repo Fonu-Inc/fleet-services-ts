@@ -3,6 +3,7 @@ import type { StoredM2mLicensePlan } from './m2m-license-plan.repository';
 export const BILLING_CYCLES = ['monthly', 'annual'] as const;
 export type BillingCycle = (typeof BILLING_CYCLES)[number];
 
+/** Default for a plan's monthly period. */
 export const MONTHLY_VALIDITY_DAYS = 30;
 /** A monthly period is too short for the configured lead (up to 60 days) to apply as is. */
 export const MONTHLY_RENEWAL_LEAD_DAYS = 7;
@@ -16,7 +17,7 @@ export type CycleTerms = {
 
 type PricedPlan = Pick<
   StoredM2mLicensePlan,
-  'perDeviceYear1Ngn' | 'perDeviceRenewalNgn' | 'perDeviceMonthlyNgn' | 'validityDays'
+  'perDeviceYear1Ngn' | 'perDeviceRenewalNgn' | 'perDeviceMonthlyNgn' | 'validityDays' | 'monthlyValidityDays'
 >;
 
 /** What a plan charges and how long it lasts on a cycle; null when the plan has no monthly price. */
@@ -34,7 +35,7 @@ export function cycleTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms | 
     cycle,
     firstPerDeviceNgn: plan.perDeviceMonthlyNgn,
     renewalPerDeviceNgn: plan.perDeviceMonthlyNgn,
-    validityDays: MONTHLY_VALIDITY_DAYS,
+    validityDays: plan.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS,
   };
 }
 

@@ -10,6 +10,7 @@ export function toPlanView(plan: StoredM2mLicensePlan) {
     perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
     perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
     validityDays: plan.validityDays,
+    monthlyValidityDays: plan.monthlyValidityDays,
     components: plan.components ?? [],
     isActive: plan.isActive,
     sortOrder: plan.sortOrder,

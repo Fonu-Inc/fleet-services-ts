@@ -27,6 +27,8 @@ function toBreakdownView(row: PaymentHistoryRow) {
   return {
     planCode: order.planCode,
     planName: order.planName,
+    billingCycle: order.billingCycle ?? 'annual',
+    validityDays: row.validityDays,
     deviceCount: order.deviceCount,
     perDeviceNgn: order.perDeviceNgn,
     devicesNgn: order.devicesNgn,

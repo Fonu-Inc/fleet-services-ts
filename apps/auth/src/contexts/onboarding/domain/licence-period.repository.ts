@@ -75,6 +75,8 @@ export interface LicencePeriodRepository {
   listByTenant(tenantId: string): Promise<StoredLicencePeriod[]>;
   /** Plan code per tenant from its active period, else its latest one. */
   currentPlanCodes(): Promise<Map<string, string>>;
+  /** Billing cycle per tenant from the application behind the same period; tenants with no application are left out. */
+  currentBillingCycles(): Promise<Map<string, BillingCycle>>;
   findByRenewalInvoiceId(invoiceId: string): Promise<StoredLicencePeriod | null>;
   periodEndsForInvoices(invoiceIds: string[]): Promise<Map<string, string>>;
   /** Detaches the renewal invoice and syncs the plan so the next sweep reissues. */

@@ -18,6 +18,8 @@ export type PaymentHistoryRow = {
   quotationNumber: string | null;
   invoiceNumber: string | null;
   productName: string;
+  /** Days the plan line covers: the order's period, else the invoice or quotation plan line. */
+  validityDays: number | null;
 };
 
 export type TenantPaymentFilter = Omit<PaymentHistoryFilter, 'statuses'> & {

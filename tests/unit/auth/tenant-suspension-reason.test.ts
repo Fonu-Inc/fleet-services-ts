@@ -52,7 +52,7 @@ function build() {
     { findAll: async () => [] } as never,
     { countOverdueByTenant: async () => new Map() } as never,
     suspensions,
-    { currentPlanCodes: async () => new Map() } as never,
+    { currentPlanCodes: async () => new Map(), currentBillingCycles: async () => new Map() } as never,
     { list: async () => ({ items: [], total: 0 }) } as never,
     { collectedKoboByTenant: async () => new Map() } as never,
   );

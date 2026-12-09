@@ -135,7 +135,7 @@ describe("tenant list plan state", () => {
       { findAll: async () => [{ planCode: "gold", quotas: { vehicles: 10 } }] } as never,
       { countOverdueByTenant: async () => new Map() } as never,
       new InMemoryTenantSuspensionRepository(),
-      { currentPlanCodes: async () => new Map([["licensed", "gold"], ["legacy", "legacy-code"]]) } as never,
+      { currentPlanCodes: async () => new Map([["licensed", "gold"], ["legacy", "legacy-code"]]), currentBillingCycles: async () => new Map([["licensed", "monthly"]]) } as never,
       { list: async () => ({ items: [{ code: "gold", name: "Gold" }], total: 1 }) } as never,
       { collectedKoboByTenant: async () => new Map([["licensed", 150_050]]) } as never,
     );

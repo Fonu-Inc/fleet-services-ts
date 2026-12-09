@@ -256,6 +256,7 @@ export class M2mLicensePlanRecord {
   perDeviceRenewalNgn!: number;
   perDeviceMonthlyNgn!: number | null;
   validityDays!: number;
+  monthlyValidityDays!: number;
   components!: string[] | null;
   lastPriceChangedAt!: Date | null;
   sortOrder!: number;
@@ -277,6 +278,7 @@ export const M2mLicensePlanRecordSchema =
       perDeviceRenewalNgn: { fieldName: 'per_device_renewal_ngn', type: 'number' },
       perDeviceMonthlyNgn: { fieldName: 'per_device_monthly_ngn', type: 'number', nullable: true },
       validityDays: { fieldName: 'validity_days', type: 'number', default: 365 },
+      monthlyValidityDays: { fieldName: 'monthly_validity_days', type: 'number', default: 30 },
       components: { fieldName: 'components', type: 'json', nullable: true },
       lastPriceChangedAt: { fieldName: 'last_price_changed_at', type: 'datetime', nullable: true },
       sortOrder: { fieldName: 'sort_order', type: 'number', default: 0 },

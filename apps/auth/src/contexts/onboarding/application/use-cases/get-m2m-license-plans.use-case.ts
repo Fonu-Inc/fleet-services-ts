@@ -36,6 +36,7 @@ export class GetM2mLicensePlansUseCase {
           perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
           perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
           validityDays: plan.validityDays,
+          monthlyValidityDays: plan.monthlyValidityDays,
         })),
         telecomMasterSimNgn,
       },

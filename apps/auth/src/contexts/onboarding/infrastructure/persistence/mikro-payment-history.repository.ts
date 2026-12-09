@@ -29,6 +29,13 @@ const SOURCE = `from (
     coalesce(p.customer_name, q.customer_name, a.organization_name, '') as customer_name,
     q.number as quotation_number, i.number as invoice_number,
     coalesce(p.order_summary->>'planName', m.name, p.plan_code) as product_name,
+    coalesce(
+      (p.order_summary->>'periodDays')::int,
+      (select l.validity_days from billing_invoice_lines l
+        where l.invoice_id = p.invoice_id and l.kind = 'plan' order by l.position limit 1),
+      (select l.validity_days from billing_quotation_lines l
+        where l.quotation_id = p.quotation_id and l.kind = 'plan' order by l.position limit 1)
+    ) as validity_days,
     coalesce(p.tenant_id, i.tenant_id, q.tenant_id, a.tenant_id) as owner_tenant_id,
     exists (select 1 from billing_invoice_lines l
              where l.invoice_id = p.invoice_id and l.kind = 'plan' and l.is_renewal) as is_renewal
@@ -132,6 +139,7 @@ function toRow(r: Row): PaymentHistoryRow {
     quotationNumber: asNullableString(r.quotation_number),
     invoiceNumber: asNullableString(r.invoice_number),
     productName: String(r.product_name),
+    validityDays: r.validity_days == null ? null : Number(r.validity_days),
   };
 }
 

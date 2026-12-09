@@ -48,6 +48,7 @@ import {
   LICENCE_PERIOD_REPOSITORY,
   type LicencePeriodRepository,
 } from '@auth/onboarding/domain/licence-period.repository';
+import type { BillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -130,6 +131,8 @@ type SystemTenantRow = {
   planAssigned: boolean;
   /** Prepaid/postpaid, from the tenant's plan entitlements. Null when unknown. */
   billingModel: 'prepaid' | 'postpaid' | null;
+  /** Monthly/annual, from the application behind the tenant's licence. Null when none. */
+  billingCycle: BillingCycle | null;
   /** Overdue invoices for this tenant, counted at read time. */
   overdueInvoices: number;
   status: SystemTenantStatus;
@@ -507,9 +510,10 @@ export class ListSystemTenantsUseCase {
     if (tenants.length === 0) {
       return;
     }
-    const [plans, licenceCodes, m2m, entitlements, overrides] = await Promise.all([
+    const [plans, licenceCodes, cycles, m2m, entitlements, overrides] = await Promise.all([
       this.planRepository.findAll(),
       this.licencePeriods.currentPlanCodes(),
+      this.licencePeriods.currentBillingCycles(),
       this.m2mPlans.list({ status: 'all', page: 1, limit: 1000 }),
       this.entitlementsRepository.findAll().catch(() => []),
       this.quotaOverrides?.findAll() ?? new Map<string, QuotaOverrides>(),
@@ -532,6 +536,7 @@ export class ListSystemTenantsUseCase {
       tenant.billingModel = planCode
         ? (entitlementsByCode.get(planCode)?.paymentModel ?? null)
         : null;
+      tenant.billingCycle = cycles.get(tenant.id) ?? null;
     }
   }
 
@@ -1057,6 +1062,7 @@ export class ListSystemTenantsUseCase {
       planName: null,
       planAssigned: planCode !== null,
       billingModel: null,
+      billingCycle: null,
       overdueInvoices: 0,
       status,
       organizationType: organizationType ?? null,

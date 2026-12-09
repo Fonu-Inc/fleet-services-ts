@@ -13,6 +13,7 @@ import {
   type StoredM2mLicensePlan,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import { success, toPlanView } from './billing-views';
+import { MONTHLY_VALIDITY_DAYS } from '@auth/onboarding/domain/billing-cycle';
 import {
   optionalDescription,
   optionalMonthlyPrice,
@@ -20,6 +21,7 @@ import {
   requireComponents,
   requireName,
   requireValidityDays,
+  requireMonthlyValidityDays,
 } from './plan-input';
 
 export type CreateLicensePlanInput = {
@@ -30,6 +32,7 @@ export type CreateLicensePlanInput = {
   perDeviceRenewalNgn: unknown;
   perDeviceMonthlyNgn?: unknown;
   validityDays?: unknown;
+  monthlyValidityDays?: unknown;
   components?: unknown;
   isActive?: boolean;
 };
@@ -56,6 +59,7 @@ export class CreateLicensePlanUseCase {
       perDeviceRenewalNgn: requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
       perDeviceMonthlyNgn: optionalMonthlyPrice(input.perDeviceMonthlyNgn),
       validityDays: requireValidityDays(input.validityDays ?? DEFAULT_VALIDITY_DAYS),
+      monthlyValidityDays: requireMonthlyValidityDays(input.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS),
       components:
         input.components === undefined ? null : requireComponents(input.components),
       lastPriceChangedAt: null,
@@ -79,6 +83,7 @@ export class CreateLicensePlanUseCase {
         perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
         perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
         validityDays: plan.validityDays,
+        monthlyValidityDays: plan.monthlyValidityDays,
         isActive: plan.isActive,
       },
     });

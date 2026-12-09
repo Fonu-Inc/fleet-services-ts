@@ -81,7 +81,9 @@ export class GetSystemTenantBillingUseCase {
         billingModel: {
           kind: licence ? 'per_device_licence' : tenant.planCode ? 'subscription' : null,
           paymentModel: planEntitlements?.paymentModel ?? null,
-          billingCycle: licence ? null : (onboarding?.subscription?.billingCycle ?? null),
+          billingCycle: licence
+            ? (tenant.billingCycle ? (tenant.billingCycle === 'annual' ? 'yearly' : 'monthly') : null)
+            : (onboarding?.subscription?.billingCycle ?? null),
           deviceCount: licence?.deviceCount ?? null,
         },
         trial: trial ? toTrialView(trial, new Date()) : null,
