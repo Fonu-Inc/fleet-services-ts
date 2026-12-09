@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from "@shared/rbac";
 import { MaintenanceController } from "../../../apps/fleet/src/maintenance.controller";
@@ -298,6 +298,24 @@ describe("shared geofence zones for an owner operator", () => {
     await expect(controller.setGeofenceVehicleAssignments("z1", { vehicleIds: ["v1", "v2"] }, opOne)).rejects.toThrow(
       new NotFoundException("Vehicle not found"),
     );
+    expect(zones.setVehicleAssignments).not.toHaveBeenCalled();
+  });
+
+  it("refuses narrowing a zone that watches every vehicle", async () => {
+    const { controller, zones } = geofences();
+    zones.get.mockResolvedValueOnce({ ...zone, assignedVehicleIds: [] });
+
+    await expect(controller.setGeofenceVehicleAssignments("z1", { vehicleIds: ["v1"] }, opOne)).rejects.toThrow(
+      new NotFoundException("Geofence zone not found"),
+    );
+    expect(zones.setVehicleAssignments).not.toHaveBeenCalled();
+  });
+
+  it("refuses removing the last vehicle, which would make the zone watch every vehicle", async () => {
+    const { controller, zones } = geofences();
+    zones.get.mockResolvedValueOnce({ ...zone, assignedVehicleIds: ["v1"] });
+
+    await expect(controller.setGeofenceVehicleAssignments("z1", { vehicleIds: [] }, opOne)).rejects.toThrow(ConflictException);
     expect(zones.setVehicleAssignments).not.toHaveBeenCalled();
   });
 

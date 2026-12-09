@@ -4,6 +4,7 @@ import {
   Inject,
   Get,
   Req,
+  ConflictException,
   NotFoundException,
   Patch,
   Delete,
@@ -79,8 +80,14 @@ export class GeofencesController extends BaseFleetController {
   ): Promise<string[]> {
     if (!owned) return requested;
     const zone = await this.geofenceZonesUseCase.get(tenantId, zoneId);
+    // No assignments means every vehicle: that zone is the organisation's, not theirs to narrow.
+    if (zone.assignedVehicleIds.length === 0) throw new NotFoundException("Geofence zone not found");
     const others = zone.assignedVehicleIds.filter((vehicleId) => !owned.has(vehicleId));
-    return [...new Set([...others, ...requested])];
+    const next = [...new Set([...others, ...requested])];
+    if (next.length === 0) {
+      throw new ConflictException("Removing the last vehicle would make this zone watch every vehicle; ask an admin to archive it instead");
+    }
+    return next;
   }
 
   @Get()

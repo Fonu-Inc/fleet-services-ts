@@ -682,7 +682,7 @@ export class GeofenceAlertFeedItemSchema {
   id!: string;
   @ApiProperty({ enum: ["geofence_entry", "geofence_exit", "geofence_dwell", "geofence_speeding"] })
   type!: string;
-  @ApiProperty({ enum: ["entry", "exit", "dwell"] })
+  @ApiProperty({ enum: ["entry", "exit", "dwell", "speeding"] })
   direction!: string;
   @ApiProperty({ enum: ["low", "medium", "high", "critical"] })
   severity!: string;

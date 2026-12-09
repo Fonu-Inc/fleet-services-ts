@@ -1,4 +1,5 @@
-import { Inject, Logger, Optional } from '@nestjs/common';
+import { Inject, Logger, type OnModuleInit, Optional } from '@nestjs/common';
+import { ACCESS_CHANGED_SUBJECT, AccessClient, type PermissionKey, type RemoteAccess } from '@shared/access';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -11,9 +12,12 @@ import { RealtimeTokenService, type RealtimePrincipal } from './realtime-token.s
 import { normalizeRole, Role } from '@shared/rbac';
 import { LiveScopeClient } from './live-scope.client';
 import { AppCheckVerifier } from './app-check.verifier';
+import { NatsLink } from './nats-link.service';
 import { ownerRoomFor, roomFor, scopedRoomFor, vehicleRoomFor } from './tenant-subject';
 
 const MAX_TIMER_MS = 2_147_483_647;
+// Positions and alerts are what the tracking screens show, so the socket asks what REST asks.
+const LIVE_PERMISSION: PermissionKey = 'tenant.tracking.read';
 
 /**
  * The socket surface. Server to client only.
@@ -32,7 +36,7 @@ const MAX_TIMER_MS = 2_147_483_647;
   cors: false,
   serveClient: false,
 })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit {
   private readonly logger = new Logger(RealtimeGateway.name);
   private connections = 0;
   // shortcut: only suspensions seen since this pod booted, add an auth status lookup if a restart window matters.
@@ -48,7 +52,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @Inject(RealtimeTokenService) private readonly tokens: RealtimeTokenService,
     @Optional() @Inject(LiveScopeClient) private readonly scopes?: LiveScopeClient,
     @Optional() @Inject(AppCheckVerifier) private readonly appCheck?: AppCheckVerifier,
+    @Optional() @Inject(AccessClient) private readonly access?: AccessClient,
+    @Optional() @Inject(NatsLink) private readonly link?: NatsLink,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    // Registered after AccessClient's own listener, so its cache is already dropped.
+    await this.link?.asBroadcastBus().subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
+      const userId = (event.data as { userId?: unknown }).userId;
+      if (typeof userId === 'string') await this.recheck(userId);
+    });
+  }
 
   handleConnection(client: Socket): void | Promise<void> {
     // A browser always sends Origin, so one that is present must be allowlisted. Only a
@@ -97,7 +111,28 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     return this.enter(client, principal);
   }
 
-  private enter(client: Socket, principal: RealtimePrincipal): void | Promise<void> {
+  private async enter(client: Socket, principal: RealtimePrincipal): Promise<void> {
+    if (this.access) {
+      const refusal = accessRefusal(await this.access.get(principal.userId), principal);
+      if (!client.connected) return;
+      if (refusal) return this.refuse(client, refusal);
+    }
+    return this.seat(client, principal);
+  }
+
+  /** A user whose access changed keeps an open socket only if they would still get one. */
+  private async recheck(userId: string): Promise<void> {
+    if (!this.access) return;
+    const open = [...(this.server?.sockets?.sockets?.values() ?? [])].filter((socket) => socket.data?.userId === userId);
+    if (!open.length) return;
+    const access = await this.access.get(userId);
+    for (const socket of open) {
+      const refusal = accessRefusal(access, socket.data.principal as RealtimePrincipal);
+      if (refusal) this.refuse(socket, refusal);
+    }
+  }
+
+  private seat(client: Socket, principal: RealtimePrincipal): void | Promise<void> {
     // An owner operator seated in someone else's organisation sees only their
     // own vehicles, as on REST; fleet decides which those are.
     if (normalizeRole(principal.role) === Role.OWNER_OPERATOR) return this.admitOwnerOperator(client, principal);
@@ -131,6 +166,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   private admit(client: Socket, principal: RealtimePrincipal): void {
     client.data.tenantId = principal.tenantId;
+    client.data.userId = principal.userId;
+    client.data.principal = principal;
     const expiry = setTimeout(() => client.disconnect(true), Math.min(principal.exp * 1000 - Date.now(), MAX_TIMER_MS));
     expiry.unref?.();
     client.data.expiry = expiry;
@@ -206,4 +243,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     client.emit('refused', { reason, ...details });
     client.disconnect(true);
   }
+}
+
+/** Auth unreachable refuses too: not knowing narrows rather than widens. */
+function accessRefusal(access: RemoteAccess | null | undefined, principal: RealtimePrincipal): string | null {
+  if (access === undefined) return 'access_unavailable';
+  if (access === null || !access.active || access.tenantId !== principal.tenantId) return 'unauthenticated';
+  return access.permissions.includes(LIVE_PERMISSION) ? null : 'forbidden';
 }

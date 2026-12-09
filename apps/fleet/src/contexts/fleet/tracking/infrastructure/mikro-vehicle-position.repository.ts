@@ -43,7 +43,7 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
          geom = coalesce(excluded.geom, p.geom),
          recorded_at = excluded.recorded_at,
          updated_at = now()
-       where p.recorded_at <= excluded.recorded_at`,
+       where p.recorded_at <= excluded.recorded_at or p.recorded_at > now() + interval '10 minutes'`,
       [
         fix.vehicleId,
         fix.tenantId,

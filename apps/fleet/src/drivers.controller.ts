@@ -768,7 +768,7 @@ export class DriversController extends BaseFleetController {
   }
 
   @Get("behavior/geofence-alerts")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
   @ApiOperation({
     summary: "Geofence alert feed",
     description: "Zone entry, exit and dwell alerts with per-user read state.",
@@ -787,7 +787,7 @@ export class DriversController extends BaseFleetController {
   }
 
   @Post("behavior/geofence-alerts/read")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
   @ApiOperation({
     summary: "Mark geofence alerts read",
     description: "Read state is per person: clearing the panel does not clear it for colleagues.",

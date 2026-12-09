@@ -331,3 +331,42 @@ describe('owner operator rooms', () => {
     expect(emit).toHaveBeenCalledWith('tracking.counts', { active: 1 });
   });
 });
+
+describe('live tracking permission', () => {
+  function withAccess(access: unknown) {
+    const cfg = config();
+    const client = { get: vi.fn(async () => access) };
+    const gateway = new RealtimeGateway(cfg, new RealtimeTokenService(cfg), undefined, undefined, client as never);
+    gateway.server = { to: vi.fn(() => ({ emit: vi.fn() })) } as never;
+    return gateway;
+  }
+  const connected = (token: string) => ({ ...socket(token), connected: true });
+
+  it('refuses a tenant user without tenant.tracking.read', async () => {
+    const gateway = withAccess({ userId: 'user-1', tenantId: 'tenant-a', portal: 'tenant', active: true, permissions: ['tenant.billing.read'] });
+    const client = connected(makeToken('tenant-a', SECRET, 3600, 'FINANCE_VIEWER'));
+
+    await gateway.handleConnection(client as never);
+
+    expect(client.join).not.toHaveBeenCalled();
+    expect(client.emit).toHaveBeenCalledWith('refused', { reason: 'forbidden' });
+  });
+
+  it('refuses when auth cannot say what the user may do', async () => {
+    const gateway = withAccess(undefined);
+    const client = connected(makeToken('tenant-a'));
+
+    await gateway.handleConnection(client as never);
+
+    expect(client.join).not.toHaveBeenCalled();
+  });
+
+  it('admits a user who may see live tracking', async () => {
+    const gateway = withAccess({ userId: 'user-1', tenantId: 'tenant-a', portal: 'tenant', active: true, permissions: ['tenant.tracking.read'] });
+    const client = connected(makeToken('tenant-a'));
+
+    await gateway.handleConnection(client as never);
+
+    expect(client.join).toHaveBeenCalledWith('tenant:tenant-a');
+  });
+});
