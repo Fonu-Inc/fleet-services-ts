@@ -11,6 +11,7 @@ import {
 import {
   ONBOARDING_DECISION_NOTIFIER,
   type ApplicationResumeEmail,
+  type MailDelivery,
   type OnboardingDecisionNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
@@ -52,20 +53,35 @@ export class ApplicationPaymentNoticeService {
     return this.sendPaymentOpen(applicationId, now, true);
   }
 
-  async paymentRefunded(applicationId: string): Promise<boolean> {
+  paymentRefunded(applicationId: string): Promise<boolean> {
+    return this.sendWithFreshLink(applicationId, 'refund', (email) => this.notifier.sendPaymentRefunded(email));
+  }
+
+  /** Warns an approved applicant who has not paid that the account goes on `removalDate`. */
+  unpaidRemovalWarning(applicationId: string, removalDate: string): Promise<boolean> {
+    return this.sendWithFreshLink(applicationId, 'unpaid_removal', (email) =>
+      this.notifier.sendUnpaidRemovalWarning({ ...email, removalDate }),
+    );
+  }
+
+  private async sendWithFreshLink(
+    applicationId: string,
+    kind: string,
+    send: (email: ApplicationResumeEmail) => Promise<MailDelivery>,
+  ): Promise<boolean> {
     try {
       const current = await this.applications.findById(applicationId);
       if (!current) return false;
       const token = generateApplicationToken();
-      const delivery = await this.notifier.sendPaymentRefunded(this.emailFor(current, token));
+      const delivery = await send(this.emailFor(current, token));
       if (!delivery.delivered) {
-        this.logger.error(`onboarding_refund_notice_failed:${applicationId}:${delivery.error}`);
+        this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${delivery.error}`);
         return false;
       }
       await this.applications.replaceTokenHash(applicationId, hashApplicationToken(token));
       return true;
     } catch (error) {
-      this.logger.error(`onboarding_refund_notice_failed:${applicationId}:${errorMessage(error)}`);
+      this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${errorMessage(error)}`);
       return false;
     }
   }

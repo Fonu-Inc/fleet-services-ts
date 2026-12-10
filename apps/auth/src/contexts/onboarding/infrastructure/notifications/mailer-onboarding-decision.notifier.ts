@@ -8,6 +8,8 @@ import {
   APPLICATION_PAYMENT_OPEN_TEMPLATE,
   APPLICATION_PAYMENT_REFUNDED_SUBJECT,
   APPLICATION_PAYMENT_REFUNDED_TEMPLATE,
+  APPLICATION_UNPAID_REMOVAL_SUBJECT,
+  APPLICATION_UNPAID_REMOVAL_TEMPLATE,
   APPLICATION_REJECTED_SUBJECT,
   APPLICATION_REJECTED_TEMPLATE,
   APPLICATION_RESUME_SUBJECT,
@@ -76,8 +78,13 @@ export class MailerOnboardingDecisionNotifier
     return this.sendLink(input, APPLICATION_PAYMENT_REFUNDED_SUBJECT, APPLICATION_PAYMENT_REFUNDED_TEMPLATE);
   }
 
-  private sendLink(input: ApplicationResumeEmail, subject: string, template: string): Promise<MailDelivery> {
+  sendUnpaidRemovalWarning(input: ApplicationResumeEmail & { removalDate: string }): Promise<MailDelivery> {
+    return this.sendLink(input, APPLICATION_UNPAID_REMOVAL_SUBJECT, APPLICATION_UNPAID_REMOVAL_TEMPLATE, { removalDate: input.removalDate });
+  }
+
+  private sendLink(input: ApplicationResumeEmail, subject: string, template: string, extra: Record<string, string> = {}): Promise<MailDelivery> {
     return this.send(input.email, subject, template, {
+      ...extra,
       organizationName: input.organizationName,
       reference: input.reference,
       stockDisclosure: input.stockDisclosure

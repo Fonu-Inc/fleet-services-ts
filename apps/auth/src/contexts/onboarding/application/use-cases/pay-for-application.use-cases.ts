@@ -214,6 +214,9 @@ export class CreateApplicationPaymentUseCase {
         `An application at the ${application.stage} stage cannot be paid for`,
       );
     }
+    if (application.status !== 'approved') {
+      throw new ApplicationNotPayableError('This application is closed and can no longer be paid for');
+    }
     if (!demo) {
       // The receipt has to reach somebody. Verified here rather than trusted
       // from the form, because this is the last point before money moves.

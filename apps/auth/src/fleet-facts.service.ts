@@ -236,6 +236,22 @@ export class FleetFactsService {
     }
   }
 
+  /** Returns the tenant's unfitted devices to platform stock; `remaining` counts units it still holds. */
+  async returnDevicesToStock(tenantId: string): Promise<{ returned: number; remaining: number }> {
+    if (!isSafePathId(tenantId)) throw new Error('The tenant id is not valid');
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) throw new Error('Device service is not configured');
+    const response = await axios.post<{ data?: { returned?: number; remaining?: number }; message?: string }>(
+      `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${tenantId}/devices/return-to-stock`,
+      {},
+      { headers, timeout: 30000, validateStatus: () => true },
+    );
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`Device service refused the return (${response.status}): ${response.data?.message ?? 'no message'}`);
+    }
+    return { returned: response.data?.data?.returned ?? 0, remaining: response.data?.data?.remaining ?? 0 };
+  }
+
   /** Tops a tenant up to `target` devices from platform stock. Moves nothing the tenant already holds. */
   async allocateDevicesFromStock(
     tenantId: string,

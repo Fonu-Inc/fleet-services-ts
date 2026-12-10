@@ -199,6 +199,7 @@ export { RefundReconciliationService } from "./application/services/refund-recon
 export { ApplicationPaymentNoticeService } from "./application/services/application-payment-notice.service";
 export { OnboardingProvisioningService } from "./application/services/onboarding-provisioning.service";
 export { OnboardingStageSweepService } from "./infrastructure/sweeps/onboarding-stage-sweep.service";
+export { UnpaidOnboardingSweepService } from "./infrastructure/sweeps/unpaid-onboarding-sweep.service";
 export { RefundReconciliationSweep } from "./infrastructure/sweeps/refund-reconciliation-sweep.service";
 export { PaymentNoticeRetrySweep } from "./infrastructure/sweeps/payment-notice-retry-sweep.service";
 export { DeleteOnboardingApplicationDocumentUseCase } from "./application/use-cases/delete-onboarding-application-document.use-case";

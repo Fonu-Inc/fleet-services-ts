@@ -32,4 +32,5 @@ export interface OnboardingDecisionNotifier {
   sendResumeLink(input: ApplicationResumeEmail): Promise<MailDelivery>;
   sendPaymentOpen(input: ApplicationResumeEmail): Promise<MailDelivery>;
   sendPaymentRefunded(input: ApplicationResumeEmail): Promise<MailDelivery>;
+  sendUnpaidRemovalWarning(input: ApplicationResumeEmail & { removalDate: string }): Promise<MailDelivery>;
 }

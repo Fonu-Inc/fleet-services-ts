@@ -86,6 +86,7 @@ import {
   readSetupRequestCharges,
   testTelemetryEnabled,
   testTelemetryNote,
+  deviceStatusFromLifecycle,
 } from "@shared/devices";
 import { TestTelemetryDto } from "./dto/test-telemetry.dto";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
@@ -386,6 +387,21 @@ export class InternalFleetController extends BaseFleetController {
         shortfall: needed - deviceIds.length,
       },
     };
+  }
+
+  /** Hands back every unit an onboarding tenant was given but never fitted, so stock is not stranded on an account that is being removed. */
+  @Post("tenants/:tenantId/devices/return-to-stock")
+  @UseGuards(PlatformActorGuard)
+  async returnTenantDevicesToStock(@Param("tenantId") tenantId: string) {
+    if (tenantId === SYSTEM_TENANT_ID) throw new BadRequestException("Platform stock cannot be returned to itself");
+    const held = (await this.devices.findAll({ tenantId })).filter((device) => device.lifecycleStatus !== "decommissioned");
+    const returnable = held.filter((device) => !device.vehicleId && !device.holdCause && device.lifecycleStatus === "assignable");
+    let returned = 0;
+    for (const device of returnable) {
+      const back = device.update({ tenantId: SYSTEM_TENANT_ID, lifecycleStatus: "assignable", status: deviceStatusFromLifecycle("assignable"), assignedAt: null, vehicleId: null, holdCause: null });
+      if (await this.devices.claimStockDevice(device, back)) returned += 1;
+    }
+    return { status: true, message: "Devices returned", data: { tenantId, returned, remaining: held.length - returned } };
   }
 
   /**

@@ -188,3 +188,32 @@ export const APPLICATION_PAYMENT_REFUNDED_TEMPLATE = `
 </body>
 </html>
 `;
+
+export const APPLICATION_UNPAID_REMOVAL_SUBJECT =
+  'Complete your FleetPro payment to keep your account';
+
+export const APPLICATION_UNPAID_REMOVAL_TEMPLATE = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>${SHELL_STYLES}</style>
+</head>
+<body>${preheader('Your FleetPro account for {{organizationName}} will be removed on {{removalDate}} unless payment is made.')}
+  <div class="container">
+    <div class="header"><h1>FleetPro</h1></div>
+    <div class="body">
+      <h2>Your account is waiting on payment</h2>
+      <p>Your FleetPro application for {{organizationName}} was approved, but the onboarding payment has not been made.</p>
+      <div class="reason">If payment is not made by {{removalDate}}, the account and the details you submitted will be removed and the devices set aside for you will go back into stock.</div>
+      <div class="btn-wrap"><a class="btn" href="{{resumeLink}}">Complete payment</a></div>
+      <p class="fallback">{{resumeLink}}</p>
+      <p class="meta">Application reference: {{reference}}</p>
+      <p class="meta">If you have already paid, reply to this email and our team will check.</p>
+    </div>
+    <div class="footer">© {{year}} FleetPro. All rights reserved.</div>
+  </div>
+</body>
+</html>
+`;
