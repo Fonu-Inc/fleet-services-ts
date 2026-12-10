@@ -5,14 +5,19 @@ import type { TokenService } from './contexts/auth/session/domain/ports/token-se
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { BUNDLE_ALLOCATION_REPOSITORY, effectiveAllocationStatus, type BundleAllocationRepository } from './bundle-allocation.repository';
 import { BUNDLE_CATALOG_REPOSITORY, type BundleCatalogRepository, type StoredBundleCatalog } from './bundle-catalog.repository';
+import { SIM_REPOSITORY, type SimRepository, type StoredSim } from '@auth/sims/domain/sim.repository';
 
 type Filters = { search?: string; status?: string; billingCycles?: string[]; page?: number; limit?: number };
 
-function mapAllocation(alloc: any, b: StoredBundleCatalog | null) {
+function mapAllocation(alloc: any, b: StoredBundleCatalog | null, sim: StoredSim | undefined) {
   const now = Date.now();
   return {
     id: alloc.id,
     mobileNumber: alloc.mobileNumber,
+    sim: sim ? { id: sim.id, operator: sim.carrier } : null,
+    device: sim?.deviceId
+      ? { id: sim.deviceId, name: sim.deviceName ?? '', imei: sim.deviceImei ?? '', type: sim.deviceType ?? '' }
+      : null,
     bundle: b
       ? { id: b.id, code: b.code, name: b.name, carrier: b.carrierId, dataAmountGb: b.dataAmountGb, billingCycle: b.billingCycle, price: b.priceKobo / 100 }
       : null,
@@ -35,6 +40,7 @@ export class ListBundleAllocationsUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(BUNDLE_ALLOCATION_REPOSITORY) private readonly bundleAllocationRepository: BundleAllocationRepository,
     @Inject(BUNDLE_CATALOG_REPOSITORY) private readonly bundleCatalogRepository: BundleCatalogRepository,
+    @Inject(SIM_REPOSITORY) private readonly simRepository: SimRepository,
   ) {}
 
   async execute(accessToken: string, filters?: Filters) {
@@ -53,11 +59,14 @@ export class ListBundleAllocationsUseCase {
       }
     }
 
+    const sims = await this.simRepository.findByMsisdns(actor.tenantId!, [...new Set(items.map((a) => a.mobileNumber))]);
+    const simByNumber = new Map(sims.map((sim) => [sim.msisdn, sim]));
+
     return {
       status: true,
       message: 'success',
       data: {
-        items: items.map((alloc) => mapAllocation(alloc, bundleCache.get(alloc.bundleId) ?? null)),
+        items: items.map((alloc) => mapAllocation(alloc, bundleCache.get(alloc.bundleId) ?? null, simByNumber.get(alloc.mobileNumber))),
         total,
       },
     };

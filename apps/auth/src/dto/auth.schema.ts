@@ -2654,9 +2654,25 @@ export class BundleAllocationBundleSchema {
   @ApiProperty() price!: number;
 }
 
+export class BundleAllocationSimSchema {
+  @ApiProperty() id!: string;
+  @ApiProperty() operator!: string;
+}
+
+export class BundleAllocationDeviceSchema {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() imei!: string;
+  @ApiProperty() type!: string;
+}
+
 export class BundleAllocationSchema {
   @ApiProperty() id!: string;
   @ApiProperty() mobileNumber!: string;
+  @ApiProperty({ required: false, nullable: true, type: BundleAllocationSimSchema, description: 'The tenant SIM with this number; on the list only.' })
+  sim?: BundleAllocationSimSchema | null;
+  @ApiProperty({ required: false, nullable: true, type: BundleAllocationDeviceSchema, description: 'The device that SIM is fitted to; on the list only.' })
+  device?: BundleAllocationDeviceSchema | null;
   @ApiProperty({ nullable: true, type: BundleAllocationBundleSchema }) bundle!: BundleAllocationBundleSchema | null;
   @ApiProperty() dataUsedMb!: number;
   @ApiProperty() dataTotalMb!: number;
