@@ -45,6 +45,20 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
       "admin.device_partners.read", "admin.device_partners.manage",
     ],
   },
+  // Back-office staff (agreed spec): order management runs enterprise customer
+  // accounts and support-partner assignments; a support partner reads only their
+  // assigned customers and raises tickets for others to act on.
+  [Role.ORDER_MANAGER]: {
+    portal: "admin",
+    permissions: [
+      "admin.dashboard.read", "admin.tenants.read", "admin.tenants.manage",
+      "admin.onboarding_review.read", "admin.onboarding_review.manage",
+    ],
+  },
+  [Role.CUSTOMER_SUPPORT_PARTNER]: {
+    portal: "admin",
+    permissions: ["admin.dashboard.read", "admin.tenants.read", "admin.support.read", "admin.support.manage"],
+  },
   [Role.INSTALLER]: {
     portal: "installer",
     permissions: [

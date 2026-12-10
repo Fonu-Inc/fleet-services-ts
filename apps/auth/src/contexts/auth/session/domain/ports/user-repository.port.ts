@@ -38,6 +38,8 @@ export type StoredUser = {
   profile?: UserProfile;
   notificationPreferences?: NotificationPreferences;
   dispatcherPreferences?: DispatcherPreferences;
+  /** Set when read from the database. */
+  createdAt?: Date | string | null;
 };
 
 export function defaultUserProfile(): UserProfile {

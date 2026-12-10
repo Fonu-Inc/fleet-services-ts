@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdo
 import { PREDEFINED_ROLES, isPermission, portalOfPermission, type PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { sweepSafely } from '@shared/observability';
-import { SYSTEM_ROLES, TENANT_ROLES, type Role } from '@shared/rbac';
+import { STAFF_ROLES, TENANT_ROLES, type Role } from '@shared/rbac';
 import { ActivityLogService } from './activity-log.service';
 import { AccessChangeNotifier, AccessResolver } from './access-resolver';
 import { ForbiddenError, TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -121,7 +121,7 @@ export class GovernanceUseCases {
   /** Staff roles, managed by the governance team and super admins alike. */
   async setStaffRole(accessToken: string, userId: string, role: string) {
     const staff = await this.staff(accessToken, 'admin.staff.manage');
-    if (!(SYSTEM_ROLES as readonly string[]).includes(role)) throw new InvalidRemovalError('Not a staff role');
+    if (!(STAFF_ROLES as readonly string[]).includes(role)) throw new InvalidRemovalError('Not a staff role');
     const target = await this.users.findById(userId);
     if (!target || target.tenantId !== SYSTEM_TENANT_ID) throw new RemovalNotFoundError('Staff member not found');
     if (target.id === staff.id) throw new ForbiddenError();

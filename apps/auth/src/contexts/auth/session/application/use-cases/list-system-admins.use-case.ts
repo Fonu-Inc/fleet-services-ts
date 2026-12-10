@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { Role, SYSTEM_ROLES } from "@shared/rbac";
+import { Role, STAFF_ROLES } from "@shared/rbac";
 import { SESSION_STORE, type SessionStore, type UserSessionActivity } from "../../domain/ports/session-store.port";
 import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-service.port";
 import { USER_REPOSITORY, type StoredUser, type UserRepository } from "../../domain/ports/user-repository.port";
@@ -18,6 +18,7 @@ type SystemAdminView = {
   accountStatus: "enabled" | "disabled";
   status: "active" | "inactive";
   lastActiveAt: string | null;
+  createdAt: string | null;
   profile: StoredUser["profile"];
 };
 
@@ -39,7 +40,7 @@ export class ListSystemAdminsUseCase {
     }
 
     const users = (await this.userRepo.findAllByTenant(SYSTEM_TENANT_ID))
-      .filter((user) => (SYSTEM_ROLES as readonly string[]).includes(user.role));
+      .filter((user) => (STAFF_ROLES as readonly string[]).includes(user.role));
     const userActivity = await this.sessionStore.listUserActivity(users.map((user) => user.id));
     const userActivityById = new Map(userActivity.map((activity) => [activity.userId, activity] as const));
 
@@ -59,6 +60,7 @@ export class ListSystemAdminsUseCase {
       accountStatus: user.accountStatus ?? "enabled",
       status: activity?.hasActiveSession ? "active" : "inactive",
       lastActiveAt: activity?.lastActiveAt?.toISOString() ?? null,
+      createdAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
       profile: user.profile,
     };
   }

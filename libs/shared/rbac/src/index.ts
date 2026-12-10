@@ -11,8 +11,11 @@ export {
   isOwnerOperatorLedOrganisation,
   FLEET_PROVIDER_ROLES,
   SYSTEM_ROLES,
+  BACK_OFFICE_ROLES,
+  STAFF_ROLES,
   TENANT_ROLES,
   isSystemRole,
+  isBackOfficeRole,
   isTenantRole,
 } from "./role";
 export { Roles, ROLES_KEY } from "./roles.decorator";

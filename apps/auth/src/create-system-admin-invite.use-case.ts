@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Role, SYSTEM_ROLES } from '@shared/rbac';
+import { Role, STAFF_ROLES } from '@shared/rbac';
 import {
   AUTH_NOTIFIER,
   EmailTakenError,
@@ -59,7 +59,7 @@ export class CreateSystemAdminInviteUseCase {
     );
 
     const role = (command.role ?? Role.SYSTEM_ADMIN) as Role;
-    if (!(SYSTEM_ROLES as readonly string[]).includes(role)) throw new InvalidStaffInviteRoleError();
+    if (!(STAFF_ROLES as readonly string[]).includes(role)) throw new InvalidStaffInviteRoleError();
 
     const email = command.email.trim().toLowerCase();
     const [existingUser, existingInvite] = await Promise.all([

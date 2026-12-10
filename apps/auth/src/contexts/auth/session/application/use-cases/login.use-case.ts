@@ -14,8 +14,8 @@ import {
   TOKEN_SERVICE,
   type TokenService,
 } from '../../domain/ports/token-service.port';
-import { Role, isSystemRole } from '@shared/rbac';
-import { INSTALLER_PORTAL_ROLES, isInstallerActor, isPlatformActor } from '@shared/identity';
+import { Role, isBackOfficeRole, isSystemRole } from '@shared/rbac';
+import { INSTALLER_PORTAL_ROLES, isAdminPortalActor, isInstallerActor } from '@shared/identity';
 import { ForbiddenError } from '../../domain/errors/forbidden.error';
 
 export type LoginCommand = {
@@ -82,8 +82,10 @@ export class LoginUseCase {
    * would let an account that was wrongly given it inside a tenant through.
    */
   admits(user: AuthUser, audience: LoginAudience): boolean {
-    if (audience === 'tenant') return !isSystemRole(user.role) && !INSTALLER_PORTAL_ROLES.includes(user.role);
-    if (audience === 'system') return isPlatformActor(user);
+    if (audience === 'tenant') {
+      return !isSystemRole(user.role) && !isBackOfficeRole(user.role) && !INSTALLER_PORTAL_ROLES.includes(user.role);
+    }
+    if (audience === 'system') return isAdminPortalActor(user);
     return isInstallerActor(user);
   }
 

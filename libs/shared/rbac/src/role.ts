@@ -10,6 +10,11 @@ export enum Role {
   // Fonu's governance team: reviews what each tenant's roles grant and
   // schedules permission removals. Platform admins cannot.
   GOVERNANCE_OFFICER = "GOVERNANCE_OFFICER",
+  // Back-office staff: admin portal, system tenant, but no platform power.
+  // Order management runs enterprise customer accounts and assigns support
+  // partners; a customer support partner sees only the customers assigned to them.
+  ORDER_MANAGER            = "ORDER_MANAGER",
+  CUSTOMER_SUPPORT_PARTNER = "CUSTOMER_SUPPORT_PARTNER",
   // Field installers. Held in the system tenant with their own portal, but
   // not platform staff: never in SYSTEM_ROLES.
   INSTALLER          = "INSTALLER",
@@ -41,6 +46,8 @@ export const ROLE_IDS: Record<Role, number> = {
   [Role.GOVERNANCE_OFFICER]: 11,
   [Role.INSTALLER]: 12,
   [Role.DEVICE_PARTNER]: 13,
+  [Role.ORDER_MANAGER]: 14,
+  [Role.CUSTOMER_SUPPORT_PARTNER]: 15,
 };
 
 export const ROLE_SEED_ROWS = Object.entries(ROLE_IDS).map(([name, id]) => ({
@@ -74,6 +81,12 @@ export const SYSTEM_ROLES: readonly Role[] = [
   Role.GOVERNANCE_OFFICER,
 ];
 
+/** Admin-portal staff with a scoped view; held only in the system tenant, never platform staff. */
+export const BACK_OFFICE_ROLES: readonly Role[] = [Role.ORDER_MANAGER, Role.CUSTOMER_SUPPORT_PARTNER];
+
+/** Everyone the admin portal's Team screen invites and lists. */
+export const STAFF_ROLES: readonly Role[] = [...SYSTEM_ROLES, ...BACK_OFFICE_ROLES];
+
 /** Roles a customer organisation may hold. */
 export const TENANT_ROLES: readonly Role[] = [
   Role.ENTERPRISE_ADMIN,
@@ -86,6 +99,10 @@ export const TENANT_ROLES: readonly Role[] = [
 
 export function isSystemRole(role: string): boolean {
   return (SYSTEM_ROLES as readonly string[]).includes(role);
+}
+
+export function isBackOfficeRole(role: string): boolean {
+  return (BACK_OFFICE_ROLES as readonly string[]).includes(role);
 }
 
 export function isTenantRole(role: string): boolean {

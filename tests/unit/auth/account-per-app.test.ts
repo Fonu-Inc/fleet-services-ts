@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NON_TENANT_ROLE_IDS, accountScopeOfRole } from '@shared/access';
 import { Role } from '@shared/rbac';
-import { AUTH_USERS_SCOPE_SQL } from '../../../apps/auth/src/migrations/Migration20261210100000';
+import { AUTH_USERS_SCOPE_SQL } from '../../../apps/auth/src/migrations/Migration20261216130000';
 import { InMemoryUserRepository } from '../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository';
 
 describe('one account per email per app', () => {

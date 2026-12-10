@@ -7,6 +7,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   [Role.GOVERNANCE_OFFICER]: [],
   [Role.INSTALLER]: [],
   [Role.DEVICE_PARTNER]: [],
+  [Role.ORDER_MANAGER]: [],
+  [Role.CUSTOMER_SUPPORT_PARTNER]: [],
   [Role.ENTERPRISE_ADMIN]: Object.values(Permission),
 
   [Role.AGGREGATOR_ADMIN]: [

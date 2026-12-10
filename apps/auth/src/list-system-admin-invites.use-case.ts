@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Role } from '@shared/rbac';
+import { Role, STAFF_ROLES } from '@shared/rbac';
 import {
   TOKEN_SERVICE,
   USER_REPOSITORY,
@@ -37,7 +37,7 @@ export class ListSystemAdminInvitesUseCase {
     const invites = (await this.inviteRepository.listPendingByTenant(SYSTEM_TENANT_ID))
       .filter(
         (invite) =>
-          invite.role === Role.SYSTEM_ADMIN && invite.expiresAt.getTime() > now.getTime(),
+          STAFF_ROLES.includes(invite.role as Role) && invite.expiresAt.getTime() > now.getTime(),
       )
       .map((invite) => this.toView(invite));
 

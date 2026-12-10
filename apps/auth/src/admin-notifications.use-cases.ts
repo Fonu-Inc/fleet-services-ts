@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { isPlatformActor } from '@shared/identity';
+import { isAdminPortalActor, isPlatformActor } from '@shared/identity';
 import { TOKEN_SERVICE, USER_REPOSITORY, ForbiddenError } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
@@ -107,7 +107,7 @@ export class AdminNotificationsUseCases {
 
   private async admin(accessToken: string): Promise<string> {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
-    if (!isPlatformActor(actor)) throw new ForbiddenError('Not found');
+    if (!isAdminPortalActor(actor)) throw new ForbiddenError('Not found');
     return actor.id;
   }
 }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { PREDEFINED_ROLES, isPermission, portalOfPermission, type PermissionKey } from '@shared/access';
-import { SYSTEM_ROLES, TENANT_ROLES } from '@shared/rbac';
-import { SYSTEM_TENANT_ID, isPlatformActor } from '@shared/identity';
+import { STAFF_ROLES, TENANT_ROLES } from '@shared/rbac';
+import { SYSTEM_TENANT_ID, isAdminPortalActor } from '@shared/identity';
 import { ActivityLogService } from './activity-log.service';
 import { AccessChangeNotifier, AccessResolver } from './access-resolver';
 import { ForbiddenError, TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -53,7 +53,7 @@ export class TenantRolesUseCases {
 
   async list(accessToken: string) {
     const actor = await this.actor(accessToken);
-    const names = this.portal === 'admin' ? SYSTEM_ROLES : TENANT_ROLES;
+    const names = this.portal === 'admin' ? STAFF_ROLES : TENANT_ROLES;
     const predefined = names.map((role) => ({ role, permissions: [...PREDEFINED_ROLES[role].permissions], editable: false }));
     const stored = await this.roles.listByTenant(actor.tenantId);
     const personal = stored
@@ -191,7 +191,7 @@ export class TenantRolesUseCases {
   private async target(actor: Actor, userId: string) {
     const target = await this.users.findById(userId);
     if (!target || target.tenantId !== actor.tenantId) throw new TenantRoleNotFoundError('User not found');
-    if (this.portal === 'admin' && (target.tenantId !== SYSTEM_TENANT_ID || !isPlatformActor(target))) {
+    if (this.portal === 'admin' && (target.tenantId !== SYSTEM_TENANT_ID || !isAdminPortalActor(target))) {
       throw new TenantRoleNotFoundError('User not found');
     }
     return target;
