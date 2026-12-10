@@ -48,17 +48,17 @@ describe("display preferences", () => {
     await installers.save(installer("bola"));
   });
 
-  it("defaults to Africa/Lagos and the last 7 days", async () => {
-    expect(await preferences.display("user-ada")).toEqual({ timezone: "Africa/Lagos", defaultTimeRange: "last_7_days" });
+  it("defaults to Africa/Lagos, the last 7 days, English and a one-hour session", async () => {
+    expect(await preferences.display("user-ada")).toEqual({ timezone: "Africa/Lagos", defaultTimeRange: "last_7_days", language: "en", sessionTimeoutMinutes: 60 });
   });
 
   it("changes only what is sent, stores it on the installer, and leaves others alone", async () => {
     await preferences.updateDisplay("user-ada", { timezone: "Europe/London" });
     const updated = await preferences.updateDisplay("user-ada", { defaultTimeRange: "last_90_days" });
 
-    expect(updated).toEqual({ timezone: "Europe/London", defaultTimeRange: "last_90_days" });
+    expect(updated).toEqual({ timezone: "Europe/London", defaultTimeRange: "last_90_days", language: "en", sessionTimeoutMinutes: 60 });
     expect((await installers.findById("ada"))?.displayPreferences).toEqual(updated);
-    expect(await preferences.display("user-bola")).toEqual({ timezone: "Africa/Lagos", defaultTimeRange: "last_7_days" });
+    expect(await preferences.display("user-bola")).toEqual({ timezone: "Africa/Lagos", defaultTimeRange: "last_7_days", language: "en", sessionTimeoutMinutes: 60 });
   });
 
   it("stores the runtime's spelling of the zone", async () => {
@@ -80,6 +80,14 @@ describe("display preferences", () => {
       "defaultTimeRange must be one of: today, last_7_days, last_30_days, last_90_days",
     );
     await expect(preferences.updateDisplay("user-ada", {})).rejects.toBeInstanceOf(OnboardingValidationError);
+  });
+
+  it("saves the language and the session timeout, and refuses other values", async () => {
+    expect(await preferences.updateDisplay("user-ada", { language: "yo" })).toMatchObject({ language: "yo" });
+    expect(await preferences.updateSecurity("user-ada", { sessionTimeoutMinutes: 240 })).toEqual({ sessionTimeoutMinutes: 240 });
+    expect(await preferences.display("user-ada")).toMatchObject({ language: "yo", sessionTimeoutMinutes: 240 });
+    await expect(preferences.updateDisplay("user-ada", { language: "fr" })).rejects.toBeInstanceOf(OnboardingValidationError);
+    await expect(preferences.updateSecurity("user-ada", { sessionTimeoutMinutes: 45 })).rejects.toBeInstanceOf(OnboardingValidationError);
   });
 
   it("refuses unknown properties at the ValidationPipe", async () => {

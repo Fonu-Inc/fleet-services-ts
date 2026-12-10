@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Inject,
@@ -52,7 +53,7 @@ import {
   InstallerOptionsResponse,
 } from './dto/installer-job-response.dto';
 
-const SCOPES: readonly JobScope[] = ['active', 'history'];
+const SCOPES: readonly JobScope[] = ['active', 'history', 'all'];
 const SEARCH_FIELDS = 'Contained in the job number (FL-2201 or 2201), company name, address, city, state or a vehicle registration on the job';
 const PROFILE_ERRORS =
   '"firstName must be between 1 and 60 characters" (likewise lastName), "Phone number must be a valid Nigerian mobile number", "State must be a Nigerian state or FCT", or "City must not contain digits or symbols".';
@@ -79,11 +80,31 @@ export class InstallerPortalController {
   ) {}
 
   @Get('dashboard')
-  @ApiOperation({ summary: "Counters, offers, today's and upcoming jobs, monthly activity and recent events, in Lagos time" })
+  @ApiOperation({
+    summary: "Counters, offers, today's and upcoming jobs, monthly activity and recent events, in Lagos time",
+    description: 'With from/to the counters cover jobs booked in the window and jobs completed or cancelled in it, and activityOverTime spans its months. successRate is completed out of completed and cancelled.',
+  })
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
   @ApiOkResponse({ description: 'The dashboard', type: InstallerDashboardResponse })
   @InstallerErrors()
-  async dashboard(@Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.jobs.dashboard(bearer(authorization))));
+  async dashboard(@Query('from') from?: string, @Query('to') to?: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.jobs.dashboard(bearer(authorization), { from: from || undefined, to: to || undefined })));
+  }
+
+  @Get('activity')
+  @ApiOperation({ summary: 'My job events (accepted, started, issue reported, completed, cancelled) in a window, newest first' })
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
+  @InstallerErrors()
+  async activity(
+    @Query('from') from?: string, @Query('to') to?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const query = { from: from || undefined, to: to || undefined, page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.jobs.activity(bearer(authorization), query)));
   }
 
   @Get('options')
@@ -99,15 +120,18 @@ export class InstallerPortalController {
     summary: 'Open jobs, or completed and cancelled ones with scope=history, with the page counters',
     description: 'Offers: status=assigned. Issues Reported: status=issue_reported.',
   })
-  @ApiQuery({ name: 'scope', required: false, enum: SCOPES, description: 'active (default): every status but completed and cancelled; history: completed and cancelled' })
-  @ApiQuery({ name: 'status', required: false, enum: INSTALLATION_ORDER_STATUSES, description: 'Narrows the scope; a status outside it lists nothing' })
+  @ApiQuery({ name: 'scope', required: false, enum: SCOPES, description: 'active (default): every status but completed and cancelled; history: completed and cancelled; all: every status' })
+  @ApiQuery({
+    name: 'status', required: false,
+    description: `One or more of ${INSTALLATION_ORDER_STATUSES.join(', ')}, comma-separated. Narrows the scope when one is given; without scope they list across both. status=assigned adds offerSummary.`,
+  })
   @ApiQuery({ name: 'search', required: false, description: SEARCH_FIELDS })
   @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
   @ApiOkResponse({ description: 'Page of jobs, soonest first; history by completion or cancellation, newest first', type: InstallerJobPageResponse })
-  @ApiErrorResponse(400, `"scope must be one of: active, history", "status must be one of: <statuses>", or ${DATE_ERRORS}.`)
+  @ApiErrorResponse(400, `"scope must be one of: active, history, all", "status must be one of: <statuses>", or ${DATE_ERRORS}.`)
   @InstallerErrors()
   async list(
     @Query('scope') scope?: string,
@@ -121,7 +145,7 @@ export class InstallerPortalController {
   ) {
     const query = {
       scope: scopeFilter(scope),
-      status: jobStatusFilter(status),
+      statuses: status ? status.split(',').flatMap((s) => jobStatusFilter(s.trim()) ?? []) : undefined,
       search,
       completedFrom,
       completedTo,
@@ -181,7 +205,7 @@ export class InstallerPortalController {
 
   @Patch('profile')
   @OnResource('installer.profile')
-  @ApiOperation({ summary: 'Update name, phone, state and city' })
+  @ApiOperation({ summary: 'Update name, phone, state, city and local government area (lga)' })
   @ApiOkResponse({ description: 'The updated profile', type: InstallerProfileResponse })
   @InvalidInstallerBody(PROFILE_ERRORS)
   @InstallerErrors()
@@ -201,5 +225,14 @@ export class InstallerPortalController {
   @InstallerErrors()
   async uploadPhoto(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.profile.uploadPhoto(bearer(authorization), file)), 'Photo updated');
+  }
+
+  @Delete('profile/photo')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Remove the profile photo; the profile comes back with photoUrl null' })
+  @ApiOkResponse({ description: 'The profile without a photo', type: InstallerProfileResponse })
+  @InstallerErrors()
+  async removePhoto(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.profile.removePhoto(bearer(authorization))), 'Photo removed');
   }
 }

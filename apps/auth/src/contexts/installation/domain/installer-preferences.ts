@@ -5,11 +5,25 @@ import { INSTALLATION_SLOT_HOURS, type InstallationTimeSlot } from './installati
 export const DISPLAY_TIME_RANGES = ['today', 'last_7_days', 'last_30_days', 'last_90_days'] as const;
 export type DisplayTimeRange = (typeof DISPLAY_TIME_RANGES)[number];
 
-export type InstallerDisplayPreferences = { timezone: string; defaultTimeRange: DisplayTimeRange };
+export const DISPLAY_LANGUAGES = ['en', 'ha', 'yo', 'ig', 'pcm'] as const;
+export type DisplayLanguage = (typeof DISPLAY_LANGUAGES)[number];
+
+/** Idle minutes before the portal signs the installer out. */
+export const SESSION_TIMEOUT_MINUTES = [15, 30, 60, 120, 240, 480] as const;
+export type SessionTimeoutMinutes = (typeof SESSION_TIMEOUT_MINUTES)[number];
+
+export type InstallerDisplayPreferences = {
+  timezone: string;
+  defaultTimeRange: DisplayTimeRange;
+  language: DisplayLanguage;
+  sessionTimeoutMinutes: SessionTimeoutMinutes;
+};
 
 export const DEFAULT_DISPLAY_PREFERENCES: InstallerDisplayPreferences = {
   timezone: INSTALLATION_TIME_ZONE,
   defaultTimeRange: 'last_7_days',
+  language: 'en',
+  sessionTimeoutMinutes: 60,
 };
 
 export const INSTALLER_SET_AVAILABILITIES = ['available', 'unavailable'] as const;
@@ -87,9 +101,18 @@ function workingHours(value: unknown): WorkingHours {
 
 type Validators<T> = { [K in keyof T]: (value: unknown) => T[K] };
 
+function sessionTimeout(value: unknown): SessionTimeoutMinutes {
+  if (!(SESSION_TIMEOUT_MINUTES as readonly unknown[]).includes(value)) {
+    throw new OnboardingValidationError('sessionTimeoutMinutes', `sessionTimeoutMinutes must be one of: ${SESSION_TIMEOUT_MINUTES.join(', ')}`);
+  }
+  return value as SessionTimeoutMinutes;
+}
+
 const DISPLAY_FIELDS: Validators<InstallerDisplayPreferences> = {
   timezone,
   defaultTimeRange: oneOf('defaultTimeRange', DISPLAY_TIME_RANGES),
+  language: oneOf('language', DISPLAY_LANGUAGES),
+  sessionTimeoutMinutes: sessionTimeout,
 };
 
 const WORK_FIELDS: Validators<InstallerWorkPreferences> = {
@@ -108,6 +131,8 @@ export function displayPreferencesOf(stored: Partial<InstallerDisplayPreferences
   return {
     timezone: stored?.timezone ?? DEFAULT_DISPLAY_PREFERENCES.timezone,
     defaultTimeRange: stored?.defaultTimeRange ?? DEFAULT_DISPLAY_PREFERENCES.defaultTimeRange,
+    language: stored?.language ?? DEFAULT_DISPLAY_PREFERENCES.language,
+    sessionTimeoutMinutes: stored?.sessionTimeoutMinutes ?? DEFAULT_DISPLAY_PREFERENCES.sessionTimeoutMinutes,
   };
 }
 

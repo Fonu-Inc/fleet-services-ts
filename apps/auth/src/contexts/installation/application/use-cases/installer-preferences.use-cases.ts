@@ -52,6 +52,15 @@ export class InstallerPreferencesUseCases {
     return workView(installer, workPreferences);
   }
 
+  async security(accessToken: string) {
+    return { sessionTimeoutMinutes: (await this.display(accessToken)).sessionTimeoutMinutes };
+  }
+
+  async updateSecurity(accessToken: string, change: { sessionTimeoutMinutes?: unknown }) {
+    const { sessionTimeoutMinutes } = await this.updateDisplay(accessToken, { sessionTimeoutMinutes: change.sessionTimeoutMinutes });
+    return { sessionTimeoutMinutes };
+  }
+
   private installer(accessToken: string): Promise<StoredInstaller> {
     return currentInstaller({ tokens: this.tokens, installers: this.installers }, accessToken);
   }

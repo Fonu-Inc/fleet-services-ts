@@ -69,6 +69,7 @@ function toStoredInstaller(r: InstallerRecord): StoredInstaller {
     team: r.team,
     state: r.state ?? null,
     city: r.city ?? null,
+    lga: r.lga ?? null,
     serviceAreas: r.serviceAreas ?? [],
     capabilities: (r.capabilities ?? []) as StoredInstaller['capabilities'],
     photoKey: r.photoKey ?? null,

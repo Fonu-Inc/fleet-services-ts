@@ -9,8 +9,10 @@ import {
   MIN_REJECTION_REASON_LENGTH,
 } from '../contexts/installation/domain/installation-order';
 import {
+  DISPLAY_LANGUAGES,
   DISPLAY_TIME_RANGES,
   INSTALLER_SET_AVAILABILITIES,
+  SESSION_TIMEOUT_MINUTES,
   PREFERRED_PERIODS,
 } from '../contexts/installation/domain/installer-preferences';
 import { ChangeSystemPasswordDto } from './change-system-password.dto';
@@ -53,6 +55,12 @@ export class UpdateInstallerProfileDto {
   @IsString()
   @MaxLength(80)
   city?: string;
+
+  @ApiPropertyOptional({ example: 'Ikeja', nullable: true, description: 'Local government area; null or empty clears it' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  lga?: string | null;
 }
 
 export class UpdateInstallerNotificationPreferencesDto {
@@ -98,6 +106,22 @@ export class UpdateInstallerDisplayPreferencesDto {
   @IsOptional()
   @IsIn(DISPLAY_TIME_RANGES)
   defaultTimeRange?: string;
+
+  @ApiPropertyOptional({ enum: DISPLAY_LANGUAGES })
+  @IsOptional()
+  @IsIn(DISPLAY_LANGUAGES)
+  language?: string;
+
+  @ApiPropertyOptional({ enum: SESSION_TIMEOUT_MINUTES, description: 'Idle minutes before the portal signs out' })
+  @IsOptional()
+  @IsIn(SESSION_TIMEOUT_MINUTES)
+  sessionTimeoutMinutes?: number;
+}
+
+export class UpdateInstallerSecurityPreferencesDto {
+  @ApiProperty({ enum: SESSION_TIMEOUT_MINUTES, description: 'Idle minutes before the portal signs out' })
+  @IsIn(SESSION_TIMEOUT_MINUTES)
+  sessionTimeoutMinutes!: number;
 }
 
 export class WorkingHoursDto {
@@ -172,6 +196,18 @@ export class CreateInstallerTicketDto {
   @IsString()
   @MaxLength(64)
   issueCode?: string;
+
+  @ApiPropertyOptional({ maxLength: 120, description: 'Your own title; the category and chip when left out' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  title?: string;
+
+  @ApiPropertyOptional({ maxLength: 64, description: 'With category other: what it is about' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  otherCategory?: string;
 
   @ApiPropertyOptional({ description: 'One of your own jobs' })
   @IsOptional()

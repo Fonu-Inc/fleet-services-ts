@@ -21,12 +21,14 @@ export type StoredInstaller = {
   team: string;
   state: string | null;
   city: string | null;
+  /** Local government area, set by the installer on their profile. */
+  lga?: string | null;
   /** The states they work in; assignment matches on these. */
   serviceAreas: string[];
   capabilities: InstallerCapability[];
   photoKey: string | null;
   notificationPreferences: InstallerNotificationPreferences | null;
-  displayPreferences: InstallerDisplayPreferences | null;
+  displayPreferences: Partial<InstallerDisplayPreferences> | null;
   /** The installer's own availability, working hours and days; null until first saved. */
   workPreferences: InstallerWorkPreferences | null;
   status: InstallerStatus;

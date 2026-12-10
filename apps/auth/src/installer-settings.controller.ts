@@ -7,6 +7,7 @@ import { ApiErrorResponse } from './dto/api-error.dto';
 import {
   ChangeInstallerPasswordDto,
   UpdateInstallerDisplayPreferencesDto,
+  UpdateInstallerSecurityPreferencesDto,
   UpdateInstallerWorkPreferencesDto,
 } from './dto/installer-portal.dto';
 import {
@@ -50,7 +51,7 @@ export class InstallerSettingsController {
   }
 
   @Get('preferences/display')
-  @ApiOperation({ summary: 'Default time zone and time range; Africa/Lagos and last_7_days until changed' })
+  @ApiOperation({ summary: 'Time zone, time range, language and session timeout; Africa/Lagos, last_7_days, en and 60 until changed' })
   @ApiOkResponse({ description: 'The display preferences', type: InstallerDisplayPreferencesResponse })
   @InstallerErrors()
   async display(@Headers('authorization') authorization?: string) {
@@ -58,7 +59,7 @@ export class InstallerSettingsController {
   }
 
   @Patch('preferences/display')
-  @ApiOperation({ summary: 'Change the time zone, the default time range, or both' })
+  @ApiOperation({ summary: 'Change any of timezone, defaultTimeRange, language and sessionTimeoutMinutes' })
   @ApiOkResponse({ description: 'The display preferences', type: InstallerDisplayPreferencesResponse })
   @InvalidInstallerBody(
     `"timezone must be an IANA time zone, such as Africa/Lagos", "defaultTimeRange must be one of: <ranges>", or ${NOTHING_TO_CHANGE}.`,
@@ -66,6 +67,20 @@ export class InstallerSettingsController {
   @InstallerErrors()
   async updateDisplay(@Body() body: UpdateInstallerDisplayPreferencesDto, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.preferences.updateDisplay(bearer(authorization), body)), 'Preferences updated');
+  }
+
+  @Get('preferences/security')
+  @ApiOperation({ summary: 'Idle minutes before the portal signs out (sessionTimeoutMinutes, default 60)' })
+  @InstallerErrors()
+  async security(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.preferences.security(bearer(authorization))));
+  }
+
+  @Patch('preferences/security')
+  @ApiOperation({ summary: 'Set sessionTimeoutMinutes: 15, 30, 60, 120, 240 or 480' })
+  @InstallerErrors()
+  async updateSecurity(@Body() body: UpdateInstallerSecurityPreferencesDto, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.preferences.updateSecurity(bearer(authorization), body)), 'Preferences updated');
   }
 
   @Get('preferences/work')

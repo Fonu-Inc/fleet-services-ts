@@ -15,6 +15,7 @@ export class InstallerRecord {
   team!: string;
   state!: string | null;
   city!: string | null;
+  lga?: string | null;
   serviceAreas!: string[];
   capabilities!: string[];
   photoKey!: string | null;
@@ -44,6 +45,7 @@ export const InstallerRecordSchema = new EntitySchema<InstallerRecord>({
     team: { type: 'string', length: 120, default: '' },
     state: { type: 'string', length: 64, nullable: true, index: true },
     city: { type: 'string', length: 80, nullable: true },
+    lga: { type: 'string', length: 80, nullable: true },
     serviceAreas: { fieldName: 'service_areas', type: 'string[]', defaultRaw: "'{}'" },
     capabilities: { type: 'string[]', defaultRaw: "'{}'" },
     photoKey: { fieldName: 'photo_key', type: 'string', length: 512, nullable: true },

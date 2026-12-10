@@ -2,8 +2,10 @@ import { ApiProperty } from '@nestjs/swagger';
 import { StandardApiResponse } from '@shared/openapi';
 import { INSTALLER_STATUSES } from '../contexts/installation/domain/installer';
 import {
+  DISPLAY_LANGUAGES,
   DISPLAY_TIME_RANGES,
   INSTALLER_SET_AVAILABILITIES,
+  SESSION_TIMEOUT_MINUTES,
   PREFERRED_PERIODS,
 } from '../contexts/installation/domain/installer-preferences';
 
@@ -16,6 +18,7 @@ export class InstallerProfilePersonalSchema {
   @ApiProperty({ example: '+2348032214478' }) phoneNumber!: string;
   @ApiProperty({ ...NULLABLE_STRING, example: 'Lagos' }) state!: string | null;
   @ApiProperty({ ...NULLABLE_STRING, example: 'Ikeja', description: 'City / base location' }) city!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, example: 'Ikeja', description: 'Local government area' }) lga!: string | null;
   @ApiProperty({ ...NULLABLE_STRING, description: 'Signed link that expires; null without a photo.' }) photoUrl!: string | null;
 }
 
@@ -71,6 +74,8 @@ export class InstallerNotificationPreferencesResponse extends StandardApiRespons
 export class InstallerDisplayPreferencesSchema {
   @ApiProperty({ example: 'Africa/Lagos', description: 'IANA time zone name.' }) timezone!: string;
   @ApiProperty({ enum: DISPLAY_TIME_RANGES, example: 'last_7_days' }) defaultTimeRange!: string;
+  @ApiProperty({ enum: DISPLAY_LANGUAGES, example: 'en' }) language!: string;
+  @ApiProperty({ enum: SESSION_TIMEOUT_MINUTES, example: 60, description: 'Idle minutes before the portal signs out' }) sessionTimeoutMinutes!: number;
 }
 
 export class InstallerDisplayPreferencesResponse extends StandardApiResponse<InstallerDisplayPreferencesSchema> {

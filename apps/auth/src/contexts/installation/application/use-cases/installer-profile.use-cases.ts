@@ -73,6 +73,15 @@ export class InstallerProfileUseCases {
     return this.view(updated);
   }
 
+  async removePhoto(accessToken: string) {
+    const installer = await this.installer(accessToken);
+    if (!installer.photoKey) return this.view(installer);
+    const updated = { ...installer, photoKey: null, updatedAt: new Date() };
+    await this.installers.save(updated);
+    await this.removeQuietly(installer.photoKey);
+    return this.view(updated);
+  }
+
   private installer(accessToken: string): Promise<StoredInstaller> {
     return currentInstaller({ tokens: this.tokens, installers: this.installers }, accessToken);
   }
