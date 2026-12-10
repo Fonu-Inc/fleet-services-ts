@@ -32,11 +32,11 @@ export class ListSystemSupportTicketsUseCase {
 
     const tickets = await this.ticketRepo.findAll(filters);
     const facts = await this.installerTickets.describe(tickets);
-    const creatorIds = tickets.flatMap((ticket) => {
+    const userIds = tickets.flatMap((ticket) => {
       const known = facts.get(ticket.id)?.reporterName;
-      return !known && ticket.createdBy ? [ticket.createdBy] : [];
+      return [...(!known && ticket.createdBy ? [ticket.createdBy] : []), ...(ticket.assignedTo ? [ticket.assignedTo] : [])];
     });
-    const users = await Promise.all([...new Set(creatorIds)].map((id) => this.userRepository.findById(id)));
+    const users = await Promise.all([...new Set(userIds)].map((id) => this.userRepository.findById(id)));
     const byId = new Map(users.flatMap((user) => (user ? [[user.id, user] as const] : [])));
     return {
       status: true,
@@ -46,6 +46,7 @@ export class ListSystemSupportTicketsUseCase {
         tickets: tickets.map((t) => ({
           ...withDisplayId(t),
           reporterName: facts.get(t.id)?.reporterName ?? displayName(byId.get(t.createdBy)),
+          assigneeName: t.assignedTo ? displayName(byId.get(t.assignedTo)) : null,
           relatedJob: facts.get(t.id)?.relatedJob ?? null,
           escalatedAt: t.escalatedAt?.toISOString() ?? null,
           resolvedAt: t.resolvedAt?.toISOString() ?? null,

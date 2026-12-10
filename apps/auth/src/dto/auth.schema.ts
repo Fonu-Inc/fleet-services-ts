@@ -1970,6 +1970,8 @@ export class SystemSupportDashboardDataSchema {
   @ApiProperty() resolved!: number;
   @ApiProperty() closed!: number;
   @ApiProperty() resolvedToday!: number;
+  @ApiProperty({ example: 24, description: 'Response commitment from Settings > Support Preferences; tickets unresolved longer (waiting on tenant aside) are breaching' })
+  slaHours!: number;
   @ApiProperty({ nullable: true, type: Number, example: 0.03, description: 'Mean hours raised to resolved, two decimals. Null when nothing resolved.' })
   avgResolutionHours!: number | null;
   @ApiProperty({ nullable: true, type: Number, example: 2, description: 'Mean minutes raised to resolved, rounded. Null when nothing resolved.' })
@@ -2332,8 +2334,10 @@ export class SystemSupportTicketSchema {
   @ApiProperty({ example: 1000 }) ticketNumber!: number;
   @ApiProperty({ example: '#tkt-1000' }) displayId!: string;
   @ApiProperty() tenantId!: string;
-  @ApiProperty({ enum: ['tenant_user', 'installer'] }) reporterType!: string;
-  @ApiProperty({ nullable: true, type: String, description: 'Installer tickets only' }) reporterName!: string | null;
+  @ApiProperty({ enum: ['tenant_user', 'installer', 'support_partner'] }) reporterType!: string;
+  @ApiProperty({ nullable: true, type: String, description: 'The customer an installer or support-partner ticket is about' }) relatedTenantId!: string | null;
+  @ApiProperty({ nullable: true, type: String }) reporterName!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'Name of the staff member the ticket is assigned to' }) assigneeName!: string | null;
   @ApiProperty({ nullable: true, type: SupportTicketRelatedJobSchema }) relatedJob!: SupportTicketRelatedJobSchema | null;
   @ApiProperty() subject!: string;
   @ApiProperty() category!: string;
@@ -2412,8 +2416,10 @@ export class SystemSupportTicketDetailDataSchema {
   @ApiProperty({ example: 1000 }) ticketNumber!: number;
   @ApiProperty({ example: '#tkt-1000' }) displayId!: string;
   @ApiProperty() tenantId!: string;
-  @ApiProperty({ enum: ['tenant_user', 'installer'] }) reporterType!: string;
-  @ApiProperty({ nullable: true, type: String, description: 'Installer tickets only' }) reporterName!: string | null;
+  @ApiProperty({ enum: ['tenant_user', 'installer', 'support_partner'] }) reporterType!: string;
+  @ApiProperty({ nullable: true, type: String, description: 'The customer an installer or support-partner ticket is about' }) relatedTenantId!: string | null;
+  @ApiProperty({ nullable: true, type: String }) reporterName!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'Name of the staff member the ticket is assigned to' }) assigneeName!: string | null;
   @ApiProperty({ nullable: true, type: SupportTicketRelatedJobSchema }) relatedJob!: SupportTicketRelatedJobSchema | null;
   @ApiProperty() subject!: string;
   @ApiProperty() category!: string;

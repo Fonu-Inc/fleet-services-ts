@@ -46,9 +46,10 @@ export class GetSystemSupportTicketUseCase {
       this.csatRepo?.findByTicketId(ticketId) ?? null,
     ]);
     const installerReporter = facts.get(ticket.id)?.reporterName;
-    const creator = !installerReporter && ticket.createdBy
-      ? await this.userRepository.findById(ticket.createdBy)
-      : null;
+    const [creator, assignee] = await Promise.all([
+      !installerReporter && ticket.createdBy ? this.userRepository.findById(ticket.createdBy) : null,
+      ticket.assignedTo ? this.userRepository.findById(ticket.assignedTo) : null,
+    ]);
 
     return {
       status: true,
@@ -56,6 +57,7 @@ export class GetSystemSupportTicketUseCase {
       data: {
         ...withDisplayId(ticket),
         reporterName: installerReporter ?? displayName(creator),
+        assigneeName: displayName(assignee),
         relatedJob: facts.get(ticket.id)?.relatedJob ?? null,
         escalatedAt: ticket.escalatedAt?.toISOString() ?? null,
         resolvedAt: ticket.resolvedAt?.toISOString() ?? null,

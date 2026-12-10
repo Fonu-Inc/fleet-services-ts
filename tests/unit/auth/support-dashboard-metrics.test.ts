@@ -5,7 +5,10 @@ import {
   awaitingFirstResponse,
   buildDashboardMetrics,
   isSlaBreaching,
+  needsAttention,
+  recentlyFinished,
   resolvedWithinDays,
+  unresolvedByTenant,
 } from '../../../apps/auth/src/contexts/support/domain/support-dashboard-metrics';
 import { TENANT_USER_REPORTER, type StoredSupportTicket } from '../../../apps/auth/src/contexts/support/domain/support-ticket.repository';
 import type { StoredSupportMessage } from '../../../apps/auth/src/contexts/support/domain/support-message.repository';
@@ -74,10 +77,55 @@ describe('SLA breach', () => {
     }
   });
 
-  it('counts escalated and waiting-on-tenant as still owed', () => {
-    for (const status of ['escalated', 'waiting_on_tenant', 'in_progress']) {
+  it('counts escalated and in-progress as still owed', () => {
+    for (const status of ['escalated', 'in_progress']) {
       expect(isSlaBreaching(ticket({ status, createdAt: hoursAgo(30) }), NOW)).toBe(true);
     }
+  });
+
+  it('stops the clock while waiting on the tenant', () => {
+    expect(isSlaBreaching(ticket({ status: 'waiting_on_tenant', createdAt: hoursAgo(30) }), NOW)).toBe(false);
+  });
+
+  it('uses the configured response commitment', () => {
+    expect(isSlaBreaching(ticket({ createdAt: hoursAgo(5) }), NOW, 4)).toBe(true);
+    expect(isSlaBreaching(ticket({ createdAt: hoursAgo(30) }), NOW, 48)).toBe(false);
+  });
+});
+
+describe('Needs attention', () => {
+  it('puts critical before high and the oldest first, leaving finished tickets out', () => {
+    const picked = needsAttention([
+      ticket({ id: 'new-high', priority: 'high', createdAt: hoursAgo(1) }),
+      ticket({ id: 'old-high', priority: 'high', createdAt: hoursAgo(9) }),
+      ticket({ id: 'critical-in-progress', status: 'in_progress', priority: 'critical', createdAt: hoursAgo(2) }),
+      ticket({ id: 'resolved-critical', status: 'resolved', priority: 'critical', createdAt: hoursAgo(50) }),
+      ticket({ id: 'low', priority: 'low', createdAt: hoursAgo(90) }),
+    ]);
+    expect(picked.map((t) => t.id)).toEqual(['critical-in-progress', 'old-high', 'new-high', 'low']);
+  });
+});
+
+describe('Tickets by tenant', () => {
+  it('counts unresolved tickets per customer, installer tickets under the job customer', () => {
+    const counts = unresolvedByTenant([
+      ticket({ id: 'a', tenantId: 't1' }),
+      ticket({ id: 'b', tenantId: 't1', status: 'closed' }),
+      ticket({ id: 'c', tenantId: 'system', reporterType: 'installer', relatedTenantId: 't2' }),
+      ticket({ id: 'd', tenantId: 't2', status: 'escalated' }),
+    ]);
+    expect(counts).toEqual([{ tenantId: 't2', count: 2 }, { tenantId: 't1', count: 1 }]);
+  });
+});
+
+describe('Recently resolved', () => {
+  it('includes closed tickets, latest finish first', () => {
+    const picked = recentlyFinished([
+      ticket({ id: 'resolved', status: 'resolved', resolvedAt: hoursAgo(5) }),
+      ticket({ id: 'closed', status: 'closed', closedAt: hoursAgo(1) }),
+      ticket({ id: 'open' }),
+    ]);
+    expect(picked.map((t) => t.id)).toEqual(['closed', 'resolved']);
   });
 });
 
@@ -177,6 +225,7 @@ describe('The dashboard cards together', () => {
       avgResolutionHours: 10,
       avgResolutionMinutes: 600,
       resolvedLast7Days: 1,
+      slaHours: 24,
     });
   });
 });

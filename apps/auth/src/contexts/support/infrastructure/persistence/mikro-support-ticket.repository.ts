@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ObjectQuery } from '@mikro-orm/core';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { AppConfigService } from '@shared/config';
 import {
   getAuthOrm,
@@ -79,11 +80,32 @@ function fieldFilters(filters: SupportTicketFilters): ObjectQuery<SupportTicketR
   return where;
 }
 
-function adminSearch(search: string): ObjectQuery<SupportTicketRecord> {
+/** Admin list search: ticket number, subject, description, id, tenant name or id, and reporter name. */
+async function adminSearch(em: EntityManager, search: string): Promise<ObjectQuery<SupportTicketRecord>> {
   const q = likePattern(search);
-  return {
-    $or: [{ subject: { $ilike: q } }, { description: { $ilike: q } }, { id: { $ilike: q } }, { tenantId: { $ilike: q } }],
-  };
+  const number = searchedTicketNumber(search);
+  const connection = em.getConnection();
+  const [tenants, users, installers] = await Promise.all([
+    connection.execute<Array<{ tenant_id: string }>>(
+      `select tenant_id from auth_organization_settings where branding->>'organizationName' ilike ?
+       union select tenant_id from system_tenant_onboardings where company->>'companyName' ilike ?`,
+      [q, q],
+    ),
+    connection.execute<Array<{ id: string }>>(`select id from auth_users where profile->>'fullName' ilike ? or email ilike ?`, [q, q]),
+    connection.execute<Array<{ id: string }>>(`select id from installers where full_name ilike ?`, [q]),
+  ]);
+  const tenantIds = tenants.map((r) => r.tenant_id);
+  const or: ObjectQuery<SupportTicketRecord>[] = [
+    { subject: { $ilike: q } },
+    { description: { $ilike: q } },
+    { id: { $ilike: q } },
+    { tenantId: { $ilike: q } },
+  ];
+  if (number !== null) or.push({ ticketNumber: number });
+  if (tenantIds.length) or.push({ tenantId: { $in: tenantIds } }, { relatedTenantId: { $in: tenantIds } });
+  if (users.length) or.push({ createdBy: { $in: users.map((r) => r.id) } });
+  if (installers.length) or.push({ reporterType: 'installer', reporterId: { $in: installers.map((r) => r.id) } });
+  return { $or: or };
 }
 
 /** SQL form of matchesTenantSearch. */
@@ -107,7 +129,7 @@ export class MikroSupportTicketRepository implements SupportTicketRepository {
 
   async findAll(filters: SupportTicketFilters = {}): Promise<StoredSupportTicket[]> {
     const em = await this.em();
-    const where = filters.search?.trim() ? { ...fieldFilters(filters), ...adminSearch(filters.search) } : fieldFilters(filters);
+    const where = filters.search?.trim() ? { ...fieldFilters(filters), ...(await adminSearch(em, filters.search)) } : fieldFilters(filters);
     const records = await em.find(SupportTicketRecord, where, { orderBy: { createdAt: 'desc' } });
     return records.map(toStored);
   }

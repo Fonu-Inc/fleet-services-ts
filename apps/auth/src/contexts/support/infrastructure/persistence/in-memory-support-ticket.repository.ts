@@ -30,8 +30,10 @@ export class InMemorySupportTicketRepository implements SupportTicketRepository 
     let results = [...this.store.values()].filter((t) => matchesFieldFilters(t, filters ?? {}));
     if (filters?.search) {
       const q = filters.search.toLowerCase();
+      const number = searchedTicketNumber(q);
       results = results.filter(
         (t) =>
+          t.ticketNumber === number ||
           t.subject.toLowerCase().includes(q) ||
           t.description.toLowerCase().includes(q) ||
           t.id.toLowerCase().includes(q) ||

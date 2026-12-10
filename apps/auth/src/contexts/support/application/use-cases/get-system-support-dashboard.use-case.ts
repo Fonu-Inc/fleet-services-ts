@@ -13,7 +13,14 @@ import {
   SUPPORT_MESSAGE_REPOSITORY,
   type SupportMessageRepository,
 } from '../../domain/support-message.repository';
-import { buildDashboardMetrics } from '../../domain/support-dashboard-metrics';
+import {
+  buildDashboardMetrics,
+  DEFAULT_SLA_HOURS,
+  needsAttention,
+  recentlyFinished,
+  unresolvedByTenant,
+} from '../../domain/support-dashboard-metrics';
+import { SYSTEM_SETTINGS_REPOSITORY, type SystemSettingsRepository } from '../../../../system-settings.repository';
 
 @Injectable()
 export class GetSystemSupportDashboardUseCase {
@@ -22,6 +29,7 @@ export class GetSystemSupportDashboardUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly ticketRepo: SupportTicketRepository,
     @Inject(SUPPORT_MESSAGE_REPOSITORY) private readonly messageRepo: SupportMessageRepository,
+    @Inject(SYSTEM_SETTINGS_REPOSITORY) private readonly settings: SystemSettingsRepository,
   ) {}
 
   async execute(accessToken: string) {
@@ -29,21 +37,14 @@ export class GetSystemSupportDashboardUseCase {
       forbiddenMessage: 'You are not permitted to view the support dashboard',
     });
 
-    const [byStatus, byCategory, resolvedToday, byTenant, openTickets, escalatedTickets, resolvedTickets] =
-      await Promise.all([
-        this.ticketRepo.countByStatus(),
-        this.ticketRepo.countByCategory(),
-        this.ticketRepo.countResolvedToday(),
-        this.ticketRepo.countByTenant(),
-        this.ticketRepo.findAll({ status: 'open' }),
-        this.ticketRepo.findAll({ status: 'escalated' }),
-        this.ticketRepo.findAll({ status: 'resolved' }),
-      ]);
+    const [byStatus, byCategory, resolvedToday, allTickets, settings] = await Promise.all([
+      this.ticketRepo.countByStatus(),
+      this.ticketRepo.countByCategory(),
+      this.ticketRepo.countResolvedToday(),
+      this.ticketRepo.findAll(),
+      this.settings.get(),
+    ]);
 
-    // The rate cards need every ticket, not one status at a time: an average
-    // resolution time computed from the resolved bucket alone would be right,
-    // but SLA breach and first-response backlog span four statuses each.
-    const allTickets = await this.ticketRepo.findAll();
     const messagesByTicketId = new Map(
       await Promise.all(
         allTickets.map(
@@ -52,15 +53,11 @@ export class GetSystemSupportDashboardUseCase {
         ),
       ),
     );
-    const metrics = buildDashboardMetrics({ tickets: allTickets, messagesByTicketId });
-
-    const needsAttention = [...escalatedTickets, ...openTickets].slice(0, 5).map(dashboardTicket);
-
-    const recentlyResolved = resolvedTickets
-      .filter((t) => t.resolvedAt)
-      .sort((a, b) => (b.resolvedAt!.getTime() ?? 0) - (a.resolvedAt!.getTime() ?? 0))
-      .slice(0, 5)
-      .map(dashboardTicket);
+    const metrics = buildDashboardMetrics({
+      tickets: allTickets,
+      messagesByTicketId,
+      slaHours: settings?.support?.responseTimeHours ?? DEFAULT_SLA_HOURS,
+    });
 
     return {
       status: true,
@@ -75,9 +72,9 @@ export class GetSystemSupportDashboardUseCase {
         closed: byStatus['closed'] ?? 0,
         resolvedToday,
         byCategory,
-        topTenants: byTenant,
-        needsAttention,
-        recentlyResolved,
+        topTenants: unresolvedByTenant(allTickets),
+        needsAttention: needsAttention(allTickets).map(dashboardTicket),
+        recentlyResolved: recentlyFinished(allTickets).map(dashboardTicket),
       },
     };
   }
