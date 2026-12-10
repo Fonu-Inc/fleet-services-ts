@@ -919,6 +919,7 @@ export class RecommendedVehicleRankSchema {
   @ApiProperty() plateNumber!: string;
   @ApiProperty({ nullable: true }) make!: string | null;
   @ApiProperty() model!: string;
+  @ApiProperty({ nullable: true }) year!: number | null;
   @ApiProperty({ nullable: true }) type!: string | null;
   @ApiProperty({ nullable: true }) fuelType!: string | null;
   @ApiProperty() status!: string;

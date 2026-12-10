@@ -61,12 +61,14 @@ export class RecommendDriversUseCase {
     query: RecommendDriversQuery,
     ownedVehicleIds: ReadonlySet<string> | null = null,
   ): Promise<RecommendedDriver[]> {
-    const [allDrivers, allVehicles, jobs] = await Promise.all([
+    const [allDrivers, jobs] = await Promise.all([
       this.driverRepo.findAll({ tenantId }),
-      this.vehicleRepo.findAll({ tenantId }),
       this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") }),
     ]);
-    const vehicles = ownedVehicleIds ? allVehicles.filter((v) => ownedVehicleIds.has(v.id)) : allVehicles;
+    // Only the drivers' own vehicles matter here, not the whole fleet.
+    const assignedIds = [...new Set(allDrivers.map((d) => d.assignedVehicleId).filter((id): id is string => !!id))];
+    const assigned = assignedIds.length > 0 ? await this.vehicleRepo.findByIds(assignedIds, tenantId) : [];
+    const vehicles = ownedVehicleIds ? assigned.filter((v) => ownedVehicleIds.has(v.id)) : assigned;
     const drivers = ownedVehicleIds
       ? allDrivers.filter((d) => d.assignedVehicleId !== null && ownedVehicleIds.has(d.assignedVehicleId))
       : allDrivers;

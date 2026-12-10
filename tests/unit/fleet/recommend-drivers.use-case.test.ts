@@ -20,7 +20,9 @@ function vehicle(id: string, capacity: number | null, type: string | null) {
 
 function build(drivers: Driver[], vehicles: Vehicle[], jobs: Array<{ assignedDriverId: string | null; status: string }> = []) {
   const driverRepo = { findAll: vi.fn().mockResolvedValue(drivers) };
-  const vehicleRepo = { findAll: vi.fn().mockResolvedValue(vehicles) };
+  const vehicleRepo = {
+    findByIds: vi.fn(async (ids: string[]) => vehicles.filter((v) => ids.includes(v.id))),
+  };
   const dispatchJobs = { listJobs: vi.fn().mockResolvedValue(jobs) };
   const positions = new InMemoryVehiclePositionRepository();
   return { uc: new RecommendDriversUseCase(driverRepo as any, vehicleRepo as any, dispatchJobs as any, positions), positions };

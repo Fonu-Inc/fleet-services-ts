@@ -27,6 +27,7 @@ export type RecommendedVehicleRank = {
   plateNumber: string;
   make: string | null;
   model: string;
+  year: number | null;
   type: string | null;
   fuelType: string | null;
   status: string;
@@ -44,6 +45,7 @@ type Candidate = {
   plateNumber: string;
   make: string | null;
   model: string;
+  year: number | null;
   type: string | null;
   fuelType?: string | null;
   status: string;
@@ -124,6 +126,7 @@ export class RecommendVehiclesUseCase {
       plateNumber: vehicle.plateNumber,
       make: vehicle.make,
       model: vehicle.model,
+      year: vehicle.year,
       type: vehicle.type,
       fuelType: vehicle.fuelType ?? null,
       status: vehicle.status,

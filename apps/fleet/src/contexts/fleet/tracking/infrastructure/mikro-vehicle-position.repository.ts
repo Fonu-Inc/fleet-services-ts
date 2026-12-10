@@ -19,13 +19,19 @@ type PositionRow = {
 
 const POINT = "ST_SetSRID(ST_MakePoint(?::float8, ?::float8), 4326)::geography";
 
-const SELECT_POSITIONS = `
+const SELECT_TENANT_POSITIONS = `
   select vehicle_id, device_id,
          ST_Y(geom::geometry) as lat, ST_X(geom::geometry) as lng,
          extract(epoch from recorded_at) * 1000 as last_seen,
          ST_Distance(geom, ${POINT}) / 1000 as distance_km
     from fleet_vehicle_last_positions
-   where tenant_id = ? and vehicle_id in (?)`;
+   where tenant_id = ?`;
+
+const SELECT_POSITIONS = `${SELECT_TENANT_POSITIONS} and vehicle_id in (?)`;
+
+// Past this many ids, one bind parameter per id costs more than reading the tenant's rows
+// (one per vehicle) and keeping the asked-for ones.
+const MANY_IDS = 200;
 
 @Injectable()
 export class MikroVehiclePositionRepository implements VehiclePositionRepository {
@@ -61,6 +67,11 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
     origin?: GeoPoint,
   ): Promise<Map<string, VehiclePosition>> {
     if (vehicleIds.length === 0) return new Map();
+    if (vehicleIds.length > MANY_IDS) {
+      const wanted = new Set(vehicleIds);
+      const rows = await this.query<PositionRow>(SELECT_TENANT_POSITIONS, [...originBindings(origin), tenantId]);
+      return new Map(rows.filter((row) => wanted.has(row.vehicle_id)).map((row) => [row.vehicle_id, toPosition(row)]));
+    }
     const rows = await this.query<PositionRow>(SELECT_POSITIONS, [
       ...originBindings(origin),
       tenantId,
