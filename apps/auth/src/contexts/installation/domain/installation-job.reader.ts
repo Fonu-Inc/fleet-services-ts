@@ -94,6 +94,8 @@ export interface InstallationJobReader {
   monthlyActivity(installerId: string, measure: ActivityMeasure, range: MonthRange): Promise<MonthlyCount[]>;
   /** The installer's newest job events, read from the order stamps in one query. Ties: later lifecycle step first. */
   recentEvents(installerId: string, limit: number): Promise<JobEvent[]>;
+  /** The installer's job events in [from, before), newest first, a page at a time. */
+  events(installerId: string, range: Partial<MonthRange>, page: JobPageRequest): Promise<{ items: JobEvent[]; total: number }>;
 }
 
 export const INSTALLATION_JOB_READER = Symbol('INSTALLATION_JOB_READER');

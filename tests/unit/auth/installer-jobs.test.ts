@@ -463,7 +463,7 @@ describe("an installer's jobs", () => {
       ["FL-5", "2026-09-01T09:00:00.000Z"],
       ["FL-4", "2026-08-24T15:00:00.000Z"],
     ]);
-    expect((await h.jobs.list("user-ada", { scope: "history", status: "cancelled" })).items.map((j) => j.jobNumber)).toEqual(["FL-5"]);
+    expect((await h.jobs.list("user-ada", { scope: "history", statuses: ["cancelled"] })).items.map((j) => j.jobNumber)).toEqual(["FL-5"]);
     const august = await h.jobs.list("user-ada", { scope: "history", completedFrom: "2026-08-01", completedTo: "2026-08-31" });
     expect(august.items.map((j) => j.jobNumber)).toEqual(["FL-4"]);
     await expect(h.jobs.list("user-ada", { scope: "history", completedFrom: "24/08/2026" })).rejects.toBeInstanceOf(OnboardingValidationError);
@@ -471,8 +471,8 @@ describe("an installer's jobs", () => {
   });
 
   it("filters by status within the scope and searches job, customer, vehicle and place", async () => {
-    expect((await h.jobs.list("user-ada", { status: "scheduled" })).items.map((j) => j.jobNumber)).toEqual(["FL-1", "FL-2"]);
-    expect((await h.jobs.list("user-ada", { status: "completed" })).items).toEqual([]);
+    expect((await h.jobs.list("user-ada", { statuses: ["scheduled"] })).items.map((j) => j.jobNumber)).toEqual(["FL-1", "FL-2"]);
+    expect((await h.jobs.list("user-ada", { statuses: ["completed"] })).items).toEqual([]);
     expect((await h.jobs.list("user-ada", { search: "adebayo" })).items.map((j) => j.jobNumber)).toEqual(["FL-2"]);
     expect((await h.jobs.list("user-ada", { search: "lsd-3" })).items.map((j) => j.jobNumber)).toEqual(["FL-3"]);
     expect((await h.jobs.list("user-ada", { search: "surulere" })).items.map((j) => j.jobNumber)).toEqual(["FL-2"]);
@@ -566,15 +566,16 @@ describe("the Installation Jobs page", () => {
   const numbers = async (query: Parameters<typeof h.jobs.list>[1]) => (await h.jobs.list("user-ada", query)).items.map((j) => j.jobNumber);
 
   it("counts every job but offers, overdue included, and never another installer's", async () => {
-    const { counters } = await h.jobs.list("user-ada", { status: "assigned" });
+    const { counters } = await h.jobs.list("user-ada", { statuses: ["assigned"] });
 
     expect(counters).toEqual({ total: 7, scheduled: 1, inProgress: 1, overdue: 1, completed: 2, cancelled: 1, issueReported: 1, unassigned: 0 });
   });
 
   it("lists offers with the site contact, address and slot", async () => {
-    const offers = await h.jobs.list("user-ada", { status: "assigned" });
+    const offers = await h.jobs.list("user-ada", { statuses: ["assigned"] });
 
     expect(offers.items).toHaveLength(1);
+    expect(offers.offerSummary).toEqual({ offers: 1, vehicles: offers.items[0].vehicleCount, devices: offers.items[0].deviceCount, locations: 1 });
     expect(offers.items[0]).toMatchObject({
       jobNumber: "FL-2200", companyName: "Eko Haulage Ltd", siteContactName: "Ada", siteContactPhone: "+2347014452219",
       address: "3 Creek Road", city: "Apapa", state: "Lagos", status: "assigned",
@@ -583,7 +584,7 @@ describe("the Installation Jobs page", () => {
   });
 
   it("lists reported issues on their own tab", async () => {
-    expect(await numbers({ status: "issue_reported" })).toEqual(["FL-1004"]);
+    expect(await numbers({ statuses: ["issue_reported"] })).toEqual(["FL-1004"]);
   });
 
   it.each([
@@ -704,7 +705,7 @@ describe("an installer's profile", () => {
     expect(await profile.get("user-ada")).toEqual({
       personal: {
         firstName: "ada", lastName: "Installer", email: "ada@fieldops.ng", phoneNumber: "+2348031234567",
-        state: "Lagos", city: "Ikeja", photoUrl: "https://signed/auth/installers/ada/photo/old.png",
+        state: "Lagos", city: "Ikeja", lga: null, photoUrl: "https://signed/auth/installers/ada/photo/old.png",
       },
       record: { code: "INS-ada", status: "active", serviceAreas: ["Lagos"], createdAt: NOW.toISOString() },
     });
@@ -717,6 +718,19 @@ describe("an installer's profile", () => {
     expect((await installers.findById("ada"))?.fullName).toBe("Tunde Akinwale");
     expect((await users.findById("user-ada"))?.profile?.fullName).toBe("Tunde Akinwale");
     expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ action: "installer.profile.updated", entityId: "ada" }));
+  });
+
+  it("saves and clears the local government area", async () => {
+    expect((await profile.update("user-ada", { lga: "  Ikeja " })).personal.lga).toBe("Ikeja");
+    expect((await profile.update("user-ada", { lga: null })).personal.lga).toBeNull();
+    await expect(profile.update("user-ada", { lga: "x".repeat(81) })).rejects.toBeInstanceOf(OnboardingValidationError);
+  });
+
+  it("removes the photo", async () => {
+    await profile.removePhoto("user-ada");
+
+    expect(photos.remove).toHaveBeenCalledWith("auth/installers/ada/photo/old.png");
+    expect((await installers.findById("ada"))?.photoKey).toBeNull();
   });
 
   it("is closed to a suspended installer", async () => {

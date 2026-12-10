@@ -44,16 +44,18 @@ import {
   dashboardCounters,
   jobsPageCounters,
   lagosMonths,
+  lagosMonthsBetween,
   toActivityView,
   type StatusCounts,
 } from './support/installer-dashboard';
 import { installerSupportOptions, toJobIssueView } from './support/installer-ticket.views';
 
-export type JobScope = 'active' | 'history';
+export type JobScope = 'active' | 'history' | 'all';
 
 export type ListJobsQuery = {
   scope?: JobScope;
-  status?: InstallationOrderStatus;
+  /** Any of these, within the scope. */
+  statuses?: InstallationOrderStatus[];
   search?: string;
   completedFrom?: string;
   completedTo?: string;
@@ -66,7 +68,12 @@ export type ExportHistoryQuery = Pick<ListJobsQuery, 'search' | 'completedFrom' 
   timezone?: string;
 };
 
+export type DashboardWindow = { from?: string; to?: string };
+export type ActivityQuery = DashboardWindow & { page?: number; limit?: number };
+
 const DASHBOARD_SECTION_LIMIT = 5;
+const MAX_ACTIVITY_MONTHS = 24;
+const OFFER_SUMMARY_CAP = 2000;
 const RECENT_ACTIVITY_LIMIT = 10;
 const ACTIVITY_MONTHS = 6;
 const TODAY_STATUSES: InstallationOrderStatus[] = ['scheduled', 'in_progress', 'overdue', 'issue_reported'];
@@ -74,6 +81,7 @@ const TODAY_STATUSES: InstallationOrderStatus[] = ['scheduled', 'in_progress', '
 const SCOPES: Record<JobScope, readonly InstallationOrderStatus[]> = {
   active: OPEN_JOB_STATUSES,
   history: ['completed', 'cancelled'],
+  all: INSTALLATION_ORDER_STATUSES,
 };
 
 function isCalendarDay(value: string): boolean {
@@ -96,16 +104,16 @@ function completionRange(query: ListJobsQuery): Pick<JobFilters, 'completedFrom'
   };
 }
 
-function scopedStatuses(scope: JobScope, status?: InstallationOrderStatus): InstallationOrderStatus[] {
+function scopedStatuses(scope: JobScope, statuses?: InstallationOrderStatus[]): InstallationOrderStatus[] {
   const inScope = SCOPES[scope];
-  return status ? inScope.filter((s) => s === status) : [...inScope];
+  return statuses?.length ? inScope.filter((s) => statuses.includes(s)) : [...inScope];
 }
 
 function jobFilters(installerId: string, query: ListJobsQuery): JobFilters {
   const scope = query.scope ?? 'active';
   return {
     installerId,
-    statuses: scopedStatuses(scope, query.status),
+    statuses: scopedStatuses(scope, query.statuses),
     search: query.search,
     ...completionRange(query),
     sort: scope === 'history' ? 'completion' : 'scheduled',
@@ -126,18 +134,24 @@ export class InstallerJobsUseCases {
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly tickets: SupportTicketRepository,
   ) {}
 
-  /** Offers, today's and upcoming jobs, monthly activity and recent events, on Lagos days and months. */
-  async dashboard(accessToken: string, now: Date = new Date()) {
+  /**
+   * Offers, today's and upcoming jobs, monthly activity and recent events, on Lagos days and months. With a window
+   * (from/to, Lagos days) the counters cover jobs booked in it, completions and cancellations in it, and the
+   * chart spans its months; without one they are all-time and the chart the last six months.
+   */
+  async dashboard(accessToken: string, window: DashboardWindow = {}, now: Date = new Date()) {
     const installer = await this.installer(accessToken);
+    const from = window.from ? calendarDay('from', window.from) : undefined;
+    const to = window.to ? calendarDay('to', window.to) : undefined;
     const today = lagosToday(now);
     const tomorrow = nextCalendarDay(today);
     const mine: JobFilters = { installerId: installer.id, sort: 'scheduled' };
     const [counts, offers, todaysJobs, upcomingJobs, activityOverTime, recent] = await Promise.all([
-      this.statusCounts(installer),
+      from || to ? this.windowCounts(installer.id, from, to) : this.statusCounts(installer),
       this.section({ ...mine, statuses: ['assigned'] }),
       this.section({ ...mine, statuses: TODAY_STATUSES, scheduledFrom: today, scheduledBefore: tomorrow }),
       this.section({ ...mine, statuses: ['scheduled'], scheduledFrom: tomorrow }),
-      this.activityOverTime(installer.id, now),
+      this.activityOverTime(installer.id, now, from, to),
       this.jobs.recentEvents(installer.id, RECENT_ACTIVITY_LIMIT),
     ]);
 
@@ -154,19 +168,47 @@ export class InstallerJobsUseCases {
   async list(accessToken: string, query: ListJobsQuery) {
     const installer = await this.installer(accessToken);
     const { page, limit } = pageOf(query);
-    const [counts, found] = await Promise.all([
+    const offersOnly = query.statuses?.length === 1 && query.statuses[0] === 'assigned';
+    const [counts, found, offerSummary] = await Promise.all([
       this.statusCounts(installer),
       this.jobs.list(jobFilters(installer.id, query), { page, limit }),
+      offersOnly ? this.offerSummary(installer.id, query.search) : Promise.resolve(undefined),
     ]);
 
-    return { counters: jobsPageCounters(counts), items: await this.listItems(found.items), page, limit, total: found.total };
+    return {
+      counters: jobsPageCounters(counts), items: await this.listItems(found.items), page, limit, total: found.total,
+      ...(offerSummary ? { offerSummary } : {}),
+    };
+  }
+
+  /** The installer's job events in a window of Lagos days, newest first, a page at a time. */
+  async activity(accessToken: string, query: ActivityQuery) {
+    const installer = await this.installer(accessToken);
+    const { page, limit } = pageOf(query);
+    const range = {
+      from: query.from ? lagosDayBounds(calendarDay('from', query.from)).start : undefined,
+      before: query.to ? lagosDayBounds(calendarDay('to', query.to)).end : undefined,
+    };
+    const found = await this.jobs.events(installer.id, range, { page, limit });
+    return { items: found.items.map(toActivityView), page, limit, total: found.total };
+  }
+
+  /** Every pending offer, not one page: how many, their vehicles and devices, and distinct city and state pairs. */
+  private async offerSummary(installerId: string, search?: string) {
+    const found = await this.jobs.list({ installerId, statuses: ['assigned'], search, sort: 'scheduled' }, { page: 1, limit: OFFER_SUMMARY_CAP });
+    return {
+      offers: found.total,
+      vehicles: found.items.reduce((n, row) => n + row.vehicleCount, 0),
+      devices: found.items.reduce((n, row) => n + row.deviceCount, 0),
+      locations: new Set(found.items.map((row) => `${row.order.city}|${row.order.state}`.toLowerCase())).size,
+    };
   }
 
   /** Installation History as CSV, newest completion first, at most HISTORY_EXPORT_CAP rows. */
   async exportHistory(accessToken: string, query: ExportHistoryQuery): Promise<string> {
     const installer = await this.installer(accessToken);
     const timeZone = exportTimeZone(query.timezone);
-    const filters = jobFilters(installer.id, { ...query, scope: 'history', status: 'completed' });
+    const filters = jobFilters(installer.id, { ...query, scope: 'history', statuses: ['completed'] });
     const found = await this.jobs.list(filters, { page: 1, limit: HISTORY_EXPORT_CAP });
     return historyCsv(found.items, timeZone);
   }
@@ -220,11 +262,30 @@ export class InstallerJobsUseCases {
     return { items: found.items.map(toDashboardJob), total: found.total };
   }
 
-  private async activityOverTime(installerId: string, now: Date) {
-    const { months, range } = lagosMonths(now, ACTIVITY_MONTHS);
+  private async activityOverTime(installerId: string, now: Date, from?: string, to?: string) {
+    const { months, range } = from || to
+      ? lagosMonthsBetween(from ?? '2000-01-01', to ?? lagosToday(now).toISOString().slice(0, 10), from ? MAX_ACTIVITY_MONTHS : ACTIVITY_MONTHS)
+      : lagosMonths(now, ACTIVITY_MONTHS);
     const count = (measure: ActivityMeasure) => this.jobs.monthlyActivity(installerId, measure, range);
     const [completed, inProgress, scheduled] = await Promise.all([count('completed'), count('inProgress'), count('scheduled')]);
     return activitySeries(months, { completed, inProgress, scheduled });
+  }
+
+  /** Open and booked jobs by booked day in the window; completed and cancelled ones by when they closed. */
+  private async windowCounts(installerId: string, from?: string, to?: string): Promise<StatusCounts> {
+    const booked: JobFilters = {
+      installerId,
+      scheduledFrom: from ? new Date(`${from}T00:00:00Z`) : undefined,
+      scheduledBefore: to ? nextCalendarDay(new Date(`${to}T00:00:00Z`)) : undefined,
+    };
+    const closed: JobFilters = {
+      installerId,
+      completedFrom: from ? lagosDayBounds(from).start : undefined,
+      completedBefore: to ? lagosDayBounds(to).end : undefined,
+    };
+    const counts = await Promise.all(INSTALLATION_ORDER_STATUSES.map((status) =>
+      this.jobs.count({ ...(status === 'completed' || status === 'cancelled' ? closed : booked), statuses: [status] })));
+    return Object.fromEntries(INSTALLATION_ORDER_STATUSES.map((s, i) => [s, counts[i]])) as StatusCounts;
   }
 
   private async statusCounts(installer: StoredInstaller): Promise<StatusCounts> {

@@ -16,14 +16,16 @@ function withoutOffers(counts: StatusCounts): number {
     .reduce((sum, [, count]) => sum + count, 0);
 }
 
+/** Success rate is over finished jobs only: completed out of completed and cancelled, so accepting new work never lowers it. */
 export function dashboardCounters(counts: StatusCounts) {
   const total = withoutOffers(counts);
   const completed = counts.completed;
+  const finished = completed + counts.cancelled;
   return {
     total,
     completed,
     pending: total - completed - counts.cancelled,
-    successRate: total === 0 ? 0 : Math.round((completed / total) * 100),
+    successRate: finished === 0 ? 0 : Math.round((completed / finished) * 100),
   };
 }
 
@@ -53,6 +55,13 @@ export function lagosMonths(now: Date, count: number): { months: string[]; range
   const current = lagosDate(now).slice(0, 7);
   const months = Array.from({ length: count }, (_, i) => shiftMonth(current, i - count + 1));
   return { months, range: { from: monthStart(months[0]), before: monthStart(shiftMonth(current, 1)) } };
+}
+
+/** The Lagos months from `fromDay` to `toDay` (YYYY-MM-DD), at most `max` of them counting back from the last. */
+export function lagosMonthsBetween(fromDay: string, toDay: string, max: number): { months: string[]; range: MonthRange } {
+  const months: string[] = [];
+  for (let month = toDay.slice(0, 7); month >= fromDay.slice(0, 7) && months.length < max; month = shiftMonth(month, -1)) months.unshift(month);
+  return { months, range: { from: monthStart(months[0]), before: monthStart(shiftMonth(months[months.length - 1], 1)) } };
 }
 
 export function activitySeries(months: string[], measures: Record<ActivityMeasure, MonthlyCount[]>) {

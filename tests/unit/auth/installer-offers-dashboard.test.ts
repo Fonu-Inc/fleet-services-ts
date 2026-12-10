@@ -249,7 +249,7 @@ describe("the installer dashboard", () => {
     await h.installers.save(installer("bola"));
   });
 
-  it("counts every job but offers, with pending and a rounded success rate", async () => {
+  it("counts every job but offers, with pending and a success rate over finished jobs", async () => {
     const statuses = [
       ...Array(9).fill("scheduled"), ...Array(4).fill("in_progress"), "overdue", "issue_reported", "completed", "cancelled", "issue_reported",
     ] as StoredInstallationOrder["status"][];
@@ -257,12 +257,12 @@ describe("the installer dashboard", () => {
     for (const i of [1, 2]) await h.job(`offer${i}`, { ...mine, status: "assigned" });
     await h.job("other", { installerId: "bola", status: "completed" });
 
-    expect((await h.jobs.dashboard("user-ada", NOW)).counters).toEqual({ total: 18, completed: 1, pending: 16, successRate: 6 });
+    expect((await h.jobs.dashboard("user-ada", {}, NOW)).counters).toEqual({ total: 18, completed: 1, pending: 16, successRate: 50 });
   });
 
   it("answers zero success with no jobs", async () => {
     await h.job("offer", { ...mine, status: "assigned" });
-    expect((await h.jobs.dashboard("user-ada", NOW)).counters).toEqual({ total: 0, completed: 0, pending: 0, successRate: 0 });
+    expect((await h.jobs.dashboard("user-ada", {}, NOW)).counters).toEqual({ total: 0, completed: 0, pending: 0, successRate: 0 });
   });
 
   it("lists offers soonest first by day then slot, five at most, with the card fields", async () => {
@@ -272,7 +272,7 @@ describe("the installer dashboard", () => {
     for (const id of ["x1", "x2", "x3"]) await h.job(id, { ...mine, status: "assigned", scheduledDate: day("2026-09-28") });
     await h.job("bola", { installerId: "bola", status: "assigned", scheduledDate: day("2026-09-25") });
 
-    const { offers } = await h.jobs.dashboard("user-ada", NOW);
+    const { offers } = await h.jobs.dashboard("user-ada", {}, NOW);
 
     expect(offers.total).toBe(6);
     expect(offers.items.map((item) => item.jobId)).toEqual(["am", "pm", "x1", "x2", "x3"]);
@@ -295,13 +295,13 @@ describe("the installer dashboard", () => {
     await h.job("later", { ...mine, status: "scheduled", scheduledDate: day("2026-10-05") });
     await h.job("laterWork", { ...mine, status: "issue_reported", scheduledDate: day("2026-10-05") });
 
-    const dashboard = await h.jobs.dashboard("user-ada", lateEvening);
+    const dashboard = await h.jobs.dashboard("user-ada", {}, lateEvening);
 
     expect(dashboard.todaysJobs.items.map((item) => item.jobId).sort()).toEqual(["paused", "today", "working"]);
     expect(dashboard.todaysJobs.total).toBe(3);
     expect(dashboard.upcomingJobs.items.map((item) => item.jobId)).toEqual(["tomorrow", "later"]);
 
-    const earlier = await h.jobs.dashboard("user-ada", new Date("2026-09-24T22:59:59Z"));
+    const earlier = await h.jobs.dashboard("user-ada", {}, new Date("2026-09-24T22:59:59Z"));
     expect(earlier.todaysJobs.items.map((item) => item.jobId)).toEqual(["yesterday"]);
     expect(earlier.upcomingJobs.items.map((item) => item.jobId)).toEqual(["today", "tomorrow", "later"]);
   });
@@ -317,7 +317,7 @@ describe("the installer dashboard", () => {
     await h.job("may", { ...mine, status: "completed", scheduledDate: day("2026-05-02"), completedAt: new Date("2026-04-30T23:00:00Z") });
     await h.job("bola", { installerId: "bola", status: "completed", completedAt: new Date("2026-09-10T10:00:00Z") });
 
-    const { activityOverTime } = await h.jobs.dashboard("user-ada", lagosOctober);
+    const { activityOverTime } = await h.jobs.dashboard("user-ada", {}, lagosOctober);
 
     expect(activityOverTime.map((m) => m.month)).toEqual(["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"]);
     expect(activityOverTime).toContainEqual({ month: "2026-05", completed: 1, inProgress: 0, scheduled: 1 });
@@ -334,7 +334,7 @@ describe("the installer dashboard", () => {
     await h.job("d", { ...mine, status: "assigned", assignedAt: at(10) });
     await h.job("e", { installerId: "bola", status: "assigned", assignedAt: at(11) });
 
-    const { recentActivity } = await h.jobs.dashboard("user-ada", NOW);
+    const { recentActivity } = await h.jobs.dashboard("user-ada", {}, NOW);
 
     expect(recentActivity.map((event) => `${event.jobId}:${event.type}`)).toEqual([
       "d:offered", "c:issue_reported", "c:started", "c:accepted", "c:offered", "b:cancelled", "b:offered", "a:completed", "a:started", "a:accepted",

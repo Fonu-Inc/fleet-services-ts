@@ -147,6 +147,16 @@ export class InMemoryInstallationJobReader implements InstallationJobReader {
     return [...counts].map(([month, count]) => ({ month, count }));
   }
 
+  async events(installerId: string, range: Partial<MonthRange>, page: JobPageRequest): Promise<{ items: JobEvent[]; total: number }> {
+    const all = this.orders
+      .snapshot()
+      .filter(({ order }) => order.installerId === installerId)
+      .flatMap(({ order }) => eventsOf(order))
+      .filter((e) => (!range.from || e.occurredAt >= range.from) && (!range.before || e.occurredAt < range.before))
+      .sort(newestFirst);
+    return { items: all.slice((page.page - 1) * page.limit, page.page * page.limit), total: all.length };
+  }
+
   async recentEvents(installerId: string, limit: number): Promise<JobEvent[]> {
     return this.orders
       .snapshot()

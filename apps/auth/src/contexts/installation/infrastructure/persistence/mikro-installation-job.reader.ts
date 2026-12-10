@@ -260,6 +260,25 @@ export class MikroInstallationJobReader implements InstallationJobReader {
     return rows.map((row) => ({ month: row.month, count: Number(row.count) }));
   }
 
+  async events(installerId: string, range: Partial<MonthRange>, page: JobPageRequest): Promise<{ items: JobEvent[]; total: number }> {
+    const orm = await getAuthOrm(this.config.db);
+    const rows = await orm.em.getConnection().execute<Array<Record<string, unknown>>>(`
+      select e.type, e.occurred_at, o.id as order_id, o.order_number, count(*) over ()::int as total
+        from installation_orders o
+       cross join lateral (values ${EVENT_VALUES}) as e(type, step, occurred_at)
+       where o.installer_id = ? and e.occurred_at is not null
+         and (?::timestamptz is null or e.occurred_at >= ?::timestamptz) and (?::timestamptz is null or e.occurred_at < ?::timestamptz)
+       order by e.occurred_at desc, e.step desc, o.id asc
+       limit ? offset ?`,
+    [installerId, range.from ?? null, range.from ?? null, range.before ?? null, range.before ?? null, page.limit, (page.page - 1) * page.limit]);
+    return {
+      total: rows.length ? Number(rows[0].total) : 0,
+      items: rows.map((row) => ({
+        type: row.type as JobEventType, orderId: String(row.order_id), jobNumber: String(row.order_number), occurredAt: new Date(row.occurred_at as string),
+      })),
+    };
+  }
+
   async recentEvents(installerId: string, limit: number): Promise<JobEvent[]> {
     const orm = await getAuthOrm(this.config.db);
     const rows = await orm.em.getConnection().execute<Array<Record<string, unknown>>>(RECENT_EVENTS, [installerId, limit]);
