@@ -147,6 +147,8 @@ export class GetTenantDocumentsUseCase {
         total: documents.length,
         items: documents.map((document) => ({
           documentId: document.id,
+          // Opened through the onboarding application's document link endpoint.
+          applicationId: document.applicationId,
           documentType: document.documentType,
           documentName: document.documentName,
           fileSize: document.fileSize,
@@ -184,6 +186,8 @@ export class GetTenantAuditLogUseCase {
           summary: entry.summary,
           actorName: entry.actorName,
           actorEmail: entry.actorEmail,
+          // Recorded at write time by the audit classification; null on older rows.
+          severity: (entry as { severity?: string }).severity ?? null,
           occurredAt: entry.occurredAt,
         })),
       },

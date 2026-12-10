@@ -633,6 +633,11 @@ export class InternalFleetController extends BaseFleetController {
         make: vehicle["make"] ?? null,
         model: vehicle["model"] ?? null,
         status: vehicle["status"] ?? null,
+        vin: vehicle["vin"] ?? null,
+        year: vehicle["year"] ?? null,
+        vehicleType: vehicle["type"] ?? null,
+        capacity: vehicle["capacity"] ?? null,
+        capacityUnit: vehicle["capacityUnit"] ?? null,
       }));
 
     return {
@@ -742,6 +747,8 @@ export class InternalFleetController extends BaseFleetController {
       status: device.status,
       assignedVehicleId: device.vehicleId,
       holdCause: device.holdCause,
+      firmwareVersion: device.firmwareVersion ?? null,
+      protocol: device.protocol ?? null,
     }));
 
     return {
