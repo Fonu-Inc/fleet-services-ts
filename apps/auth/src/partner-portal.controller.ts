@@ -230,14 +230,16 @@ export class PartnerPortalController {
   @ApiOperation({ summary: 'Individual units' })
   @ApiQuery({ name: 'state', required: false, enum: PARTNER_UNIT_STATES })
   @ApiQuery({ name: 'modelId', required: false })
-  @ApiQuery({ name: 'search', required: false, description: 'IMEI or SIM number' })
+  @ApiQuery({ name: 'deviceType', required: false, description: "The model's device type, exact match ignoring case" })
+  @ApiQuery({ name: 'search', required: false, description: 'IMEI, brand, manufacturer or model' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async units(
     @Query('state') state?: string, @Query('modelId') modelId?: string, @Query('search') search?: string,
     @Query('page') page?: string, @Query('limit') limit?: string, @Headers('authorization') authorization?: string,
+    @Query('deviceType') deviceType?: string,
   ) {
-    const query = { state: oneOf('state', state, PARTNER_UNIT_STATES), modelId, search, page: numeric(page), limit: numeric(limit) };
+    const query = { state: oneOf('state', state, PARTNER_UNIT_STATES), modelId, deviceType: deviceType || undefined, search, page: numeric(page), limit: numeric(limit) };
     return ok(await mapped(() => this.portal.units(bearer(authorization), query)));
   }
 

@@ -311,6 +311,7 @@ export class DevicePartnerRepository {
   /** A partner unit's state, from its restock row and, once approved, its fleet device. */
   private unitsSql(): string {
     return `select r.id, r.imei, r.rejection_reason, r.fault_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
+      m.brand unit_brand, m.device_type unit_device_type,
       case when r.status <> 'approved' then r.status
         when d.id is null then 'unavailable'
         when d.tenant_id <> ? or d.vehicle_id is not null then 'deployed'
@@ -336,13 +337,19 @@ export class DevicePartnerRepository {
       from (${this.unitsSql()}) u group by model_id`, [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId]);
   }
 
-  async units(partnerId: string, filters: { state?: PartnerUnitState; modelId?: string; search?: string }, page: { page: number; limit: number }) {
+  async units(
+    partnerId: string, filters: { state?: PartnerUnitState; modelId?: string; deviceType?: string; search?: string }, page: { page: number; limit: number },
+  ) {
     await this.assertFleet();
     const where: string[] = [];
     const params: unknown[] = [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId];
     if (filters.state) { where.push('state = ?'); params.push(filters.state); }
     if (filters.modelId) { where.push('model_id = ?'); params.push(filters.modelId); }
-    if (filters.search?.trim()) { where.push('imei ilike ?'); params.push(like(filters.search)); }
+    if (filters.deviceType?.trim()) { where.push('unit_device_type ilike ?'); params.push(filters.deviceType.trim()); }
+    if (filters.search?.trim()) {
+      where.push("(imei ilike ? or unit_brand ilike ? or manufacturer ilike ? or model ilike ? or (manufacturer || ' ' || model) ilike ?)");
+      params.push(...Array(5).fill(like(filters.search)));
+    }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
     const rows = await this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
       [...params, page.limit, (page.page - 1) * page.limit]);
@@ -351,6 +358,7 @@ export class DevicePartnerRepository {
       items: rows.map((r) => ({
         id: r.id as string, imei: r.imei as string, state: r.state as PartnerUnitState,
         model: { id: r.model_id as string, manufacturer: r.manufacturer as string, model: r.model as string },
+        brand: r.unit_brand as string, deviceType: r.unit_device_type as string,
         rejectionReason: r.rejection_reason as string | null, faultReason: (r.fault_reason as string | null) ?? null,
         createdAt: new Date(r.created_at).toISOString(),
         reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,

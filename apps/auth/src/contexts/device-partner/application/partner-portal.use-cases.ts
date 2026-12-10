@@ -360,7 +360,7 @@ export class PartnerPortalUseCases {
     return { models, items, totals };
   }
 
-  async units(token: string, query: { state?: PartnerUnitState; modelId?: string; search?: string; page?: number; limit?: number }) {
+  async units(token: string, query: { state?: PartnerUnitState; modelId?: string; deviceType?: string; search?: string; page?: number; limit?: number }) {
     const { partner } = await this.caller(token, 'installer.stock.read');
     const page = paging(query);
     return { ...(await this.repo.units(partner.id, query, page)), ...page };
