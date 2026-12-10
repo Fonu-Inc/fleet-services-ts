@@ -64,9 +64,13 @@ What is still guessed or missing:
   volts to percent depends on the cell, which the catalog does not record.
 - **Direct adapters.** The generic, Teltonika and Queclink HTTP adapters carry
   no signal or battery fields, so devices posting through them show "-".
+- **Fuel level.** Tracking publishes `fuel_level` only when the reading is
+  0-100 (`application.FuelPercent`), and the fleet fuel drop alert compares
+  percentage points. Trackers that report litres or raw sensor values are
+  dropped, since nothing records the tank size or sensor calibration.
 
-**Direction:** add the signal scale and battery chemistry (voltage curve) to
-the device catalog model, pass them to tracking with the device identity, and
+**Direction:** add the signal scale, battery chemistry (voltage curve) and
+fuel sensor calibration with tank size to the device catalog model, pass them to tracking with the device identity, and
 scale by model instead of by protocol. Extend the direct adapters when those
 vendors' payloads gain the fields.
 
