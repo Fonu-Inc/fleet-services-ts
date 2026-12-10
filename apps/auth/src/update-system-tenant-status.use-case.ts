@@ -12,7 +12,8 @@ import { GetSystemTenantUseCase, SystemTenantNotFoundError } from "./get-system-
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { TenantSuspensionService, type Actor } from "./tenant-suspension.service";
 
-const SYSTEM_MUTATOR_ROLES = new Set<string>([Role.SUPER_ADMIN, Role.SYSTEM_ADMIN]);
+// Order management enables and disables enterprise customer accounts (agreed back-office spec).
+const SYSTEM_MUTATOR_ROLES = new Set<string>([Role.SUPER_ADMIN, Role.SYSTEM_ADMIN, Role.ORDER_MANAGER]);
 
 export class SystemTenantStatusConflictError extends Error {
   constructor(message: string) {
@@ -56,6 +57,11 @@ export class UpdateSystemTenantStatusUseCase {
 
     if (command.tenantId === SYSTEM_TENANT_ID) {
       throw new SystemTenantNotFoundError();
+    }
+
+    if (actor.role === Role.ORDER_MANAGER) {
+      // Throws not-found for anything outside order management's enterprise scope.
+      await this.getSystemTenantUseCase.execute(command.accessToken, command.tenantId);
     }
 
     if (command.status !== "active" && !command.reason?.trim()) {
