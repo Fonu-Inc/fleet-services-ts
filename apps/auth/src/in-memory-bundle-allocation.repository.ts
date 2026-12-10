@@ -5,6 +5,7 @@ import {
   type BundleAllocationFilters,
   type BundleAllocationRepository,
   type StoredBundleAllocation,
+  type UsageTrackedAllocation,
 } from './bundle-allocation.repository';
 
 @Injectable()
@@ -94,6 +95,21 @@ export class InMemoryBundleAllocationRepository implements BundleAllocationRepos
       moved++;
     }
     return moved;
+  }
+
+  // shortcut: no catalog here, so the carrier is unknown and no carrier feed matches in-memory runs.
+  async findActiveForUsage(now: Date): Promise<UsageTrackedAllocation[]> {
+    return [...this.store.values()]
+      .filter((a) => a.status === 'active' && (!a.expiresAt || a.expiresAt >= now))
+      .map((a) => ({ id: a.id, tenantId: a.tenantId, mobileNumber: a.mobileNumber, carrierId: '', dataTotalMb: a.dataTotalMb }));
+  }
+
+  async recordUsage(id: string, usedMb: number, now: Date): Promise<boolean> {
+    const a = this.store.get(id);
+    if (!a || a.status !== 'active') return false;
+    const dataUsedMb = Math.max(a.dataUsedMb, Math.min(Math.max(0, usedMb), a.dataTotalMb));
+    this.store.set(id, { ...a, dataUsedMb, updatedAt: now });
+    return true;
   }
 }
 

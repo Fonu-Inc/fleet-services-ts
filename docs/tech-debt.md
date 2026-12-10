@@ -40,25 +40,67 @@ fleet, create one compliance document per vehicle from its onboarding licence
 (type `vehicle_license`, file URL and size, expiry if extracted), through the
 same internal path that creates the vehicles.
 
+## TD-27 — Device signal and battery depend on what the tracker reports
+
+**Status:** in-system part built 10 December 2026.
+
+The Devices table Signal column and the device sheet's Device Health card read
+`signalStrength` / `batteryLevel` on the fleet device. Tracking now scales the
+raw reading to 0-100 at ingest (`application.SignalPercent` /
+`BatteryPercent` in services-go `internal/tracking`), stores the percent in
+Timescale, and carries it on `vehicle.location.updated` and
+`device.heartbeat.received` as `signal_strength` / `battery_level`; the fleet
+`DeviceTelemetryListener` writes it onto the device (last known value kept when
+a report has none). A device whose tracker sends neither shows "-".
+
+What is still guessed or missing:
+
+- **Signal scale per protocol.** Only Traccar forwards a signal reading
+  (`rssi`). GT06 is read as 0-4 bars, Teltonika as 0-5, negative values as dBm
+  (-113 to -51), every other protocol as 3GPP CSQ (0-31). A protocol that uses
+  a different scale is misread until it is added to `signalBars`.
+- **Battery.** Only Traccar's `batteryLevel` (already a percent) is used.
+  Trackers that report battery voltage only (`battery`, e.g. GT06) show "-":
+  volts to percent depends on the cell, which the catalog does not record.
+- **Direct adapters.** The generic, Teltonika and Queclink HTTP adapters carry
+  no signal or battery fields, so devices posting through them show "-".
+
+**Direction:** add the signal scale and battery chemistry (voltage curve) to
+the device catalog model, pass them to tracking with the device identity, and
+scale by model instead of by protocol. Extend the direct adapters when those
+vendors' payloads gain the fields.
+
 ## TD-24 — Data bundle usage needs a carrier usage feed
 
-`bundle_allocations.data_used_mb` is written as 0 when a bundle is bought and
-nothing updates it: there is no carrier usage feed (MTN or any other) in the
-codebase. Every figure built on it is real code reading a column that stays 0:
+**Status:** in-system part built 10 December 2026; the carrier feed is not.
+
+`bundle_allocations.data_used_mb` and `iot_sims.data_usage_mb` now have a write
+path: `CarrierUsageSyncService` (apps/auth, every 30 minutes under advisory
+lock `8_246_113_070_061`) lists the active allocations with their bundle's
+carrier, asks each registered `CarrierUsageFeed` (token `CARRIER_USAGE_FEEDS`,
+`carrier-usage-feed.ts`) for the numbers' usage in batches of 100, and
+`RecordBundleUsageUseCase` writes the reading onto the active allocation
+(capped at the bundle size, never lowered) and onto the tenant's SIM. Every
+figure below reads those columns, so they move as soon as a feed reports:
 
 - the usage bars and "x used / y" on the M2M IoT Bundles allocations table and
   in Allocation Details (`/data-bundles`);
 - the "Total Data Used" KPI (`GET /auth/data-bundles/summary` →
   `totalDataUsedGb`, the sum over non-cancelled allocations);
-- "Used" in the Subscription Usage chart (`/analytics/subscription-usage`).
+- "Used" in the Subscription Usage chart (`/analytics/subscription-usage`);
+- SIM Card "Data Usage" on the device sheet (`GET /auth/sims` → `dataUsedGb`).
+
+`CARRIER_USAGE_FEEDS` is registered as an empty list, so the job does not
+start and every figure stays 0. The MTN M2M client (`contexts/mtn`) covers the
+catalogue, eligibility and subscriptions only; none of those return usage.
 
 Expiry does not depend on this: the bundle expiry sweep
 (`bundle-expiry-sweep.service.ts`) moves allocations to `expired` on time.
 
-**Direction:** ingest per-MSISDN bundle consumption from the carrier (MTN M2M
-usage API or CDR files), write it to `data_used_mb` per active allocation, and
-mark an allocation exhausted when it reaches `data_total_mb`. No UI change is
-needed once the column moves.
+**Direction:** implement `CarrierUsageFeed` for MTN (M2M usage/balance API or
+CDR files, whichever MTN grants access to) with `carrierId` matching the
+`bundle_carriers` id, and register it in `CARRIER_USAGE_FEEDS`. Then mark an
+allocation exhausted when it reaches `data_total_mb`. No UI change is needed.
 
 ## TD-23 — Violation rules depend on what the trackers report
 

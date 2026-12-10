@@ -9,6 +9,8 @@ export interface SimUsageRepository {
   snapshotsBetween(fromDay: string, toDay: string): Promise<Map<string, number>>;
   /** Megabytes in every bundle bought and not cancelled. */
   totalBundleMbBought(): Promise<number>;
+  /** Writes a carrier's usage reading onto the tenant's SIM with this number. */
+  recordSimUsage(tenantId: string, msisdn: string, usedMb: number, at: Date): Promise<void>;
 }
 
 export const SIM_USAGE_REPOSITORY = Symbol('SIM_USAGE_REPOSITORY');

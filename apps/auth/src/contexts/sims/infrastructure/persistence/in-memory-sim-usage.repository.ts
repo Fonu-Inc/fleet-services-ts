@@ -32,4 +32,10 @@ export class InMemorySimUsageRepository implements SimUsageRepository {
     const { items } = await this.allocations.findAll();
     return items.filter((item) => item.status !== 'cancelled').reduce((sum, item) => sum + item.dataTotalMb, 0);
   }
+
+  async recordSimUsage(tenantId: string, msisdn: string, usedMb: number, at: Date): Promise<void> {
+    for (const sim of await this.sims.findByMsisdns(tenantId, [msisdn])) {
+      await this.sims.save({ ...sim, dataUsageMb: Math.max(0, usedMb), lastActivity: at, updatedAt: at });
+    }
+  }
 }

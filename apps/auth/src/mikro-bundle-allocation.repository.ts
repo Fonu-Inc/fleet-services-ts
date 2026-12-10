@@ -10,6 +10,7 @@ import {
   type BundleAllocationFilters,
   type BundleAllocationRepository,
   type StoredBundleAllocation,
+  type UsageTrackedAllocation,
 } from './bundle-allocation.repository';
 
 function toStored(r: BundleAllocationRecord): StoredBundleAllocation {
@@ -148,5 +149,37 @@ export class MikroBundleAllocationRepository implements BundleAllocationReposito
       'run',
     )) as unknown as { affectedRows: number };
     return result.affectedRows;
+  }
+
+  async findActiveForUsage(now: Date): Promise<UsageTrackedAllocation[]> {
+    const orm = await getAuthOrm(this.config.db);
+    const rows = await orm.em.getConnection().execute<Array<{
+      id: string; tenant_id: string; mobile_number: string; carrier_id: string | null; data_total_mb: string;
+    }>>(
+      `select a.id, a.tenant_id, a.mobile_number, c.carrier_id, a.data_total_mb
+       from bundle_allocations a left join bundle_catalog c on c.id = a.bundle_id
+       where a.status = 'active' and (a.expires_at is null or a.expires_at >= ?)`,
+      [now],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      tenantId: r.tenant_id,
+      mobileNumber: r.mobile_number,
+      carrierId: r.carrier_id ?? '',
+      dataTotalMb: Number(r.data_total_mb),
+    }));
+  }
+
+  async recordUsage(id: string, usedMb: number, now: Date): Promise<boolean> {
+    if (!isUUID(id)) return false;
+    const orm = await getAuthOrm(this.config.db);
+    const result = (await orm.em.getConnection().execute(
+      `update bundle_allocations
+       set data_used_mb = greatest(data_used_mb, least(?, data_total_mb)), updated_at = ?
+       where id = ? and status = 'active'`,
+      [Math.max(0, usedMb), now, id],
+      'run',
+    )) as unknown as { affectedRows: number };
+    return result.affectedRows > 0;
   }
 }

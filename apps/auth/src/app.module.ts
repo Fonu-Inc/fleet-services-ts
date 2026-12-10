@@ -128,6 +128,9 @@ import {
 } from '@auth/onboarding/application/use-cases/billing/tenant-billing-overview.use-cases';
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
+import { CarrierUsageSyncService } from './carrier-usage-sync.service';
+import { CARRIER_USAGE_FEEDS } from './carrier-usage-feed';
+import { RecordBundleUsageUseCase } from './record-bundle-usage.use-case';
 import { RenewalAudit } from './renewal-audit';
 import { KycModule } from '@auth/kyc';
 import { simsProviders } from '@auth/sims/sims.module';
@@ -1978,6 +1981,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     RenewalInvoiceService,
     RenewalSweepService,
     BundleExpirySweepService,
+    RecordBundleUsageUseCase,
+    CarrierUsageSyncService,
+    { provide: CARRIER_USAGE_FEEDS, useValue: [] },
     SettleRenewalPaymentUseCase,
     ListTenantInvoicesUseCase,
     GetTenantInvoiceUseCase,

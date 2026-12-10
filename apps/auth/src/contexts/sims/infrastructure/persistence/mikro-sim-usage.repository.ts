@@ -44,4 +44,11 @@ export class MikroSimUsageRepository implements SimUsageRepository {
     );
     return Number(rows[0]?.total_mb ?? 0);
   }
+
+  async recordSimUsage(tenantId: string, msisdn: string, usedMb: number, at: Date): Promise<void> {
+    await this.run(
+      `update iot_sims set data_usage_mb = ?, last_activity = ?, updated_at = ? where tenant_id = ? and msisdn = ?`,
+      [Math.max(0, usedMb), at, at, tenantId, msisdn],
+    );
+  }
 }

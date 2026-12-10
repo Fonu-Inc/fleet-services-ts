@@ -30,6 +30,15 @@ export function effectiveAllocationStatus(a: Pick<StoredBundleAllocation, 'statu
   return a.status === 'active' && a.expiresAt && a.expiresAt < now ? 'expired' : a.status;
 }
 
+/** An allocation whose usage a carrier can report, with the carrier its bundle came from. */
+export type UsageTrackedAllocation = {
+  id: string;
+  tenantId: string;
+  mobileNumber: string;
+  carrierId: string;
+  dataTotalMb: number;
+};
+
 export interface BundleAllocationRepository {
   /** Cancelled (refunded) allocations are left out unless asked for by status. */
   findAll(filters?: BundleAllocationFilters): Promise<{ items: StoredBundleAllocation[]; total: number }>;
@@ -46,6 +55,10 @@ export interface BundleAllocationRepository {
   ): Promise<Array<{ bundleId: string; usedMb: number; totalMb: number }>>;
   /** Moves every active allocation whose expiry has passed to expired; answers how many moved. */
   expireDue(now: Date): Promise<number>;
+  /** Active, unexpired allocations across every tenant. */
+  findActiveForUsage(now: Date): Promise<UsageTrackedAllocation[]>;
+  /** Sets the used megabytes, capped at the bundle size and never lowered; false when the allocation is gone. */
+  recordUsage(id: string, usedMb: number, now: Date): Promise<boolean>;
 }
 
 export const BUNDLE_ALLOCATION_REPOSITORY = Symbol('BUNDLE_ALLOCATION_REPOSITORY');
