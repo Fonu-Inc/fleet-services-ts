@@ -1,4 +1,4 @@
-import { OWNER_OPERATOR_ORGANISATION_TYPE, ROLE_IDS, Role } from "@shared/rbac";
+import { isOwnerOperatorLedOrganisation, ROLE_IDS, Role } from "@shared/rbac";
 import { permissionsOf, type PermissionKey, type PermissionPortal, type TenantResource } from "./catalog";
 
 /**
@@ -101,7 +101,7 @@ export const GUEST_OWNER_OPERATOR_PERMISSIONS: readonly PermissionKey[] = [...re
  * lack an onboarding record, and their owners must keep their own billing.
  */
 export function isGuestOwnerOperator(role: string | undefined, organizationType: string | null | undefined): boolean {
-  return role === Role.OWNER_OPERATOR && !!organizationType && organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE;
+  return role === Role.OWNER_OPERATOR && !!organizationType && !isOwnerOperatorLedOrganisation(organizationType);
 }
 
 export function predefinedRole(role: string): PredefinedRole | null {

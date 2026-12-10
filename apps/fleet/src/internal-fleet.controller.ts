@@ -17,7 +17,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiExcludeController } from "@nestjs/swagger";
-import { OWNER_OPERATOR_ORGANISATION_TYPE, Roles, Role, RolesGuard, SkipTenantScope } from "@shared/rbac";
+import { isOwnerOperatorLedOrganisation, Roles, Role, RolesGuard, SkipTenantScope } from "@shared/rbac";
 import { BaseFleetController, FleetRequestContext } from "./base.controller";
 import { PlatformActorGuard, PlatformOrTrackingGuard } from "./platform-actor.guard";
 import { TenantHoldUseCases } from "./contexts/fleet/tenant-hold/application/tenant-hold.use-cases";
@@ -176,7 +176,7 @@ export class InternalFleetController extends BaseFleetController {
     if (access === null || access?.active === false || (access && access.tenantId !== tenantId)) {
       throw new NotFoundException();
     }
-    if (access?.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) {
+    if (isOwnerOperatorLedOrganisation(access?.organizationType)) {
       return { status: true, message: "success", data: { vehicleIds: null } };
     }
     const owned = await this.vehicles.findAllByOwnerOperatorId(userId, tenantId);

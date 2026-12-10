@@ -1,5 +1,5 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
-import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from "@shared/rbac";
+import { isOwnerOperatorLedOrganisation, Role } from "@shared/rbac";
 
 /**
  * Who the overview is being built for. tenantId is the outer boundary; an owner
@@ -37,7 +37,7 @@ export function resolveOverviewScope(user?: OverviewRequestUser): OverviewScope 
     throw new ForbiddenException("This overview is available to enterprise admins and owner operators only");
   }
 
-  if (role !== Role.OWNER_OPERATOR || user?.service || user?.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) {
+  if (role !== Role.OWNER_OPERATOR || user?.service || isOwnerOperatorLedOrganisation(user?.organizationType)) {
     return { tenantId, ownerOperatorId: null };
   }
 

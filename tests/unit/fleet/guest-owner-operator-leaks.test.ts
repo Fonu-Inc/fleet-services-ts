@@ -17,6 +17,7 @@ describe("guest owner operators", () => {
     expect(isGuestOwnerOperatorUser({ role: "OWNER_OPERATOR", organizationType: "enterprise" })).toBe(true);
     expect(isGuestOwnerOperatorUser({ role: "OWNER_OPERATOR", organizationType: null })).toBe(true);
     expect(isGuestOwnerOperatorUser({ role: "OWNER_OPERATOR", organizationType: "owner_operator" })).toBe(false);
+    expect(isGuestOwnerOperatorUser({ role: "OWNER_OPERATOR", organizationType: "fleet_provider" })).toBe(false);
     expect(isGuestOwnerOperatorUser({ role: "OWNER_OPERATOR", organizationType: "enterprise", service: "auth" })).toBe(false);
     expect(isGuestOwnerOperatorUser({ role: "ENTERPRISE_ADMIN", organizationType: "enterprise" })).toBe(false);
   });

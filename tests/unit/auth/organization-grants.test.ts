@@ -26,6 +26,7 @@ describe("Organisation grants", () => {
     const all = ["tenant.vehicles.read", "tenant.vehicles.manage", "tenant.bundles.manage", "tenant.roles.manage", "tenant.invoicing.read"] as never[];
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, "enterprise")).toEqual(["tenant.vehicles.read", "tenant.vehicles.manage"]);
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, "owner_operator")).toEqual(all);
+    expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, "fleet_provider")).toEqual(all);
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, null)).toEqual(all);
   });
 });

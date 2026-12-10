@@ -1,7 +1,7 @@
 import { Controller, ForbiddenException, Get, Headers, Inject, NotFoundException } from '@nestjs/common';
 import { ApiBearerAuth, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OnResource, Portals } from '@shared/access';
-import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from '@shared/rbac';
+import { isOwnerOperatorLedOrganisation, Role } from '@shared/rbac';
 import { rethrowActorError } from './base.controller';
 import { BillingActorResolver } from './billing-actor';
 import { bearerToken } from './billing-controller.support';
@@ -46,7 +46,7 @@ export class StorageUsageController {
     }
 
     const onboarding = await this.onboarding.findByTenantId(actor.tenantId);
-    if (actor.role === Role.OWNER_OPERATOR && onboarding?.organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE) {
+    if (actor.role === Role.OWNER_OPERATOR && !isOwnerOperatorLedOrganisation(onboarding?.organizationType)) {
       throw new NotFoundException('Not found');
     }
 

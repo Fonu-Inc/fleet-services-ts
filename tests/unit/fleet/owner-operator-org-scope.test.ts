@@ -22,9 +22,11 @@ const ownerIdFor = (req: never) =>
 describe("who an owner operator is limited to, by kind of organisation", () => {
   it("does not limit the owner of an owner-operator organisation", () => {
     expect(ownerIdFor(asOwnerOperator("owner_operator"))).toBeUndefined();
+    // A fleet provider's own administrator holds OWNER_OPERATOR since FLEET_ADMIN was retired.
+    expect(ownerIdFor(asOwnerOperator("fleet_provider"))).toBeUndefined();
   });
 
-  it.each(["enterprise", "aggregator", "fleet_provider"])(
+  it.each(["enterprise", "aggregator"])(
     "limits an independent owner operator in a %s organisation to their own vehicles",
     (organizationType) => {
       expect(ownerIdFor(asOwnerOperator(organizationType))).toBe("op-1");
