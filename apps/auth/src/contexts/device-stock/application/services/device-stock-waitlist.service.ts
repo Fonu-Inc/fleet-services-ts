@@ -86,7 +86,7 @@ export class DeviceStockWaitlistService {
   present(row:WaitlistRow) {
     const requested=row.requested-row.replaced;
     return {
-      id:row.id, reference:row.reference, organisation:row.organisation, model:row.model, manufacturer:row.manufacturer,
+      id:row.id, reference:row.reference, organisation:row.organisation, organisationEmail:row.email||null, model:row.model, manufacturer:row.manufacturer,
       requested, offered:row.offered, paid:row.paid, assigned:row.assigned, ready:row.ready, waiting:row.waiting,
       manualAssignmentRequired:row.fallback_ready>0, joinedAt:row.joined_at, emailStatus:row.email_status, optedOut:!!row.opted_out_at, status:waitlistStatus({...row,requested}),
       partners:row.partners ?? [], supplier:row.supplier ?? null,

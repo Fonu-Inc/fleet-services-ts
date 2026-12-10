@@ -17,6 +17,8 @@ import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persiste
 
 export const PARTNER_UNIT_STATES = ['pending', 'available', 'held', 'deployed', 'unavailable', 'rejected'] as const;
 export type PartnerUnitState = (typeof PARTNER_UNIT_STATES)[number];
+export const PARTNER_DEVICE_STATUSES = ['active', 'inactive', 'suspended', 'failed'] as const;
+export type PartnerDeviceStatus = (typeof PARTNER_DEVICE_STATUSES)[number];
 
 type Row = Record<string, any>;
 const json = (v: unknown) => JSON.stringify(v ?? null);
@@ -68,6 +70,10 @@ export class DevicePartnerRepository {
   async sql<T = Row>(query: string, params: unknown[] = []): Promise<T[]> {
     if (!this.enabled) throw new ServiceUnavailableException('Device partners need the database');
     return (await getAuthOrm(this.config.db)).em.fork().getConnection().execute<T[]>(query, params);
+  }
+
+  async activePartners(): Promise<StoredDevicePartner[]> {
+    return (await this.sql(`select * from device_partners where status = 'active' and user_id is not null order by created_at`)).map(toPartner);
   }
 
   async savePartner(p: StoredDevicePartner): Promise<void> {
@@ -304,7 +310,7 @@ export class DevicePartnerRepository {
 
   /** A partner unit's state, from its restock row and, once approved, its fleet device. */
   private unitsSql(): string {
-    return `select r.id, r.imei, r.rejection_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
+    return `select r.id, r.imei, r.rejection_reason, r.fault_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
       case when r.status <> 'approved' then r.status
         when d.id is null then 'unavailable'
         when d.tenant_id <> ? or d.vehicle_id is not null then 'deployed'
@@ -323,9 +329,10 @@ export class DevicePartnerRepository {
 
   async stockByModel(partnerId: string) {
     await this.assertFleet();
-    return this.sql<{ model_id: string; pending: number; available: number; held: number; deployed: number }>(`
+    return this.sql<Record<'model_id', string> & Record<PartnerUnitState, number>>(`
       select model_id, count(*) filter (where state = 'pending')::int pending, count(*) filter (where state = 'available')::int available,
-        count(*) filter (where state = 'held')::int held, count(*) filter (where state = 'deployed')::int deployed
+        count(*) filter (where state = 'held')::int held, count(*) filter (where state = 'deployed')::int deployed,
+        count(*) filter (where state = 'unavailable')::int unavailable, count(*) filter (where state = 'rejected')::int rejected
       from (${this.unitsSql()}) u group by model_id`, [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId]);
   }
 
@@ -344,11 +351,140 @@ export class DevicePartnerRepository {
       items: rows.map((r) => ({
         id: r.id as string, imei: r.imei as string, state: r.state as PartnerUnitState,
         model: { id: r.model_id as string, manufacturer: r.manufacturer as string, model: r.model as string },
-        rejectionReason: r.rejection_reason as string | null, createdAt: new Date(r.created_at).toISOString(),
+        rejectionReason: r.rejection_reason as string | null, faultReason: (r.fault_reason as string | null) ?? null,
+        createdAt: new Date(r.created_at).toISOString(),
         reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
       })),
       total,
     };
+  }
+
+  async hasRestock(partnerId: string): Promise<boolean> {
+    const [row] = await this.sql<{ present: boolean }>('select exists(select 1 from device_partner_restocks where partner_id = ?) present', [partnerId]);
+    return !!row?.present;
+  }
+
+  async restockCount(modelId: string): Promise<number> {
+    const [row] = await this.sql<{ n: number }>('select count(*)::int n from device_partner_restocks where partner_model_id = ?', [modelId]);
+    return row?.n ?? 0;
+  }
+
+  async markFaulty(partnerId: string, imei: string, reason: string): Promise<void> {
+    await this.sql(`update device_partner_restocks set fault_reason = ?, faulted_at = now()
+      where partner_id = ? and imei = ? and status = 'approved'`, [reason, partnerId, imei]);
+  }
+
+  async deleteModel(id: string): Promise<void> {
+    await this.sql('delete from device_partner_models where id = ?', [id]);
+  }
+
+  /** One of the partner's approved units with its fleet device, if fleet has it. */
+  async ownUnit(partnerId: string, imei: string) {
+    await this.assertFleet();
+    const [row] = await this.sql(`select u.*, d.id device_id, d.tenant_id, d.lifecycle_status from (${this.unitsSql()}) u
+      left join fleet_devices d on d.imei = u.imei where u.imei = ?`, [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId, imei]);
+    return row ? {
+      imei: row.imei as string, state: row.state as PartnerUnitState, deviceId: (row.device_id as string | null) ?? null,
+      tenantId: (row.tenant_id as string | null) ?? null, lifecycleStatus: (row.lifecycle_status as string | null) ?? null,
+    } : null;
+  }
+
+  /**
+   * The partner's units with customers: moved to a customer tenant or onto a vehicle, plus units a customer paid for
+   * whose automatic move to that customer failed. `onlineSeconds` is the heartbeat window for active.
+   */
+  async assignedUnits(
+    partnerId: string,
+    filters: { modelId?: string; search?: string; status?: PartnerDeviceStatus; tenantId?: string; seenWithinDays?: number },
+    page: { page: number; limit: number },
+    onlineSeconds: number,
+  ) {
+    await this.assertFleet();
+    const params: unknown[] = [onlineSeconds, SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId];
+    const base = `select x.* from (select u.*, d.id device_id, d.lifecycle_status, d.last_seen, d.signal_strength, d.battery_level, d.protocol,
+        d.firmware_version, f.request_id failed_request_id,
+        coalesce(f.tenant_id, d.tenant_id) customer_tenant_id,
+        coalesce(f.assigned_at, d.assigned_at, u.reviewed_at) assigned_at,
+        case when f.request_id is not null then 'failed'
+          when d.lifecycle_status = 'suspended' then 'suspended'
+          when d.lifecycle_status not in ('faulty', 'decommissioned') and d.last_seen > now() - make_interval(secs => ?) then 'active'
+          else 'inactive' end device_status
+      from (${this.unitsSql()}) u
+      left join fleet_devices d on d.imei = u.imei
+      left join lateral (select r.id request_id, r.tenant_id, o.paid_at assigned_at from device_stock_offer_units ou
+        join device_stock_offers o on o.id = ou.offer_id join device_stock_waitlist r on r.id = o.request_id
+        where ou.device_id = d.id and ou.state = 'paid' and ou.auto_assignment_failed_at is not null
+        order by o.paid_at desc limit 1) f on true
+      where u.state = 'deployed' or f.request_id is not null) x`;
+    const named = `select y.*, coalesce(
+        (select s.branding->>'organizationName' from auth_organization_settings s where s.tenant_id = y.customer_tenant_id),
+        (select o.company->>'companyName' from system_tenant_onboardings o where o.tenant_id = y.customer_tenant_id),
+        (select w.organisation from device_stock_waitlist w where w.tenant_id = y.customer_tenant_id order by w.joined_at nulls last limit 1)) tenant_name,
+        (select o.organization_type from system_tenant_onboardings o where o.tenant_id = y.customer_tenant_id) tenant_type
+      from (${base}) y`;
+    const where: string[] = [];
+    const filterParams: unknown[] = [];
+    if (filters.modelId) { where.push('model_id = ?'); filterParams.push(filters.modelId); }
+    if (filters.status) { where.push('device_status = ?'); filterParams.push(filters.status); }
+    if (filters.tenantId) { where.push('customer_tenant_id = ?'); filterParams.push(filters.tenantId); }
+    if (filters.seenWithinDays) { where.push('last_seen > now() - make_interval(days => ?)'); filterParams.push(filters.seenWithinDays); }
+    if (filters.search?.trim()) {
+      where.push('(imei ilike ? or tenant_name ilike ? or manufacturer ilike ? or model ilike ?)');
+      filterParams.push(...Array(4).fill(like(filters.search)));
+    }
+    const clause = where.length ? `where ${where.join(' and ')}` : '';
+    const [rows, counts, tenants] = await Promise.all([
+      this.sql(`select * from (${named}) z ${clause} order by assigned_at desc nulls last, imei limit ? offset ?`,
+        [...params, ...filterParams, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ device_status: PartnerDeviceStatus; n: number }>(
+        `select device_status, count(*)::int n from (${named}) z group by device_status`, params),
+      this.sql<{ id: string; name: string | null }>(
+        `select distinct customer_tenant_id id, tenant_name name from (${named}) z where customer_tenant_id is not null order by 2`, params),
+    ]);
+    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from (${named}) z ${clause}`, [...params, ...filterParams]);
+    const summary = { total: 0, active: 0, inactive: 0, suspended: 0, failed: 0 };
+    for (const c of counts) { summary[c.device_status] = c.n; summary.total += c.n; }
+    const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+    return {
+      total,
+      summary,
+      tenants: tenants.map((t) => ({ id: t.id, name: t.name ?? '' })),
+      items: rows.map((r) => ({
+        id: r.id as string, imei: r.imei as string, deviceId: (r.device_id as string | null) ?? null,
+        model: { id: r.model_id as string, manufacturer: r.manufacturer as string, model: r.model as string },
+        status: r.device_status as PartnerDeviceStatus,
+        lifecycleStatus: (r.lifecycle_status as string | null) ?? null,
+        tenant: r.customer_tenant_id && r.customer_tenant_id !== SYSTEM_TENANT_ID
+          ? { id: r.customer_tenant_id as string, name: (r.tenant_name as string | null) ?? '', type: (r.tenant_type as string | null) ?? null }
+          : null,
+        assignedAt: iso(r.assigned_at),
+        lastSeenAt: iso(r.last_seen),
+        signalStrength: (r.signal_strength as number | null) ?? null,
+        batteryLevel: (r.battery_level as number | null) ?? null,
+        protocol: (r.protocol as string | null) ?? null,
+        firmwareVersion: (r.firmware_version as string | null) || null,
+        failedRequestId: (r.failed_request_id as string | null) ?? null,
+        createdAt: new Date(r.created_at).toISOString(),
+      })),
+    };
+  }
+
+  /** When each model's last unit left free stock: held for an offer or moved to a customer. */
+  async lastStockOutflow(partnerId: string): Promise<Map<string, Date>> {
+    await this.assertFleet();
+    const rows = await this.sql<{ model_id: string; at: string | null }>(`select r.partner_model_id model_id, max(greatest(d.held_at, d.assigned_at)) at
+      from device_partner_restocks r join fleet_devices d on d.imei = r.imei
+      where r.partner_id = ? and r.status = 'approved' group by r.partner_model_id`, [partnerId]);
+    return new Map(rows.filter((r) => r.at).map((r) => [r.model_id, new Date(r.at!)]));
+  }
+
+  /** The fleet device ids among `deviceIds` that are this partner's approved units. */
+  async partnerDeviceIds(partnerId: string, deviceIds: string[]): Promise<Set<string>> {
+    if (!deviceIds.length) return new Set();
+    await this.assertFleet();
+    const rows = await this.sql<{ id: string }>(`select d.id from fleet_devices d join device_partner_restocks r on r.imei = d.imei
+      where r.partner_id = ? and r.status = 'approved' and d.id in (select jsonb_array_elements_text(?::jsonb))`, [partnerId, json(deviceIds)]);
+    return new Set(rows.map((r) => r.id));
   }
 
   async reviewRestocks(ids: string[], status: 'approved' | 'rejected', reviewer: string, reason: string | null): Promise<void> {

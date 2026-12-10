@@ -24,13 +24,15 @@ import {
 import type { Staff } from '@auth/installation/application/use-cases/support/platform-staff';
 import { csvRecords, manufacturerStockKey } from '@auth/device-stock/application/support/manufacturer-stock-csv';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { AccessResolver } from '../../../access-resolver';
+import { FleetFactsService } from '../../../fleet-facts.service';
 import { ActivityLogService } from '../../../activity-log.service';
 import {
   DevicePartnerNotFoundError, DevicePartnerStateError, PARTNER_MODEL_FEATURES,
-  type DevicePartnerProfile, type PartnerModelFeature, type PartnerModelStatus, type StoredPartnerModel, type StoredRestock,
+  type DevicePartnerProfile, type StoredDevicePartner, type PartnerModelFeature, type PartnerModelStatus, type StoredPartnerModel, type StoredRestock,
 } from '../domain/device-partner';
-import { DevicePartnerRepository, type PartnerUnitState } from '../infrastructure/device-partner.repository';
+import { DevicePartnerRepository, type PartnerDeviceStatus, type PartnerUnitState } from '../infrastructure/device-partner.repository';
 import { AdminDevicePartnersUseCases } from './admin-device-partners.use-cases';
 import { KycService } from './kyc.service';
 import { requirePartner, type PartnerCaller } from './partner-caller';
@@ -69,6 +71,9 @@ export type PartnerModelInput = {
   smsPassword?: unknown;
 };
 export type RestockRowInput = { modelId?: unknown; imei?: unknown };
+export type PartnerDevicesQuery = {
+  modelId?: string; search?: string; status?: PartnerDeviceStatus; tenantId?: string; seenWithinDays?: number; page?: number; limit?: number;
+};
 
 function sampleImeiOf(value: unknown): string | null {
   if (value == null || value === '') return null;
@@ -98,16 +103,21 @@ export class PartnerPortalUseCases {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(AdminDevicePartnersUseCases) private readonly admin: AdminDevicePartnersUseCases,
     @Inject(SecretCipherService) private readonly cipher: SecretCipherService,
+    @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
+    @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
   ) {}
 
   async getStarted(token: string) {
     const { partner } = await this.caller(token, 'installer.profile.read', true);
     const kyc = this.kyc.view(await this.kyc.record('partner', partner.id));
-    const [models, team] = await Promise.all([this.repo.models({ partnerId: partner.id }), this.installers.listForPartner(partner.id, { limit: 1 })]);
+    const [models, team, stock] = await Promise.all([
+      this.repo.models({ partnerId: partner.id }), this.installers.listForPartner(partner.id, { limit: 1 }), this.repo.hasRestock(partner.id),
+    ]);
     const steps = {
       kyc: kyc.status === 'verified',
       models: models.some((m) => m.status === 'approved'),
       installers: team.summary.active > 0,
+      stock,
     };
     return { partner: toPartnerView(partner, kyc.status), kyc, steps, ready: Object.values(steps).every(Boolean) };
   }
@@ -167,18 +177,35 @@ export class PartnerPortalUseCases {
 
   async dashboard(token: string) {
     const { partner } = await this.caller(token, 'installer.jobs.read');
-    const [team, { models, items, totals }, waitlist, active] = await Promise.all([
+    return this.dashboardOf(partner);
+  }
+
+  async dashboardOf(partner: StoredDevicePartner) {
+    const [team, { models, items, totals }, waitlist, active, outflow] = await Promise.all([
       this.installers.listForPartner(partner.id, { limit: 1 }),
       this.stockOf(partner.id),
       this.waitlistFor(partner.id),
       this.orders.listForPartner(partner.id, { statuses: [...ACTIVE_JOB_STATUSES], limit: 1 }),
+      this.repo.lastStockOutflow(partner.id),
     ]);
     const free = new Map(items.map((i) => [i.model.id, i.available]));
+    const iso = (d: Date | null | undefined) => (d ?? new Date(0)).toISOString();
+    const time = (v: unknown) => (v ? new Date(v as string).getTime() : Number.POSITIVE_INFINITY);
+    const oldestWaiting = Math.min(...waitlist.requests.filter((r) => r.waiting > 0).map((r) => time(r.joinedAt)));
     const alerts = [
-      ...models.filter((m) => m.status === 'rejected').map((m) => ({ type: 'model_rejected', modelId: m.id, message: `${m.manufacturer} ${m.model} was rejected: ${m.rejectionReason ?? ''}`.trim() })),
-      ...models.filter((m) => m.status === 'approved' && !free.get(m.id)).map((m) => ({ type: 'out_of_stock', modelId: m.id, message: `${m.manufacturer} ${m.model} has no units available` })),
-      ...(waitlist.counts.unitsStillNeeded > 0 ? [{ type: 'waitlist', modelId: null, message: `${waitlist.counts.unitsStillNeeded} units are waited for on your models` }] : []),
-    ];
+      ...models.filter((m) => m.status === 'rejected').map((m) => ({
+        type: 'model_rejected', modelId: m.id, message: `${m.manufacturer} ${m.model} was rejected: ${m.rejectionReason ?? ''}`.trim(),
+        createdAt: iso(m.reviewedAt ?? m.updatedAt),
+      })),
+      ...models.filter((m) => m.status === 'approved' && !free.get(m.id)).map((m) => ({
+        type: 'out_of_stock', modelId: m.id, message: `${m.manufacturer} ${m.model} has no units available`,
+        createdAt: iso(outflow.get(m.id) ?? m.reviewedAt ?? m.createdAt),
+      })),
+      ...(waitlist.counts.unitsStillNeeded > 0 ? [{
+        type: 'waitlist', modelId: null, message: `${waitlist.counts.unitsStillNeeded} units are waited for on your models`,
+        createdAt: new Date(Number.isFinite(oldestWaiting) ? oldestWaiting : Date.now()).toISOString(),
+      }] : []),
+    ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return {
       installers: team.summary,
       models: { approved: models.filter((m) => m.status === 'approved').length, waiting: models.filter((m) => m.status === 'waiting').length, rejected: models.filter((m) => m.status === 'rejected').length },
@@ -323,11 +350,13 @@ export class PartnerPortalUseCases {
       return {
         model: { id: m.id, manufacturer: m.manufacturer, model: m.model, status: m.status },
         pending: s?.pending ?? 0, available: s?.available ?? 0, held: s?.held ?? 0, deployed: s?.deployed ?? 0,
+        unavailable: s?.unavailable ?? 0, rejected: s?.rejected ?? 0,
       };
     });
     const totals = items.reduce((a, i) => ({
       pending: a.pending + i.pending, available: a.available + i.available, held: a.held + i.held, deployed: a.deployed + i.deployed,
-    }), { pending: 0, available: 0, held: 0, deployed: 0 });
+      unavailable: a.unavailable + i.unavailable, rejected: a.rejected + i.rejected,
+    }), { pending: 0, available: 0, held: 0, deployed: 0, unavailable: 0, rejected: 0 });
     return { models, items, totals };
   }
 
@@ -337,11 +366,98 @@ export class PartnerPortalUseCases {
     return { ...(await this.repo.units(partner.id, query, page)), ...page };
   }
 
-  /** The units now with customers. */
-  async assignedDevices(token: string, query: { modelId?: string; search?: string; page?: number; limit?: number }) {
+  /** The units with customers, including paid units whose automatic move to the customer failed. */
+  async assignedDevices(token: string, query: PartnerDevicesQuery) {
     const { partner } = await this.caller(token, 'installer.devices.read');
     const page = paging(query);
-    return { ...(await this.repo.units(partner.id, { ...query, state: 'deployed' }, page)), ...page };
+    const found = await this.repo.assignedUnits(partner.id, query, page, this.config.fleet.deviceOnlineThresholdSeconds);
+    const deviceIds = found.items.flatMap((i) => (i.deviceId ? [i.deviceId] : []));
+    const sims = new Map((await this.sims.findByDeviceIds(deviceIds)).map((sim) => [sim.deviceId, sim]));
+    const items = found.items.map(({ failedRequestId, ...item }) => {
+      const sim = item.deviceId ? sims.get(item.deviceId) : undefined;
+      return {
+        ...item,
+        waitlistRequestId: failedRequestId,
+        sim: sim ? {
+          iccid: sim.iccid, msisdn: sim.msisdn, carrier: sim.carrier, imsi: sim.imsi, dataUsageMb: sim.dataUsageMb,
+          networkType: sim.networkType, lastActiveAt: sim.lastActivity?.toISOString() ?? null,
+        } : null,
+      };
+    });
+    return { ...found, items, ...page };
+  }
+
+  /** Corrects the firmware version or protocol of one of the partner's units with a customer. */
+  async updateDevice(token: string, imei: string, input: { firmwareVersion?: unknown; protocol?: unknown }) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const unit = await this.unitWithCustomer(caller.partner.id, imei);
+    const patch: Record<string, string> = {};
+    if (input.firmwareVersion !== undefined) patch.firmwareVersion = text('firmwareVersion', input.firmwareVersion, 1, 32);
+    if (input.protocol !== undefined) {
+      const protocol = String(input.protocol ?? '').trim().toLowerCase();
+      if (!['tcp', 'udp'].includes(protocol)) fail('protocol', 'protocol must be tcp or udp');
+      patch.protocol = protocol;
+    }
+    if (!Object.keys(patch).length) fail('body', 'Nothing to change');
+    const result = await this.fleet.updateDevice(unit.deviceId, patch);
+    if (!result.ok) throw new DevicePartnerStateError(result.message);
+    await this.audit(caller, 'installer.device_partner.device_updated', `Device ${imei} details updated`, 'device', unit.deviceId);
+    return { imei, ...patch };
+  }
+
+  async suspendDevice(token: string, imei: string, reason: unknown) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const unit = await this.unitWithCustomer(caller.partner.id, imei);
+    const why = reason == null || reason === '' ? null : text('reason', reason, 3, 500);
+    const result = await this.fleet.actOnDevice(unit.deviceId, 'suspend', why);
+    if (!result.ok) throw new DevicePartnerStateError(result.message);
+    await this.audit(caller, 'installer.device_partner.device_suspended', `Device ${imei} suspended`, 'device', unit.deviceId);
+    return { imei, status: 'suspended' as const };
+  }
+
+  async reactivateDevice(token: string, imei: string) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const unit = await this.unitWithCustomer(caller.partner.id, imei);
+    const result = await this.fleet.actOnDevice(unit.deviceId, 'reinstate');
+    if (!result.ok) throw new DevicePartnerStateError(result.message);
+    await this.audit(caller, 'installer.device_partner.device_reactivated', `Device ${imei} reactivated`, 'device', unit.deviceId);
+    return { imei, status: 'reactivated' as const };
+  }
+
+  /** Takes an in-stock unit out of service. Only units still in free platform stock can be marked. */
+  async markFaulty(token: string, imei: string, reason: unknown) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const why = text('reason', reason, 3, 500);
+    const unit = await this.repo.ownUnit(caller.partner.id, imei);
+    if (!unit?.deviceId) throw new DevicePartnerNotFoundError();
+    if (unit.state !== 'available') throw new DevicePartnerStateError('Only a unit in stock can be marked faulty');
+    const result = await this.fleet.updateDevice(unit.deviceId, { lifecycleStatus: 'faulty' });
+    if (!result.ok) throw new DevicePartnerStateError(result.message);
+    await this.repo.markFaulty(caller.partner.id, imei, why);
+    await this.audit(caller, 'installer.device_partner.unit_faulty', `Device ${imei} marked faulty: ${why}`, 'device', unit.deviceId);
+    const [found] = (await this.repo.units(caller.partner.id, { search: imei }, { page: 1, limit: 1 })).items;
+    return found;
+  }
+
+  /** Removes a model nothing refers to yet: no units uploaded and no waitlist request on it. */
+  async deleteModel(token: string, id: string) {
+    const caller = await this.caller(token, 'installer.models.manage');
+    const model = await this.ownModel(caller.partner.id, id);
+    if (await this.repo.restockCount(model.id)) throw new DevicePartnerStateError('This model has units in stock, so it cannot be deleted');
+    const waited = (await this.waitlistFor(caller.partner.id)).requests
+      .some((r) => manufacturerStockKey(r.manufacturer ?? '', r.model ?? '') === manufacturerStockKey(model.manufacturer, model.model) && r.waiting > 0);
+    if (model.status === 'approved' && waited) throw new DevicePartnerStateError('Customers are waiting for this model, so it cannot be deleted');
+    await this.repo.deleteModel(model.id);
+    await Promise.all(model.photoKeys.map((key) => this.storage.deleteObject(key, 'private').catch(() => this.logger.warn(`partner_model_photo_orphaned:${key}`))));
+    await this.audit(caller, 'installer.device_partner.model_deleted', `Device model deleted: ${model.manufacturer} ${model.model}`, 'device_partner_model', model.id);
+    return { deleted: true };
+  }
+
+  private async unitWithCustomer(partnerId: string, imei: string) {
+    const unit = await this.repo.ownUnit(partnerId, imei);
+    if (!unit?.deviceId) throw new DevicePartnerNotFoundError();
+    if (unit.state !== 'deployed') throw new DevicePartnerStateError('Only a device with a customer can be changed here');
+    return { ...unit, deviceId: unit.deviceId };
   }
 
   /** Adds units for Platform Admin to approve. The whole batch is refused if any row is wrong. */
@@ -376,6 +492,34 @@ export class PartnerPortalUseCases {
   async waitlistView(token: string) {
     const { partner } = await this.caller(token, 'installer.stock.read');
     return this.waitlistFor(partner.id);
+  }
+
+  /** One request with its offers; paid units are limited to this partner's own. */
+  async waitlistRequest(token: string, id: string) {
+    const { partner } = await this.caller(token, 'installer.stock.read');
+    return this.partnerRequestDetail(partner.id, id);
+  }
+
+  /** Moves paid units whose automatic assignment failed to the customer who paid for them. */
+  async assignWaitlistRequest(token: string, id: string, deviceIds: unknown) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    await this.partnerRequestDetail(caller.partner.id, id);
+    const ids = Array.isArray(deviceIds) ? deviceIds.map(String) : [];
+    if (!ids.length) fail('deviceIds', 'Select the paid devices to assign');
+    const own = await this.repo.partnerDeviceIds(caller.partner.id, ids);
+    if (own.size !== new Set(ids).size) throw new DevicePartnerNotFoundError();
+    await this.waitlist.assign(id, ids, caller.userId);
+    await this.audit(caller, 'installer.device_partner.waitlist_assigned', `${ids.length} paid devices assigned by hand`, 'device_stock_request', id);
+    return this.partnerRequestDetail(caller.partner.id, id);
+  }
+
+  private async partnerRequestDetail(partnerId: string, id: string) {
+    const { requests } = await this.waitlistFor(partnerId);
+    const row = requests.find((r) => r.id === id);
+    if (!row) throw new DevicePartnerNotFoundError();
+    const detail = await this.waitlist.detail(id);
+    const own = await this.repo.partnerDeviceIds(partnerId, detail.paidUnits.map((u) => u.id));
+    return { ...row, offers: detail.offers.map(({ emailStatus: _e, emailError: _x, ...offer }) => offer), paidUnits: detail.paidUnits.filter((u) => own.has(u.id)) };
   }
 
   async installations(token: string, query: ListInstallationOrdersQuery) {
@@ -417,9 +561,22 @@ export class PartnerPortalUseCases {
     return { added: approved };
   }
 
+  /** Each still-waiting request carries its place in the queue for its model, which is offered stock oldest first. */
   private async waitlistFor(partnerId: string) {
     const approved = (await this.repo.models({ partnerId, status: 'approved' })).map((m) => ({ manufacturer: m.manufacturer, model: m.model }));
-    return this.waitlist.dashboard(approved);
+    const found = await this.waitlist.dashboard(approved);
+    const queues = new Map<string, typeof found.requests>();
+    for (const r of found.requests.filter((r) => r.waiting > 0 && !r.optedOut)) {
+      const key = manufacturerStockKey(r.manufacturer ?? '', r.model ?? '');
+      queues.set(key, [...(queues.get(key) ?? []), r]);
+    }
+    const position = new Map<string, number>();
+    for (const queue of queues.values()) {
+      const at = (r: (typeof queue)[number]) => (r.joinedAt ? new Date(r.joinedAt).getTime() : Number.POSITIVE_INFINITY);
+      queue.sort((a, b) => at(a) - at(b) || a.id.localeCompare(b.id))
+        .forEach((r, i) => position.set(r.id, i + 1));
+    }
+    return { ...found, requests: found.requests.map(({ partners: _p, supplier: _s, ...r }) => ({ ...r, position: position.get(r.id) ?? null })) };
   }
 
   /** Starts, replaces or withdraws the next version of an approved model, measured against the live one. */

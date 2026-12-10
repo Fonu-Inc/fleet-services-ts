@@ -9,13 +9,16 @@ import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboardi
 import { INSTALLER_STATUSES } from './contexts/installation/domain/installer';
 import type { CreateInstallerInput } from './contexts/installation/application/use-cases/manage-installers.use-cases';
 import { PARTNER_MODEL_STATUSES } from './contexts/device-partner/domain/device-partner';
-import { PARTNER_UNIT_STATES } from './contexts/device-partner/infrastructure/device-partner.repository';
+import { PARTNER_DEVICE_STATUSES, PARTNER_UNIT_STATES } from './contexts/device-partner/infrastructure/device-partner.repository';
 import {
   PartnerPortalUseCases, type PartnerModelInput,
 } from './contexts/device-partner/application/partner-portal.use-cases';
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
+import type { JobSort } from './contexts/installation/domain/installation-job.reader';
 import { mapped, oneOf } from './device-partner-http';
 
+const JOB_SORTS: readonly JobSort[] = ['newest', 'scheduled', 'completion'];
+const TENANT_TYPES = ['enterprise', 'owner_operator'] as const;
 const FILE_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
 
 /**
@@ -264,32 +267,102 @@ export class PartnerPortalController {
 
   @Get('devices')
   @OnResource('installer.devices')
-  @ApiOperation({ summary: 'Units now with customers' })
+  @ApiOperation({
+    summary: 'Units with customers, and paid units whose automatic move to the customer failed (status failed)',
+    description: 'active: reported within the heartbeat window; inactive: silent, faulty or decommissioned. summary counts every status; tenants lists the customers for the filter.',
+  })
   @ApiQuery({ name: 'modelId', required: false })
-  @ApiQuery({ name: 'search', required: false, description: 'IMEI or SIM number' })
+  @ApiQuery({ name: 'search', required: false, description: 'IMEI, customer, manufacturer or model' })
+  @ApiQuery({ name: 'status', required: false, enum: PARTNER_DEVICE_STATUSES })
+  @ApiQuery({ name: 'tenantId', required: false })
+  @ApiQuery({ name: 'seenWithinDays', required: false, description: 'Reported within this many days' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  async devices(
-    @Query('modelId') modelId?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const query = { modelId, search, page: numeric(page), limit: numeric(limit) };
+  async devices(@Query() q: Record<string, string | undefined>, @Headers('authorization') authorization?: string) {
+    const query = {
+      modelId: q.modelId || undefined, search: q.search, status: oneOf('status', q.status, PARTNER_DEVICE_STATUSES),
+      tenantId: q.tenantId || undefined, seenWithinDays: numeric(q.seenWithinDays), page: numeric(q.page), limit: numeric(q.limit),
+    };
     return ok(await mapped(() => this.portal.assignedDevices(bearer(authorization), query)));
+  }
+
+  @Patch('devices/:imei')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Correct firmwareVersion or protocol (tcp, udp) of a unit with a customer' })
+  async updateDevice(@Param('imei') imei: string, @Body() body: { firmwareVersion?: unknown; protocol?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.updateDevice(bearer(authorization), imei, body ?? {})), 'Device updated');
+  }
+
+  @Post('devices/:imei/suspend')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Suspend a unit with a customer: it stops tracking until reactivated. Optional reason.' })
+  async suspendDevice(@Param('imei') imei: string, @Body() body: { reason?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.suspendDevice(bearer(authorization), imei, body?.reason)), 'Device suspended');
+  }
+
+  @Post('devices/:imei/reactivate')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Reactivate a suspended unit' })
+  async reactivateDevice(@Param('imei') imei: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.reactivateDevice(bearer(authorization), imei)), 'Device reactivated');
+  }
+
+  @Post('stock/units/:imei/faulty')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Mark an in-stock unit faulty with a reason; it leaves stock' })
+  async markFaulty(@Param('imei') imei: string, @Body() body: { reason?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.markFaulty(bearer(authorization), imei, body?.reason)), 'Device marked faulty');
+  }
+
+  @Delete('models/:id')
+  @OnResource('installer.models')
+  @ApiOperation({ summary: 'Delete a model with no units and no customers waiting for it' })
+  async deleteModel(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.deleteModel(bearer(authorization), id)), 'Model deleted');
+  }
+
+  @Get('waitlist/:id')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: "One waitlist request with its offers and the partner's paid units awaiting manual assignment" })
+  async waitlistRequest(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.waitlistRequest(bearer(authorization), id)));
+  }
+
+  @Post('waitlist/:id/assign')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Move paid units whose automatic assignment failed to the customer: { deviceIds }' })
+  async assignWaitlist(@Param('id') id: string, @Body() body: { deviceIds?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.assignWaitlistRequest(bearer(authorization), id, body?.deviceIds)), 'Devices assigned');
   }
 
   @Get('installations')
   @OnResource('installer.jobs')
-  @ApiOperation({ summary: "Installations on the partner's stock or by its installers" })
-  @ApiQuery({ name: 'status', required: false })
+  @ApiOperation({ summary: "Installations on the partner's stock or by its installers. countsByStatus counts every status under the same filters." })
+  @ApiQuery({ name: 'status', required: false, description: 'One or more statuses, comma-separated' })
   @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'tenantType', required: false, enum: TENANT_TYPES })
+  @ApiQuery({ name: 'scheduledFrom', required: false, description: 'YYYY-MM-DD booked date, inclusive' })
+  @ApiQuery({ name: 'scheduledTo', required: false, description: 'YYYY-MM-DD booked date, inclusive' })
+  @ApiQuery({ name: 'startedFrom', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'startedTo', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD Lagos day of completion or cancellation, inclusive' })
+  @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD Lagos day of completion or cancellation, inclusive' })
+  @ApiQuery({ name: 'createdFrom', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'createdTo', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'sort', required: false, enum: JOB_SORTS })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  async installations(
-    @Query('status') status?: string, @Query('search') search?: string, @Query('page') page?: string, @Query('limit') limit?: string,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const one = jobStatusFilter(status);
-    const query = { statuses: one ? [one] : undefined, search, page: numeric(page), limit: numeric(limit) };
+  async installations(@Query() q: Record<string, string | undefined>, @Headers('authorization') authorization?: string) {
+    const query = {
+      statuses: q.status ? q.status.split(',').flatMap((s) => jobStatusFilter(s.trim()) ?? []) : undefined,
+      search: q.search,
+      tenantType: oneOf('tenantType', q.tenantType, TENANT_TYPES),
+      scheduledFrom: q.scheduledFrom, scheduledTo: q.scheduledTo, startedFrom: q.startedFrom, startedTo: q.startedTo,
+      completedFrom: q.completedFrom, completedTo: q.completedTo, createdFrom: q.createdFrom, createdTo: q.createdTo,
+      sort: oneOf('sort', q.sort, JOB_SORTS),
+      page: numeric(q.page),
+      limit: numeric(q.limit),
+    };
     return ok(await mapped(() => this.portal.installations(bearer(authorization), query)));
   }
 
