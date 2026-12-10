@@ -26,6 +26,7 @@ import {
   type SystemSettings,
   type SystemSettingsRepository,
 } from './system-settings.repository';
+import { AUDIT_LOG_RETENTION_DAYS } from './audit-classification';
 import { UnsupportedPlatformCurrencyError } from './platform-currency.errors';
 
 export type UpdateSystemSettingsCommand = {
@@ -221,7 +222,7 @@ export class UpdateSystemSettingsUseCase {
         support: merged.support,
         defaults: merged.defaults,
         features: merged.features,
-        retention: merged.retention,
+        retention: { ...merged.retention, auditLogRetentionDays: AUDIT_LOG_RETENTION_DAYS },
         security: merged.security,
         updatedAt: merged.updatedAt.toISOString(),
         updatedByUserId: merged.updatedByUserId,

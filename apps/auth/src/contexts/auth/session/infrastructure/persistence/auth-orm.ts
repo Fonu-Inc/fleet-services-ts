@@ -444,6 +444,10 @@ export class ActivityLogRecord {
   actorName?: string | null;
   actorEmail?: string | null;
   tenantName?: string | null;
+  /** Classified at write time; outside the hash chain like the names. */
+  category?: string | null;
+  severity?: string | null;
+  outcome?: string | null;
   metadata!: Record<string, unknown>;
   occurredAt!: Date;
   recordedAt!: Date;
@@ -468,6 +472,9 @@ export const ActivityLogRecordSchema = new EntitySchema<ActivityLogRecord>({
     actorName: { fieldName: 'actor_name', type: 'string', length: 160, nullable: true },
     actorEmail: { fieldName: 'actor_email', type: 'string', length: 254, nullable: true, index: true },
     tenantName: { fieldName: 'tenant_name', type: 'string', length: 200, nullable: true },
+    category: { type: 'string', length: 16, nullable: true },
+    severity: { type: 'string', length: 16, nullable: true },
+    outcome: { type: 'string', length: 16, nullable: true },
     metadata: { type: 'json', defaultRaw: "'{}'" },
     occurredAt: { type: 'datetime', index: true },
     recordedAt: { type: 'datetime', defaultRaw: 'now()' },

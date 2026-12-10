@@ -1543,6 +1543,9 @@ export class SystemSettingsRetentionSchema {
   @ApiProperty()
   logRetentionDays!: number;
 
+  @ApiProperty({ description: 'Audit trail retention (NCC, 7 years). Read-only: the trail is never purged.' })
+  auditLogRetentionDays!: number;
+
   @ApiProperty({ enum: SYSTEM_BACKUP_FREQUENCIES })
   backupFrequency!: (typeof SYSTEM_BACKUP_FREQUENCIES)[number];
 }

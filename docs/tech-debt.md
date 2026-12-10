@@ -74,6 +74,27 @@ fuel sensor calibration with tank size to the device catalog model, pass them to
 scale by model instead of by protocol. Extend the direct adapters when those
 vendors' payloads gain the fields.
 
+## TD-28 — Audit "Location" needs a geo-IP source
+
+The platform audit screen (`/audit-compliance`) has an "IP & Location" column,
+a Location field in the entry dialog and searches location. Every audit row
+records the caller's IP (`metadata.ipAddress`) and User-Agent
+(`metadata.userAgent`, shown as Device), but nothing turns an IP into a place:
+there is no geo-IP database or service in the codebase and no proxy header
+(e.g. Cloudflare `cf-ipcountry`) in front of the API. `GET /auth/system/audit-log`
+therefore returns `location: null`, and reads `metadata.location` when a writer
+sets it.
+
+The same gap blocks "unusual-location sign-in" alerts: the Suspicious Activity
+switch currently adds new-IP sign-ins and near-threshold failed-login bursts
+(`record-auth-event.use-case.ts`), not new-country sign-ins.
+
+**Direction:** add a geo-IP lookup (MaxMind GeoLite2 file refreshed by a job, or
+an edge header if a CDN is put in front), resolve it in
+`ActivityLogService.record` next to the IP and write `metadata.location`
+("Lagos, NG"); then compare the country with the account's previous sign-ins in
+`RecordAuthEventUseCase` and raise `security_alerts` at medium.
+
 ## TD-24 — Data bundle usage needs a carrier usage feed
 
 **Status:** in-system part built 10 December 2026; the carrier feed is not.

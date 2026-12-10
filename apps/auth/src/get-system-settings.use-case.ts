@@ -12,6 +12,7 @@ import {
   type SystemSettings,
   type SystemSettingsRepository,
 } from './system-settings.repository';
+import { AUDIT_LOG_RETENTION_DAYS } from './audit-classification';
 
 @Injectable()
 export class GetSystemSettingsUseCase {
@@ -45,7 +46,7 @@ export class GetSystemSettingsUseCase {
       support: settings.support,
       defaults: settings.defaults,
       features: settings.features,
-      retention: settings.retention,
+      retention: { ...settings.retention, auditLogRetentionDays: AUDIT_LOG_RETENTION_DAYS },
       security: settings.security,
       updatedAt: settings.updatedAt.toISOString(),
       updatedByUserId: settings.updatedByUserId,

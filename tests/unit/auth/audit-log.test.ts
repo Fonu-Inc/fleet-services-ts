@@ -7,6 +7,7 @@ import {
   VerifyAuditChainsUseCase,
 } from '../../../apps/auth/src/audit-log.use-cases';
 import type { ActivityLogEntry } from '../../../apps/auth/src/activity-log.types';
+import { classifyAuditAction } from '../../../apps/auth/src/audit-classification';
 
 const TOKEN = 'system-token';
 
@@ -97,7 +98,12 @@ async function seedMany(count: number) {
 }
 
 function lister(repository: InMemoryActivityLogRepository) {
-  return new ListAuditLogUseCase(actor() as never, users() as never, repository);
+  const tenantNames = {
+    organizationNameFor: async (id: string) => `Org ${id}`,
+    organizationNamesFor: async (ids: string[]) => new Map(ids.map((id) => [id, `Org ${id}`])),
+    tenantIdsMatching: async () => [],
+  };
+  return new ListAuditLogUseCase(actor() as never, users() as never, repository, tenantNames);
 }
 
 describe('Cross-tenant audit log', () => {
@@ -188,13 +194,30 @@ describe('Cross-tenant audit log', () => {
     expect(result.data.total).toBe(845);
   });
 
-  // The export shares the list's filters but not its cap.
-  it('exports past the list cap, up to 5000 rows', async () => {
-    const list = lister(await seedMany(845));
+  // The export shares the list's filters but not its cap: it walks every match.
+  it('exports every matching row, past the list cap', async () => {
+    const list = lister(await seedMany(2345));
+    let exported = 0;
+    for await (const batch of list.allRows(TOKEN, {})) exported += batch.length;
+    expect(exported).toBe(2345);
+  });
 
-    expect(await list.rows(TOKEN, { limit: 5000 })).toHaveLength(845);
-    expect(await list.rows(TOKEN, { limit: 600 })).toHaveLength(600);
-    expect(await list.rows(TOKEN, { limit: 9000 })).toHaveLength(845);
+  it('pages through the whole log with offset', async () => {
+    const list = lister(await seedMany(30));
+    const second = await list.execute(TOKEN, { limit: 10, offset: 10 });
+    expect(second.data.total).toBe(30);
+    expect(second.data.items.map((row) => row.id)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `log-${19 - index}`),
+    );
+  });
+
+  // Rows written before tenant_name existed are named the way the filter options name them.
+  it('names a tenant the row did not record', async () => {
+    const result = await lister(await seed()).execute(TOKEN, { action: 'user.invited' });
+    expect(result.data.items[0].tenantName).toBe('Lagos Express Logistics');
+    const repository = new InMemoryActivityLogRepository();
+    await repository.save(entry({ tenantName: null }));
+    expect((await lister(repository).execute(TOKEN, {})).data.items[0].tenantName).toBe('Org tenant-1');
   });
 
   it('searches across every displayed field', async () => {
@@ -204,6 +227,54 @@ describe('Cross-tenant audit log', () => {
     expect((await list.execute(TOKEN, { search: 'sim-3ea' })).data.total).toBe(1);
     expect((await list.execute(TOKEN, { search: 'suspended' })).data.total).toBe(1);
     expect((await list.execute(TOKEN, { search: 'nothing-here' })).data.total).toBe(0);
+  });
+});
+
+describe('Audit classification', () => {
+  it('treats a staff decision to reject as a success', () => {
+    expect(classifyAuditAction('system.kyc.document.rejected', 'kyc_document')).toEqual({
+      category: 'kyc',
+      severity: 'medium',
+      outcome: 'success',
+    });
+  });
+
+  it('marks failed actions as failures, never below medium', () => {
+    expect(classifyAuditAction('whatsapp.waybill_capture_failed', 'waybill')).toMatchObject({
+      outcome: 'failure',
+      severity: 'medium',
+    });
+    expect(classifyAuditAction('auth.login.failed', 'user')).toMatchObject({
+      category: 'security',
+      outcome: 'failure',
+      severity: 'high',
+    });
+  });
+
+  it('does not read unblocking as a critical block', () => {
+    expect(classifyAuditAction('unblocked', 'device').severity).toBe('medium');
+    expect(classifyAuditAction('security.ip.auto_blocked', 'blocked_ip').severity).toBe('high');
+  });
+
+  it('gives routine changes low and plain records info', () => {
+    expect(classifyAuditAction('vehicle.updated', 'vehicle').severity).toBe('low');
+    expect(classifyAuditAction('user.logged_in', 'user')).toEqual({
+      category: 'security',
+      severity: 'info',
+      outcome: 'success',
+    });
+    expect(classifyAuditAction('system.sim.created', 'sim').category).toBe('sim');
+    expect(classifyAuditAction('job.simulated', 'job').category).toBe('other');
+  });
+
+  it('filters the list by category, severity and outcome', async () => {
+    const repository = new InMemoryActivityLogRepository();
+    await repository.save(entry({ id: 'a', ...classifyAuditAction('user.logged_in', 'user') }));
+    await repository.save(entry({ id: 'b', ...classifyAuditAction('system.sim.deleted', 'sim') }));
+    const list = lister(repository);
+    expect((await list.execute(TOKEN, { categories: ['security', 'api_key'] })).data.items.map((r) => r.id)).toEqual(['a']);
+    expect((await list.execute(TOKEN, { severity: 'medium' })).data.items.map((r) => r.id)).toEqual(['b']);
+    expect((await list.execute(TOKEN, { outcome: 'failure' })).data.total).toBe(0);
   });
 });
 

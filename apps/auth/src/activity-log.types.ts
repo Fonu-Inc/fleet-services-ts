@@ -1,3 +1,4 @@
+import type { AuditCategory, AuditOutcome, AuditSeverity } from "./audit-classification";
 import type { AuditVerb } from "./audit-verb";
 
 export type ActivityLogMetadata = Record<string, unknown>;
@@ -19,6 +20,10 @@ export type ActivityLogEntry = {
   metadata: ActivityLogMetadata;
   occurredAt: string;
   recordedAt: string;
+  /** Set at write time (audit-classification.ts); absent only on entries built outside the service. */
+  category?: AuditCategory;
+  severity?: AuditSeverity;
+  outcome?: AuditOutcome;
 };
 
 export type ActivityLogQuery = {
@@ -51,6 +56,10 @@ export type AuditLogQuery = {
   search?: string;
   /** Create, update or delete, read off the action's last segment (see audit-verb.ts). */
   verb?: AuditVerb;
+  /** Any of these; the admin screen's tabs are sets of categories. */
+  categories?: AuditCategory[];
+  severity?: AuditSeverity;
+  outcome?: AuditOutcome;
   limit?: number;
   /** Rows to skip, for paging; newest first. */
   offset?: number;
@@ -62,4 +71,8 @@ export type AuditFilterOptions = {
   actions: string[];
   resourceTypes: string[];
   services: string[];
+  /** Only the values present in the trail, so no option matches nothing. */
+  categories: AuditCategory[];
+  severities: AuditSeverity[];
+  outcomes: AuditOutcome[];
 };

@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export type RequestContext = {
   /** The caller's address, when it could be established honestly. */
   ipAddress: string | null;
+  userAgent?: string | null;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();

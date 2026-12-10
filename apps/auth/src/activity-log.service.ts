@@ -25,6 +25,12 @@ import {
   type TenantNameReader,
 } from "./tenant-name-reader.port";
 import { currentRequestContext } from "./request-context";
+import {
+  classifyAuditAction,
+  type AuditCategory,
+  type AuditOutcome,
+  type AuditSeverity,
+} from "./audit-classification";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 
 export type RecordActivityCommand = {
@@ -44,6 +50,12 @@ export type RecordActivityCommand = {
    * because unlike a name it cannot be re-derived from anything else.
    */
   ipAddress?: string | null;
+  /** Recorded into metadata like the address; taken from the request when not given. */
+  userAgent?: string | null;
+  /** Overrides for the defaults classifyAuditAction gives the action. */
+  category?: AuditCategory;
+  severity?: AuditSeverity;
+  outcome?: AuditOutcome;
   metadata?: ActivityLogMetadata;
   occurredAt?: string;
 };
@@ -107,7 +119,10 @@ export class ActivityLogService {
   async record(command: RecordActivityCommand): Promise<ActivityLogEntry> {
     // Taken from the request the caller is already inside, so no controller
     // has to remember to pass it. Explicit wins where one is given.
-    const ipAddress = command.ipAddress ?? currentRequestContext()?.ipAddress ?? null;
+    const context = currentRequestContext();
+    const ipAddress = command.ipAddress ?? context?.ipAddress ?? null;
+    const userAgent = command.userAgent ?? context?.userAgent ?? null;
+    const classified = classifyAuditAction(command.action, command.entityType);
     const occurredAt = command.occurredAt?.trim() || new Date().toISOString();
     const recordedAt = new Date().toISOString();
     const entry: ActivityLogEntry = {
@@ -126,9 +141,13 @@ export class ActivityLogService {
       metadata: {
         ...(command.metadata ?? {}),
         ...(ipAddress ? { ipAddress } : {}),
+        ...(userAgent && command.metadata?.["userAgent"] === undefined ? { userAgent } : {}),
       },
       occurredAt,
       recordedAt,
+      category: command.category ?? classified.category,
+      severity: command.severity ?? classified.severity,
+      outcome: command.outcome ?? classified.outcome,
     };
 
     if (!(await this.auditLoggingEnabled(command.action))) return entry;

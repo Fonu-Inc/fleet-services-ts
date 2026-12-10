@@ -14,10 +14,17 @@ import {
   type TenantNameReader,
 } from './tenant-name-reader.port';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import {
+  classifyAuditAction,
+  type AuditCategory,
+  type AuditOutcome,
+  type AuditSeverity,
+} from './audit-classification';
+import { describeUserAgent } from './user-agent-label';
 
 const DEFAULT_LIST_LIMIT = 100;
 const LIST_MAX = 500;
-const EXPORT_MAX = 5000;
+const EXPORT_BATCH = 1000;
 
 /** Chains are verified per tenant, so a whole-platform check is many checks. */
 const MAX_CHAINS_VERIFIED = 200;
@@ -39,6 +46,13 @@ export type AuditLogRow = {
   source: string;
   summary: string;
   reason: string | null;
+  category: AuditCategory;
+  severity: AuditSeverity;
+  outcome: AuditOutcome;
+  /** No geo-IP source exists yet (tech-debt TD-25); null rather than a guess. */
+  location: string | null;
+  /** Browser and OS read from the recorded User-Agent. */
+  device: string | null;
 };
 
 @Injectable()
@@ -47,6 +61,7 @@ export class ListAuditLogUseCase {
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(ACTIVITY_LOG_REPOSITORY) private readonly repository: ActivityLogRepository,
+    @Inject(TENANT_NAME_READER) private readonly tenantNames: TenantNameReader,
   ) {}
 
   async execute(accessToken: string, filters: AuditLogQuery) {
@@ -61,16 +76,31 @@ export class ListAuditLogUseCase {
     return {
       status: true,
       message: 'success',
-      data: { total, items: entries.map(toRow) },
+      data: { total, items: await this.toRows(entries) },
     };
   }
 
-  /** Same rows, no envelope, for the export to format. Capped higher than the list. */
-  async rows(accessToken: string, filters: AuditLogQuery): Promise<AuditLogRow[]> {
+  /** Every row matching the filters, in batches, for the export to stream. */
+  async *allRows(accessToken: string, filters: AuditLogQuery): AsyncGenerator<AuditLogRow[]> {
     await this.ensureViewer(accessToken);
 
-    const entries = await this.repository.queryAcrossTenants(withCappedLimit(filters, EXPORT_MAX));
-    return entries.map(toRow);
+    for (let offset = 0; ; offset += EXPORT_BATCH) {
+      const entries = await this.repository.queryAcrossTenants({ ...filters, limit: EXPORT_BATCH, offset });
+      if (entries.length > 0) yield await this.toRows(entries);
+      if (entries.length < EXPORT_BATCH) return;
+    }
+  }
+
+  /** Rows written before tenant_name existed are named the way the filter options are. */
+  private async toRows(entries: ActivityLogEntry[]): Promise<AuditLogRow[]> {
+    const unnamed = [...new Set(entries.filter((e) => !e.tenantName).map((e) => e.tenantId))];
+    const names = unnamed.length
+      ? await this.tenantNames.organizationNamesFor(unnamed).catch(() => new Map<string, string>())
+      : new Map<string, string>();
+    names.set(SYSTEM_TENANT_ID, SYSTEM_TENANT_LABEL);
+    return entries.map((entry) =>
+      toRow(entry.tenantName ? entry : { ...entry, tenantName: names.get(entry.tenantId) ?? null }),
+    );
   }
 
   private async ensureViewer(accessToken: string): Promise<void> {
@@ -177,6 +207,9 @@ export class VerifyAuditChainsUseCase {
 function toRow(entry: ActivityLogEntry): AuditLogRow {
   const ipAddress = entry.metadata?.['ipAddress'];
   const reason = entry.metadata?.['reason'];
+  const userAgent = entry.metadata?.['userAgent'];
+  const location = entry.metadata?.['location'];
+  const classified = classifyAuditAction(entry.action, entry.entityType);
 
   return {
     id: entry.id,
@@ -196,5 +229,10 @@ function toRow(entry: ActivityLogEntry): AuditLogRow {
     source: entry.service,
     summary: entry.summary,
     reason: typeof reason === 'string' && reason.trim() ? reason : null,
+    category: entry.category ?? classified.category,
+    severity: entry.severity ?? classified.severity,
+    outcome: entry.outcome ?? classified.outcome,
+    location: typeof location === 'string' && location.trim() ? location : null,
+    device: typeof userAgent === 'string' ? describeUserAgent(userAgent) : null,
   };
 }

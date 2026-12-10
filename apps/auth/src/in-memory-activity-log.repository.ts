@@ -86,6 +86,11 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     if (filters.entityType) results = results.filter((e) => e.entityType === filters.entityType);
     if (filters.entityId) results = results.filter((e) => e.entityId === filters.entityId);
     if (filters.service) results = results.filter((e) => e.service === filters.service);
+    if (filters.categories?.length) {
+      results = results.filter((e) => e.category !== undefined && filters.categories!.includes(e.category));
+    }
+    if (filters.severity) results = results.filter((e) => e.severity === filters.severity);
+    if (filters.outcome) results = results.filter((e) => e.outcome === filters.outcome);
     if (filters.from) results = results.filter((e) => new Date(e.occurredAt) >= filters.from!);
     if (filters.to) results = results.filter((e) => new Date(e.occurredAt) <= filters.to!);
     if (filters.verb) {
@@ -140,6 +145,9 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
       actions: distinct(entries.map((entry) => entry.action)),
       resourceTypes: distinct(entries.map((entry) => entry.entityType)),
       services: distinct(entries.map((entry) => entry.service)),
+      categories: distinct(entries.flatMap((entry) => (entry.category ? [entry.category] : []))) as AuditFilterOptions['categories'],
+      severities: distinct(entries.flatMap((entry) => (entry.severity ? [entry.severity] : []))) as AuditFilterOptions['severities'],
+      outcomes: distinct(entries.flatMap((entry) => (entry.outcome ? [entry.outcome] : []))) as AuditFilterOptions['outcomes'],
     };
   }
 

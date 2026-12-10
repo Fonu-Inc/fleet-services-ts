@@ -11,6 +11,7 @@ import type {
 } from "./activity-log.types";
 import { toHashableActivityEntry } from "./activity-log.repository";
 import { AUDIT_VERB_PATTERNS } from "./audit-verb";
+import { isAuditCategory, isAuditOutcome, isAuditSeverity } from "./audit-classification";
 import type { ActivityLogRepository, ChainVerification } from "./activity-log.repository";
 
 @Injectable()
@@ -53,6 +54,9 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
           actorName: entry.actorName,
           actorEmail: entry.actorEmail,
           tenantName: entry.tenantName,
+          category: entry.category ?? null,
+          severity: entry.severity ?? null,
+          outcome: entry.outcome ?? null,
           metadata: entry.metadata,
           occurredAt: new Date(entry.occurredAt),
           recordedAt: new Date(entry.recordedAt),
@@ -137,7 +141,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
   async filterOptions(): Promise<AuditFilterOptions> {
     const connection = (await this.orm()).em.getConnection();
 
-    const [tenants, actions, resourceTypes, services] = await Promise.all([
+    const [tenants, actions, resourceTypes, services, categories, severities, outcomes] = await Promise.all([
       connection.execute<Array<{ tenant_id: string; tenant_name: string | null }>>(
         `select tenant_id, max(tenant_name) as tenant_name
            from activity_logs group by tenant_id order by tenant_id`,
@@ -151,6 +155,15 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       connection.execute<Array<{ service: string }>>(
         `select distinct service from activity_logs order by service`,
       ),
+      connection.execute<Array<{ value: string }>>(
+        `select distinct category as value from activity_logs where category is not null`,
+      ),
+      connection.execute<Array<{ value: string }>>(
+        `select distinct severity as value from activity_logs where severity is not null`,
+      ),
+      connection.execute<Array<{ value: string }>>(
+        `select distinct outcome as value from activity_logs where outcome is not null`,
+      ),
     ]);
 
     return {
@@ -161,6 +174,9 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       actions: actions.map((row) => row.action),
       resourceTypes: resourceTypes.map((row) => row.entity_type),
       services: services.map((row) => row.service),
+      categories: categories.map((row) => row.value).filter(isAuditCategory),
+      severities: severities.map((row) => row.value).filter(isAuditSeverity),
+      outcomes: outcomes.map((row) => row.value).filter(isAuditOutcome),
     };
   }
 
@@ -223,6 +239,9 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
         actorName: row.actorName ?? null,
         actorEmail: row.actorEmail ?? null,
         tenantName: row.tenantName ?? null,
+        category: undefined,
+        severity: undefined,
+        outcome: undefined,
         occurredAt: row.occurredAt.toISOString(),
         recordedAt: row.recordedAt.toISOString(),
       }),
@@ -248,6 +267,9 @@ function buildAcrossTenantsWhere(filters: AuditLogQuery): FilterQuery<ActivityLo
   if (filters.entityType) where.entityType = filters.entityType;
   if (filters.entityId) where.entityId = filters.entityId;
   if (filters.service) where.service = filters.service;
+  if (filters.categories?.length) where.category = { $in: filters.categories };
+  if (filters.severity) where.severity = filters.severity;
+  if (filters.outcome) where.outcome = filters.outcome;
   if (filters.from || filters.to) {
     where.occurredAt = {
       ...(filters.from ? { $gte: filters.from } : {}),
@@ -324,5 +346,8 @@ function toEntry(row: ActivityLogRecord): ActivityLogEntry {
     metadata: row.metadata ?? {},
     occurredAt: row.occurredAt.toISOString(),
     recordedAt: row.recordedAt.toISOString(),
+    ...(isAuditCategory(row.category) ? { category: row.category } : {}),
+    ...(isAuditSeverity(row.severity) ? { severity: row.severity } : {}),
+    ...(isAuditOutcome(row.outcome) ? { outcome: row.outcome } : {}),
   };
 }

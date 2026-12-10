@@ -28,11 +28,15 @@ import {
   VerifyAuditChainsUseCase,
   type AuditLogRow,
 } from './audit-log.use-cases';
+import {
+  AUDIT_VIEW_CATEGORIES,
+  isAuditCategory,
+  isAuditOutcome,
+  isAuditSeverity,
+} from './audit-classification';
 import { BaseAuthController } from './base.controller';
 import { ForbiddenError } from './contexts/auth/session';
 import { Portals, OnResource } from '@shared/access';
-
-const EXPORT_LIMIT = 5000;
 
 @ApiTags('System Audit')
 @Portals('admin')
@@ -63,8 +67,13 @@ export class SystemAuditController extends BaseAuthController {
   @ApiQuery({ name: 'source', required: false, type: String, description: 'The recording service' })
   @ApiQuery({ name: 'from', required: false, type: String })
   @ApiQuery({ name: 'to', required: false, type: String })
-  @ApiQuery({ name: 'limit', required: false, type: Number })
-  @ApiOkResponse({ description: 'Audit entries' })
+  @ApiQuery({ name: 'view', required: false, enum: Object.keys(AUDIT_VIEW_CATEGORIES), description: 'A tab: a set of categories' })
+  @ApiQuery({ name: 'category', required: false, type: String, description: 'security | sim | kyc | billing | webhook | api_key | tenant | device | other' })
+  @ApiQuery({ name: 'severity', required: false, type: String, description: 'info | low | medium | high | critical' })
+  @ApiQuery({ name: 'outcome', required: false, type: String, description: 'success | failure' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'At most 500' })
+  @ApiQuery({ name: 'offset', required: false, type: Number, description: 'Rows to skip, newest first' })
+  @ApiOkResponse({ description: 'Audit entries; total counts every match' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view the platform audit log' })
   async list(@Query() query: Record<string, string>, @Headers('authorization') authorization?: string) {
@@ -81,7 +90,8 @@ export class SystemAuditController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Audit filter options',
-    description: 'Tenants, actions, resource types and services present in the trail.',
+    description:
+      'Tenants, actions, resource types, services, categories, severities and outcomes present in the trail.',
   })
   @ApiOkResponse({ description: 'Filter options' })
   async filters(@Headers('authorization') authorization?: string) {
@@ -116,7 +126,7 @@ export class SystemAuditController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Export the audit log as CSV',
-    description: 'The same filters as the list, capped at 5000 rows.',
+    description: 'Every row matching the same filters as the list, streamed.',
   })
   @ApiProduces('text/csv')
   @ApiOkResponse({ description: 'CSV file' })
@@ -126,19 +136,21 @@ export class SystemAuditController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
+    const batches = this.listAuditLog.allRows(accessToken, { ...toFilters(query), offset: undefined });
+    let first: IteratorResult<AuditLogRow[]>;
     try {
-      const rows = await this.listAuditLog.rows(accessToken, {
-        ...toFilters(query),
-        limit: EXPORT_LIMIT,
-      });
-
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename=audit-log.csv');
-      res.send(toCsv(rows));
+      first = await batches.next();
     } catch (error) {
       this.rethrowAuditError(error);
       throw error;
     }
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename=audit-log.csv');
+    res.write(AUDIT_CSV_COLUMNS.join(','));
+    if (!first.done) res.write(csvLines(first.value));
+    for await (const rows of batches) res.write(csvLines(rows));
+    res.end();
   }
 
   private requireToken(authorization?: string): string {
@@ -155,6 +167,10 @@ export class SystemAuditController extends BaseAuthController {
 
 function toFilters(query: Record<string, string>): AuditLogQuery {
   return {
+    categories: parseCategories(query['view'], query['category']),
+    severity: parseEnum(query['severity'], isAuditSeverity, 'severity'),
+    outcome: parseEnum(query['outcome'], isAuditOutcome, 'outcome'),
+    offset: parseLimit(query['offset']),
     search: query['search'],
     tenantId: query['tenantId'],
     actor: query['actor'],
@@ -165,6 +181,22 @@ function toFilters(query: Record<string, string>): AuditLogQuery {
     to: parseDate(query['to'], 'to'),
     limit: parseLimit(query['limit']),
   };
+}
+
+/** A tab narrows to its categories; a category filter inside a tab narrows further. */
+function parseCategories(view: string | undefined, category: string | undefined) {
+  const picked = parseEnum(category, isAuditCategory, 'category');
+  if (!view || view === 'all') return picked ? [picked] : undefined;
+  const inView = AUDIT_VIEW_CATEGORIES[view];
+  if (!inView) throw new BadRequestException('view must be all, security or sim');
+  if (!picked) return [...inView];
+  return inView.includes(picked) ? [picked] : [];
+}
+
+function parseEnum<T extends string>(raw: string | undefined, is: (value: unknown) => value is T, field: string): T | undefined {
+  if (!raw) return undefined;
+  if (!is(raw)) throw new BadRequestException(`${field} is not a known value`);
+  return raw;
 }
 
 function parseDate(raw: string | undefined, field: string): Date | undefined {
@@ -195,13 +227,17 @@ const AUDIT_CSV_COLUMNS = [
   'tenantId',
   'tenantName',
   'ipAddress',
+  'location',
+  'device',
   'source',
+  'category',
+  'severity',
+  'outcome',
   'summary',
 ] as const;
 
-function toCsv(rows: AuditLogRow[]): string {
-  const body = rows.map((row) =>
-    AUDIT_CSV_COLUMNS.map((column) => escapeCsvValue(row[column])).join(','),
-  );
-  return [AUDIT_CSV_COLUMNS.join(','), ...body].join('\n');
+function csvLines(rows: AuditLogRow[]): string {
+  return rows
+    .map((row) => '\n' + AUDIT_CSV_COLUMNS.map((column) => escapeCsvValue(row[column])).join(','))
+    .join('');
 }
