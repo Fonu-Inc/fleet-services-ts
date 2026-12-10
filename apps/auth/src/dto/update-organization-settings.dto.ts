@@ -7,8 +7,10 @@ import {
   IsString,
   Matches,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
+import { SESSION_TIMEOUT_OPTIONS } from "../system-settings.repository";
 
 const HEX_COLOR_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -133,6 +135,13 @@ class DefaultsDto {
   weekStartsOn?: "monday" | "sunday";
 }
 
+class SecurityDto {
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsIn(SESSION_TIMEOUT_OPTIONS as unknown as number[])
+  sessionTimeoutMinutes?: number | null;
+}
+
 export class UpdateOrganizationSettingsDto {
   @IsOptional()
   @ValidateNested()
@@ -143,4 +152,9 @@ export class UpdateOrganizationSettingsDto {
   @ValidateNested()
   @Type(() => DefaultsDto)
   defaults?: DefaultsDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SecurityDto)
+  security?: SecurityDto;
 }

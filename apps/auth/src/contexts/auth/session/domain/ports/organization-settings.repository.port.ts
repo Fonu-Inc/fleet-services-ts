@@ -30,10 +30,16 @@ export type OrganizationDefaults = {
   weekStartsOn: 'monday' | 'sunday';
 };
 
+export type OrganizationSecurity = {
+  /** Idle minutes before a session ends; the platform's timeout applies when lower or when this is null. */
+  sessionTimeoutMinutes: number | null;
+};
+
 export type OrganizationSettings = {
   tenantId: string;
   branding: OrganizationBranding;
   defaults: OrganizationDefaults;
+  security: OrganizationSecurity;
 };
 
 export function buildDefaultOrganizationSettings(
@@ -68,6 +74,7 @@ export function buildDefaultOrganizationSettings(
       dateFormat: 'YYYY-MM-DD',
       weekStartsOn: 'monday',
     },
+    security: { sessionTimeoutMinutes: null },
   };
 }
 

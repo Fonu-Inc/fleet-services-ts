@@ -18,13 +18,22 @@ import {
   USER_REPOSITORY,
   type UserRepository,
 } from "../../domain/ports/user-repository.port";
+import { InvalidSettingsError } from "../../domain/errors/invalid-settings.error";
+import {
+  SESSION_POLICY_READER,
+  type SessionPolicyReader,
+} from "../../domain/ports/session-policy.port";
 import { resolveActorUser } from "./support/resolve-actor-user";
+
+/** Each organisation type's owner; a guest owner operator is refused by the route's permission. */
+const SETTINGS_OWNER_ROLES: readonly string[] = [Role.ENTERPRISE_ADMIN, Role.AGGREGATOR_ADMIN, Role.OWNER_OPERATOR];
 import { assertValidBrandingColors, assertValidTimezone } from "./support/settings-validation";
 
 export type UpdateOrganizationSettingsCommand = {
   accessToken: string;
   branding?: Partial<OrganizationBranding>;
   defaults?: Partial<OrganizationDefaults>;
+  security?: { sessionTimeoutMinutes?: number | null };
 };
 
 @Injectable()
@@ -36,6 +45,8 @@ export class UpdateOrganizationSettingsUseCase {
     private readonly userRepo: UserRepository,
     @Inject(ORGANIZATION_SETTINGS_REPOSITORY)
     private readonly organizationRepo: OrganizationSettingsRepository,
+    @Inject(SESSION_POLICY_READER)
+    private readonly sessionPolicy: SessionPolicyReader,
   ) {}
 
   async execute(command: UpdateOrganizationSettingsCommand) {
@@ -45,9 +56,9 @@ export class UpdateOrganizationSettingsUseCase {
       this.userRepo,
     );
 
-    if (actor.role !== Role.ENTERPRISE_ADMIN) {
+    if (!SETTINGS_OWNER_ROLES.includes(actor.role)) {
       throw new ForbiddenError(
-        "Only enterprise admins can update organization settings",
+        "Only the organisation's owner can update organization settings",
       );
     }
 
@@ -131,7 +142,21 @@ export class UpdateOrganizationSettingsUseCase {
         weekStartsOn:
           command.defaults?.weekStartsOn ?? current.defaults.weekStartsOn,
       },
+      security: {
+        sessionTimeoutMinutes:
+          command.security?.sessionTimeoutMinutes === undefined
+            ? (current.security?.sessionTimeoutMinutes ?? null)
+            : command.security.sessionTimeoutMinutes,
+      },
     };
+
+    const own = command.security?.sessionTimeoutMinutes;
+    if (typeof own === "number") {
+      const platform = await this.sessionPolicy.idleTimeoutMinutes();
+      if (platform !== null && own > platform) {
+        throw new InvalidSettingsError(`Session timeout cannot be longer than the platform's ${platform} minutes`);
+      }
+    }
 
     assertValidTimezone(merged.defaults.timezone);
     assertValidBrandingColors(merged.branding);

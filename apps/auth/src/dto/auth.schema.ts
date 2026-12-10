@@ -378,6 +378,17 @@ export class OrganizationDefaultsSchema {
   weekStartsOn!: 'monday' | 'sunday';
 }
 
+export class OrganizationSecuritySchema {
+  @ApiProperty({ nullable: true, type: Number, description: "The organisation's own idle timeout in minutes; null follows the platform" })
+  sessionTimeoutMinutes!: number | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number, description: 'The platform idle timeout; the organisation cannot set a longer one' })
+  platformSessionTimeoutMinutes?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, type: Number, description: 'The timeout that applies: the lower of the two' })
+  effectiveSessionTimeoutMinutes?: number | null;
+}
+
 export class OrganizationSettingsSchema {
   @ApiProperty()
   tenantId!: string;
@@ -387,6 +398,9 @@ export class OrganizationSettingsSchema {
 
   @ApiProperty({ type: OrganizationDefaultsSchema })
   defaults!: OrganizationDefaultsSchema;
+
+  @ApiProperty({ type: OrganizationSecuritySchema })
+  security!: OrganizationSecuritySchema;
 }
 
 export class OrganizationSettingsResponse extends StandardApiResponse<OrganizationSettingsSchema> {

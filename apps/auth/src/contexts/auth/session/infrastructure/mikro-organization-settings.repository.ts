@@ -16,7 +16,13 @@ export class MikroOrganizationSettingsRepository implements OrganizationSettings
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
     const record = await em.findOne(OrganizationSettingsRecord, { tenantId });
-    return record as OrganizationSettings | null;
+    if (!record) return null;
+    return {
+      tenantId: record.tenantId,
+      branding: record.branding,
+      defaults: record.defaults,
+      security: { sessionTimeoutMinutes: record.security?.sessionTimeoutMinutes ?? null },
+    } as OrganizationSettings;
   }
 
   async save(settings: OrganizationSettings): Promise<void> {

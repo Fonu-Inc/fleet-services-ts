@@ -1,4 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
+import {
+  ORGANIZATION_SETTINGS_REPOSITORY,
+  type OrganizationSettingsRepository,
+} from './contexts/auth/session/domain/ports/organization-settings.repository.port';
 import type { SessionPolicyReader } from './contexts/auth/session/domain/ports/session-policy.port';
 import {
   SYSTEM_SETTINGS_REPOSITORY,
@@ -22,9 +26,22 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader {
   constructor(
     @Inject(SYSTEM_SETTINGS_REPOSITORY)
     private readonly settings: SystemSettingsRepository,
+    @Inject(ORGANIZATION_SETTINGS_REPOSITORY)
+    private readonly organizations: OrganizationSettingsRepository,
   ) {}
 
-  async idleTimeoutMinutes(): Promise<number | null> {
+  async idleTimeoutMinutes(tenantId?: string): Promise<number | null> {
+    const platform = await this.platformTimeout();
+    if (!tenantId) return platform;
+    const own = await this.organizations
+      .findByTenantId(tenantId)
+      .then((settings) => settings?.security?.sessionTimeoutMinutes ?? null)
+      .catch(() => null);
+    if (typeof own !== 'number' || own <= 0) return platform;
+    return platform === null ? own : Math.min(platform, own);
+  }
+
+  private async platformTimeout(): Promise<number | null> {
     const now = Date.now();
     if (this.cached && this.cached.expiresAt > now) return this.cached.minutes;
 

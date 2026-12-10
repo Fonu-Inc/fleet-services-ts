@@ -6,8 +6,11 @@
  * a deployment with no settings row still has to log people in.
  */
 export interface SessionPolicyReader {
-  /** Idle minutes before a session is refused, or null for no timeout. */
-  idleTimeoutMinutes(): Promise<number | null>;
+  /**
+   * Idle minutes before a session is refused, or null for no timeout. With a
+   * tenant, the lower of the platform's and the tenant's own timeout.
+   */
+  idleTimeoutMinutes(tenantId?: string): Promise<number | null>;
 }
 
 export const SESSION_POLICY_READER = Symbol("SESSION_POLICY_READER");

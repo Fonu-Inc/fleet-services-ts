@@ -268,6 +268,7 @@ export class OrganizationSettingsRecord {
     dateFormat: 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
     weekStartsOn: 'monday' | 'sunday';
   };
+  security!: { sessionTimeoutMinutes?: number | null };
   updatedAt!: Date;
 }
 
@@ -279,6 +280,7 @@ export const OrganizationSettingsRecordSchema =
       tenantId: { type: 'string', primary: true },
       branding: { type: 'json' },
       defaults: { type: 'json' },
+      security: { type: 'json' },
       updatedAt: {
         type: 'datetime',
         onUpdate: () => new Date(),

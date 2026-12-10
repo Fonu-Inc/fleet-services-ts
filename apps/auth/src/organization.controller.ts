@@ -441,6 +441,7 @@ export class OrganizationController extends BaseAuthController {
         accessToken,
         branding: payload.branding,
         defaults: payload.defaults,
+        security: payload.security,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -451,6 +452,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: {
           branding: payload.branding,
           defaults: payload.defaults,
+          security: payload.security,
         },
       });
       return result;

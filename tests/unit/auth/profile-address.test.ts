@@ -49,7 +49,7 @@ describe("organisation settings address", () => {
   function settings() {
     const repo = { findByTenantId: vi.fn(async () => null), save: vi.fn(async () => undefined) };
     const users = { findById: vi.fn(async () => user("ENTERPRISE_ADMIN")) };
-    return { repo, useCase: new UpdateOrganizationSettingsUseCase(tokens as never, users as never, repo as never) };
+    return { repo, useCase: new UpdateOrganizationSettingsUseCase(tokens as never, users as never, repo as never, { idleTimeoutMinutes: async () => 30 }) };
   }
 
   it("saves a trimmed address and refuses one without a letter", async () => {

@@ -44,7 +44,7 @@ export class RefreshUseCase {
     const user = live ?? (await this.spentWithinGrace(refreshToken));
     if (!user) throw new InvalidRefreshTokenError();
 
-    await this.assertNotIdleTooLong(refreshToken);
+    await this.assertNotIdleTooLong(refreshToken, user.tenantId);
 
     const storedUser = await this.userRepo.findById(user.id);
     if (!storedUser) {
@@ -116,8 +116,8 @@ export class RefreshUseCase {
    * was used. The session is destroyed rather than merely refused, so a token
    * that has already timed out cannot be retried later.
    */
-  private async assertNotIdleTooLong(refreshToken: string): Promise<void> {
-    const timeoutMinutes = await this.policy.idleTimeoutMinutes();
+  private async assertNotIdleTooLong(refreshToken: string, tenantId: string): Promise<void> {
+    const timeoutMinutes = await this.policy.idleTimeoutMinutes(tenantId);
     if (timeoutMinutes === null) return;
 
     const lastActiveAt = await this.sessionStore.lastActiveAt(refreshToken);
