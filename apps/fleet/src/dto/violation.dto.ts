@@ -92,6 +92,36 @@ export class SetViolationStatusDto {
   status!: string;
 }
 
+export class ViolationSummaryQueryDto {
+  @ApiPropertyOptional({ enum: RULE_ENTITIES, description: "Required unless vehicle_id or driver_id is given; without it both kinds count" })
+  @IsOptional() @IsString() entity?: string;
+
+  @ApiPropertyOptional({ type: Number, description: "Default 30, at most 365; ignored when from or to is given" })
+  @IsOptional() @IsString() period_days?: string;
+
+  @ApiPropertyOptional({ description: "ISO time, inclusive. Omitted while to is given: since the first violation" })
+  @IsOptional() @IsString() from?: string;
+
+  @ApiPropertyOptional({ description: "ISO time, exclusive. Default now" })
+  @IsOptional() @IsString() to?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() vehicle_id?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() driver_id?: string;
+
+  @ApiPropertyOptional({ enum: VIOLATION_SEVERITIES, description: "Narrows items only" })
+  @IsOptional() @IsString() severity?: string;
+
+  @ApiPropertyOptional({ description: "Narrows items only: event id, rule name, driver name or plate" })
+  @IsOptional() @IsString() search?: string;
+
+  @ApiPropertyOptional({ type: Number, description: "Page of items, default 1" })
+  @IsOptional() @IsString() page?: string;
+
+  @ApiPropertyOptional({ type: Number, description: "Items per page, default and at most 500" })
+  @IsOptional() @IsString() limit?: string;
+}
+
 export class ViolationRuleSchema {
   @ApiProperty() id!: string;
   @ApiProperty({ enum: RULE_ENTITIES }) entity!: string;
@@ -131,8 +161,30 @@ export class ViolationSchema {
   @ApiProperty({ enum: VIOLATION_STATUSES }) status!: string;
 }
 
+export class ViolationListItemSchema extends ViolationSchema {
+  @ApiProperty({ type: String, nullable: true, description: "The driver's name now" }) driverName!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: "The vehicle's plate (or registration) now" }) vehiclePlate!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: "Make and model" }) vehicleName!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: "Nearest city hub within 150 km of the position" }) placeName!: string | null;
+}
+
+export class ViolationSeverityCountsSchema {
+  @ApiProperty() low!: number;
+  @ApiProperty() medium!: number;
+  @ApiProperty() high!: number;
+  @ApiProperty() critical!: number;
+}
+
+export class ViolationItemsMetaSchema {
+  @ApiProperty({ description: "Items matching severity and search" }) total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() limit!: number;
+  @ApiProperty() totalPages!: number;
+}
+
 export class ViolationQuotaSchema {
   @ApiProperty() ruleId!: string;
+  @ApiProperty() ruleName!: string;
   @ApiProperty() used!: number;
   @ApiProperty() quota!: number;
   @ApiProperty({ enum: QUOTA_PERIODS }) period!: string;
@@ -141,8 +193,11 @@ export class ViolationQuotaSchema {
 
 export class ViolationSubjectSchema {
   @ApiProperty({ description: "Driver id on the drivers page, vehicle id on the vehicles page" }) subjectId!: string;
+  @ApiProperty({ type: String, nullable: true, description: "Driver name, or vehicle make and model" }) name!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: "Vehicle plate; null for drivers" }) plate!: string | null;
   @ApiProperty() total!: number;
   @ApiProperty() critical!: number;
+  @ApiProperty({ type: ViolationSeverityCountsSchema }) bySeverity!: ViolationSeverityCountsSchema;
   @ApiProperty({ enum: VIOLATION_TYPES }) mostFrequent!: string;
   @ApiProperty() lastAt!: string;
   @ApiProperty({ type: ViolationQuotaSchema, nullable: true, description: "Use of the quota of the rule they last broke" })
@@ -157,7 +212,8 @@ export class ViolationSummarySchema {
   @ApiProperty() subjectsWithViolations!: number;
   @ApiProperty() repeatOffenders!: number;
   @ApiProperty({ type: [ViolationSubjectSchema] }) subjects!: ViolationSubjectSchema[];
-  @ApiProperty({ type: [ViolationSchema], description: "Newest first, at most 500" }) items!: ViolationSchema[];
+  @ApiProperty({ type: [ViolationListItemSchema], description: "One page, newest first" }) items!: ViolationListItemSchema[];
+  @ApiProperty({ type: ViolationItemsMetaSchema }) itemsMeta!: ViolationItemsMetaSchema;
 }
 
 export class ViolationRuleResponse extends StandardApiResponse<ViolationRuleSchema> {

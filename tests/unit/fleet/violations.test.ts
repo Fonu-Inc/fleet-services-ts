@@ -121,9 +121,32 @@ describe("Violation engine", () => {
       await service.onHarshEvent({ tenantId: "t1", type: "harsh_braking", vehicleId: "v1", driverId: "d1", latitude: null, longitude: null, at: lagos(`2026-11-2${i}T08:00:00`), sourceKey: `e${i}` });
     }
 
-    const summary = await service.summary("t1", "drivers", 30, null, now);
+    const summary = await service.summary("t1", { entity: "drivers", from: lagos("2026-10-24T12:00:00"), page: 1, limit: 500 }, null, now);
 
     expect(summary).toMatchObject({ total: 3, subjectsWithViolations: 1, repeatOffenders: 1 });
     expect(summary.subjects[0]).toMatchObject({ subjectId: "d1", quota: { used: 3, quota: 2, exceeded: true }, repeatOffender: true });
+  });
+
+  it("counts every violation in the window however many there are, and pages the items", async () => {
+    await service.createRule("t1", { entity: "vehicles", name: "Braking", type: "harsh_braking", scope: "all_vehicles", severity: "high", repeatThreshold: 50 });
+    const now = lagos("2026-11-23T12:00:00");
+    for (let i = 0; i < 520; i += 1) {
+      const vehicleId = i % 2 ? "v1" : "v2";
+      const at = new Date(lagos("2025-03-01T08:00:00").getTime() + i * 3_600_000);
+      await service.onHarshEvent({ tenantId: "t1", type: "harsh_braking", vehicleId, driverId: null, latitude: 6.5, longitude: 3.4, at, sourceKey: `e${i}` });
+    }
+    await service.onHarshEvent({ tenantId: "t1", type: "harsh_braking", vehicleId: "v1", driverId: null, latitude: null, longitude: null, at: lagos("2026-11-20T08:00:00"), sourceKey: "late" });
+
+    const lastYear = await service.summary("t1", { entity: "vehicles", from: lagos("2025-01-01T00:00:00"), to: lagos("2026-01-01T00:00:00"), page: 2, limit: 500 }, null, now);
+    expect(lastYear).toMatchObject({ total: 520, subjectsWithViolations: 2, repeatOffenders: 0, itemsMeta: { total: 520, page: 2, totalPages: 2 } });
+    expect(lastYear.items).toHaveLength(20);
+    expect(lastYear.items[0]).toMatchObject({ placeName: "Lagos" });
+    expect(lastYear.subjects[0]).toMatchObject({ total: 260, bySeverity: { high: 260, critical: 0 } });
+
+    const oneVehicle = await service.summary("t1", { to: now, vehicleId: "v1", severity: "critical", page: 1, limit: 500 }, null, now);
+    expect(oneVehicle).toMatchObject({ total: 261, subjectsWithViolations: 1, itemsMeta: { total: 0 } });
+
+    const guest = await service.summary("t1", { entity: "vehicles", to: now, page: 1, limit: 500 }, { vehicles: new Set(["v2"]), drivers: new Set() }, now);
+    expect(guest).toMatchObject({ total: 260, subjects: [{ subjectId: "v2" }] });
   });
 });

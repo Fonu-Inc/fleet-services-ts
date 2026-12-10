@@ -9,6 +9,7 @@ import {
   inWindow,
   lagosClock,
   normaliseRuleInput,
+  QUOTA_PERIODS,
   quotaPeriodStart,
   ruleApplies,
   ruleIsLive,
@@ -17,10 +18,18 @@ import {
   type Violation,
   type ViolationRule,
   type ViolationRuleInput,
+  type ViolationSeverity,
   type ViolationStatus,
   type ViolationType,
 } from "./violations.domain";
-import { VIOLATIONS_REPOSITORY, type ViolationsRepository } from "./violations.repository";
+import { regionForPosition, UNKNOWN_REGION } from "./contexts/fleet/reports/domain/region-from-position";
+import {
+  VIOLATIONS_REPOSITORY,
+  type SubjectColumn,
+  type ViolationListRow,
+  type ViolationScope,
+  type ViolationsRepository,
+} from "./violations.repository";
 
 export class ViolationRuleNotFoundError extends Error {
   constructor() {
@@ -36,8 +45,6 @@ export class ViolationNotFoundError extends Error {
 
 // shortcut: rules and vehicle drivers are cached per pod for 30s, so a rule edit on another pod takes up to 30s to apply here. Move to a bus-invalidated cache if that matters.
 const CACHE_MS = 30_000;
-/** Enough history for a monthly quota whatever period the page shows. */
-const QUOTA_LOOKBACK_DAYS = 31;
 
 type Fix = {
   tenantId: string;
@@ -62,6 +69,19 @@ type HarshEvent = {
 };
 
 export type Owned = { vehicles: Set<string>; drivers: Set<string> } | null;
+
+export type ViolationSummaryQuery = {
+  entity?: RuleEntity;
+  from?: Date;
+  to?: Date;
+  vehicleId?: string;
+  driverId?: string;
+  /** Narrow the items page only; the totals and subjects cover every severity. */
+  severity?: ViolationSeverity;
+  search?: string;
+  page: number;
+  limit: number;
+};
 
 export function toRuleView(rule: ViolationRule, violationCount = 0) {
   return {
@@ -103,6 +123,17 @@ export function toViolationView(v: Violation) {
     longitude: v.longitude,
     occurredAt: v.occurredAt.toISOString(),
     status: v.status,
+  };
+}
+
+export function toViolationListView(v: ViolationListRow) {
+  const region = regionForPosition(v.latitude, v.longitude);
+  return {
+    ...toViolationView(v),
+    driverName: v.driverName,
+    vehiclePlate: v.vehiclePlate,
+    vehicleName: v.vehicleName,
+    placeName: region === UNKNOWN_REGION ? null : region,
   };
 }
 
@@ -168,64 +199,69 @@ export class ViolationsService {
   }
 
   /**
-   * What the Violations pages show: recent violations, and per driver (or
-   * vehicle) the totals, quota use and whether they are a repeat offender.
+   * What the Violations pages show: per driver (or vehicle) the totals, quota
+   * use and whether they are a repeat offender, over the whole window, and one
+   * page of the violations themselves.
    */
-  async summary(tenantId: string, entity: RuleEntity, periodDays: number, owned: Owned, now = new Date()) {
-    const since = new Date(now.getTime() - periodDays * 86_400_000);
-    const lookback = new Date(Math.min(since.getTime(), now.getTime() - QUOTA_LOOKBACK_DAYS * 86_400_000));
-    const [all, rules] = await Promise.all([
-      this.repo.listViolations(tenantId, { entity, since: lookback, limit: 10_000 }),
-      this.repo.listRules(tenantId, entity),
+  async summary(tenantId: string, query: ViolationSummaryQuery, owned: Owned, now = new Date()) {
+    const scope: ViolationScope = {
+      entity: query.entity,
+      from: query.from,
+      to: query.to,
+      vehicleId: query.vehicleId,
+      driverId: query.driverId,
+      owned: owned ? { vehicleIds: [...owned.vehicles], driverIds: [...owned.drivers] } : undefined,
+    };
+    const subject: SubjectColumn = query.entity === "drivers" || (!query.entity && query.driverId && !query.vehicleId) ? "driver_id" : "vehicle_id";
+    const starts = QUOTA_PERIODS.map((period) => quotaPeriodStart(period, now));
+    const [totals, use, rules, page] = await Promise.all([
+      this.repo.subjectTotals(tenantId, scope, subject),
+      this.repo.ruleUse(tenantId, scope, subject, starts),
+      this.repo.listRules(tenantId, query.entity),
+      this.repo.pageViolations(tenantId, { ...scope, severity: query.severity, search: query.search, offset: (query.page - 1) * query.limit, limit: query.limit }),
     ]);
     const ruleById = new Map(rules.map((r) => [r.id, r]));
-    const scoped = all.filter((v) => visible(v, owned));
-    const inPeriod = scoped.filter((v) => v.occurredAt >= since);
-    const subjectOf = (v: Violation) => (entity === "drivers" ? v.driverId : v.vehicleId);
-
-    // A subject repeats when any rule's count in its own quota period reaches the rule's repeat threshold.
-    const inQuota = (v: Violation, rule: ViolationRule) => v.occurredAt >= quotaPeriodStart(rule.quotaPeriod, now);
-    const bySubject = new Map<string, Violation[]>();
-    for (const v of scoped) {
-      const key = subjectOf(v);
-      if (key) bySubject.set(key, [...(bySubject.get(key) ?? []), v]);
+    // Uses of a rule in its own quota period (day, week or month), per subject.
+    const usedInQuota = new Map<string, Map<string, number>>();
+    for (const u of use) {
+      const rule = ruleById.get(u.ruleId);
+      if (!rule) continue;
+      const bySubject = usedInQuota.get(u.subjectId) ?? new Map<string, number>();
+      bySubject.set(u.ruleId, u.counts[QUOTA_PERIODS.indexOf(rule.quotaPeriod)]);
+      usedInQuota.set(u.subjectId, bySubject);
     }
 
-    const subjects = [];
-    let repeatOffenders = 0;
-    for (const [subjectId, list] of bySubject) {
-      const recent = list.filter((v) => v.occurredAt >= since);
-      let repeats = false;
-      for (const rule of rules) {
-        if (list.filter((v) => v.ruleId === rule.id && inQuota(v, rule)).length >= rule.repeatThreshold) repeats = true;
-      }
-      if (repeats) repeatOffenders += 1;
-      if (recent.length === 0) continue;
-
-      const typeCounts = new Map<string, number>();
-      for (const v of recent) typeCounts.set(v.type, (typeCounts.get(v.type) ?? 0) + 1);
-      const latestRule = ruleById.get(list[0].ruleId);
-      const quotaUsed = latestRule ? list.filter((v) => v.ruleId === latestRule.id && inQuota(v, latestRule)).length : null;
-      subjects.push({
-        subjectId,
-        total: recent.length,
-        critical: recent.filter((v) => v.severity === "critical").length,
-        mostFrequent: [...typeCounts.entries()].sort((a, b) => b[1] - a[1])[0][0],
-        lastAt: recent[0].occurredAt.toISOString(),
+    const subjects = totals.flatMap((t) => {
+      if (t.subjectId === null) return [];
+      const used = usedInQuota.get(t.subjectId) ?? new Map<string, number>();
+      // A subject repeats when any rule's count in its own quota period reaches the rule's repeat threshold.
+      const repeatOffender = [...used].some(([ruleId, n]) => n >= ruleById.get(ruleId)!.repeatThreshold);
+      const latestRule = ruleById.get(t.lastRuleId);
+      const quotaUsed = latestRule ? (used.get(latestRule.id) ?? 0) : 0;
+      return [{
+        subjectId: t.subjectId,
+        name: t.name,
+        plate: t.plate,
+        total: t.total,
+        critical: t.bySeverity.critical,
+        bySeverity: t.bySeverity,
+        mostFrequent: t.mostFrequent,
+        lastAt: t.lastAt.toISOString(),
         quota: latestRule
-          ? { ruleId: latestRule.id, used: quotaUsed!, quota: latestRule.quota, period: latestRule.quotaPeriod, exceeded: quotaUsed! > latestRule.quota }
+          ? { ruleId: latestRule.id, ruleName: latestRule.name, used: quotaUsed, quota: latestRule.quota, period: latestRule.quotaPeriod, exceeded: quotaUsed > latestRule.quota }
           : null,
-        repeatOffender: repeats,
-      });
-    }
+        repeatOffender,
+      }];
+    });
 
     return {
-      total: inPeriod.length,
-      criticalCount: inPeriod.filter((v) => v.severity === "critical").length,
+      total: totals.reduce((n, t) => n + t.total, 0),
+      criticalCount: totals.reduce((n, t) => n + t.bySeverity.critical, 0),
       subjectsWithViolations: subjects.length,
-      repeatOffenders,
-      subjects: subjects.sort((a, b) => b.total - a.total),
-      items: inPeriod.slice(0, 500).map(toViolationView),
+      repeatOffenders: subjects.filter((s) => s.repeatOffender).length,
+      subjects,
+      items: page.items.map(toViolationListView),
+      itemsMeta: { total: page.total, page: query.page, limit: query.limit, totalPages: Math.ceil(page.total / query.limit) },
     };
   }
 

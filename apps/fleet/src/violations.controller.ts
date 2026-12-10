@@ -29,16 +29,30 @@ import {
   ViolationResponse,
   ViolationRuleListResponse,
   ViolationRuleResponse,
+  ViolationSummaryQueryDto,
   ViolationSummaryResponse,
 } from "./dto/violation.dto";
 import { TenantScoped } from "./tenant-scoped.decorator";
-import { RULE_ENTITIES, ViolationRuleInputError, type RuleEntity, type ViolationStatus } from "./violations.domain";
+import {
+  RULE_ENTITIES,
+  VIOLATION_SEVERITIES,
+  ViolationRuleInputError,
+  type RuleEntity,
+  type ViolationSeverity,
+  type ViolationStatus,
+} from "./violations.domain";
 import { ViolationNotFoundError, ViolationRuleNotFoundError, ViolationsService, type Owned } from "./violations.service";
 
 function mapped(error: unknown): unknown {
   if (error instanceof ViolationRuleNotFoundError || error instanceof ViolationNotFoundError) return new NotFoundException(error.message);
   if (error instanceof ViolationRuleInputError) return new BadRequestException({ message: error.message, field: error.field });
   return error;
+}
+
+function isoParam(value: string, field: string): Date {
+  const at = new Date(value);
+  if (!value || Number.isNaN(at.getTime())) throw new BadRequestException({ message: `${field} must be an ISO date-time`, field });
+  return at;
 }
 
 function entityParam(value: unknown, required: true): RuleEntity;
@@ -158,16 +172,48 @@ export class ViolationsController extends BaseFleetController {
   @Get()
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Violations in a period, with per-driver (or per-vehicle) totals, quota use and repeat offenders" })
-  @ApiQuery({ name: "entity", required: true, enum: RULE_ENTITIES })
-  @ApiQuery({ name: "period_days", required: false, type: Number, description: "Default 30, at most 365" })
   @ApiOkResponse({ type: ViolationSummaryResponse })
-  async summary(@Query("entity") entity: string, @Query("period_days") periodDays: string | undefined, @Req() req: FleetRequestContext) {
+  async summary(@Query() q: ViolationSummaryQueryDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const days = periodDays === undefined ? 30 : Number(periodDays);
-    if (!Number.isInteger(days) || days < 1 || days > 365) {
-      throw new BadRequestException({ message: "period_days must be a whole number from 1 to 365", field: "period_days" });
+    if (q.entity === undefined && !q.vehicle_id && !q.driver_id) entityParam(q.entity, true);
+    const entity = entityParam(q.entity, false);
+    let from: Date | undefined;
+    let to: Date | undefined;
+    if (q.from !== undefined || q.to !== undefined) {
+      from = q.from === undefined ? undefined : isoParam(q.from, "from");
+      to = q.to === undefined ? undefined : isoParam(q.to, "to");
+      if (from && to && from >= to) throw new BadRequestException({ message: "from must be before to", field: "from" });
+    } else {
+      const days = q.period_days === undefined ? 30 : Number(q.period_days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        throw new BadRequestException({ message: "period_days must be a whole number from 1 to 365", field: "period_days" });
+      }
+      from = new Date(Date.now() - days * 86_400_000);
     }
-    const data = await this.violations.summary(tenantId, entityParam(entity, true), days, await this.owned(tenantId, req));
+    const page = q.page === undefined ? 1 : Number(q.page);
+    const limit = q.limit === undefined ? 500 : Number(q.limit);
+    if (!Number.isInteger(page) || page < 1) throw new BadRequestException({ message: "page must be a whole number from 1", field: "page" });
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new BadRequestException({ message: "limit must be a whole number from 1 to 500", field: "limit" });
+    }
+    if (q.severity !== undefined && !(VIOLATION_SEVERITIES as readonly string[]).includes(q.severity)) {
+      throw new BadRequestException({ message: `severity must be one of ${VIOLATION_SEVERITIES.join(", ")}`, field: "severity" });
+    }
+    const data = await this.violations.summary(
+      tenantId,
+      {
+        entity,
+        from,
+        to,
+        vehicleId: q.vehicle_id || undefined,
+        driverId: q.driver_id || undefined,
+        severity: q.severity as ViolationSeverity | undefined,
+        search: q.search?.slice(0, 100),
+        page,
+        limit,
+      },
+      await this.owned(tenantId, req),
+    );
     return { status: true, message: "success", data };
   }
 

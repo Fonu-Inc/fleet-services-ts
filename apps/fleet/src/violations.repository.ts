@@ -1,16 +1,41 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
-import type { RuleEntity, Violation, ViolationRule, ViolationStatus } from "./violations.domain";
-
-export type ViolationFilters = {
-  entity?: RuleEntity;
-  since?: Date;
-  ruleId?: string;
-  limit?: number;
-};
+import type { RuleEntity, Violation, ViolationRule, ViolationSeverity, ViolationStatus, ViolationType } from "./violations.domain";
 
 export type OwnedSubjects = { vehicleIds: readonly string[]; driverIds: readonly string[] };
+
+/** Which violations a summary covers. `to` is exclusive; no `from` means since the first one. */
+export type ViolationScope = {
+  entity?: RuleEntity;
+  from?: Date;
+  to?: Date;
+  vehicleId?: string;
+  driverId?: string;
+  owned?: OwnedSubjects;
+};
+
+export type SubjectColumn = "driver_id" | "vehicle_id";
+
+/** One driver's or vehicle's violations in a scope; subjectId null groups the ones with no driver (or vehicle). */
+export type SubjectTotals = {
+  subjectId: string | null;
+  total: number;
+  bySeverity: Record<ViolationSeverity, number>;
+  mostFrequent: ViolationType;
+  lastAt: Date;
+  lastRuleId: string;
+  /** Driver name, or vehicle make and model. */
+  name: string | null;
+  plate: string | null;
+};
+
+/** Violations per subject and rule since each of `starts`, in the same order. */
+export type RuleUse = { subjectId: string; ruleId: string; counts: number[] };
+
+export type ViolationListRow = Violation & { driverName: string | null; vehiclePlate: string | null; vehicleName: string | null };
+
+export type ViolationPageQuery = ViolationScope & { severity?: ViolationSeverity; search?: string; offset: number; limit: number };
 
 export interface ViolationsRepository {
   listRules(tenantId: string, entity?: RuleEntity): Promise<ViolationRule[]>;
@@ -21,7 +46,10 @@ export interface ViolationsRepository {
   listActiveRules(tenantId: string): Promise<ViolationRule[]>;
   /** Inserts unless a violation with the same rule, subject and dedupe key exists; true when inserted. */
   insertViolation(violation: Violation, dedupeKey: string): Promise<boolean>;
-  listViolations(tenantId: string, filters: ViolationFilters): Promise<Violation[]>;
+  subjectTotals(tenantId: string, scope: ViolationScope, subject: SubjectColumn): Promise<SubjectTotals[]>;
+  ruleUse(tenantId: string, scope: ViolationScope, subject: SubjectColumn, starts: Date[]): Promise<RuleUse[]>;
+  /** Newest first, with the driver's name and the vehicle's plate as they are now. */
+  pageViolations(tenantId: string, query: ViolationPageQuery): Promise<{ items: ViolationListRow[]; total: number }>;
   findViolation(tenantId: string, id: string): Promise<Violation | null>;
   /** With owned, only violations on those vehicles or drivers. */
   countViolationsByRule(tenantId: string, since: Date, owned?: OwnedSubjects): Promise<Map<string, number>>;
@@ -40,6 +68,37 @@ function ownedSubjectsSql(owned: OwnedSubjects): { sql: string; params: string[]
     owned.driverIds.length ? `driver_id in (${marks(owned.driverIds)})` : null,
   ].filter(Boolean);
   return { sql: ` and (${parts.join(" or ")})`, params: [...owned.vehicleIds, ...owned.driverIds] };
+}
+
+function scopeSql(tenantId: string, s: ViolationScope): { sql: string; params: unknown[] } {
+  const where = ["v.tenant_id = ?"];
+  const params: unknown[] = [tenantId];
+  const add = (clause: string, ...values: unknown[]) => {
+    where.push(clause);
+    params.push(...values);
+  };
+  if (s.entity) add("v.entity = ?", s.entity);
+  if (s.from) add("v.occurred_at >= ?", s.from);
+  if (s.to) add("v.occurred_at < ?", s.to);
+  if (s.vehicleId) add("v.vehicle_id = ?", s.vehicleId);
+  if (s.driverId) add("v.driver_id = ?", s.driverId);
+  if (s.owned) {
+    if (s.owned.vehicleIds.length === 0 && s.owned.driverIds.length === 0) where.push("false");
+    else {
+      const owned = ownedSubjectsSql(s.owned);
+      where.push(owned.sql.replace(/^ and /, "").replace(/(vehicle_id|driver_id) in/g, "v.$1 in"));
+      params.push(...owned.params);
+    }
+  }
+  return { sql: where.join(" and "), params };
+}
+
+function inScope(v: Violation, tenantId: string, s: ViolationScope): boolean {
+  if (v.tenantId !== tenantId || (s.entity && v.entity !== s.entity)) return false;
+  if ((s.from && v.occurredAt < s.from) || (s.to && v.occurredAt >= s.to)) return false;
+  if ((s.vehicleId && v.vehicleId !== s.vehicleId) || (s.driverId && v.driverId !== s.driverId)) return false;
+  if (!s.owned) return true;
+  return (v.vehicleId !== null && s.owned.vehicleIds.includes(v.vehicleId)) || (v.driverId !== null && s.owned.driverIds.includes(v.driverId));
 }
 
 type Row = Record<string, unknown>;
@@ -152,27 +211,89 @@ export class MikroViolationsRepository implements ViolationsRepository {
     return rows.length > 0;
   }
 
-  async listViolations(tenantId: string, f: ViolationFilters): Promise<Violation[]> {
-    const where = ["tenant_id = ?"];
-    const params: unknown[] = [tenantId];
-    if (f.entity) {
-      where.push("entity = ?");
-      params.push(f.entity);
-    }
-    if (f.since) {
-      where.push("occurred_at >= ?");
-      params.push(f.since);
-    }
-    if (f.ruleId) {
-      where.push("rule_id = ?");
-      params.push(f.ruleId);
-    }
-    params.push(f.limit ?? 1000);
+  async subjectTotals(tenantId: string, scope: ViolationScope, subject: SubjectColumn): Promise<SubjectTotals[]> {
+    const where = scopeSql(tenantId, scope);
     const rows = await this.query(
-      `select * from violations where ${where.join(" and ")} order by occurred_at desc, id limit ?`,
-      params,
+      `with t as (
+         select v.${subject} as subject_id, count(*)::int as total,
+           count(*) filter (where v.severity = 'low')::int as low,
+           count(*) filter (where v.severity = 'medium')::int as medium,
+           count(*) filter (where v.severity = 'high')::int as high,
+           count(*) filter (where v.severity = 'critical')::int as critical,
+           mode() within group (order by v.type) as most_frequent,
+           max(v.occurred_at) as last_at,
+           (array_agg(v.rule_id order by v.occurred_at desc, v.id))[1] as last_rule_id
+         from violations v where ${where.sql} group by v.${subject}
+       )
+       select t.*, ${subject === "driver_id" ? "d.name" : "nullif(trim(concat_ws(' ', fv.make, fv.model)), '')"} as name,
+         ${subject === "driver_id" ? "null" : "coalesce(nullif(fv.plate_number, ''), fv.registration_number)"} as plate
+       from t
+       ${subject === "driver_id"
+         ? "left join fleet_drivers d on d.id = t.subject_id and d.tenant_id = ?"
+         : "left join fleet_vehicles fv on fv.id = t.subject_id and fv.tenant_id = ?"}
+       order by t.total desc, t.last_at desc`,
+      [...where.params, tenantId],
     );
-    return rows.map(toViolation);
+    return rows.map((row) => ({
+      subjectId: row.subject_id == null ? null : String(row.subject_id),
+      total: Number(row.total),
+      bySeverity: { low: Number(row.low), medium: Number(row.medium), high: Number(row.high), critical: Number(row.critical) },
+      mostFrequent: row.most_frequent as ViolationType,
+      lastAt: new Date(row.last_at as string),
+      lastRuleId: String(row.last_rule_id),
+      name: row.name == null ? null : String(row.name),
+      plate: row.plate == null ? null : String(row.plate),
+    }));
+  }
+
+  async ruleUse(tenantId: string, scope: ViolationScope, subject: SubjectColumn, starts: Date[]): Promise<RuleUse[]> {
+    if (starts.length === 0) return [];
+    const earliest = new Date(Math.min(...starts.map((d) => d.getTime())));
+    const where = scopeSql(tenantId, { ...scope, from: earliest, to: undefined });
+    const rows = await this.query(
+      `select v.${subject} as subject_id, v.rule_id, ${starts.map((_, i) => `count(*) filter (where v.occurred_at >= ?)::int as c${i}`).join(", ")}
+       from violations v where ${where.sql} and v.${subject} is not null group by v.${subject}, v.rule_id`,
+      [...starts, ...where.params],
+    );
+    return rows.map((row) => ({ subjectId: String(row.subject_id), ruleId: String(row.rule_id), counts: starts.map((_, i) => Number(row[`c${i}`])) }));
+  }
+
+  async pageViolations(tenantId: string, q: ViolationPageQuery): Promise<{ items: ViolationListRow[]; total: number }> {
+    const where = scopeSql(tenantId, q);
+    const clauses = [where.sql];
+    const params = [...where.params];
+    if (q.severity) {
+      clauses.push("v.severity = ?");
+      params.push(q.severity);
+    }
+    const search = q.search?.trim();
+    if (search) {
+      const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      clauses.push("(v.id ilike ? or v.rule_name ilike ? or d.name ilike ? or fv.plate_number ilike ? or fv.registration_number ilike ?)");
+      params.push(like, like, like, like, like);
+    }
+    const from = `from violations v
+      left join fleet_drivers d on d.id = v.driver_id and d.tenant_id = v.tenant_id
+      left join fleet_vehicles fv on fv.id = v.vehicle_id and fv.tenant_id = v.tenant_id
+      where ${clauses.join(" and ")}`;
+    const [rows, [count]] = await Promise.all([
+      this.query(
+        `select v.*, d.name as driver_name, coalesce(nullif(fv.plate_number, ''), fv.registration_number) as vehicle_plate,
+           nullif(trim(concat_ws(' ', fv.make, fv.model)), '') as vehicle_name
+         ${from} order by v.occurred_at desc, v.id limit ? offset ?`,
+        [...params, q.limit, q.offset],
+      ),
+      this.query(`select count(*)::int as n ${from}`, params),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        ...toViolation(row),
+        driverName: row.driver_name == null ? null : String(row.driver_name),
+        vehiclePlate: row.vehicle_plate == null ? null : String(row.vehicle_plate),
+        vehicleName: row.vehicle_name == null ? null : String(row.vehicle_name),
+      })),
+      total: Number(count?.n ?? 0),
+    };
   }
 
   async findViolation(tenantId: string, id: string): Promise<Violation | null> {
@@ -258,11 +379,58 @@ export class InMemoryViolationsRepository implements ViolationsRepository {
     return true;
   }
 
-  async listViolations(tenantId: string, f: ViolationFilters) {
-    return this.violations
-      .filter((v) => v.tenantId === tenantId && (!f.entity || v.entity === f.entity) && (!f.since || v.occurredAt >= f.since) && (!f.ruleId || v.ruleId === f.ruleId))
-      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
-      .slice(0, f.limit ?? 1000);
+  async subjectTotals(tenantId: string, scope: ViolationScope, subject: SubjectColumn): Promise<SubjectTotals[]> {
+    const groups = new Map<string | null, Violation[]>();
+    for (const v of this.newest(tenantId, scope)) {
+      const key = subject === "driver_id" ? v.driverId : v.vehicleId;
+      groups.set(key, [...(groups.get(key) ?? []), v]);
+    }
+    return [...groups].map(([subjectId, list]) => {
+      const types = new Map<ViolationType, number>();
+      for (const v of list) types.set(v.type, (types.get(v.type) ?? 0) + 1);
+      const bySeverity = { low: 0, medium: 0, high: 0, critical: 0 };
+      for (const v of list) bySeverity[v.severity] += 1;
+      return {
+        subjectId,
+        total: list.length,
+        bySeverity,
+        mostFrequent: [...types].sort((a, b) => b[1] - a[1])[0][0],
+        lastAt: list[0].occurredAt,
+        lastRuleId: list[0].ruleId,
+        name: null,
+        plate: null,
+      };
+    }).sort((a, b) => b.total - a.total);
+  }
+
+  async ruleUse(tenantId: string, scope: ViolationScope, subject: SubjectColumn, starts: Date[]): Promise<RuleUse[]> {
+    const use = new Map<string, RuleUse>();
+    for (const v of this.newest(tenantId, { ...scope, from: undefined, to: undefined })) {
+      const subjectId = subject === "driver_id" ? v.driverId : v.vehicleId;
+      if (!subjectId) continue;
+      const key = `${subjectId}:${v.ruleId}`;
+      const entry = use.get(key) ?? { subjectId, ruleId: v.ruleId, counts: starts.map(() => 0) };
+      starts.forEach((start, i) => {
+        if (v.occurredAt >= start) entry.counts[i] += 1;
+      });
+      use.set(key, entry);
+    }
+    return [...use.values()];
+  }
+
+  async pageViolations(tenantId: string, q: ViolationPageQuery): Promise<{ items: ViolationListRow[]; total: number }> {
+    const search = q.search?.trim().toLowerCase();
+    const matches = this.newest(tenantId, q).filter(
+      (v) => (!q.severity || v.severity === q.severity) && (!search || [v.id, v.ruleName].some((f) => f.toLowerCase().includes(search))),
+    );
+    return {
+      items: matches.slice(q.offset, q.offset + q.limit).map((v) => ({ ...v, driverName: null, vehiclePlate: null, vehicleName: null })),
+      total: matches.length,
+    };
+  }
+
+  private newest(tenantId: string, scope: ViolationScope): Violation[] {
+    return this.violations.filter((v) => inScope(v, tenantId, scope)).sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
   }
 
   async findViolation(tenantId: string, id: string) {
