@@ -11,6 +11,7 @@ import {
   SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
   type SupportPartnerAssignmentRepository,
 } from "../../../../../support-partner-assignment.repository";
+import { SupportPartnerTicketHandover } from "../../../../support/application/services/support-partner-ticket-handover.service";
 
 const DELETABLE_STAFF_ROLES: readonly string[] = [Role.SYSTEM_ADMIN, Role.ORDER_MANAGER, Role.CUSTOMER_SUPPORT_PARTNER];
 
@@ -32,6 +33,9 @@ export class DeleteSystemAdminUseCase {
     @Optional()
     @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY)
     private readonly supportPartners?: SupportPartnerAssignmentRepository,
+    @Optional()
+    @Inject(SupportPartnerTicketHandover)
+    private readonly handover?: SupportPartnerTicketHandover,
   ) {}
 
   async execute(command: DeleteSystemAdminCommand) {
@@ -53,7 +57,10 @@ export class DeleteSystemAdminUseCase {
 
     await this.sessionStore.deleteAllForUser(target.id);
     // A removed support partner's customers become unassigned; staff reassign them.
-    if (target.role === Role.CUSTOMER_SUPPORT_PARTNER) await this.supportPartners?.clearPartner(target.id);
+    if (target.role === Role.CUSTOMER_SUPPORT_PARTNER) {
+      await this.supportPartners?.clearPartner(target.id);
+      await this.handover?.move(target.id, null);
+    }
     await this.userRepo.deleteById(target.id);
 
     return {

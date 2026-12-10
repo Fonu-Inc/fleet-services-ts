@@ -20,6 +20,7 @@ import {
   SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
   type SupportPartnerAssignmentRepository,
 } from './support-partner-assignment.repository';
+import { SupportPartnerTicketHandover } from './contexts/support/application/services/support-partner-ticket-handover.service';
 
 export class InvalidRemovalError extends Error {}
 export class RemovalNotFoundError extends Error {}
@@ -51,6 +52,9 @@ export class GovernanceUseCases {
     @Optional()
     @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY)
     private readonly supportPartners?: SupportPartnerAssignmentRepository,
+    @Optional()
+    @Inject(SupportPartnerTicketHandover)
+    private readonly handover?: SupportPartnerTicketHandover,
   ) {}
 
   /** Every role in a tenant, what it grants, and who holds it. */
@@ -137,6 +141,7 @@ export class GovernanceUseCases {
     await this.users.updateRole(userId, role);
     if (target.role === Role.CUSTOMER_SUPPORT_PARTNER && role !== Role.CUSTOMER_SUPPORT_PARTNER) {
       await this.supportPartners?.clearPartner(userId);
+      await this.handover?.move(userId, null);
     }
     // A custom role overrides the predefined one, so it is dropped or the change does nothing.
     if (target.customRoleId) await this.users.updateCustomRole(userId, null);

@@ -8,6 +8,10 @@ import type { IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { FleetFactsService } from '../../../../fleet-facts.service';
 import { SupportTicketNotifierService } from '../services/support-ticket-notifier.service';
 import {
+  SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
+  type SupportPartnerAssignmentRepository,
+} from '../../../../support-partner-assignment.repository';
+import {
   SUPPORT_TICKET_CATEGORIES,
   SUPPORT_TICKET_CHANNELS,
   SUPPORT_TICKET_CONTEXT_TYPES,
@@ -66,6 +70,7 @@ export class CreateSupportTicketUseCase {
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly ticketRepo: SupportTicketRepository,
     @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
     @Optional() @Inject(SupportTicketNotifierService) private readonly notifier?: SupportTicketNotifierService,
+    @Optional() @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY) private readonly partners?: SupportPartnerAssignmentRepository,
   ) {}
 
   async execute(command: CreateSupportTicketCommand) {
@@ -113,6 +118,8 @@ export class CreateSupportTicketUseCase {
     // device was offline when it never was, and support would act on it.
     const contextSnapshot = await this.snapshotFor(actor.tenantId!, contextType, requestedContextId);
     const contextId = canonicalContextId(contextType, requestedContextId, contextSnapshot);
+    // A customer's ticket goes to their customer support partner when they have one.
+    const supportPartner = (await this.partners?.findByTenant(actor.tenantId!))?.partnerUserId ?? null;
 
     const now = new Date();
     const ticket: StoredSupportTicket = {
@@ -135,7 +142,7 @@ export class CreateSupportTicketUseCase {
       escalationNotes: null,
       escalatedAt: null,
       escalatedBy: null,
-      assignedTo: null,
+      assignedTo: supportPartner,
       createdBy: actor.id,
       resolvedAt: null,
       closedAt: null,

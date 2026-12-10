@@ -328,6 +328,7 @@ import {
   SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
 } from './support-partner-assignment.repository';
 import { BackOfficeScope } from './back-office-scope';
+import { SupportPartnerTicketHandover } from './contexts/support/application/services/support-partner-ticket-handover.service';
 import { SupportPartnersUseCases } from './support-partners.use-cases';
 import {
   AddStaffTicketAttachmentUseCase,
@@ -1045,6 +1046,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     BackOfficeScope,
     SupportPartnersUseCases,
     SupportTicketAccess,
+    SupportPartnerTicketHandover,
     RaiseStaffSupportTicketUseCase,
     AddStaffTicketAttachmentUseCase,
     InMemoryTenantSuspensionRepository,
