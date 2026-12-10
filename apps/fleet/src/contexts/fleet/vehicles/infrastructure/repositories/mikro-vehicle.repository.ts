@@ -146,11 +146,17 @@ export class MikroVehicleRepository implements VehicleRepository {
     return records.map((record) => this.toDomain(record));
   }
 
-  // The vehicle's cost settings go with it: they price nothing once it is gone.
+  // The vehicle's cost settings and fleet membership go with it.
   async deleteById(id: string, tenantId: string): Promise<void> {
     const orm = await getFleetOrm(this.config.db);
     await orm.em.fork().transactional(async (tx) => {
       await tx.nativeDelete(FleetFinancialConfigRecord, { vehicleId: id, tenantId });
+      await tx.getConnection().execute(
+        `delete from fleet_group_vehicles where tenant_id = ? and vehicle_id = ?`,
+        [tenantId, id],
+        "run",
+        tx.getTransactionContext(),
+      );
       await tx.nativeDelete(VehicleRecord, { id, tenantId });
     });
   }
