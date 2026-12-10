@@ -8,6 +8,8 @@ import { InMemoryDeviceRepository } from "../../../apps/fleet/src/contexts/fleet
 import { Vehicle } from "../../../apps/fleet/src/contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { InMemoryVehicleRepository } from "../../../apps/fleet/src/contexts/fleet/vehicles/infrastructure/repositories/in-memory-vehicle.repository";
 import { DeviceIdentityDirectory } from "../../../apps/fleet/src/contexts/fleet/devices/application/use-cases/device-identity-directory.use-case";
+import { Driver } from "../../../apps/fleet/src/contexts/fleet/drivers/domain/entities/driver.entity";
+import { InMemoryDriverRepository } from "../../../apps/fleet/src/contexts/fleet/drivers/infrastructure/repositories/in-memory-driver.repository";
 import { InternalFleetController } from "../../../apps/fleet/src/internal-fleet.controller";
 import { assertTenantScopedControllers } from "../../../apps/fleet/src/assert-tenant-scoped";
 import { AppModule } from "../../../apps/fleet/src/app.module";
@@ -207,5 +209,34 @@ describe("live socket scope for owner operators", () => {
     await expect(controller.liveScope(realtime, "op-1")).rejects.toBeInstanceOf(NotFoundException);
     const dispatch = { user: { service: "dispatch", tenantId: "tenant-a", role: "OWNER_OPERATOR" } } as never;
     await expect(controller.liveScope(dispatch, "op-1")).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe("driver contact for notifications", () => {
+  async function contactHarness() {
+    const drivers = new InMemoryDriverRepository();
+    await drivers.save(Driver.create({
+      id: "drv-1", name: "Ada", phone: "+2348000000001", email: "ada@example.com", licenseNumber: "L-1", tenantId: "tenant-a",
+      status: "active", communicationPreference: "sms", assignedVehicleId: null,
+      contactChannels: { whatsappNumber: null, smsNumber: "+2348000000002", voiceNumber: null },
+    }));
+    return new InternalFleetController(
+      {} as never, {} as never, {} as never, drivers, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+      {} as never, { fleet: { deviceOnlineThresholdSeconds: 600 } } as never, {} as never,
+    );
+  }
+
+  it("returns the driver's preferred channel, email and numbers", async () => {
+    const controller = await contactHarness();
+    const res = await controller.driverContact("tenant-a", "drv-1");
+    expect(res.data).toEqual({
+      driverId: "drv-1", name: "Ada", phone: "+2348000000001", email: "ada@example.com",
+      whatsappNumber: null, smsNumber: "+2348000000002", preferredChannel: "sms",
+    });
+  });
+
+  it("does not reveal another tenant's driver", async () => {
+    const controller = await contactHarness();
+    await expect(controller.driverContact("tenant-b", "drv-1")).rejects.toBeInstanceOf(NotFoundException);
   });
 });

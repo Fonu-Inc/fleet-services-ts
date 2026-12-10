@@ -681,6 +681,27 @@ export class InternalFleetController extends BaseFleetController {
     return { status: true, message: "success", data: { items } };
   }
 
+  /** How notification reaches one driver: numbers, email and the channel they prefer. */
+  @Get("tenants/:tenantId/drivers/:driverId/contact")
+  @UseGuards(PlatformActorGuard)
+  async driverContact(@Param("tenantId") tenantId: string, @Param("driverId") driverId: string) {
+    const driver = await this.drivers.findById(driverId, tenantId);
+    if (!driver) throw new NotFoundException("driver not found");
+    return {
+      status: true,
+      message: "success",
+      data: {
+        driverId: driver.id,
+        name: driver.name,
+        phone: driver.phone,
+        email: driver.email,
+        whatsappNumber: driver.contactChannels.whatsappNumber,
+        smsNumber: driver.contactChannels.smsNumber,
+        preferredChannel: driver.communicationPreference,
+      },
+    };
+  }
+
   @Get("tenants/:tenantId/drivers")
   @UseGuards(PlatformActorGuard)
   async tenantDrivers(@Param("tenantId") tenantId: string) {
