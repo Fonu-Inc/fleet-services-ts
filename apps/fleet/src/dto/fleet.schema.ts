@@ -1755,12 +1755,18 @@ export class ComplianceSummarySchema {
   @ApiProperty() valid!: number;
   @ApiProperty() expiringSoon!: number;
   @ApiProperty() expired!: number;
-  @ApiProperty() complianceRatePercent!: number;
+  @ApiProperty({ description: "(valid + expiringSoon) / total, rounded; 100 when there are no documents" })
+  complianceRatePercent!: number;
 }
 
 export class ComplianceSummaryResponse extends StandardApiResponse<ComplianceSummarySchema> {
   @ApiProperty({ type: ComplianceSummarySchema })
   data!: ComplianceSummarySchema;
+}
+
+export class ComplianceDocumentTypesResponse extends StandardApiResponse<string[]> {
+  @ApiProperty({ type: String, isArray: true })
+  data!: string[];
 }
 
 /* ── Financials ───────────────────────────────────────────────────────── */

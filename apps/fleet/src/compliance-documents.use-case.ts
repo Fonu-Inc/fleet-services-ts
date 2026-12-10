@@ -175,8 +175,15 @@ export class ComplianceDocumentsUseCase {
     const valid = withStatus.filter((d) => d.status === "valid").length;
     const expiring = withStatus.filter((d) => d.status === "expiring").length;
     const expired = withStatus.filter((d) => d.status === "expired").length;
-    const complianceRate = docs.length > 0 ? Math.round((valid / docs.length) * 100) : 100;
+    // An expiring document is still in force, so it counts as compliant.
+    const complianceRate = docs.length > 0 ? Math.round(((valid + expiring) / docs.length) * 100) : 100;
     return { total: docs.length, valid, expiringSoon: expiring, expired, complianceRatePercent: complianceRate };
+  }
+
+  /** Every document type the caller's current documents use, for the type filter. */
+  async documentTypes(tenantId: string, filters?: { vehicleIds?: string[] }): Promise<string[]> {
+    const docs = await this.repo.findAllByTenant(tenantId, filters);
+    return [...new Set(docs.map((d) => d.documentType).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   }
 
   async updateReminder(tenantId: string, id: string, reminderDays: number, owned: OwnedVehicles = null) {

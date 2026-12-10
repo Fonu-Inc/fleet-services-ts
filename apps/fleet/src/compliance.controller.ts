@@ -45,6 +45,7 @@ import {
   ComplianceDocumentListResponse,
   ReminderQueuedResponse,
   MessageResponse,
+  ComplianceDocumentTypesResponse,
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
@@ -153,6 +154,17 @@ export class ComplianceController extends BaseFleetController {
     const tenantId = this.tenantIdFromRequest(req);
     const vehicleIds = await this.ownerOperatorVehicleIds(tenantId, req);
     const data = await this.complianceDocumentsUseCase.summary(tenantId, { vehicleIds });
+    return { status: true, message: "success", data };
+  }
+
+  @Get("document-types")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @ApiOperation({ summary: "Document types in use", description: "The distinct documentType values of the caller's current documents." })
+  @ApiOkResponse({ description: "Document types", type: ComplianceDocumentTypesResponse })
+  async listComplianceDocumentTypes(@Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const vehicleIds = await this.ownerOperatorVehicleIds(tenantId, req);
+    const data = await this.complianceDocumentsUseCase.documentTypes(tenantId, { vehicleIds });
     return { status: true, message: "success", data };
   }
 

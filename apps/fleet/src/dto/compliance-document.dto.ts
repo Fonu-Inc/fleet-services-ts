@@ -9,7 +9,7 @@ export class CreateComplianceDocumentDto {
   @IsString()
   vehicleId?: string | null;
 
-  @ApiProperty({ description: "Document category (e.g. roadworthiness, insurance)" })
+  @ApiProperty({ description: "Document category (e.g. roadworthiness, insurance). A vehicle licence is \"vehicle_license\", which the vehicle's Info tab shows." })
   @IsString()
   @MinLength(1)
   @MaxLength(100)
