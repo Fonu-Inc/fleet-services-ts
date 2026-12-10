@@ -32,8 +32,8 @@ const EMPTY_SWEEP: SweepSummary = { started: 0 };
  *
  * Submit deliberately survives a failed start; without this the application
  * would sit submitted forever with nobody looking at it. Idempotent on the
- * application: a subject that already has a verification is left alone, so a
- * concurrently running submit and this sweep cannot open two.
+ * application: a live verification, or one started for this submission, is left
+ * alone, so a concurrently running submit and this sweep cannot open two.
  */
 @Injectable()
 export class OnboardingVerificationSweepService
@@ -105,7 +105,15 @@ export class OnboardingVerificationSweepService
         'onboarding_application',
         application.id,
       );
-      if (existing) return false;
+      // A finished row from before a resubmission is the old answer, not a start for this one.
+      if (
+        existing &&
+        (existing.finalStateSavedAt === null ||
+          !application.submittedAt ||
+          existing.createdAt >= application.submittedAt)
+      ) {
+        return false;
+      }
 
       const [documents, vehicles] = await Promise.all([
         this.applications.findDocumentsByApplicationId(application.id),

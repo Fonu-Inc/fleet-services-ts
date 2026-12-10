@@ -117,6 +117,38 @@ describe('onboarding verification sweep', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  async function finishedVerification(at: Date, id: string): Promise<void> {
+    await verifications.create(
+      {
+        subjectType: 'onboarding_application',
+        subjectId: 'app-1',
+        checks: ['identity'],
+        id,
+        idempotencyKey: `key-${id}`,
+      },
+      at,
+    );
+    const [claimed] = await verifications.claimDue(at, 1, 30_000);
+    await verifications.saveFinal(claimed.id, 'failed', at, claimed.leaseUntil!);
+  }
+
+  it('starts a resubmission whose only verification is from before it', async () => {
+    await applications.save(application());
+    // Finished before the application was resubmitted ten minutes ago.
+    await finishedVerification(new Date(NOW.getTime() - 20 * MINUTE), 'verification-old');
+
+    expect(await sweep().run(NOW)).toEqual({ started: 1 });
+    expect(starts.map((request) => request.subjectId)).toEqual(['app-1']);
+  });
+
+  it('leaves an application alone once the verification for this submission finished', async () => {
+    await applications.save(application());
+    await finishedVerification(new Date(NOW.getTime() - 5 * MINUTE), 'verification-new');
+
+    expect(await sweep().run(NOW)).toEqual({ started: 0 });
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it('waits out the grace period so a submit in flight is not started twice', async () => {
     await applications.save(
       application({ submittedAt: new Date(NOW.getTime() - 1_000) }),
