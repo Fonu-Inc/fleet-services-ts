@@ -57,7 +57,7 @@ describe('RecordAuthEventUseCase', () => {
 
     const events = await securityEvents.search({});
     expect(events.items[0]?.eventType).toBe('ip_auto_blocked');
-    expect(raised).toHaveLength(1);
+    expect(raised.filter((alert) => (alert as { severity: string }).severity === 'high')).toHaveLength(1);
   });
 
   it('records wrong second-factor codes without counting them toward the IP block', async () => {

@@ -109,6 +109,16 @@ export class MikroAuthEventRepository implements AuthEventRepository {
     return Number(rows[0]?.count ?? 0);
   }
 
+  async loginHistoryFor(userId: string, ipAddress: string) {
+    const orm = await getAuthOrm(this.config.db);
+    const rows = await orm.em.getConnection().execute<Array<{ before: boolean; same: boolean }>>(
+      `select exists(select 1 from auth_events where user_id = ? and event_type = 'login' and status = 'success') as before,
+              exists(select 1 from auth_events where user_id = ? and event_type = 'login' and status = 'success' and ip_address = ?) as same`,
+      [userId, userId, ipAddress],
+    );
+    return { signedInBefore: Boolean(rows[0]?.before), fromThisIp: Boolean(rows[0]?.same) };
+  }
+
   async deleteOlderThan(cutoff: Date): Promise<number> {
     const orm = await getAuthOrm(this.config.db);
     const rows = await orm.em.getConnection().execute<Array<{ id: string }>>(

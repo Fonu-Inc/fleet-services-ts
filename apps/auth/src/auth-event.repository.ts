@@ -68,6 +68,8 @@ export interface AuthEventRepository {
    */
   countFailuresFromIp(ipAddress: string, since: Date): Promise<number>;
   countSince(status: AuthEventStatus, eventType: AuthEventType, since: Date): Promise<number>;
+  /** Whether this user has signed in successfully before, and from this IP, within the retained history. */
+  loginHistoryFor(userId: string, ipAddress: string): Promise<{ signedInBefore: boolean; fromThisIp: boolean }>;
   /** Deletes events older than the cutoff. Returns how many rows were removed. */
   deleteOlderThan(cutoff: Date): Promise<number>;
 }

@@ -25,6 +25,8 @@ import {
   type SecurityEventRepository,
 } from './security-event.repository';
 import { PlatformAlertPublisher } from './platform-alert.publisher';
+import { ActivityLogService } from './activity-log.service';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
 
 export type RecordAuthEventCommand = {
   tenantId: string | null;
@@ -67,10 +69,12 @@ export class RecordAuthEventUseCase {
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
+    @Optional() @Inject(ActivityLogService) private readonly activityLog?: ActivityLogService,
   ) {}
 
   async execute(command: RecordAuthEventCommand): Promise<void> {
     try {
+      const newIp = await this.isNewSignInIp(command);
       await this.authEvents.save({
         id: this.idGenerator.generate(),
         tenantId: command.tenantId,
@@ -84,12 +88,54 @@ export class RecordAuthEventUseCase {
         occurredAt: new Date(),
       });
 
+      if (command.eventType === 'login' && command.status === 'failed') {
+        await this.recordFailedSignIn(command);
+      }
+      if (newIp) await this.alertNewSignInIp(command);
       if (countsTowardBlocking(command)) {
         await this.evaluateAutoBlock(command.ipAddress);
       }
     } catch (error) {
       this.logger.warn(`auth_event_record_failed:${(error as Error).message}`);
     }
+  }
+
+  /** A successful sign-in from an address this account has not signed in from before. */
+  private async isNewSignInIp(command: RecordAuthEventCommand): Promise<boolean> {
+    if (command.eventType !== 'login' || command.status !== 'success' || !command.userId) return false;
+    const history = await this.authEvents.loginHistoryFor(command.userId, command.ipAddress);
+    return history.signedInBefore && !history.fromThisIp;
+  }
+
+  // Low severity: delivered only when the admin turns on Suspicious Activity alerts.
+  private async alertNewSignInIp(command: RecordAuthEventCommand): Promise<void> {
+    await this.alerts.raise({
+      alertType: 'security_alerts',
+      severity: 'low',
+      subject: `Sign-in from a new IP address for ${command.email ?? 'an account'}`,
+      body: `${command.email ?? 'An account'} signed in from ${command.ipAddress}, an address it has not used before.`,
+      context: { userId: command.userId, tenantId: command.tenantId, ipAddress: command.ipAddress },
+    });
+  }
+
+  // Failed sign-ins live in auth_events; the audit trail gets them too so the
+  // Security Events view shows attempts, not only successes.
+  private async recordFailedSignIn(command: RecordAuthEventCommand): Promise<void> {
+    await this.activityLog?.record({
+      tenantId: command.tenantId ?? SYSTEM_TENANT_ID,
+      service: 'auth',
+      action: 'auth.login.failed',
+      entityType: 'user',
+      entityId: command.userId ?? command.email ?? command.ipAddress,
+      summary: `Failed sign-in${command.email ? ` for ${command.email}` : ''}`,
+      actorId: command.userId,
+      actorEmail: command.email,
+      ipAddress: command.ipAddress,
+      userAgent: command.userAgent,
+      severity: 'medium',
+      outcome: 'failure',
+      metadata: { failureReason: command.failureReason ?? null },
+    });
   }
 
   private readonly evaluating = new Set<string>();
@@ -123,7 +169,10 @@ export class RecordAuthEventUseCase {
       }
     }
     const decision = resolveTriggeredRule(enabledRules, (rule) => counted.get(rule.windowMinutes) ?? 0);
-    if (!decision) return;
+    if (!decision) {
+      await this.warnBeforeBlock(ipAddress, enabledRules, counted);
+      return;
+    }
 
     const expiresAt = decision.durationHours == null ? null : new Date(now.getTime() + decision.durationHours * 3_600_000);
     await this.blockedIps.save({
@@ -150,12 +199,44 @@ export class RecordAuthEventUseCase {
       occurredAt: now,
     });
 
+    await this.activityLog?.record({
+      tenantId: SYSTEM_TENANT_ID,
+      service: 'auth',
+      action: 'security.ip.auto_blocked',
+      entityType: 'blocked_ip',
+      entityId: ipAddress,
+      summary: `IP ${ipAddress} auto-blocked by rule "${decision.ruleName}"`,
+      actorId: SYSTEM_BLOCK_ACTOR,
+      ipAddress,
+      severity: 'high',
+      metadata: { ruleId: decision.ruleId },
+    });
+
     await this.alerts.raise({
       alertType: 'security_alerts',
       severity: 'high',
       subject: `IP ${ipAddress} auto-blocked`,
       body: `Rule "${decision.ruleName}" blocked ${ipAddress} after repeated failed logins.`,
       context: { ipAddress, ruleId: decision.ruleId },
+    });
+  }
+
+  /** One failure short of a rule's block: a medium alert, sent once as the count passes that mark. */
+  private async warnBeforeBlock(
+    ipAddress: string,
+    rules: Array<{ enabled: boolean; maxAttempts: number; windowMinutes: number; name: string }>,
+    counted: Map<number, number>,
+  ): Promise<void> {
+    const rule = rules.find(
+      (candidate) => candidate.enabled && counted.get(candidate.windowMinutes) === candidate.maxAttempts - 1,
+    );
+    if (!rule) return;
+    await this.alerts.raise({
+      alertType: 'security_alerts',
+      severity: 'medium',
+      subject: `Repeated failed sign-ins from ${ipAddress}`,
+      body: `${ipAddress} has ${rule.maxAttempts - 1} failed sign-ins in ${rule.windowMinutes} minutes, one short of rule "${rule.name}" blocking it.`,
+      context: { ipAddress, rule: rule.name },
     });
   }
 }

@@ -44,6 +44,13 @@ export class InMemoryAuthEventRepository implements AuthEventRepository {
     );
   }
 
+  async loginHistoryFor(userId: string, ipAddress: string) {
+    const logins = [...this.store.values()].filter(
+      (e) => e.userId === userId && e.eventType === 'login' && e.status === 'success',
+    );
+    return { signedInBefore: logins.length > 0, fromThisIp: logins.some((e) => e.ipAddress === ipAddress) };
+  }
+
   async countFailuresFromIp(ipAddress: string, since: Date): Promise<number> {
     return [...this.store.values()].filter(
       (e) =>
