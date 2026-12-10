@@ -91,9 +91,11 @@ describe('GetSystemBundleAdoptionUseCase', () => {
       expect(lines.slice(1).map((l) => l.split(',')[5]).sort()).toEqual(['subscription', 'top-up']);
     });
 
-    it('summarises the four figures above the tables', async () => {
+    it('summarises the figures above the tables', async () => {
       const { data } = await build().summary('token', now);
-      expect(data).toEqual({ totalActiveBundles: 2, expiringIn7Days: 1, simsAcrossTenants: 2, monthlyBundleSpendNgn: 20500 });
+      expect(data).toEqual({
+        totalActiveBundles: 2, liveAllocations: 3, expiringIn7Days: 1, simsAcrossTenants: 2, simsWithActiveBundle: 2, monthlyBundleSpendNgn: 20500,
+      });
     });
   });
 

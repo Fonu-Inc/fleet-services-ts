@@ -20,6 +20,8 @@ type AdoptionRow = { tenantId: string; tenantName: string; simCount: number; act
 const HEADERS = ['Tenant', 'Mobile Number', 'ICCID', 'Vehicle', 'Bundle', 'Type', 'Price (NGN)', 'Expires (days)'];
 const DAY_MS = 86_400_000;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const monthlyPrice = (bundle?: { priceKobo: number; billingCycle?: string | null }) =>
+  bundle ? bundle.priceKobo / 100 / (bundle.billingCycle === 'yearly' ? 12 : 1) : 0;
 
 /**
  * Of the bundles live on one mobile number, the first one bought is its subscription and each one
@@ -65,16 +67,22 @@ export class GetSystemBundleAdoptionUseCase {
   /** The four figures above the bundle tables. */
   async summary(accessToken: string, now = new Date()) {
     await ensureSystemActor(accessToken, this.tokenService, this.userRepository);
-    const { rows, allocations, bundles } = await this.adoption(now, false);
+    const { allocations, bundles, sims } = await this.adoption(now, false);
     const horizon = now.getTime() + 7 * DAY_MS;
+    const live = allocations.filter((a) => a.status === 'active');
+    const bundleById = new Map(bundles.map((b) => [b.id, b]));
+    const liveNumbers = new Set(live.map((a) => `${a.tenantId}:${a.mobileNumber}`));
+    const tenantSims = sims.filter((s) => s.tenantId);
     return {
       status: true,
       message: 'Bundle summary retrieved',
       data: {
         totalActiveBundles: bundles.filter((b) => b.active).length,
-        expiringIn7Days: allocations.filter((a) => a.status === 'active' && a.expiresAt && a.expiresAt.getTime() >= now.getTime() && a.expiresAt.getTime() <= horizon).length,
-        simsAcrossTenants: rows.reduce((sum, row) => sum + row.simCount, 0),
-        monthlyBundleSpendNgn: round2(rows.reduce((sum, row) => sum + row.monthlySpendNgn, 0)),
+        liveAllocations: live.length,
+        expiringIn7Days: live.filter((a) => a.expiresAt && a.expiresAt.getTime() >= now.getTime() && a.expiresAt.getTime() <= horizon).length,
+        simsAcrossTenants: tenantSims.length,
+        simsWithActiveBundle: tenantSims.filter((s) => liveNumbers.has(`${s.tenantId}:${s.msisdn}`)).length,
+        monthlyBundleSpendNgn: round2(live.reduce((sum, a) => sum + monthlyPrice(bundleById.get(a.bundleId)), 0)),
       },
     };
   }
@@ -125,7 +133,7 @@ export class GetSystemBundleAdoptionUseCase {
       if (bundle) {
         row.carrierSet.add(bundle.carrierId);
         // Spend is what the live bundles cost per month; an expired one no longer costs anything.
-        if (active) row.monthlySpendNgn += bundle.priceKobo / 100 / (bundle.billingCycle === 'yearly' ? 12 : 1);
+        if (active) row.monthlySpendNgn += monthlyPrice(bundle);
       }
       const sim = simsByTenant.get(allocation.tenantId)?.find((candidate) => candidate.msisdn === allocation.mobileNumber);
       const expiresAt = allocation.expiresAt;
@@ -141,6 +149,7 @@ export class GetSystemBundleAdoptionUseCase {
         dataTotalMb: allocation.dataTotalMb,
         kind: kinds.get(allocation.id) ?? null,
         priceNgn: bundle ? bundle.priceKobo / 100 : null,
+        monthlyPriceNgn: bundle ? round2(monthlyPrice(bundle)) : null,
         vehicleLabel: null,
         expiresAt: expiresAt?.toISOString() ?? null,
         expiresInDays: expiresAt && expiresAt.getTime() > now.getTime() ? Math.ceil((expiresAt.getTime() - now.getTime()) / DAY_MS) : null,
@@ -154,6 +163,7 @@ export class GetSystemBundleAdoptionUseCase {
       rows: [...rows.values()].map(({ carrierSet, ...row }) => ({ ...row, carriers: [...carrierSet].sort(), monthlySpendNgn: round2(row.monthlySpendNgn) })),
       allocations: allocations.items,
       bundles: bundles.items,
+      sims: sims.items,
     };
   }
 
