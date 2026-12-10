@@ -28,6 +28,8 @@ export type SubjectTotals = {
   /** Driver name, or vehicle make and model. */
   name: string | null;
   plate: string | null;
+  /** Distinct vehicles among them. */
+  vehiclesInvolved: number;
 };
 
 /** Violations per subject and rule since each of `starts`, in the same order. */
@@ -220,6 +222,7 @@ export class MikroViolationsRepository implements ViolationsRepository {
            count(*) filter (where v.severity = 'medium')::int as medium,
            count(*) filter (where v.severity = 'high')::int as high,
            count(*) filter (where v.severity = 'critical')::int as critical,
+           count(distinct v.vehicle_id)::int as vehicles_involved,
            mode() within group (order by v.type) as most_frequent,
            max(v.occurred_at) as last_at,
            (array_agg(v.rule_id order by v.occurred_at desc, v.id))[1] as last_rule_id
@@ -243,6 +246,7 @@ export class MikroViolationsRepository implements ViolationsRepository {
       lastRuleId: String(row.last_rule_id),
       name: row.name == null ? null : String(row.name),
       plate: row.plate == null ? null : String(row.plate),
+      vehiclesInvolved: Number(row.vehicles_involved),
     }));
   }
 
@@ -399,6 +403,7 @@ export class InMemoryViolationsRepository implements ViolationsRepository {
         lastRuleId: list[0].ruleId,
         name: null,
         plate: null,
+        vehiclesInvolved: new Set(list.map((v) => v.vehicleId).filter(Boolean)).size,
       };
     }).sort((a, b) => b.total - a.total);
   }

@@ -245,6 +245,7 @@ export class ViolationsService {
         total: t.total,
         critical: t.bySeverity.critical,
         bySeverity: t.bySeverity,
+        vehiclesInvolved: t.vehiclesInvolved,
         mostFrequent: t.mostFrequent,
         lastAt: t.lastAt.toISOString(),
         quota: latestRule

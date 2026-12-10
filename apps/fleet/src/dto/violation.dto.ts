@@ -198,6 +198,7 @@ export class ViolationSubjectSchema {
   @ApiProperty() total!: number;
   @ApiProperty() critical!: number;
   @ApiProperty({ type: ViolationSeverityCountsSchema }) bySeverity!: ViolationSeverityCountsSchema;
+  @ApiProperty({ description: "Distinct vehicles among the subject's violations" }) vehiclesInvolved!: number;
   @ApiProperty({ enum: VIOLATION_TYPES }) mostFrequent!: string;
   @ApiProperty() lastAt!: string;
   @ApiProperty({ type: ViolationQuotaSchema, nullable: true, description: "Use of the quota of the rule they last broke" })
