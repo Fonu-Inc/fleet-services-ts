@@ -2343,7 +2343,7 @@ export class SystemSupportTicketSchema {
   @ApiProperty({ example: 1000 }) ticketNumber!: number;
   @ApiProperty({ example: '#tkt-1000' }) displayId!: string;
   @ApiProperty() tenantId!: string;
-  @ApiProperty({ enum: ['tenant_user', 'installer', 'support_partner'] }) reporterType!: string;
+  @ApiProperty({ enum: ['tenant_user', 'installer', 'staff'] }) reporterType!: string;
   @ApiProperty({ nullable: true, type: String, description: 'The customer an installer or support-partner ticket is about' }) relatedTenantId!: string | null;
   @ApiProperty({ nullable: true, type: String }) reporterName!: string | null;
   @ApiProperty({ nullable: true, type: String, description: 'Name of the staff member the ticket is assigned to' }) assigneeName!: string | null;
@@ -2425,7 +2425,7 @@ export class SystemSupportTicketDetailDataSchema {
   @ApiProperty({ example: 1000 }) ticketNumber!: number;
   @ApiProperty({ example: '#tkt-1000' }) displayId!: string;
   @ApiProperty() tenantId!: string;
-  @ApiProperty({ enum: ['tenant_user', 'installer', 'support_partner'] }) reporterType!: string;
+  @ApiProperty({ enum: ['tenant_user', 'installer', 'staff'] }) reporterType!: string;
   @ApiProperty({ nullable: true, type: String, description: 'The customer an installer or support-partner ticket is about' }) relatedTenantId!: string | null;
   @ApiProperty({ nullable: true, type: String }) reporterName!: string | null;
   @ApiProperty({ nullable: true, type: String, description: 'Name of the staff member the ticket is assigned to' }) assigneeName!: string | null;
