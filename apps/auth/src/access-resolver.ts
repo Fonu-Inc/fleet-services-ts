@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { ACCESS_CHANGED_SUBJECT, portalOfPermission, predefinedRole, type PermissionKey } from '@shared/access';
+import {
+  ACCESS_CHANGED_SUBJECT,
+  GUEST_OWNER_OPERATOR_PERMISSIONS,
+  isGuestOwnerOperator,
+  portalOfPermission,
+  predefinedRole,
+  type PermissionKey,
+} from '@shared/access';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from '@shared/rbac';
 import { SYSTEM_TENANT_ID, portalFor, type Portal } from '@shared/identity';
@@ -23,6 +30,8 @@ export type ResolvedAccess = {
    * the services that limit a role to its own records need this.
    */
   organizationType: string | null;
+  /** An owner operator inside someone else's organisation: refused on a missing permission whatever the enforcement mode. */
+  guestOwnerOperator: boolean;
 };
 
 const CACHE_TTL_MS = 30_000;
@@ -144,6 +153,9 @@ export function withOrganizationGrants(
   permissions: PermissionKey[],
   organizationType: string | null,
 ): PermissionKey[] {
+  if (!user.customRoleId && isGuestOwnerOperator(user.role, organizationType)) {
+    return permissions.filter((p) => GUEST_OWNER_OPERATOR_PERMISSIONS.includes(p));
+  }
   const extra = OWNER_OPERATOR_STAFF_GRANTS[user.role];
   if (user.customRoleId || !extra || organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE) return permissions;
   return [...new Set([...permissions, ...extra])];
@@ -157,6 +169,7 @@ function toAccess(user: StoredUser, permissions: PermissionKey[], organizationTy
     portal: portalFor(user),
     active: (user.accountStatus ?? 'enabled') === 'enabled',
     permissions,
+    guestOwnerOperator: !user.customRoleId && isGuestOwnerOperator(user.role, organizationType),
   };
 }
 

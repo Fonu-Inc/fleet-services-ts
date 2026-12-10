@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
+  GUEST_OWNER_OPERATOR_PERMISSIONS,
   VerifiedCallerAudience,
+  isGuestOwnerOperator,
   predefinedRole,
   type PermissionKey,
   type PermissionSource,
@@ -41,7 +43,12 @@ export class FleetRefusalReporter implements RefusalReporter {
   }
 }
 
-type FleetRequestUser = { role?: string; permissions?: readonly PermissionKey[] };
+type FleetRequestUser = {
+  role?: string;
+  permissions?: readonly PermissionKey[];
+  organizationType?: string | null;
+  service?: string;
+};
 
 /**
  * The caller's permissions as auth reported them for this request. A service
@@ -53,6 +60,11 @@ export class FleetPermissions implements PermissionSource {
   async permissionsOf(req: RequestLike & { user?: FleetRequestUser }): Promise<readonly PermissionKey[] | null> {
     if (!req.user) return null;
     if (req.user.permissions) return req.user.permissions;
+    if (isGuestOwnerOperator(req.user.role, req.user.organizationType)) return GUEST_OWNER_OPERATOR_PERMISSIONS;
     return predefinedRole(req.user.role ?? "")?.permissions ?? null;
+  }
+
+  async alwaysEnforcedFor(req: RequestLike & { user?: FleetRequestUser }): Promise<boolean> {
+    return !!req.user && !req.user.service && isGuestOwnerOperator(req.user.role, req.user.organizationType);
   }
 }

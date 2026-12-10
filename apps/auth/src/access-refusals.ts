@@ -80,10 +80,18 @@ export class AuthPermissions implements PermissionSource {
   ) {}
 
   async permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null> {
+    const access = await this.accessOf(req);
+    return access?.active ? access.permissions : null;
+  }
+
+  async alwaysEnforcedFor(req: RequestLike): Promise<boolean> {
+    return (await this.accessOf(req))?.guestOwnerOperator ?? false;
+  }
+
+  private async accessOf(req: RequestLike) {
     const header = req.headers.authorization;
     const [scheme, token] = (Array.isArray(header) ? header[0] : header ?? '').split(' ');
     const user = scheme?.toLowerCase() === 'bearer' && token ? this.tokens.resolveAccessToken(token) : null;
-    const access = user ? await this.resolver.resolve(this.users, user.id) : null;
-    return access?.active ? access.permissions : null;
+    return user ? this.resolver.resolve(this.users, user.id) : null;
   }
 }

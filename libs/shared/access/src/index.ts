@@ -27,7 +27,8 @@ export {
   type PermissionPortal,
 } from "./catalog";
 export {
-  ACCOUNT_SCOPES, NON_TENANT_ROLE_IDS, PREDEFINED_ROLES, accountScopeOfRole, portalOfRole, predefinedRole, type AccountScope, type PredefinedRole,
+  ACCOUNT_SCOPES, GUEST_OWNER_OPERATOR_PERMISSIONS, NON_TENANT_ROLE_IDS, PREDEFINED_ROLES, accountScopeOfRole,
+  isGuestOwnerOperator, portalOfRole, predefinedRole, type AccountScope, type PredefinedRole,
 } from "./predefined-roles";
 export { ACCESS_CHANGED_SUBJECT, AccessClient, type RemoteAccess } from "./access-client";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";

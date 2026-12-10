@@ -15,6 +15,8 @@ import { REQUIREMENT_KEY, neededPermissions, type Requirement } from "./requirem
 /** The permissions the caller holds right now, or null when none can be found. */
 export interface PermissionSource {
   permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null>;
+  /** Callers refused on a missing permission even while enforcement only records. */
+  alwaysEnforcedFor?(req: RequestLike): Promise<boolean>;
 }
 
 export const PERMISSION_SOURCE = Symbol("PERMISSION_SOURCE");
@@ -56,7 +58,7 @@ export class PermissionGuard implements CanActivate {
     }
 
     this.portals.refuse(req, await this.callers.resolve(req), requirement ? "missing_permission" : "undeclared_permission");
-    if (this.enforce) throw routeNotFound(req);
+    if (this.enforce || (requirement && (await this.source.alwaysEnforcedFor?.(req)))) throw routeNotFound(req);
     return true;
   }
 

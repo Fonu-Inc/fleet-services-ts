@@ -1,4 +1,4 @@
-import { ROLE_IDS, Role } from "@shared/rbac";
+import { OWNER_OPERATOR_ORGANISATION_TYPE, ROLE_IDS, Role } from "@shared/rbac";
 import { permissionsOf, type PermissionKey, type PermissionPortal, type TenantResource } from "./catalog";
 
 /**
@@ -89,6 +89,20 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
     permissions: read("invoicing", "financials", "reports", "fuel", "wallet", "bundles", "vehicles", "dispatch", "devices", "waybills"),
   },
 };
+
+/**
+ * An owner operator brought into someone else's organisation runs only their
+ * own vehicles: never the organisation's billing, wallet, SIMs, roles or staff.
+ */
+export const GUEST_OWNER_OPERATOR_PERMISSIONS: readonly PermissionKey[] = [...read(...OPERATIONS), ...manage(...OPERATIONS)];
+
+/**
+ * Only a known other organisation type counts: older owner-operator tenants can
+ * lack an onboarding record, and their owners must keep their own billing.
+ */
+export function isGuestOwnerOperator(role: string | undefined, organizationType: string | null | undefined): boolean {
+  return role === Role.OWNER_OPERATOR && !!organizationType && organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE;
+}
 
 export function predefinedRole(role: string): PredefinedRole | null {
   return (PREDEFINED_ROLES as Record<string, PredefinedRole>)[role] ?? null;
