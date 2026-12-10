@@ -44,6 +44,8 @@ export class DeviceTelemetryListener implements OnApplicationBootstrap {
           reportedProtocol: typeof protocol === "string" && protocol ? protocol : undefined,
           heartbeat,
           verificationWindowMs: this.config.fleet?.deviceVerificationWindowMinutes * 60_000,
+          signalStrength: percent(envelope.data["signal_strength"]),
+          batteryLevel: percent(envelope.data["battery_level"]),
         });
       }),
       durable,
@@ -51,4 +53,8 @@ export class DeviceTelemetryListener implements OnApplicationBootstrap {
     await subscribe("vehicle.location.updated", "device-verification");
     await subscribe("device.heartbeat.received", "device-heartbeat-verification");
   }
+}
+
+function percent(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.min(100, Math.max(0, value))) : undefined;
 }

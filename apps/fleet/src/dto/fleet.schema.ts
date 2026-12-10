@@ -122,9 +122,10 @@ export class DeviceSchema {
   @ApiProperty({ nullable: true })
   lastSeen!: string | null;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
+    required: false,
     enum: ["online", "offline", "never_reported"],
-    description: "Whether lastSeen is inside the tracking status timeout. Listed devices only.",
+    description: "On list and get: last report against TRACKING_STATUS_TIMEOUT_SECONDS, the same rule as the summary cards and the status filter.",
   })
   heartbeat?: "online" | "offline" | "never_reported";
 
@@ -364,17 +365,7 @@ export class VehicleSchema {
   @ApiPropertyOptional({ nullable: true })
   assignedDriverName?: string | null;
   @ApiPropertyOptional({ nullable: true })
-  engineNumber?: string | null;
-  @ApiPropertyOptional({ nullable: true })
-  color?: string | null;
-  @ApiPropertyOptional({ nullable: true, description: "Engine capacity in cc" })
-  engineCapacityCc?: number | null;
-  @ApiPropertyOptional({ enum: ["new", "used"], nullable: true })
-  purchaseType?: "new" | "used" | null;
-  @ApiPropertyOptional({ nullable: true, description: "Latest fuel level the tracker reported, 0-100" })
   fuelLevelPercent?: number | null;
-  @ApiPropertyOptional({ nullable: true, description: "Latest odometer reading the tracker reported, in km" })
-  odometerKm?: number | null;
   @ApiPropertyOptional({ description: "When the vehicle was added (ISO 8601)" })
   createdAt?: string;
   @ApiProperty({ type: VehicleGpsDeviceSchema, nullable: true })
@@ -504,20 +495,10 @@ export class ScoredDriverResponse extends StandardApiResponse<ScoredDriverSchema
 
 /** Driver as listed on the roster, with the derived columns */
 export class DriverListItemSchema extends ScoredDriverSchema {
-  /** Dispatch jobs assigned to the driver, cancelled ones excluded */
+  /** Dispatch jobs assigned to the driver */
   trips!: number;
-  /** Assigned jobs that were delivered */
-  completedTrips!: number;
-  /** Band of completedTrips */
   @ApiProperty({ enum: DRIVER_TRIP_BANDS })
   tripBand!: DriverTripBand;
-  /** True while one of the driver's jobs is under way (en-route, arrived or loaded) */
-  onJob!: boolean;
-  /** Days until the licence expires, negative once lapsed; null with no expiry on file. Same rule as /drivers/{id}/detail */
-  @ApiProperty({ type: Number, nullable: true })
-  licenseDaysUntilExpiry!: number | null;
-  @ApiProperty({ enum: ["valid", "expiring", "expired", "unknown"] })
-  licenseState!: "valid" | "expiring" | "expired" | "unknown";
   /** Same value as communicationPreference, defaulting to whatsapp */
   preferredChannel!: string;
 }
@@ -927,12 +908,9 @@ export class RecommendedVehicleSchema {
 export class RecommendedDriverSchema {
   @ApiProperty() driverId!: string;
   @ApiProperty() driverName!: string;
-  @ApiProperty({ nullable: true }) phone!: string | null;
   @ApiProperty() status!: string;
   @ApiProperty({ nullable: true }) assignedVehicleId!: string | null;
   @ApiProperty({ type: RecommendedVehicleSchema, nullable: true }) vehicle!: RecommendedVehicleSchema | null;
-  @ApiProperty({ type: Number, nullable: true, description: "Behaviour score over the last 30 days, same as the roster; null when unscored" }) behaviorScore!: number | null;
-  @ApiProperty({ description: "Assigned jobs that were delivered, same as the roster" }) completedTrips!: number;
   @ApiProperty({ nullable: true }) licenseExpiryDate!: string | null;
   @ApiProperty({ description: "False when the driver cannot take a job now: licence expired, on an active job or offline" }) available!: boolean;
   @ApiProperty({ nullable: true }) unavailableReason!: string | null;
@@ -956,7 +934,6 @@ export class RecommendedVehicleRankSchema {
   @ApiProperty({ nullable: true }) fuelType!: string | null;
   @ApiProperty() status!: string;
   @ApiProperty({ nullable: true }) capacityWeightKg!: number | null;
-  @ApiProperty({ nullable: true }) capacityVolumeM3!: number | null;
   @ApiProperty({ description: "False when the vehicle cannot take a job now: on an active job, in the workshop or not active" }) available!: boolean;
   @ApiProperty({ nullable: true }) unavailableReason!: string | null;
   @ApiProperty({ description: "0-100, higher is a better fit" }) score!: number;
@@ -1551,8 +1528,6 @@ export class MaintenanceProfileSchema {
   @ApiProperty() id!: string;
   @ApiProperty() tenantId!: string;
   @ApiProperty() vehicleId!: string;
-  @ApiPropertyOptional({ nullable: true }) vehicleRegistrationNumber?: string | null;
-  @ApiPropertyOptional({ nullable: true }) vehiclePlateNumber?: string | null;
   @ApiProperty() serviceType!: string;
   @ApiProperty() serviceLabel!: string;
   @ApiProperty({ enum: ["date", "mileage", "both", "months"] })
@@ -1588,7 +1563,7 @@ export class MaintenanceProfilesSummarySchema {
   @ApiProperty() overdue!: number;
   @ApiProperty() due!: number;
   @ApiProperty() upcoming!: number;
-  @ApiProperty({ description: "Serviced in the last 30 days; also counted in their lifecycle status" }) completed!: number;
+  @ApiProperty() completed!: number;
 }
 
 export class MaintenanceProfilesSummaryResponse extends StandardApiResponse<MaintenanceProfilesSummarySchema> {
@@ -1605,7 +1580,6 @@ export class MaintenanceRecordSchema {
   @ApiPropertyOptional({ nullable: true, description: "Vehicle registration number, joined from the vehicle record" })
   vehicleRegistrationNumber?: string | null;
   @ApiProperty() maintenanceType!: string;
-  @ApiProperty({ nullable: true }) serviceCategory!: string | null;
   @ApiProperty({ nullable: true }) description!: string | null;
   @ApiProperty({ enum: ["scheduled", "in_progress", "completed", "cancelled"] })
   status!: "scheduled" | "in_progress" | "completed" | "cancelled";
@@ -1616,7 +1590,6 @@ export class MaintenanceRecordSchema {
   @ApiProperty({ nullable: true }) cost!: number | null;
   @ApiProperty() currency!: string;
   @ApiProperty({ nullable: true }) technician!: string | null;
-  @ApiProperty({ nullable: true, description: "Workshop or garage doing the work" }) workshop!: string | null;
   @ApiProperty({ nullable: true }) notes!: string | null;
   @ApiProperty() createdAt!: string;
   @ApiProperty() updatedAt!: string;
@@ -1755,18 +1728,12 @@ export class ComplianceSummarySchema {
   @ApiProperty() valid!: number;
   @ApiProperty() expiringSoon!: number;
   @ApiProperty() expired!: number;
-  @ApiProperty({ description: "(valid + expiringSoon) / total, rounded; 100 when there are no documents" })
-  complianceRatePercent!: number;
+  @ApiProperty() complianceRatePercent!: number;
 }
 
 export class ComplianceSummaryResponse extends StandardApiResponse<ComplianceSummarySchema> {
   @ApiProperty({ type: ComplianceSummarySchema })
   data!: ComplianceSummarySchema;
-}
-
-export class ComplianceDocumentTypesResponse extends StandardApiResponse<string[]> {
-  @ApiProperty({ type: String, isArray: true })
-  data!: string[];
 }
 
 /* ── Financials ───────────────────────────────────────────────────────── */

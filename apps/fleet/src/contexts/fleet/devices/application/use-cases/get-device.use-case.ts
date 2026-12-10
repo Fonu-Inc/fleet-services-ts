@@ -1,4 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
+import { AppConfigService } from "@shared/config";
+import { deviceHeartbeat, heartbeatWindow } from "../../domain/device-heartbeat";
 import { DeviceNotFoundError } from "../../domain/errors/device-not-found.error";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 
@@ -7,6 +9,7 @@ export class GetDeviceUseCase {
   constructor(
     @Inject(DEVICE_REPOSITORY)
     private readonly deviceRepository: DeviceRepository,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
   async execute(id: string, tenantId: string) {
@@ -15,6 +18,10 @@ export class GetDeviceUseCase {
       throw new DeviceNotFoundError(id);
     }
 
-    return device.toPrimitives();
+    const row = device.toPrimitives();
+    return {
+      ...row,
+      heartbeat: deviceHeartbeat(row.lastSeen, heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds)),
+    };
   }
 }

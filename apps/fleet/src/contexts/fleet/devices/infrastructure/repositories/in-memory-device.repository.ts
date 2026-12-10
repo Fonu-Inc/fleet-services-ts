@@ -82,7 +82,12 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     const stored = this.data.get(device.id);
     if (!stored || stored.tenantId !== device.tenantId || stored.lifecycleStatus === "decommissioned" || !device.lastSeen
       || (stored.lastSeen && Date.parse(device.lastSeen) <= Date.parse(stored.lastSeen))) return false;
-    this.data.set(device.id, stored.update({ lastSeen: device.lastSeen, reportedProtocol: device.reportedProtocol }));
+    this.data.set(device.id, stored.update({
+      lastSeen: device.lastSeen,
+      reportedProtocol: device.reportedProtocol,
+      signalStrength: device.signalStrength,
+      batteryLevel: device.batteryLevel,
+    }));
     return true;
   }
 

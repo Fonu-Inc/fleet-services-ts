@@ -99,12 +99,12 @@ export class MikroDeviceRepository implements DeviceRepository {
 
   async saveTelemetry(device: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
-    const { id, tenantId, lastSeen, reportedProtocol } = toRecord(device);
+    const { id, tenantId, lastSeen, reportedProtocol, signalStrength, batteryLevel } = toRecord(device);
     if (!lastSeen) return false;
     return (await orm.em.fork().nativeUpdate(DeviceRecord, {
       id, tenantId, lifecycleStatus: { $ne: "decommissioned" },
       $or: [{ lastSeen: null }, { lastSeen: { $lt: lastSeen } }],
-    }, { lastSeen, reportedProtocol })) > 0;
+    }, { lastSeen, reportedProtocol, signalStrength, batteryLevel })) > 0;
   }
 
   async findAll(filters: DeviceFilters): Promise<Device[]> {

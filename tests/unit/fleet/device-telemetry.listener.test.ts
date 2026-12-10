@@ -112,6 +112,20 @@ describe("DeviceTelemetryListener", () => {
     expect(updated?.reportedProtocol).toBe("teltonika");
   });
 
+  it("stores signal and battery percent and keeps them when a later report has none", async () => {
+    const devices = new InMemoryDeviceRepository();
+    await devices.save(makeDevice({ verificationStatus: "verified", lastSeen: "2026-08-25T09:00:00.000Z" }));
+    const bus = new FakeEventBus();
+    const listener = new DeviceTelemetryListener(bus, new RecordDeviceTelemetryUseCase(devices, { verified: async () => {}, failed: async () => {} }), config);
+    await listener.onApplicationBootstrap();
+
+    await bus.emit(makeEnvelope(TENANT, { device_id: "dev-1", signal_strength: 80, battery_level: 104 }));
+    expect((await devices.findById("dev-1", TENANT))?.toPrimitives()).toMatchObject({ signalStrength: 80, batteryLevel: 100 });
+
+    await bus.emit({ ...makeEnvelope(TENANT, { device_id: "dev-1" }), occurred_at: "2026-08-25T10:05:00.000Z" });
+    expect((await devices.findById("dev-1", TENANT))?.toPrimitives()).toMatchObject({ signalStrength: 80, batteryLevel: 100 });
+  });
+
   it("ignores an event with neither device id nor imei", async () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(makeDevice());

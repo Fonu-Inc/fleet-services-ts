@@ -33,6 +33,8 @@ export class ListSimsQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() status?: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) operators?: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Only the SIMs fitted to these fleet device ids, e.g. one page of the Devices table.' })
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) deviceIds?: string[];
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Type(() => Number) page?: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(500) @Type(() => Number) limit?: number;
   @ApiPropertyOptional({ enum: ['csv', 'xlsx'] }) @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';

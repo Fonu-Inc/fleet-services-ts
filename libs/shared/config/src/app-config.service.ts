@@ -224,9 +224,9 @@ export class AppConfigService {
       // faster than this, and a fleet reporting every ten seconds would
       // otherwise push more messages than the page can consume.
       frameIntervalMs: this.config.get<number>("LIVE_TRACKING_FRAME_INTERVAL_MS", 5000),
-      // A vehicle with no fix inside this window reads as offline. Longer than
-      // a missed ping, shorter than a shift.
-      offlineAfterMinutes: this.config.get<number>("LIVE_TRACKING_OFFLINE_AFTER_MINUTES", 15),
+      // The device heartbeat threshold, so the map, the Devices page and the
+      // tracking service call the same device offline at the same moment.
+      offlineAfterMinutes: Number(this.config.get("TRACKING_STATUS_TIMEOUT_SECONDS", 600)) / 60,
       // How often stale vehicles are swept into offline. Nothing arrives to
       // trigger the check when a device stops reporting, which is the case that
       // matters.

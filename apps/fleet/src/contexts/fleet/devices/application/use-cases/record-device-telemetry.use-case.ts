@@ -21,6 +21,9 @@ export type RecordDeviceTelemetryCommand = {
   reportedProtocol?: string | null;
   heartbeat?: boolean;
   verificationWindowMs?: number;
+  /** Percent, as tracking scales it. Absent when the tracker did not report it, keeping the last known value. */
+  signalStrength?: number;
+  batteryLevel?: number;
 };
 
 /**
@@ -82,6 +85,8 @@ export class RecordDeviceTelemetryUseCase {
     const touched = device.update({
       lastSeen: command.reportedAt,
       reportedProtocol: command.reportedProtocol,
+      signalStrength: command.signalStrength,
+      batteryLevel: command.batteryLevel,
     });
     return await this.devices.saveTelemetry(touched) ? touched : device;
   }

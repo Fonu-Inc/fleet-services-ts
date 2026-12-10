@@ -45,6 +45,7 @@ export class ListTenantSimsUseCase {
       search?: string;
       status?: string;
       operators?: string[];
+      deviceIds?: string[];
       page?: number;
       limit?: number;
     },

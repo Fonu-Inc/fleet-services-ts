@@ -59,7 +59,13 @@ export class ListDevicesUseCase {
     }
     const devices = await this.deviceRepository.findAll(resolved);
     const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
-    return applyDeviceStatusFilter(devices.map((device) => device.toPrimitives()), statusFilter, window)
-      .map((device) => ({ ...device, heartbeat: deviceHeartbeat(device.lastSeen, window) }));
+    return applyDeviceStatusFilter(
+      devices.map((device) => {
+        const row = device.toPrimitives();
+        return { ...row, heartbeat: deviceHeartbeat(row.lastSeen, window) };
+      }),
+      statusFilter,
+      window,
+    );
   }
 }
