@@ -553,6 +553,19 @@ describe("RegisterInvitedUseCase", () => {
     expect(invite?.status).toBe("accepted");
   });
 
+  it("refuses an owner-operator invite into an enterprise", async () => {
+    const intoEnterprise = new RegisterInvitedUseCase(
+      userRepo, inviteRepo, tokenService, sessionStore,
+      new FakePasswordHasher() as any, new FakeIdGenerator() as any,
+      { invited: async () => null, activate: async () => {} },
+      { of: async () => "enterprise" } as any,
+    );
+    await expect(
+      intoEnterprise.execute({ inviteToken: "good-token", fullName: "Invited", password: "Str0ngPass!" }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(inviteRepo.getByToken("good-token")?.status).toBe("pending");
+  });
+
   it("asks anyone but an installer for a name", async () => {
     await expect(
       uc.execute({ inviteToken: "good-token", password: "Str0ngPass!" }),

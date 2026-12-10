@@ -49,7 +49,7 @@ export class InviteUserUseCase {
 
     // No granting what you don't have.
     if (!(await this.grants.mayGrantRole(caller.id, targetRole))) {
-      throw new ForbiddenError("Cannot grant a role broader than your own");
+      throw new ForbiddenError("Cannot grant this role");
     }
 
     const email = command.email.trim().toLowerCase();

@@ -83,7 +83,7 @@ export class UpdatePendingInviteUseCase {
       throw new ForbiddenError("Cannot invite users with this role");
     }
     if (!(await this.grants.mayGrantRole(actor.id, command.role))) {
-      throw new ForbiddenError("Cannot grant a role broader than your own");
+      throw new ForbiddenError("Cannot grant this role");
     }
 
     const updated: StoredInvite = { ...invite, role: command.role };

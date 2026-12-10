@@ -60,7 +60,7 @@ export class ChangeRoleUseCase {
 
     // No granting what you don't have.
     if (!(await this.grants.mayGrantRole(caller.id, newRole))) {
-      throw new ForbiddenError("Cannot grant a role broader than your own");
+      throw new ForbiddenError("Cannot grant this role");
     }
 
     await this.userRepo.updateRole(command.targetUserId, newRole);

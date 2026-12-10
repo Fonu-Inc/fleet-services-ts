@@ -1,4 +1,5 @@
 import { accountScopeOfRole } from "@shared/access";
+import { Role, isOwnerOperatorLedOrganisation } from "@shared/rbac";
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
@@ -63,6 +64,14 @@ export class RegisterInvitedUseCase {
     // before tenants lost the ability to grant system roles are still pending.
     if (holdsMisplacedSystemRole({ role: invite.role, tenantId: invite.tenantId })) {
       throw new ForbiddenError("This invitation cannot be accepted");
+    }
+    // Owner-operator invites sent before enterprises lost the role are still pending.
+    // Unknown type passes: a new owner-operator tenant's first-admin link is one of these.
+    if (invite.role === Role.OWNER_OPERATOR) {
+      const organizationType = await this.organizationTypes?.of(invite.tenantId);
+      if (organizationType && !isOwnerOperatorLedOrganisation(organizationType)) {
+        throw new ForbiddenError("This invitation cannot be accepted");
+      }
     }
 
     const existing = await this.userRepo.findByEmail(invite.email, accountScopeOfRole(invite.role));

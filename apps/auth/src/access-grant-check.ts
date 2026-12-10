@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { predefinedRole } from '@shared/access';
+import { Role, isOwnerOperatorLedOrganisation } from '@shared/rbac';
 import { AccessResolver } from './access-resolver';
 import { USER_REPOSITORY } from './contexts/auth/session';
 import type { GrantCheck } from './contexts/auth/session/domain/ports/grant-check.port';
@@ -16,6 +17,8 @@ export class AccessGrantCheck implements GrantCheck {
     const bundle = predefinedRole(role);
     const actor = await this.access.resolve(this.users, actorUserId);
     if (!bundle || !actor?.active) return false;
+    // OWNER_OPERATOR heads its own organisation; nobody is brought into another one with it.
+    if (role === Role.OWNER_OPERATOR && !isOwnerOperatorLedOrganisation(actor.organizationType)) return false;
     return bundle.permissions.every((permission) => actor.permissions.includes(permission));
   }
 }

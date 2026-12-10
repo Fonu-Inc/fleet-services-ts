@@ -1994,11 +1994,17 @@ describe('Auth HTTP contract', () => {
     const inviteRes = await request(app.getHttpServer())
       .post('/auth/invite')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ email: 'invitee@contract.com', role: 'OWNER_OPERATOR' });
+      .send({ email: 'invitee@contract.com', role: 'DISPATCHER' });
 
     expect(inviteRes.status).toBe(201);
     expect(inviteRes.body.message).toBe('Invitation sent');
     expect(inviteRes.body.email).toBe('invitee@contract.com');
+
+    const ownerOperatorInvite = await request(app.getHttpServer())
+      .post('/auth/invite')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ email: 'operator@contract.com', role: 'OWNER_OPERATOR' });
+    expect(ownerOperatorInvite.status).toBe(403);
   });
 
   it('POST /auth/invite rejects non-admin caller', async () => {

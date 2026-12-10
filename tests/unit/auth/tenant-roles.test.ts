@@ -1,3 +1,4 @@
+import { predefinedRole } from '@shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenError } from '../../../apps/auth/src/contexts/auth/session';
 import { AccessChangeNotifier, AccessResolver } from '../../../apps/auth/src/access-resolver';
@@ -119,5 +120,18 @@ describe('giving predefined roles', () => {
 
     expect(await grants.mayGrantRole('owner', 'DISPATCHER')).toBe(true);
     expect(await grants.mayGrantRole('ops', 'OWNER_OPERATOR')).toBe(false);
+  });
+
+  it('gives OWNER_OPERATOR only inside an owner-operator or fleet-provider organisation', async () => {
+    const everything = predefinedRole('OWNER_OPERATOR')!.permissions;
+    const grantsIn = (organizationType: string | null) =>
+      new AccessGrantCheck({ resolve: async () => ({ active: true, permissions: everything, organizationType }) } as never, {} as never);
+
+    expect(await grantsIn('enterprise').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
+    expect(await grantsIn('aggregator').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
+    expect(await grantsIn(null).mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
+    expect(await grantsIn('owner_operator').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(true);
+    expect(await grantsIn('fleet_provider').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(true);
+    expect(await grantsIn('enterprise').mayGrantRole('admin', 'DISPATCHER')).toBe(true);
   });
 });
