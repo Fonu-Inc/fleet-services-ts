@@ -113,7 +113,7 @@ import {
 } from './decide-system-device-setup-request.use-cases';
 import { SendSystemSupportMessageUseCase } from './contexts/support/application/use-cases/send-system-support-message.use-case';
 import { InvalidTicketStatusError, UpdateSystemSupportTicketStatusUseCase } from './contexts/support/application/use-cases/update-system-support-ticket-status.use-case';
-import { Portals, OnResource } from '@shared/access';
+import { Portals, OnResource, Requires } from '@shared/access';
 import { DEVICE_SETUP_REQUEST_STATUSES } from '@shared/devices';
 import { SUPPORT_TICKET_REPORTER_TYPES, type SupportTicketReporterType } from './contexts/support/domain/support-ticket.repository';
 
@@ -569,11 +569,13 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  // Anyone who can see a customer may raise a ticket about it; the use case keeps each caller to their customers.
+  @Requires('admin.tenants.read')
   @Post('tickets')
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Raise a ticket about a customer',
-    description: 'Platform staff for any customer; a customer support partner for an assigned customer only. The customer does not see it.',
+    description: 'Platform staff for any customer, order management for an enterprise customer, a customer support partner for an assigned customer only. The customer does not see it.',
   })
   @ApiCreatedResponse({ description: '{ status, data: { ticket } }' })
   @ApiBadRequestResponse({ description: 'Invalid ticket fields' })
@@ -603,6 +605,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @Requires('admin.tenants.read')
   @Post('tickets/:ticketId/attachments')
   @UseInterceptors(FilesInterceptor('files', 5, { limits: { fileSize: MAX_TICKET_ATTACHMENT_BYTES, files: 5 } }))
   @ApiBearerAuth()

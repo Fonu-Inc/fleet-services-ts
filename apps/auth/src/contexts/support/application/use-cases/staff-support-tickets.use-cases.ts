@@ -3,9 +3,10 @@ import { ForbiddenError, ID_GENERATOR, TOKEN_SERVICE, USER_REPOSITORY } from '@a
 import { resolveActorUser } from '@auth/session/application/use-cases/support/resolve-actor-user';
 import type { IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
-import type { StoredUser, UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { BackOfficeScope } from '../../../../back-office-scope';
+import { ListSystemTenantsUseCase } from '../../../../list-system-tenants.use-case';
 import { customerTenantOf } from '../../domain/support-dashboard-metrics';
 import {
   SUPPORT_TICKET_CATEGORIES,
@@ -30,7 +31,21 @@ export class SupportTicketAccess {
     @Inject(TOKEN_SERVICE) private readonly tokens: TokenService,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(BackOfficeScope) private readonly scopes: BackOfficeScope,
+    @Optional() @Inject(ListSystemTenantsUseCase) private readonly tenants?: ListSystemTenantsUseCase,
   ) {}
+
+  /** Who may raise tickets about which customers: readers of tickets, and order management for its enterprise customers. */
+  async raiser(accessToken: string, forbiddenMessage: string) {
+    const actor = await resolveActorUser(accessToken, this.tokens, this.users);
+    const scope = await this.scopes.of(actor);
+    if (scope?.kind === 'all') return { actor, covers: (_tenantId: string) => true };
+    if (scope?.kind === 'assigned') return { actor, covers: (tenantId: string) => scope.tenantIds.has(tenantId) };
+    if (scope?.kind === 'enterprise' && this.tenants) {
+      const visible = new Set((await this.tenants.listVisible(accessToken)).map((tenant) => tenant.id));
+      return { actor, covers: (tenantId: string) => visible.has(tenantId) };
+    }
+    throw new ForbiddenError(forbiddenMessage);
+  }
 
   async resolve(accessToken: string, forbiddenMessage: string) {
     const actor = await resolveActorUser(accessToken, this.tokens, this.users);
@@ -96,7 +111,8 @@ export class RaiseStaffSupportTicketUseCase {
     const otherChannel = channel === 'other' ? command.otherChannel?.trim().slice(0, 255) || null : null;
     if (channel === 'other' && !otherChannel) throw new InvalidTicketFieldError('otherChannel is required when channel is "other"');
 
-    const { actor, visible } = await this.access.resolve(accessToken, 'You are not permitted to raise support tickets');
+    const { actor, covers } = await this.access.raiser(accessToken, 'You are not permitted to raise support tickets');
+    if (!covers(command.tenantId)) throw new NotFoundException(`Tenant ${command.tenantId} not found`);
     const now = new Date();
     const ticket: StoredSupportTicket = {
       id: this.ids.generate(),
@@ -130,7 +146,6 @@ export class RaiseStaffSupportTicketUseCase {
       createdAt: now,
       updatedAt: now,
     };
-    if (!visible(ticket)) throw new NotFoundException(`Tenant ${command.tenantId} not found`);
     await this.tickets.save(ticket);
     await this.notifier?.notifyRaised(ticket.tenantId, ticket.id, { reporter_type: 'staff' });
     return { ticket: withDisplayId(ticket) };
@@ -148,8 +163,8 @@ export class AddStaffTicketAttachmentUseCase {
 
   async execute(accessToken: string, ticketId: string, files: TicketAttachmentUpload[]) {
     const ticket = await this.tickets.findById(ticketId);
-    const actor: StoredUser = await this.access.ticket(accessToken, ticket, ticketId, 'You are not permitted to attach files');
-    if (ticket!.reporterType !== 'staff' || ticket!.createdBy !== actor.id) throw new NotFoundException(`Ticket ${ticketId} not found`);
-    return this.uploader.upload({ tenantId: ticket!.tenantId, ticketId, messageId: null, uploadedBy: actor.id, files });
+    const { actor } = await this.access.raiser(accessToken, 'You are not permitted to attach files');
+    if (!ticket || ticket.reporterType !== 'staff' || ticket.createdBy !== actor.id) throw new NotFoundException(`Ticket ${ticketId} not found`);
+    return this.uploader.upload({ tenantId: ticket.tenantId, ticketId, messageId: null, uploadedBy: actor.id, files });
   }
 }
