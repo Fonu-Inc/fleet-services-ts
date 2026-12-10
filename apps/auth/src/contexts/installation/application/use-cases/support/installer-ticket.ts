@@ -21,6 +21,9 @@ export type InstallerTicketInput = {
   chip: InstallerTicketChip | null;
   priority: InstallerTicketPriority;
   description: string;
+  /** The installer's own title; the category subject when there is none. */
+  title?: string | null;
+  otherCategory?: string | null;
   callbackPhone: string | null;
   job: StoredInstallationOrder | null;
   /** A job issue report, rather than a ticket that only mentions a job. */
@@ -38,10 +41,10 @@ export function installerTicket(input: InstallerTicketInput): StoredSupportTicke
     reporterId: installer.id,
     relatedTenantId: job?.tenantId ?? null,
     relatedOrderId: job?.id ?? null,
-    issueCode: input.chip?.key ?? null,
+    issueCode: input.chip?.key ?? input.otherCategory ?? null,
     callbackPhone: input.callbackPhone,
     category: input.category,
-    subject: installerTicketSubject(input.category, input.chip),
+    subject: input.title || installerTicketSubject(input.category, input.chip, input.otherCategory),
     description: input.description,
     status: 'open',
     priority: input.priority,

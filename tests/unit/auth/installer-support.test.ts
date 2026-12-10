@@ -85,13 +85,16 @@ async function harness() {
     downloadUrl: vi.fn(async (key: string) => `https://signed/${key}`),
   };
   const scanner = { scan: vi.fn(async () => ({ scanned: true, clean: true })) };
-  const notifier = { notifyRaised: vi.fn(async () => {}) };
+  const notifier = { notifyRaised: vi.fn(async () => {}), notifyCustomerReplied: vi.fn(async () => {}) };
+  const messages = new InMemorySupportMessageRepository();
   const activity = { record: vi.fn(async () => ({})) };
   const tokens = { resolveAccessToken: (token: string) => ({ id: token, email: `${token}@co.com`, role: token === "platform" ? "PLATFORM_ADMIN" : "INSTALLER" }) };
   const config = { fleet: { documentScanRequired: true } };
   const recorder = new InMemoryJobIssueRecorder(orders, tickets, attachments);
 
-  const support = new InstallerSupportUseCases(tokens as never, installers, orders, tickets, attachments, files, notifier as never, activity as never);
+  const support = new InstallerSupportUseCases(
+    tokens as never, installers, orders, tickets, attachments, files, notifier as never, activity as never, messages, scanner, config as never,
+  );
   const alerts = { raise: vi.fn(async () => {}) };
   const report = new ReportJobIssueUseCase(
     tokens as never, installers, orders, tickets, recorder, files, scanner, notifier as never, activity as never, config as never,
@@ -115,7 +118,7 @@ async function harness() {
 
   return {
     installers, orders, tickets, attachments, files, scanner, notifier, activity, recorder, support, report, jobs, changes, admin, alerts,
-    installerNotifier,
+    installerNotifier, messages,
   };
 }
 
@@ -205,7 +208,7 @@ describe("listing and reading installer tickets", () => {
   it("counts and lists only the caller's tickets, newest first", async () => {
     const list = await h.support.list("user-ada", {});
 
-    expect(list.counts).toEqual({ total: 3, open: 2, inProgress: 0, escalated: 0, closed: 0 });
+    expect(list.counts).toEqual({ total: 3, open: 2, inProgress: 0, waitingOnTenant: 1, escalated: 0, resolved: 0, closed: 0 });
     expect(list.items.map((i) => i.displayId)).toEqual(["#tkt-1002", "#tkt-1001", "#tkt-1000"]);
     expect(list.items[0]).toMatchObject({
       title: "Job & Scheduling", message: TICKET.description, reporter: "ada Installer", channel: "other",
@@ -213,12 +216,23 @@ describe("listing and reading installer tickets", () => {
     });
   });
 
-  it("counts resolved and closed together as closed", async () => {
+  it("counts resolved on its own, and resolved and closed together as closed", async () => {
     const [first, second] = (await h.support.list("user-ada", {})).items;
     await h.tickets.save({ ...(await h.tickets.findById(first.id))!, status: "resolved" });
     await h.tickets.save({ ...(await h.tickets.findById(second.id))!, status: "closed" });
 
-    expect((await h.support.list("user-ada", {})).counts).toMatchObject({ total: 3, open: 1, closed: 2 });
+    expect((await h.support.list("user-ada", {})).counts).toMatchObject({ total: 3, open: 1, resolved: 1, closed: 2 });
+  });
+
+  it("filters by several priorities and categories and by Lagos submission day", async () => {
+    const ids = async (query: Parameters<Harness["support"]["list"]>[1]) =>
+      (await h.support.list("user-ada", query)).items.map((i) => i.displayId);
+
+    expect(await ids({ priority: "low,high" })).toEqual(["#tkt-1002", "#tkt-1001", "#tkt-1000"]);
+    expect(await ids({ category: "sim_connectivity,job_scheduling" })).toEqual(["#tkt-1002", "#tkt-1001"]);
+    expect(await ids({ createdFrom: "2026-09-24", createdTo: "2026-09-24" })).toHaveLength(3);
+    expect(await ids({ createdFrom: "2026-09-25" })).toEqual([]);
+    await expect(h.support.list("user-ada", { priority: "low,urgent" })).rejects.toBeInstanceOf(OnboardingValidationError);
   });
 
   it("filters by status, category, priority and search, and pages", async () => {
@@ -253,6 +267,46 @@ describe("listing and reading installer tickets", () => {
     await expect(h.support.detail("user-bola", mine.id)).rejects.toBeInstanceOf(InstallationJobNotFoundError);
     await expect(h.support.attachmentLink("user-bola", mine.id, "att-1")).rejects.toBeInstanceOf(InstallationJobNotFoundError);
     await expect(h.support.attachmentLink("user-ada", mine.id, "att-2")).rejects.toBeInstanceOf(InstallationJobNotFoundError);
+  });
+
+  it("keeps the installer's title, and names an Other category", async () => {
+    const titled = await h.support.create("user-ada", { ...TICKET, title: "  Harness   burnt at Apapa " }, NOW);
+    const other = await h.support.create("user-ada", { ...TICKET, category: "other", otherCategory: "Vehicle keys" }, NOW);
+
+    expect(titled).toMatchObject({ title: "Harness burnt at Apapa", categoryLabel: "Device & Hardware" });
+    expect(other).toMatchObject({ title: "Other — Vehicle keys", category: "other", categoryLabel: "Other — Vehicle keys" });
+    await expect(h.support.create("user-ada", { ...TICKET, title: "x".repeat(121) }, NOW)).rejects.toBeInstanceOf(OnboardingValidationError);
+  });
+
+  it("threads replies, reopens a ticket waiting on the installer, and refuses replies once resolved", async () => {
+    const waiting = (await h.support.list("user-ada", { status: "waiting_on_tenant" })).items[0];
+    await h.messages.save({
+      id: "desk-1", ticketId: waiting.id, senderId: "agent-1", senderName: "Desk", senderRole: "SUPPORT_AGENT", message: "Which unit?",
+      isInternal: false, createdAt: new Date(NOW.getTime() + 10 * 60_000),
+    });
+    await h.messages.save({
+      id: "note-1", ticketId: waiting.id, senderId: "agent-1", senderName: "Desk", senderRole: "SUPPORT_AGENT", message: "internal",
+      isInternal: true, createdAt: new Date(NOW.getTime() + 11 * 60_000),
+    });
+
+    const replied = await h.support.reply("user-ada", waiting.id, "The FMB920", new Date(NOW.getTime() + 20 * 60_000));
+
+    expect(replied.status).toBe("open");
+    expect(replied.messages.map((m) => [m.author, m.body])).toEqual([["support", "Which unit?"], ["reporter", "The FMB920"]]);
+    expect(replied.history.map((e) => e.type)).toEqual(["raised", "support_replied", "reporter_replied"]);
+    expect(h.notifier.notifyCustomerReplied).toHaveBeenCalledWith("system", waiting.id, "open");
+    await h.tickets.save({ ...(await h.tickets.findById(waiting.id))!, status: "resolved" });
+    await expect(h.support.reply("user-ada", waiting.id, "Still broken")).rejects.toBeInstanceOf(OnboardingValidationError);
+    await expect(h.support.reply("user-bola", waiting.id, "hi")).rejects.toBeInstanceOf(InstallationJobNotFoundError);
+  });
+
+  it("attaches files after the ticket is raised", async () => {
+    const [mine] = (await h.support.list("user-ada", {})).items;
+    const detail = await h.support.attach("user-ada", mine.id, [photo(PNG)]);
+
+    expect(detail.attachments).toMatchObject([{ fileName: expect.stringContaining("broken"), mimeType: "image/png" }]);
+    expect(h.files.store).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^auth/support-tickets/installers/ada/${mine.id}/`)), expect.anything());
+    await expect(h.support.attach("user-ada", mine.id, [])).rejects.toBeInstanceOf(OnboardingValidationError);
   });
 
   it("never shows a tenant's ticket to an installer", async () => {

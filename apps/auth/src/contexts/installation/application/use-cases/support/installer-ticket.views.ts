@@ -8,8 +8,11 @@ import {
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
 import { ticketDisplayId, type StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
 import type { StoredSupportTicketAttachment } from '@auth/support/domain/support-ticket-attachment.repository';
+import type { threadView, ticketHistory } from './system-ticket-thread';
 
 const statusLabel = (status: string) => INSTALLER_TICKET_STATUS_LABELS[status] ?? status;
+
+const categoryLabelOf = (ticket: StoredSupportTicket) => installerCategoryLabel(ticket.category, ticket.category === 'other' ? ticket.issueCode : null);
 
 export function toInstallerTicketItem(ticket: StoredSupportTicket, reporter: string) {
   return {
@@ -20,11 +23,12 @@ export function toInstallerTicketItem(ticket: StoredSupportTicket, reporter: str
     reporter,
     channel: ticket.channel,
     category: ticket.category,
-    categoryLabel: installerCategoryLabel(ticket.category),
+    categoryLabel: categoryLabelOf(ticket),
     status: ticket.status,
     statusLabel: statusLabel(ticket.status),
     priority: ticket.priority,
     createdAt: ticket.createdAt.toISOString(),
+    updatedAt: ticket.updatedAt.toISOString(),
   };
 }
 
@@ -37,6 +41,8 @@ export function toInstallerTicketDetail(parts: {
   reporter: string;
   relatedJob: StoredInstallationOrder | null;
   attachments: StoredSupportTicketAttachment[];
+  messages: ReturnType<typeof threadView>;
+  history: ReturnType<typeof ticketHistory>;
 }) {
   const { ticket } = parts;
   return {
@@ -44,16 +50,19 @@ export function toInstallerTicketDetail(parts: {
     title: ticket.subject,
     displayId: ticketDisplayId(ticket.ticketNumber),
     category: ticket.category,
-    categoryLabel: installerCategoryLabel(ticket.category),
+    categoryLabel: categoryLabelOf(ticket),
     priority: ticket.priority,
     channel: ticket.channel,
     reporter: parts.reporter,
     createdAt: ticket.createdAt.toISOString(),
+    updatedAt: ticket.updatedAt.toISOString(),
     status: ticket.status,
     statusLabel: statusLabel(ticket.status),
     description: ticket.description,
     relatedJob: toRelatedJob(parts.relatedJob),
-    attachments: parts.attachments.map((a) => ({ id: a.id, fileName: a.filename, size: a.sizeBytes, mimeType: a.contentType })),
+    attachments: parts.attachments.filter((a) => !a.messageId).map((a) => ({ id: a.id, fileName: a.filename, size: a.sizeBytes, mimeType: a.contentType })),
+    messages: parts.messages,
+    history: parts.history,
   };
 }
 

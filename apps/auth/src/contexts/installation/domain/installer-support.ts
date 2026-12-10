@@ -53,6 +53,12 @@ export const INSTALLER_SUPPORT_CATEGORIES = {
     channel: 'other',
     chips: [],
   },
+  other: {
+    label: 'Other',
+    description: 'Anything else; name it in otherCategory.',
+    channel: 'other',
+    chips: [],
+  },
 } as const satisfies Record<string, CategoryDefinition>;
 
 export type InstallerSupportCategory = keyof typeof INSTALLER_SUPPORT_CATEGORIES;
@@ -119,15 +125,34 @@ export function ticketDescription(value: unknown): string {
   return description;
 }
 
-export function installerTicketSubject(category: InstallerSupportCategory, chip: InstallerTicketChip | null): string {
-  const label = INSTALLER_SUPPORT_CATEGORIES[category].label;
+export function installerTicketSubject(category: InstallerSupportCategory, chip: InstallerTicketChip | null, otherCategory?: string | null): string {
+  const label = installerCategoryLabel(category, otherCategory);
   return chip ? `${label} — ${chip.label}` : label;
+}
+
+export const MAX_TICKET_TITLE_LENGTH = 120;
+export const MAX_OTHER_CATEGORY_LENGTH = 64;
+
+/** The installer's own title, or null to fall back to the category subject. */
+export function installerTicketTitle(value: unknown): string | null {
+  const title = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (title.length > MAX_TICKET_TITLE_LENGTH) throw new OnboardingValidationError('title', `title must be ${MAX_TICKET_TITLE_LENGTH} characters or fewer`);
+  return title || null;
+}
+
+/** The category an installer names under Other, kept in the ticket's issue code. */
+export function otherCategoryName(category: InstallerSupportCategory, value: unknown): string | null {
+  if (category !== 'other') return null;
+  const name = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  if (name.length > MAX_OTHER_CATEGORY_LENGTH) throw new OnboardingValidationError('otherCategory', `otherCategory must be ${MAX_OTHER_CATEGORY_LENGTH} characters or fewer`);
+  return name || null;
 }
 
 export function installerTicketChannel(category: InstallerSupportCategory): SupportTicketChannel {
   return INSTALLER_SUPPORT_CATEGORIES[category].channel;
 }
 
-export function installerCategoryLabel(category: string): string {
-  return INSTALLER_SUPPORT_CATEGORIES[category as InstallerSupportCategory]?.label ?? category;
+export function installerCategoryLabel(category: string, otherCategory?: string | null): string {
+  const label = INSTALLER_SUPPORT_CATEGORIES[category as InstallerSupportCategory]?.label ?? category;
+  return category === 'other' && otherCategory ? `${label} — ${otherCategory}` : label;
 }
