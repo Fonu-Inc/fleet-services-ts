@@ -242,8 +242,9 @@ export class ManageInstallationOrdersUseCases {
     if (!row) throw new InstallationJobNotFoundError();
     const order = row.order;
 
-    const [application, assignments, vehicles, ticks, evidence, rejections, feedback] = await Promise.all([
+    const [application, account, assignments, vehicles, ticks, evidence, rejections, feedback] = await Promise.all([
       (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
+      this.applications.findLatestByTenantId(order.tenantId),
       this.orders.findAssignments(order.id),
       (order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : Promise.resolve(order.stockInstallation?.vehicles ?? [])),
       this.orders.findTicks(order.id),
@@ -272,6 +273,8 @@ export class ManageInstallationOrdersUseCases {
 
     return {
       ...detail,
+      // Stock installs name their own customer; the account is the tenant that booked.
+      customer: { ...detail.customer, fleetName: account?.organizationName ?? null },
       offerRejections: rejections.map((rejection) => ({
         installerId: rejection.installerId,
         installerName: installers.get(rejection.installerId)?.fullName ?? null,
