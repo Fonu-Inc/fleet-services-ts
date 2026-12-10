@@ -126,6 +126,9 @@ export class MikroDeviceRepository implements DeviceRepository {
           : {}),
         ...(filters?.verifiedAfter ? { verifiedAt: { $gte: filters.verifiedAfter } } : {}),
         ...(filters?.vehicleId ? { vehicleId: filters.vehicleId } : {}),
+        ...(filters?.onVehiclesOrUnfitted
+          ? { $and: [{ $or: [{ vehicleId: { $in: [...filters.onVehiclesOrUnfitted] } }, { vehicleId: null }] }] }
+          : {}),
         ...(filters?.assigned === undefined
           ? {}
           : filters.assigned

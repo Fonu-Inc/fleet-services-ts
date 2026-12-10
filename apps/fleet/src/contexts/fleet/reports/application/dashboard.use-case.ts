@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
+import { driverInScope, jobInScope, vehicleInScope, type OwnerScope } from "../domain/owner-scope";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../alerts/domain/alert.repository";
 import {
   VEHICLE_POSITION_REPOSITORY,
@@ -30,16 +31,21 @@ export class DashboardUseCase {
     @Inject(VEHICLE_POSITION_REPOSITORY) private readonly positions: VehiclePositionRepository,
   ) {}
 
-  async execute(tenantId: string): Promise<OperationalDashboard> {
-    const cached = this.cache.get(tenantId);
+  async execute(tenantId: string, scope: OwnerScope = null): Promise<OperationalDashboard> {
+    // Only the whole-tenant view is cached; an owner operator's is theirs alone.
+    const cached = scope === null ? this.cache.get(tenantId) : undefined;
     if (cached && cached.expiresAt > Date.now()) return cached.value;
 
-    const [vehicles, drivers, jobs, alerts] = await Promise.all([
+    const [allVehicles, allDrivers, allJobs, allAlerts] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId }),
       this.driverRepo.findAll({ tenantId }),
       this.dispatchJobs.listJobs(tenantId),
       this.alertRepo.findAll(tenantId),
     ]);
+    const vehicles = allVehicles.filter((v) => vehicleInScope(scope, v.id));
+    const drivers = allDrivers.filter((d) => driverInScope(scope, d.id));
+    const jobs = allJobs.filter((j) => jobInScope(scope, j));
+    const alerts = allAlerts.filter((a) => vehicleInScope(scope, a.vehicleId));
 
     const hourAgo = Date.now() - 3_600_000;
     const positions = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id));
@@ -70,7 +76,7 @@ export class DashboardUseCase {
       generatedAt: new Date().toISOString(),
     };
 
-    this.cache.set(tenantId, { value: result, expiresAt: Date.now() + CACHE_TTL_MS });
+    if (scope === null) this.cache.set(tenantId, { value: result, expiresAt: Date.now() + CACHE_TTL_MS });
     return result;
   }
 }

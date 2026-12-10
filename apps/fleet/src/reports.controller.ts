@@ -34,6 +34,10 @@ import {
   VehicleActivityResponse,
 } from "./dto/report.dto";
 import { TenantScoped } from "./tenant-scoped.decorator";
+import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
+import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
+import { ownedDriverIdsFrom } from "./contexts/fleet/drivers/domain/driver-roster";
+import type { OwnerScope } from "./contexts/fleet/reports/domain/owner-scope";
 import { Portals, OnResource } from "@shared/access";
 
 @ApiTags("Reports")
@@ -52,6 +56,8 @@ export class ReportsController extends BaseFleetController {
     @Inject(ReportsSummaryUseCase) private readonly summaryUseCase: ReportsSummaryUseCase,
     @Inject(ActivityTrendUseCase) private readonly trendUseCase: ActivityTrendUseCase,
     @Inject(VehicleActivityUseCase) private readonly vehicleActivityUseCase: VehicleActivityUseCase,
+    @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
+    @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
   ) {
     super(auditLog, bus);
   }
@@ -61,7 +67,8 @@ export class ReportsController extends BaseFleetController {
   @ApiOperation({ summary: "Operational dashboard — I01" })
   @ApiOkResponse({ type: DashboardResponse })
   async getDashboard(@Req() req: FleetRequestContext): Promise<DashboardResponse> {
-    const data = await this.dashboardUseCase.execute(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.dashboardUseCase.execute(tenantId, await this.ownerScope(tenantId, req));
     return { status: true, message: "success", data } as unknown as DashboardResponse;
   }
 
@@ -70,7 +77,8 @@ export class ReportsController extends BaseFleetController {
   @ApiOperation({ summary: "Delivery metrics — I05" })
   @ApiOkResponse({ type: DeliveryMetricsResponse })
   async getDeliveryMetrics(@Req() req: FleetRequestContext): Promise<DeliveryMetricsResponse> {
-    const data = await this.deliveryMetricsUseCase.execute(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.deliveryMetricsUseCase.execute(tenantId, await this.ownerScope(tenantId, req));
     return { status: true, message: "success", data } as unknown as DeliveryMetricsResponse;
   }
 
@@ -79,7 +87,8 @@ export class ReportsController extends BaseFleetController {
   @ApiOperation({ summary: "Daily or weekly summary for the Reports page (Lagos time)" })
   @ApiOkResponse({ type: ReportsSummaryResponse })
   async getSummary(@Query() query: ReportsSummaryQueryDto, @Req() req: FleetRequestContext): Promise<ReportsSummaryResponse> {
-    const data = await this.summaryUseCase.execute(this.tenantIdFromRequest(req), query.period ?? "daily");
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.summaryUseCase.execute(tenantId, query.period ?? "daily", await this.ownerScope(tenantId, req));
     return { status: true, message: "success", data } as unknown as ReportsSummaryResponse;
   }
 
@@ -88,7 +97,8 @@ export class ReportsController extends BaseFleetController {
   @ApiOperation({ summary: "Jobs created vs completed per bucket of the range (Lagos time)" })
   @ApiOkResponse({ type: ActivityTrendResponse })
   async getActivityTrend(@Query() query: ActivityTrendQueryDto, @Req() req: FleetRequestContext): Promise<ActivityTrendResponse> {
-    const data = await this.trendUseCase.execute(this.tenantIdFromRequest(req), query.range ?? "today");
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.trendUseCase.execute(tenantId, query.range ?? "today", await this.ownerScope(tenantId, req));
     return { status: true, message: "success", data } as unknown as ActivityTrendResponse;
   }
 
@@ -97,12 +107,13 @@ export class ReportsController extends BaseFleetController {
   @ApiOperation({ summary: "Dispatch jobs as vehicle trips, searchable and paged" })
   @ApiOkResponse({ type: VehicleActivityResponse })
   async getVehicleActivity(@Query() query: VehicleActivityQueryDto, @Req() req: FleetRequestContext): Promise<VehicleActivityResponse> {
-    const data = await this.vehicleActivityUseCase.execute(this.tenantIdFromRequest(req), {
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.vehicleActivityUseCase.execute(tenantId, {
       search: query.search,
       status: query.status,
       page: Number(query.page ?? 1),
       limit: Number(query.limit ?? 50),
-    });
+    }, await this.ownerScope(tenantId, req));
     return { status: true, message: "success", data } as unknown as VehicleActivityResponse;
   }
 
@@ -120,10 +131,16 @@ export class ReportsController extends BaseFleetController {
     if (!validEntities.includes(entity as ExportEntity)) {
       throw new BadRequestException(`entity must be one of: ${validEntities.join(", ")}`);
     }
-    const csv = await this.exportUseCase.toCsv(entity as ExportEntity, this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const csv = await this.exportUseCase.toCsv(entity as ExportEntity, tenantId, await this.ownerScope(tenantId, req));
     res.setHeader("Content-Disposition", `attachment; filename="${entity}.csv"`);
     res.send(csv);
   }
 
-  // ─── Fuel & Cost Management (Epic N) ───────────────────────────────────────
+  /** An owner operator in someone else's tenant reports on their own vehicles and drivers only. */
+  private async ownerScope(tenantId: string, req: FleetRequestContext): Promise<OwnerScope> {
+    const vehicleIds = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    if (!vehicleIds) return null;
+    return { vehicleIds, driverIds: ownedDriverIdsFrom(vehicleIds, await this.drivers.findAll({ tenantId })) };
+  }
 }

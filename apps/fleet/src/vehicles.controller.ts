@@ -178,7 +178,10 @@ export class VehiclesController extends BaseFleetController {
   @ApiOkResponse({ type: VehicleHealthListResponse })
   async listVehicleHealth(@Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const vehicles = (await this.listVehiclesUseCase.execute({ tenantId })) as unknown as HealthVehicle[];
+    const vehicles = (await this.listVehiclesUseCase.execute({
+      tenantId,
+      ownerOperatorId: this.ownerOperatorIdFromRequest(req),
+    })) as unknown as HealthVehicle[];
     const positions = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id));
     const data = vehicles.map((v) => this.buildHealth(v, positions.get(v.id)));
     return { status: true, data };
@@ -202,7 +205,10 @@ export class VehiclesController extends BaseFleetController {
     const maxResults = parseInt(limit, 10) || 5;
     const tenantId = this.tenantIdFromRequest(req);
 
-    const vehicles = (await this.listVehiclesUseCase.execute({ tenantId })) as unknown as HealthVehicle[];
+    const vehicles = (await this.listVehiclesUseCase.execute({
+      tenantId,
+      ownerOperatorId: this.ownerOperatorIdFromRequest(req),
+    })) as unknown as HealthVehicle[];
     const byId = new Map(vehicles.map((v) => [v.id, v]));
     const nearest = await this.positions.nearest(tenantId, origin, [...byId.keys()], maxResults);
 
@@ -350,9 +356,10 @@ export class VehiclesController extends BaseFleetController {
         };
       }
       case "compliance": {
+        const ownedIds = ownedVehicleIds ? [...ownedVehicleIds] : undefined;
         const [summary, documents] = await Promise.all([
-          this.complianceDocumentsUseCase.summary(tenantId),
-          this.complianceDocumentsUseCase.list(tenantId, { search: query.query }),
+          this.complianceDocumentsUseCase.summary(tenantId, { vehicleIds: ownedIds }),
+          this.complianceDocumentsUseCase.list(tenantId, { search: query.query, vehicleIds: ownedIds }),
         ]);
         return { summary, items: documents };
       }

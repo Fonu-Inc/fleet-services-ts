@@ -4,6 +4,7 @@ import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domai
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../alerts/domain/alert.repository";
 import { FUEL_RECORD_REPOSITORY, type FuelRecordRepository } from "../../fuel/domain/repositories/fuel-record.repository";
+import { driverInScope, jobInScope, vehicleInScope, type OwnerScope } from "../domain/owner-scope";
 import { toCsv } from "../../../../utils/csv";
 
 export type ExportEntity = "jobs" | "vehicles" | "drivers" | "alerts" | "fuel";
@@ -18,22 +19,22 @@ export class ExportUseCase {
     @Inject(FUEL_RECORD_REPOSITORY) private readonly fuelRepo: FuelRecordRepository,
   ) {}
 
-  async toCsv(entity: ExportEntity, tenantId: string): Promise<string> {
+  async toCsv(entity: ExportEntity, tenantId: string, scope: OwnerScope = null): Promise<string> {
     switch (entity) {
       case "jobs": {
-        const rows = await this.dispatchJobs.listJobs(tenantId);
+        const rows = (await this.dispatchJobs.listJobs(tenantId)).filter((j) => jobInScope(scope, j));
         return toCsv(rows as unknown as Record<string, unknown>[]);
       }
       case "vehicles": {
-        const rows = await this.vehicleRepo.findAll({ tenantId });
+        const rows = (await this.vehicleRepo.findAll({ tenantId })).filter((v) => vehicleInScope(scope, v.id));
         return toCsv(rows.map((v) => ({ ...v.toPrimitives(), gpsDevice: v.gpsDevice?.imei ?? null })));
       }
       case "drivers": {
-        const rows = await this.driverRepo.findAll({ tenantId });
+        const rows = (await this.driverRepo.findAll({ tenantId })).filter((d) => driverInScope(scope, d.id));
         return toCsv(rows.map((d) => d.toPrimitives()));
       }
       case "alerts": {
-        const rows = await this.alertRepo.findAll(tenantId);
+        const rows = (await this.alertRepo.findAll(tenantId)).filter((a) => vehicleInScope(scope, a.vehicleId));
         return toCsv(rows.map((a) => ({
           ...a.toPrimitives(),
           triggeredAt: a.triggeredAt.toISOString(),
@@ -43,7 +44,7 @@ export class ExportUseCase {
         })));
       }
       case "fuel": {
-        const rows = await this.fuelRepo.findAll({ tenantId });
+        const rows = (await this.fuelRepo.findAll({ tenantId })).filter((r) => vehicleInScope(scope, r.vehicleId));
         return toCsv(rows.map((r) => ({ ...r.toPrimitives(), auditTrail: JSON.stringify(r.auditTrail) })));
       }
     }

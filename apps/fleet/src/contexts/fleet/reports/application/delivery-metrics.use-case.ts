@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
+import { jobInScope, vehicleInScope, type OwnerScope } from "../domain/owner-scope";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 
 export type DeliveryMetrics = {
@@ -20,11 +21,13 @@ export class DeliveryMetricsUseCase {
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepo: VehicleRepository,
   ) {}
 
-  async execute(tenantId: string): Promise<DeliveryMetrics> {
-    const [jobs, vehicles] = await Promise.all([
+  async execute(tenantId: string, scope: OwnerScope = null): Promise<DeliveryMetrics> {
+    const [allJobs, allVehicles] = await Promise.all([
       this.dispatchJobs.listJobs(tenantId),
       this.vehicleRepo.findAll({ tenantId }),
     ]);
+    const jobs = allJobs.filter((j) => jobInScope(scope, j));
+    const vehicles = allVehicles.filter((v) => vehicleInScope(scope, v.id));
 
     const delivered = jobs.filter((j) => j.status === "delivered");
     const cancelled = jobs.filter((j) => j.status === "cancelled");

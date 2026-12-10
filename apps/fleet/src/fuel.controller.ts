@@ -385,10 +385,11 @@ export class FuelController extends BaseFleetController {
   @ApiQuery({ name: "to", required: false, type: String })
   @ApiOkResponse({ type: FuelConsumptionResponse })
   async fuelConsumption(@Query() query: FuelMetricsQueryDto, @Req() req: FleetRequestContext): Promise<FuelConsumptionResponse> {
-    const buckets = await this.fuelMetricsUseCase.consumption(this.tenantIdFromRequest(req), query.period ?? "monthly", {
+    const tenantId = this.tenantIdFromRequest(req);
+    const buckets = await this.fuelMetricsUseCase.consumption(tenantId, query.period ?? "monthly", {
       from: query.from,
       to: query.to,
-    });
+    }, await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req));
     return { status: true, message: "success", data: buckets as ConsumptionBucketSchema[] };
   }
 
@@ -397,7 +398,8 @@ export class FuelController extends BaseFleetController {
   @ApiOperation({ summary: "Vehicle fuel efficiency — N05" })
   @ApiOkResponse({ type: FuelEfficiencyResponse })
   async fuelEfficiency(@Req() req: FleetRequestContext): Promise<FuelEfficiencyResponse> {
-    const result = await this.fuelMetricsUseCase.efficiency(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.fuelMetricsUseCase.efficiency(tenantId, await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req));
     return { status: true, message: "success", data: result as VehicleEfficiencySchema[] };
   }
 
@@ -460,7 +462,8 @@ export class FuelController extends BaseFleetController {
   @ApiQuery({ name: "to", required: false, type: String })
   @ApiOkResponse({ type: FuelRecordListResponse })
   async listFuel(@Query() query: FuelListQueryDto, @Req() req: FleetRequestContext): Promise<FuelRecordListResponse> {
-    const records = await this.listFuelRecordsUseCase.execute({ ...query, tenantId: this.tenantIdFromRequest(req) });
+    const tenantId = this.tenantIdFromRequest(req);
+    const records = await this.onlyOwnersVehicles(await this.listFuelRecordsUseCase.execute({ ...query, tenantId }), tenantId, req);
     return { status: true, message: "success", data: records };
   }
 

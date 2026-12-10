@@ -3,6 +3,7 @@ import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domai
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
 import type { DispatchJob } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
+import { driverInScope, jobInScope, vehicleInScope, type OwnerScope } from "../domain/owner-scope";
 import { isCompletedJob } from "../domain/report-jobs";
 
 export type VehicleActivityQuery = { search?: string; status?: string; page: number; limit: number };
@@ -37,12 +38,15 @@ export class VehicleActivityUseCase {
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
   ) {}
 
-  async execute(tenantId: string, query: VehicleActivityQuery): Promise<VehicleActivity> {
-    const [vehicles, drivers, jobs] = await Promise.all([
+  async execute(tenantId: string, query: VehicleActivityQuery, scope: OwnerScope = null): Promise<VehicleActivity> {
+    const [allVehicles, allDrivers, allJobs] = await Promise.all([
       this.vehicles.findAll({ tenantId }),
       this.drivers.findAll({ tenantId }),
       this.dispatchJobs.listJobs(tenantId),
     ]);
+    const vehicles = allVehicles.filter((v) => vehicleInScope(scope, v.id));
+    const drivers = allDrivers.filter((d) => driverInScope(scope, d.id));
+    const jobs = allJobs.filter((j) => jobInScope(scope, j));
     const plates = new Map(vehicles.map((v) => [v.id, v.registrationNumber]));
     const names = new Map(drivers.map((d) => [d.id, d.name]));
     const trips = jobs

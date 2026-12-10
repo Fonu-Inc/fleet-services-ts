@@ -96,6 +96,9 @@ export class InMemoryDeviceRepository implements DeviceRepository {
       if (filters?.manufacturer && device.manufacturer !== filters.manufacturer) {
         return false;
       }
+      if (filters?.onVehiclesOrUnfitted && device.vehicleId && !filters.onVehiclesOrUnfitted.includes(device.vehicleId)) {
+        return false;
+      }
       if (filters?.manufacturerIn?.length && !filters.manufacturerIn.includes(device.manufacturer)) {
         return false;
       }

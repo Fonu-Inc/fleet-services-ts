@@ -21,9 +21,10 @@ export class InMemoryDocumentRepository implements DocumentRepository {
     );
   }
 
-  async countUploadedBetween(tenantId: string, from: Date, to: Date): Promise<number> {
+  async countUploadedBetween(tenantId: string, from: Date, to: Date, entityIds?: readonly string[]): Promise<number> {
+    const owners = entityIds ? new Set(entityIds) : null;
     return [...this.store.values()].filter(
-      (d) => d.tenantId === tenantId && d.uploadedAt >= from && d.uploadedAt <= to,
+      (d) => d.tenantId === tenantId && d.uploadedAt >= from && d.uploadedAt <= to && (!owners || owners.has(d.entityId)),
     ).length;
   }
 }

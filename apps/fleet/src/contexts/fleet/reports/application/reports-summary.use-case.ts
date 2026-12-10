@@ -5,6 +5,7 @@ import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../../dispatch/do
 import { FUEL_RECORD_REPOSITORY, type FuelRecordRepository } from "../../fuel/domain/repositories/fuel-record.repository";
 import { DOCUMENT_REPOSITORY, type DocumentRepository } from "../../documents/domain/document.repository";
 import type { DispatchJob } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
+import { driverInScope, jobInScope, vehicleInScope, type OwnerScope } from "../domain/owner-scope";
 import { isCompletedJob, isJobOnTheRoad, jobCompletedAt } from "../domain/report-jobs";
 import { isWithin, reportPeriodWindow, type ReportPeriod, type ReportWindow } from "../domain/report-window";
 
@@ -27,15 +28,20 @@ export class ReportsSummaryUseCase {
     @Inject(DOCUMENT_REPOSITORY) private readonly documents: DocumentRepository,
   ) {}
 
-  async execute(tenantId: string, period: ReportPeriod): Promise<ReportsSummary> {
+  async execute(tenantId: string, period: ReportPeriod, scope: OwnerScope = null): Promise<ReportsSummary> {
     const window = reportPeriodWindow(period);
-    const [vehicles, drivers, jobs, fuelEntries, uploads] = await Promise.all([
+    const documentOwners = scope === null ? undefined : [...scope.vehicleIds, ...scope.driverIds];
+    const [allVehicles, allDrivers, allJobs, allFuel, uploads] = await Promise.all([
       this.vehicles.findAll({ tenantId }),
       this.drivers.findAll({ tenantId }),
       this.dispatchJobs.listJobs(tenantId),
       this.fuel.findAll({ tenantId, from: window.from.toISOString(), to: window.to.toISOString() }),
-      this.documents.countUploadedBetween(tenantId, window.from, window.to),
+      this.documents.countUploadedBetween(tenantId, window.from, window.to, documentOwners),
     ]);
+    const vehicles = allVehicles.filter((v) => vehicleInScope(scope, v.id));
+    const drivers = allDrivers.filter((d) => driverInScope(scope, d.id));
+    const jobs = allJobs.filter((j) => jobInScope(scope, j));
+    const fuelEntries = allFuel.filter((r) => vehicleInScope(scope, r.vehicleId));
 
     const created = jobs.filter((j) => isWithin(j.createdAt, window));
     const completed = jobs.filter((j) => isCompletedJob(j) && isWithin(jobCompletedAt(j), window));

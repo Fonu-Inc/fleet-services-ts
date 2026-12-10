@@ -39,9 +39,10 @@ export class FuelMetricsUseCase {
     tenantId: string | undefined,
     period: MetricsPeriod,
     range?: { from?: string; to?: string },
+    ownedVehicleIds: ReadonlySet<string> | null = null,
   ): Promise<ConsumptionBucket[]> {
     const tid = tenantId ?? this.runtime.getDefaultTenantId();
-    const records = await this.repo.findAll({ tenantId: tid, from: range?.from, to: range?.to });
+    const records = onlyOwned(await this.repo.findAll({ tenantId: tid, from: range?.from, to: range?.to }), ownedVehicleIds);
 
     const buckets = new Map<string, ConsumptionBucket>();
     for (const r of records) {
@@ -65,9 +66,9 @@ export class FuelMetricsUseCase {
     return [...buckets.values()].sort((a, b) => a.label.localeCompare(b.label));
   }
 
-  async efficiency(tenantId: string | undefined): Promise<VehicleEfficiency[]> {
+  async efficiency(tenantId: string | undefined, ownedVehicleIds: ReadonlySet<string> | null = null): Promise<VehicleEfficiency[]> {
     const tid = tenantId ?? this.runtime.getDefaultTenantId();
-    const records = await this.repo.findAll({ tenantId: tid });
+    const records = onlyOwned(await this.repo.findAll({ tenantId: tid }), ownedVehicleIds);
 
     const byVehicle = new Map<string, FuelRecord[]>();
     for (const r of records) {
@@ -116,4 +117,9 @@ function isoWeek(isoDate: string): string {
 function isoMonth(isoDate: string): string {
   const d = new Date(isoDate);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** An owner operator's metrics cover their own vehicles; null means the whole tenant. */
+function onlyOwned(records: FuelRecord[], ownedVehicleIds: ReadonlySet<string> | null): FuelRecord[] {
+  return ownedVehicleIds ? records.filter((r) => ownedVehicleIds.has(r.vehicleId)) : records;
 }

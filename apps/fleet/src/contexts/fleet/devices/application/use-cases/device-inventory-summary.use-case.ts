@@ -23,10 +23,12 @@ export class DeviceInventorySummaryUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  async execute(tenantId: string) {
-    const [devices, limit] = await Promise.all([
-      this.devices.findAll({ tenantId }),
+  /** With ownedVehicleIds, counts only devices on those vehicles or unfitted; the plan allowance stays the tenant's. */
+  async execute(tenantId: string, ownedVehicleIds?: readonly string[]) {
+    const [devices, limit, tenantDeviceCount] = await Promise.all([
+      this.devices.findAll({ tenantId, onVehiclesOrUnfitted: ownedVehicleIds }),
       this.quota.findDeviceLimit(tenantId),
+      ownedVehicleIds ? this.devices.findAll({ tenantId }).then((all) => all.length) : null,
     ]);
 
     const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
@@ -37,7 +39,7 @@ export class DeviceInventorySummaryUseCase {
       // Every registered device holds a plan seat, including a suspended or
       // faulty one. A seat is released by deleting the device, not by taking it
       // out of service.
-      allowance: buildQuotaAllowance(limit, devices.length),
+      allowance: buildQuotaAllowance(limit, tenantDeviceCount ?? devices.length),
     };
   }
 }
@@ -55,9 +57,9 @@ export class DeviceFilterOptionsUseCase {
    * must still be filterable, and a catalogue entry nobody owns yet is still
    * worth offering.
    */
-  async execute(tenantId: string) {
+  async execute(tenantId: string, ownedVehicleIds?: readonly string[]) {
     const [devices, models] = await Promise.all([
-      this.devices.findAll({ tenantId }),
+      this.devices.findAll({ tenantId, onVehiclesOrUnfitted: ownedVehicleIds }),
       this.catalog.findAll().catch(() => []),
     ]);
 

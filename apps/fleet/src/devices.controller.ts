@@ -85,6 +85,8 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { paginate } from "@shared/pagination";
 import { OnboardingSettledGuard } from "./onboarding-settled.guard";
+import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
+import { DeviceNotFoundError } from "./contexts/fleet/devices/domain/errors/device-not-found.error";
 
 @ApiTags("Devices")
 @Portals("tenant")
@@ -111,6 +113,7 @@ export class DevicesController extends BaseFleetController {
     @Inject(DeviceCatalogLookupUseCase) private readonly deviceCatalogLookupUseCase: DeviceCatalogLookupUseCase,
     @Inject(SuspendDeviceUseCase) private readonly suspendDeviceUseCase: SuspendDeviceUseCase,
     @Inject(ReinstateDeviceUseCase) private readonly reinstateDeviceUseCase: ReinstateDeviceUseCase,
+    @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
   ) {
     super(auditLog, bus);
   }
@@ -140,7 +143,7 @@ export class DevicesController extends BaseFleetController {
   @ApiQuery({ name: "lastSeenBucket", required: false, type: String, description: "One of 5min, 1hr, 24hr, 7day, never, or several comma-separated." })
   @ApiOkResponse({ type: DeviceListResponse })
   async listDevices(@Query() query: DeviceListQueryDto, @Req() req: FleetRequestContext): Promise<DeviceListResponse> {
-    const devices = await this.listDevicesUseCase.execute(this.listFilters(query, req));
+    const devices = await this.listDevicesUseCase.execute(await this.listFilters(query, req));
     const { items, meta } = paginate(devices, query);
     return { status: true, message: "success", data: items, meta } as unknown as DeviceListResponse;
   }
@@ -160,7 +163,8 @@ export class DevicesController extends BaseFleetController {
   })
   @ApiOkResponse({ type: DeviceSummaryResponse })
   async deviceSummary(@Req() req: FleetRequestContext) {
-    const data = await this.deviceInventorySummaryUseCase.execute(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.deviceInventorySummaryUseCase.execute(tenantId, await this.ownedVehicleList(tenantId, req));
     return { status: true, message: "success", data };
   }
 
@@ -178,7 +182,8 @@ export class DevicesController extends BaseFleetController {
   })
   @ApiOkResponse({ type: DeviceFiltersResponse })
   async deviceFilters(@Req() req: FleetRequestContext) {
-    const data = await this.deviceFilterOptionsUseCase.execute(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.deviceFilterOptionsUseCase.execute(tenantId, await this.ownedVehicleList(tenantId, req));
     return { status: true, message: "success", data };
   }
 
@@ -228,7 +233,7 @@ export class DevicesController extends BaseFleetController {
     @Res({ passthrough: false }) res: any,
   ) {
     const devices = (await this.listDevicesUseCase.execute(
-      this.listFilters(query, req),
+      await this.listFilters(query, req),
     )) as unknown as Array<Record<string, unknown>>;
 
     res.setHeader("Content-Type", "text/csv");
@@ -366,9 +371,11 @@ export class DevicesController extends BaseFleetController {
   @ApiOperation({ summary: "Get device by ID" })
   @ApiOkResponse({ type: DeviceResponse })
   async getDevice(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<DeviceResponse> {
-    return this.runFleetUseCase(() =>
-      this.getDeviceUseCase.execute(id, this.tenantIdFromRequest(req)),
-    ) as unknown as Promise<DeviceResponse>;
+    const tenantId = this.tenantIdFromRequest(req);
+    return this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.getDeviceUseCase.execute(id, tenantId);
+    }) as unknown as Promise<DeviceResponse>;
   }
 
   @Patch(":id")
@@ -382,9 +389,11 @@ export class DevicesController extends BaseFleetController {
     @Body() payload: UpdateDeviceDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.updateDeviceUseCase.execute({ id, ...payload, tenantId: this.tenantIdFromRequest(req) }),
-    ) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.updateDeviceUseCase.execute({ id, ...payload, tenantId });
+    }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -410,13 +419,11 @@ export class DevicesController extends BaseFleetController {
     @Body() payload: SetDeviceLifecycleStatusDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.setDeviceLifecycleStatusUseCase.execute({
-        id,
-        lifecycleStatus: payload.lifecycleStatus,
-        tenantId: this.tenantIdFromRequest(req),
-      }),
-    ) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.setDeviceLifecycleStatusUseCase.execute({ id, lifecycleStatus: payload.lifecycleStatus, tenantId });
+    }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -437,7 +444,10 @@ export class DevicesController extends BaseFleetController {
   @ApiOkResponse({ type: DeviceResponse })
   async suspendDevice(@Param("id") id: string, @Body() payload: SuspendDeviceDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.runFleetUseCase(() => this.suspendDeviceUseCase.execute(id, payload?.reason ?? null, tenantId));
+    const data = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.suspendDeviceUseCase.execute(id, payload?.reason ?? null, tenantId);
+    });
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -458,7 +468,10 @@ export class DevicesController extends BaseFleetController {
   @ApiOkResponse({ type: DeviceResponse })
   async reinstateDevice(@Param("id") id: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.runFleetUseCase(() => this.reinstateDeviceUseCase.execute(id, tenantId));
+    const data = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.reinstateDeviceUseCase.execute(id, tenantId);
+    });
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -479,13 +492,11 @@ export class DevicesController extends BaseFleetController {
     @Body() payload: SetDeviceFirmwareDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceResponse> {
-    const result = (await this.runFleetUseCase(() =>
-      this.updateDeviceUseCase.execute({
-        id,
-        firmwareVersion: payload.firmwareVersion,
-        tenantId: this.tenantIdFromRequest(req),
-      }),
-    )) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = (await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.updateDeviceUseCase.execute({ id, firmwareVersion: payload.firmwareVersion, tenantId });
+    })) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -508,11 +519,11 @@ export class DevicesController extends BaseFleetController {
     @Query() query: DeviceAssignmentValidationQueryDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceAssignmentValidationResponse> {
-    return this.validateDeviceAssignmentUseCase.execute(
-      id,
-      query.vehicleId,
-      this.tenantIdFromRequest(req),
-    ) as unknown as DeviceAssignmentValidationResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    return this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req, query.vehicleId);
+      return this.validateDeviceAssignmentUseCase.execute(id, query.vehicleId, tenantId);
+    }) as unknown as DeviceAssignmentValidationResponse;
   }
 
   @Patch(":id/assignment")
@@ -529,13 +540,11 @@ export class DevicesController extends BaseFleetController {
     @Body() payload: AssignDeviceToVehicleDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.assignDeviceToVehicleUseCase.execute({
-        deviceId: id,
-        vehicleId: payload.vehicleId,
-        tenantId: this.tenantIdFromRequest(req),
-      }),
-    ) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req, payload.vehicleId);
+      return this.assignDeviceToVehicleUseCase.execute({ deviceId: id, vehicleId: payload.vehicleId, tenantId });
+    }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -553,9 +562,11 @@ export class DevicesController extends BaseFleetController {
   @ApiOperation({ summary: "Unassign device from vehicle" })
   @ApiOkResponse({ type: DeviceResponse })
   async unassignDeviceFromVehicle(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<DeviceResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.unassignDeviceFromVehicleUseCase.execute(id, this.tenantIdFromRequest(req)),
-    ) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.unassignDeviceFromVehicleUseCase.execute(id, tenantId);
+    }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -572,9 +583,11 @@ export class DevicesController extends BaseFleetController {
   @ApiOperation({ summary: "Delete device" })
   @ApiOkResponse({ type: DeviceResponse })
   async deleteDevice(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<DeviceResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.deleteDeviceUseCase.execute(id, this.tenantIdFromRequest(req)),
-    ) as unknown as DeviceResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertDeviceInScope(id, tenantId, req);
+      return this.deleteDeviceUseCase.execute(id, tenantId);
+    }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
       entityId: id,
@@ -585,16 +598,36 @@ export class DevicesController extends BaseFleetController {
   }
 
   /** One filter shape behind the list and the export, so they cannot diverge. */
-  private listFilters(query: DeviceListQueryDto, req: FleetRequestContext) {
+  private async listFilters(query: DeviceListQueryDto, req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
     return {
+      onVehiclesOrUnfitted: await this.ownedVehicleList(tenantId, req),
       query: query.query,
       ...manufacturerFilter(query.manufacturer),
       statusFilter: query.status,
       lifecycleStatus: query.lifecycleStatus,
       assigned: this.parseOptionalBoolean(query.assigned, "assigned"),
       lastSeenBuckets: query.lastSeenBucket,
-      tenantId: this.tenantIdFromRequest(req),
+      tenantId,
     };
+  }
+
+  /** An owner operator's own vehicle ids, or undefined for callers who see the whole tenant. */
+  private async ownedVehicleList(tenantId: string, req: FleetRequestContext): Promise<string[] | undefined> {
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    return owned ? [...owned] : undefined;
+  }
+
+  /**
+   * An owner operator may touch unfitted stock and devices on their own vehicles;
+   * a device on someone else's vehicle reads as not found. A target vehicle must be theirs too.
+   */
+  private async assertDeviceInScope(id: string, tenantId: string, req: FleetRequestContext, targetVehicleId?: string) {
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    if (!owned) return;
+    const device = await this.getDeviceUseCase.execute(id, tenantId);
+    if (device.vehicleId && !owned.has(device.vehicleId)) throw new DeviceNotFoundError(id);
+    if (targetVehicleId) this.assertAmongOwned(owned, [targetVehicleId]);
   }
 }
 
