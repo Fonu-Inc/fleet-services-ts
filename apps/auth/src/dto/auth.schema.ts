@@ -141,8 +141,11 @@ export class OrganizationUserSchema {
   @ApiProperty({ nullable: true, enum: ['enabled', 'disabled'] })
   accountStatus!: 'enabled' | 'disabled' | null;
 
-  @ApiProperty({ enum: ['active', 'inactive', 'invited'] })
+  @ApiProperty({ enum: ['active', 'inactive', 'invited'], description: 'Account state: active is enabled, inactive is disabled, invited is a pending invite' })
   status!: 'active' | 'inactive' | 'invited';
+
+  @ApiProperty({ description: 'Holds a live session right now' })
+  online!: boolean;
 
   @ApiProperty({ nullable: true, type: String, format: 'date-time' })
   lastActiveAt!: string | null;

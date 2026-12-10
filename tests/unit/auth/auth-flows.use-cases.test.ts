@@ -899,11 +899,12 @@ describe("Organization user management use cases", () => {
       "admin@co.com",
       "dispatcher@co.com",
     ]);
-    expect(result.users[0]?.status).toBe("active");
+    expect(result.users[0]).toMatchObject({ status: "active", online: true });
     expect(result.users[0]?.lastActiveAt).toEqual(expect.any(String));
     expect(result.users[1]).toMatchObject({
       email: "dispatcher@co.com",
-      status: "inactive",
+      status: "active",
+      online: false,
       lastActiveAt: null,
     });
   });

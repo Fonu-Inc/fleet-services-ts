@@ -213,7 +213,7 @@ export class OrganizationController extends BaseAuthController {
   })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'role', required: false, type: String })
-  @ApiQuery({ name: 'status', required: false, description: 'active | inactive | invited' })
+  @ApiQuery({ name: 'status', required: false, description: 'active (enabled account) | inactive (disabled account) | invited' })
   @ApiOkResponse({ type: OrganizationUsersResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to read users' })

@@ -38,7 +38,9 @@ type OrganizationUserView = {
   role: string;
   tenantId: string;
   accountStatus: "enabled" | "disabled" | null;
+  /** The account: active is enabled, inactive is disabled. Signed-in presence is `online`. */
   status: "active" | "inactive" | "invited";
+  online: boolean;
   lastActiveAt: string | null;
   profile: StoredUser["profile"] | null;
   inviteStatus: "accepted" | "invited";
@@ -76,7 +78,7 @@ export class ListOrganizationUsersUseCase {
         : this.userRepo.findAllByTenantFiltered(actor.tenantId, {
             search,
             role,
-            accountStatus: status === "active" || status === "inactive" ? undefined : undefined,
+            accountStatus: status === "active" ? "enabled" : status === "inactive" ? "disabled" : undefined,
           }),
       status === "active" || status === "inactive"
         ? Promise.resolve([])
@@ -86,13 +88,7 @@ export class ListOrganizationUsersUseCase {
     const userActivity = await this.sessionStore.listUserActivity(users.map((u) => u.id));
     const activityById = new Map(userActivity.map((a) => [a.userId, a] as const));
 
-    const userViews: OrganizationUserView[] = users
-      .filter((u) => {
-        if (!status || status === "invited") return true;
-        const active = activityById.get(u.id)?.hasActiveSession ?? false;
-        return status === "active" ? active : !active;
-      })
-      .map((u) => this.toUserView(u, activityById.get(u.id)));
+    const userViews: OrganizationUserView[] = users.map((u) => this.toUserView(u, activityById.get(u.id)));
 
     const inviteViews: OrganizationUserView[] = this.filterInvites(pendingInvites, { search, role });
 
@@ -123,6 +119,7 @@ export class ListOrganizationUsersUseCase {
         tenantId: inv.tenantId,
         accountStatus: null,
         status: "invited" as const,
+        online: false,
         lastActiveAt: null,
         profile: null,
         inviteStatus: "invited" as const,
@@ -141,7 +138,8 @@ export class ListOrganizationUsersUseCase {
       role: user.role,
       tenantId: user.tenantId,
       accountStatus: user.accountStatus ?? "enabled",
-      status: activity?.hasActiveSession ? "active" : "inactive",
+      status: user.accountStatus === "disabled" ? "inactive" : "active",
+      online: activity?.hasActiveSession ?? false,
       lastActiveAt: activity?.lastActiveAt?.toISOString() ?? null,
       profile: user.profile ?? null,
       inviteStatus: "accepted",
