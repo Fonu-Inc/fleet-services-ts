@@ -53,6 +53,7 @@ export const SUPPORT_TICKET_CATEGORIES = [
   'account_access',
   'compliance',
   'onboarding',
+  'jobs_dispatch',
   'other',
 ] as const;
 export type SupportTicketCategory = (typeof SUPPORT_TICKET_CATEGORIES)[number];

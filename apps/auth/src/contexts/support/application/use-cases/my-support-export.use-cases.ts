@@ -78,7 +78,11 @@ export class ExportMySupportTicketsUseCase {
   ) {}
 
   /** Labels, reporter names and local dates, in the zone given (Africa/Lagos by default). */
-  async execute(accessToken: string, filters: { status?: string; search?: string }, timezone?: string) {
+  async execute(
+    accessToken: string,
+    filters: { status?: string; search?: string; category?: string; priority?: string; channel?: string },
+    timezone?: string,
+  ) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.users);
     // Tenant-scoped read, not the platform-wide one: an export is exactly the
     // place a scoping mistake becomes somebody else's data on disk.

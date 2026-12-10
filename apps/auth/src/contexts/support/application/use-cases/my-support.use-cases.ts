@@ -103,6 +103,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   account_access: 'Account / Access',
   compliance: 'Compliance',
   onboarding: 'Onboarding',
+  jobs_dispatch: 'Jobs & Dispatch',
   other: 'Other',
 };
 

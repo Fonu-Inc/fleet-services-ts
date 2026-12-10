@@ -195,6 +195,9 @@ export class SupportTicketsController extends BaseAuthController {
     description: 'Ticket number, title, category, channel, status, priority, reporter, and created / resolved / closed as local dates.',
   })
   @ApiQuery({ name: 'timezone', required: false, type: String, description: 'IANA zone for the dates; Africa/Lagos by default' })
+  @ApiQuery({ name: 'category', required: false, type: String })
+  @ApiQuery({ name: 'priority', required: false, type: String })
+  @ApiQuery({ name: 'channel', required: false, type: String })
   @ApiProduces('text/csv')
   @ApiOkResponse({ description: 'CSV file' })
   async export(
@@ -202,11 +205,14 @@ export class SupportTicketsController extends BaseAuthController {
     @Query('status') status?: string,
     @Query('search') search?: string,
     @Query('timezone') timezone?: string,
+    @Query('category') category?: string,
+    @Query('priority') priority?: string,
+    @Query('channel') channel?: string,
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
     const csv = await this.runSupport(() =>
-      this.exportMySupportTicketsUseCase.execute(accessToken, { status, search }, timezone),
+      this.exportMySupportTicketsUseCase.execute(accessToken, { status, search, category, priority, channel }, timezone),
     );
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
