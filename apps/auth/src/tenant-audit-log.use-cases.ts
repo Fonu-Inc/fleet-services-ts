@@ -8,6 +8,21 @@ import type { UserRepository } from './contexts/auth/session/domain/ports/user-r
 import { csvDateTime, csvTable, humanize } from './readable-csv';
 
 const MAX_PAGE_SIZE = 100;
+
+/** Metadata keys that name the record, best first. A producer may set entityLabel itself. */
+const LABEL_KEYS = [
+  'entityLabel', 'registrationNumber', 'plateNumber', 'displayId', 'referenceNumber', 'reference',
+  'name', 'fullName', 'title', 'imei', 'iccid', 'mobileNumber', 'email',
+] as const;
+
+/** A readable name for the record, as the producer described it when the event was recorded. */
+export function entityLabelOf(entry: Pick<ActivityLogEntry, 'metadata'>): string | null {
+  for (const key of LABEL_KEYS) {
+    const value = entry.metadata?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
 const REPORT_MAX_ROWS = 5000;
 
 /** The tenant audit screen's filters. The tenant always comes from the caller, never the query. */
@@ -41,7 +56,7 @@ export class TenantAuditLogUseCases {
       status: true,
       message: 'success',
       data: {
-        items: items.map((entry) => ({ ...entry, verb: auditVerbOf(entry.action) })),
+        items: items.map((entry) => ({ ...entry, verb: auditVerbOf(entry.action), entityLabel: entityLabelOf(entry) })),
         total,
         page,
         limit,
