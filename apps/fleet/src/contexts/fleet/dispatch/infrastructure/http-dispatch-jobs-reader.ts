@@ -49,6 +49,7 @@ type DispatchJobApi = {
   updated_at?: string;
   delivered_at?: string | null;
   deadline?: string;
+  time_window?: { pickup_start?: string | null } | null;
   pickup?: DispatchJobStopApi;
   dropoff?: DispatchJobStopApi;
   punctuality?: DispatchJobPunctualityApi | null;
@@ -106,9 +107,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
     const fetchPage = async (page: number) => {
       const res = await axios.get<DispatchJobEnvelope>(`${this.baseUrl()}/dispatch/jobs`, {
         params: {
-          ...(filters?.status ? { status: filters.status } : {}),
-          ...(filters?.driverId ? { driver_id: filters.driverId } : {}),
-          ...(filters?.vehicleId ? { vehicle_id: filters.vehicleId } : {}),
+          ...this.filterParams(filters),
           page,
           limit: JOBS_PAGE_SIZE,
           enrich: "false",
@@ -147,6 +146,38 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       this.logger.warn(`dispatch read failed: ${(err as Error).message}; degrading to empty jobs`);
       return [];
     }
+  }
+
+  async pageJobs(tenantId: string, filters: DispatchJobFilters, limit: number): Promise<{ jobs: DispatchJob[]; total: number } | null> {
+    const headers = this.caller.headers("dispatch", { tenantId, legacyRole: "DISPATCHER" });
+    if (!headers) return null;
+    try {
+      const res = await axios.get<DispatchJobEnvelope>(`${this.baseUrl()}/dispatch/jobs`, {
+        params: { ...this.filterParams(filters), page: 1, limit, enrich: "false" },
+        headers,
+        timeout: REQUEST_TIMEOUT_MS,
+        validateStatus: () => true,
+      });
+      if (res.status < 200 || res.status >= 300 || !Array.isArray(res.data?.data)) {
+        this.logger.warn(`dispatch page read returned ${res.status}`);
+        return null;
+      }
+      const jobs = res.data.data.map((j) => this.toDomain(j));
+      return { jobs, total: res.data.meta?.total ?? jobs.length };
+    } catch (err) {
+      this.logger.warn(`dispatch page read failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  private filterParams(filters?: DispatchJobFilters): Record<string, string> {
+    return {
+      ...(filters?.status ? { status: filters.status } : {}),
+      ...(filters?.driverId ? { driver_id: filters.driverId } : {}),
+      ...(filters?.vehicleId ? { vehicle_id: filters.vehicleId } : {}),
+      ...(filters?.createdFrom ? { created_from: filters.createdFrom } : {}),
+      ...(filters?.createdTo ? { created_to: filters.createdTo } : {}),
+    };
   }
 
   async getJob(tenantId: string, jobId: string): Promise<DispatchJob | null> {
@@ -237,6 +268,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       pickupAddress: j.pickup?.address ?? null,
       dropoffAddress: j.dropoff?.address ?? null,
       deadline: j.deadline ?? null,
+      pickupStart: j.time_window?.pickup_start ?? null,
       punctuality: j.punctuality
         ? {
             deadline: j.punctuality.deadline ?? "",

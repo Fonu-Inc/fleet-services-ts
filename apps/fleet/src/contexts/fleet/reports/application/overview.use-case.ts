@@ -16,6 +16,7 @@ import {
 } from "../domain/ports/vehicle-positions-reader.port";
 import { RECENT_CHATS_READER, type RecentChatsReader } from "../domain/ports/recent-chats-reader.port";
 import { regionForPosition } from "../domain/region-from-position";
+import { MOVING_SPEED_KPH } from "../../tracking/domain/live-status";
 import type { OverviewScope } from "../domain/overview-scope";
 import { AuditLogService } from "../../../../audit-log.service";
 
@@ -58,6 +59,9 @@ type OperationalJob = {
   dropoffAddress: string | null;
 };
 
+/** Jobs and activity are narrowed to [from, to); counts of vehicles, drivers and devices stay current. */
+export type OverviewWindow = { from?: Date; to?: Date };
+
 type ActivityItem = {
   id: string;
   action: string;
@@ -86,14 +90,14 @@ export class OverviewUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  async execute(scope: OverviewScope) {
-    const key = `${scope.tenantId}:${scope.ownerOperatorId ?? "*"}`;
+  async execute(scope: OverviewScope, window: OverviewWindow = {}) {
+    const key = `${scope.tenantId}:${scope.ownerOperatorId ?? "*"}:${window.from?.toISOString() ?? ""}:${window.to?.toISOString() ?? ""}`;
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value as Awaited<ReturnType<OverviewUseCase["build"]>>;
     }
 
-    const value = await this.build(scope);
+    const value = await this.build(scope, window);
     this.cache.set(key, {
       value,
       expiresAt: Date.now() + this.config.overview.cacheTtlSeconds * 1000,
@@ -101,16 +105,19 @@ export class OverviewUseCase {
     return value;
   }
 
-  private async build(scope: OverviewScope) {
-    const [vehicles, drivers, jobs, alerts, positions, chats, activity, activeJobsMap] = await Promise.all([
+  private async build(scope: OverviewScope, window: OverviewWindow) {
+    const created = { createdFrom: window.from?.toISOString(), createdTo: window.to?.toISOString() };
+    const [vehicles, drivers, jobs, alerts, positions, chats, activity, activeJobsMap, jobsPage] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId: scope.tenantId }),
       this.driverRepo.findAll({ tenantId: scope.tenantId }),
       this.dispatchJobs.listJobs(scope.tenantId),
       this.alertRepo.findAll(scope.tenantId),
       this.positions.listLatestPositions(scope.tenantId),
       this.chats.listRecentChats(scope.tenantId, LIST_LIMIT),
-      this.auditLog.query(scope.tenantId, { limit: ACTIVITY_SCAN_LIMIT }),
+      this.auditLog.query(scope.tenantId, { limit: ACTIVITY_SCAN_LIMIT, from: window.from?.toISOString(), to: window.to?.toISOString() }),
       this.dispatchJobs.listActiveJobsMap(scope.tenantId),
+      // Dispatch counts every matching job itself, so the total is not limited to the jobs list read above.
+      this.dispatchJobs.pageJobs(scope.tenantId, created, JOB_LIST_LIMIT),
     ]);
 
     // Owner operators are pinned to their own records before anything is
@@ -133,18 +140,30 @@ export class OverviewUseCase {
       (position) => scope.ownerOperatorId === null || ownedVehicleIds.has(position.vehicleId),
     );
     const ownedMap = this.scopeActiveJobsMap(activeJobsMap, scope, ownedVehicleIds, ownedDriverIds);
+    const inWindow = (iso: string | null | undefined) => {
+      const at = Date.parse(iso ?? "");
+      if (!Number.isFinite(at)) return !window.from && !window.to;
+      return (!window.from || at >= window.from.getTime()) && (!window.to || at < window.to.getTime());
+    };
+    const windowJobs = ownedJobs.filter((job) => inWindow(job.createdAt));
+    // A guest owner operator's jobs are picked out of the tenant's list, so they are counted here, not by dispatch.
+    const jobsTotal = jobsPage === null ? 0 : scope.ownerOperatorId === null ? jobsPage.total : windowJobs.length;
+    const recentJobs = scope.ownerOperatorId === null && jobsPage !== null ? jobsPage.jobs : windowJobs;
 
     return {
       cards: {
         totalVehicles: ownedVehicles.length,
-        totalJobs: ownedJobs.length,
+        totalVehiclesInService: ownedVehicles.filter((vehicle) => vehicle.status !== "decommissioned").length,
+        totalJobs: jobsTotal,
+        /** False when dispatch could not be read, so totalJobs and the jobs list are not the real figures. */
+        jobsAvailable: jobsPage !== null,
         totalDrivers: ownedDrivers.length,
         revenueThisMonthNgn: this.revenueThisMonth(ownedJobs),
       },
       map: ownedMap,
       jobs: {
-        total: ownedJobs.length,
-        items: this.recentJobs(ownedJobs),
+        total: jobsTotal,
+        items: this.recentJobs(recentJobs),
       },
       vehicles: {
         total: ownedVehicles.length,
@@ -162,6 +181,7 @@ export class OverviewUseCase {
         ownedDrivers,
         ownedJobs,
         ownedMap,
+        ownedPositions,
       ),
       drivers: {
         total: ownedDrivers.length,
@@ -178,6 +198,7 @@ export class OverviewUseCase {
       alerts: this.recentAlerts(ownedAlerts),
       recentActivity: this.recentActivity(activity, {
         scope,
+        inWindow,
         jobs: ownedJobs,
         vehicles: ownedVehicles,
         drivers: ownedDrivers,
@@ -252,11 +273,13 @@ export class OverviewUseCase {
         dropoffAddress: job.dropoffAddress,
         amountNgn: job.amountNgn,
         createdAt: job.createdAt,
+        pickupStart: job.pickupStart ?? null,
       }));
   }
 
   /**
-   * Vehicles running an active job, with the driver and route.
+   * Vehicles running an active job, with the driver and route, then vehicles
+   * with no job that live tracking shows driving (owner operators have no jobs).
    * Dispatch's map is the freshest source for a job's waypoints; the jobs list
    * covers the in-progress statuses the map does not carry.
    */
@@ -265,6 +288,7 @@ export class OverviewUseCase {
     drivers: OverviewDriver[],
     jobs: DispatchJob[],
     activeJobsMap: DispatchActiveJobsMap,
+    positions: VehiclePosition[],
   ) {
     const jobByVehicle = new Map<string, OperationalJob>();
 
@@ -299,13 +323,23 @@ export class OverviewUseCase {
       });
     }
 
+    const offlineAfterMs = this.config.liveTracking.offlineAfterMinutes * 60 * 1000;
+    const moving = new Set(
+      positions
+        .filter((p) => Date.now() - Date.parse(p.recordedAt) <= offlineAfterMs && (p.speedKph ?? 0) > MOVING_SPEED_KPH)
+        .map((p) => p.vehicleId),
+    );
+
     const driverById = new Map(drivers.map((driver) => [driver.id, driver]));
     const items = vehicles
-      .filter((vehicle) => jobByVehicle.has(vehicle.id))
+      .filter((vehicle) => jobByVehicle.has(vehicle.id) || moving.has(vehicle.id))
+      .sort((a, b) => Number(jobByVehicle.has(b.id)) - Number(jobByVehicle.has(a.id)))
       .map((vehicle) => {
         const job = jobByVehicle.get(vehicle.id);
         const driverId = job?.driverId ?? vehicle.assignedDriverId;
         return {
+          source: job ? ("job" as const) : ("tracking" as const),
+          jobStatus: job?.status ?? null,
           vehicleId: vehicle.id,
           plateNumber: vehicle.plateNumber,
           driverId,
@@ -331,6 +365,7 @@ export class OverviewUseCase {
     entries: OverviewAuditEntry[],
     context: {
       scope: OverviewScope;
+      inWindow: (iso: string | null | undefined) => boolean;
       jobs: DispatchJob[];
       vehicles: OverviewVehicle[];
       drivers: OverviewDriver[];
@@ -360,9 +395,11 @@ export class OverviewUseCase {
     const mapped = visible.map((entry) => this.describeActivity(entry, jobById, vehicleById, driverById));
     const seen = new Set(mapped.map((item) => `${item.entityType}:${item.entityId}`));
     const snapshot = this.snapshotActivity(context.jobs, context.vehicles, context.drivers)
-      .filter((item) => !seen.has(`${item.entityType}:${item.entityId}`));
+      .filter((item) => !seen.has(`${item.entityType}:${item.entityId}`) && context.inWindow(item.occurredAt));
 
-    return [...mapped, ...snapshot].slice(0, ACTIVITY_LIMIT);
+    return [...mapped, ...snapshot]
+      .sort((a, b) => (Date.parse(b.occurredAt) || 0) - (Date.parse(a.occurredAt) || 0))
+      .slice(0, ACTIVITY_LIMIT);
   }
 
   private describeActivity(
@@ -420,16 +457,17 @@ export class OverviewUseCase {
         title: `Job ${this.statusLabel(job.status)}`,
         description: this.route(job.pickupAddress, job.dropoffAddress),
       }));
+    // Stamped with when the vehicle was registered, so the title says that rather than claiming a status change.
     const vehicleItems = [...vehicles]
       .sort((a, b) => Date.parse(b.createdAt ?? now) - Date.parse(a.createdAt ?? now))
       .map((vehicle) => ({
         id: `vehicle-${vehicle.id}`,
-        action: `vehicle.status.${vehicle.status}`,
+        action: "vehicle.created",
         entityType: "vehicle",
         entityId: vehicle.id,
-        summary: `${vehicle.plateNumber} is ${this.statusLabel(vehicle.status)}`,
+        summary: `${vehicle.plateNumber} added`,
         occurredAt: vehicle.createdAt ?? now,
-        title: `${vehicle.plateNumber} is ${this.statusLabel(vehicle.status)}`,
+        title: `${vehicle.plateNumber} added`,
         description: [vehicle.make, vehicle.model].filter(Boolean).join(" ") || null,
       }));
     const driverItems = [...drivers]

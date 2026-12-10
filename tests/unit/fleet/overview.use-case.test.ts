@@ -85,15 +85,22 @@ function buildUseCase(data: {
   jobs?: DispatchJob[];
   activeJobsMap?: DispatchActiveJobsMap;
   audit?: AuditEntry[];
+  jobsPage?: { jobs: DispatchJob[]; total: number } | null;
+  positions?: Array<{ vehicleId: string; latitude: number; longitude: number; speedKph: number | null; recordedAt: string }>;
 }) {
   const vehicleRepo = { findAll: vi.fn().mockResolvedValue(data.vehicles ?? []) };
   const driverRepo = { findAll: vi.fn().mockResolvedValue(data.drivers ?? []) };
   const dispatchJobs = {
     listJobs: vi.fn().mockResolvedValue(data.jobs ?? []),
     listActiveJobsMap: vi.fn().mockResolvedValue(data.activeJobsMap ?? EMPTY_MAP),
+    pageJobs: vi.fn().mockResolvedValue(
+      data.jobsPage !== undefined
+        ? data.jobsPage
+        : { jobs: [...(data.jobs ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), total: (data.jobs ?? []).length },
+    ),
   };
   const alertRepo = { findAll: vi.fn().mockResolvedValue([]) };
-  const positions = { listLatestPositions: vi.fn().mockResolvedValue([]) };
+  const positions = { listLatestPositions: vi.fn().mockResolvedValue(data.positions ?? []) };
   const chats = { listRecentChats: vi.fn().mockResolvedValue([]) };
   const auditLog = { query: vi.fn().mockResolvedValue(data.audit ?? []) };
   const config = {
@@ -102,6 +109,7 @@ function buildUseCase(data: {
       positionFreshnessMinutes: 60,
       cacheTtlSeconds: 30,
     },
+    liveTracking: { offlineAfterMinutes: 15 },
   };
 
   return new OverviewUseCase(
@@ -269,9 +277,49 @@ describe("OverviewUseCase recent activity", () => {
     
     expect(result.recentActivity.map((item) => item.title)).toEqual([
       "Job in progress",
-      "LAG-348 is active",
+      "LAG-348 added",
       "Driver d1 is active",
     ]);
     expect(result.recentActivity[0].description).toBe("Apapa Port → Sango Industrial Estate");
+  });
+});
+
+describe("OverviewUseCase report period", () => {
+  it("takes the job total from dispatch and narrows the activity feed to the window", async () => {
+    const useCase = buildUseCase({
+      vehicles: [makeVehicle("348", { createdAt: "2026-01-05T09:00:00.000Z" })],
+      jobs: [makeJob({ id: "j1", createdAt: "2026-11-20T09:00:00.000Z", updatedAt: "2026-11-20T10:00:00.000Z" })],
+      jobsPage: { jobs: [makeJob({ id: "j1", createdAt: "2026-11-20T09:00:00.000Z" })], total: 7_250 },
+    });
+
+    const result = await useCase.execute(
+      { tenantId: "t1", ownerOperatorId: null },
+      { from: new Date("2026-11-01T00:00:00.000Z"), to: new Date("2026-12-01T00:00:00.000Z") },
+    );
+
+    expect(result.cards).toMatchObject({ totalJobs: 7_250, jobsAvailable: true });
+    expect(result.recentActivity.map((item) => item.entityId)).toEqual(["j1"]);
+  });
+
+  it("says when dispatch could not be read instead of reporting no jobs", async () => {
+    const useCase = buildUseCase({ jobsPage: null });
+
+    const result = await useCase.execute({ tenantId: "t1", ownerOperatorId: null });
+
+    expect(result.cards).toMatchObject({ totalJobs: 0, jobsAvailable: false });
+  });
+
+  it("counts a vehicle driving with no job as in operation", async () => {
+    const useCase = buildUseCase({
+      vehicles: [makeVehicle("348"), makeVehicle("771")],
+      positions: [
+        { vehicleId: "348", latitude: 6.5, longitude: 3.4, speedKph: 48, recordedAt: new Date().toISOString() },
+        { vehicleId: "771", latitude: 6.5, longitude: 3.4, speedKph: 0, recordedAt: new Date().toISOString() },
+      ],
+    });
+
+    const result = await useCase.execute(ownerOperator);
+
+    expect(result.vehiclesInOperation.items).toEqual([expect.objectContaining({ vehicleId: "348", source: "tracking", jobStatus: null })]);
   });
 });

@@ -13,6 +13,8 @@ export type DispatchJob = {
   pickupAddress: string | null;
   dropoffAddress: string | null;
   deadline: string | null;
+  /** Start of the planned pickup window. */
+  pickupStart?: string | null;
   punctuality: JobPunctuality | null;
   podUploadedAt?: string[];
 };
@@ -22,6 +24,9 @@ export type DispatchJobFilters = {
   status?: string;
   driverId?: string;
   vehicleId?: string;
+  /** ISO instants: created at or after createdFrom and before createdTo. */
+  createdFrom?: string;
+  createdTo?: string;
 };
 
 export type DispatchJobWaypoint = {
@@ -58,6 +63,8 @@ export interface DispatchJobsReader {
   /** One job, or null when it doesn't exist or dispatch can't be reached. */
   getJob(tenantId: string, jobId: string): Promise<DispatchJob | null>;
   listActiveJobsMap(tenantId: string): Promise<DispatchActiveJobsMap>;
+  /** The newest `limit` matching jobs and how many match in all; null when dispatch can't be read. */
+  pageJobs(tenantId: string, filters: DispatchJobFilters, limit: number): Promise<{ jobs: DispatchJob[]; total: number } | null>;
 }
 
 export const DISPATCH_JOBS_READER = Symbol("DISPATCH_JOBS_READER");

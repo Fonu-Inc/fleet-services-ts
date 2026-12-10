@@ -19,4 +19,8 @@ export class NoopDispatchJobsReader implements DispatchJobsReader {
   async listActiveJobsMap(): Promise<DispatchActiveJobsMap> {
     return EMPTY_ACTIVE_JOBS_MAP;
   }
+
+  async pageJobs(): Promise<{ jobs: DispatchJob[]; total: number }> {
+    return { jobs: [], total: 0 };
+  }
 }
