@@ -15,10 +15,13 @@ describe("sim usage deltas", () => {
     ]);
 
     expect(usageDeltas(days, snapshots).map((d) => d.usageMb)).toEqual([30, 0, 0, 0]);
+    expect(usageDeltas(days, snapshots).map((d) => d.hasData)).toEqual([true, true, true, false]);
   });
 
   it("is zero for the first snapshot ever", () => {
-    expect(usageDeltas(["2026-10-02"], new Map([["2026-10-02", 400]]))[0].usageMb).toBe(0);
+    const [day] = usageDeltas(["2026-10-02"], new Map([["2026-10-02", 400]]));
+    expect(day.usageMb).toBe(0);
+    expect(day.hasData).toBe(false);
   });
 
   it("builds the Lagos day window ending today", () => {

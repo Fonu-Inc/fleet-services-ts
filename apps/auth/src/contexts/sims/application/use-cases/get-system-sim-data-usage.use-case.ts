@@ -15,15 +15,17 @@ import { ensureSystemActor } from '../../../../system-authz';
 export const DEFAULT_USAGE_DAYS = 7;
 export const MAX_USAGE_DAYS = 90;
 
-export type SimDataUsageDay = { day: string; usageMb: number };
+/** hasData is false when either day's snapshot is missing; usageMb is then 0 and means nothing. */
+export type SimDataUsageDay = { day: string; usageMb: number; hasData: boolean };
 
-/** Usage is the growth between consecutive daily snapshots; a day without a snapshot on both sides is 0. */
+/** Usage is the growth between consecutive daily snapshots. */
 export function usageDeltas(days: string[], snapshots: Map<string, number>): SimDataUsageDay[] {
   return days.map((day) => {
     const current = snapshots.get(day);
     const previous = snapshots.get(shiftDay(day, -1));
-    const usageMb = current === undefined || previous === undefined ? 0 : Math.max(0, current - previous);
-    return { day, usageMb: Math.round(usageMb * 100) / 100 };
+    const hasData = current !== undefined && previous !== undefined;
+    const usageMb = hasData ? Math.max(0, current - previous) : 0;
+    return { day, usageMb: Math.round(usageMb * 100) / 100, hasData };
   });
 }
 

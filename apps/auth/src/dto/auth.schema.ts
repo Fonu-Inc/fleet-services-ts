@@ -473,9 +473,41 @@ export class SystemDashboardChangesSchema {
   totalDevices!: number | null;
 }
 
+export class SystemDashboardPeriodSchema {
+  @ApiProperty({ type: String, format: 'date-time' })
+  from!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  to!: string;
+
+  @ApiProperty()
+  tenantsAdded!: number;
+
+  @ApiProperty({ description: 'Tenants whose own users did anything in the period' })
+  activeTenants!: number;
+
+  @ApiProperty()
+  vehiclesAdded!: number;
+
+  @ApiProperty()
+  driversAdded!: number;
+
+  @ApiProperty({ description: 'Devices assigned to a tenant in the period' })
+  devicesAdded!: number;
+}
+
 export class SystemDashboardDataSchema {
   @ApiProperty()
   totalTenants!: number;
+
+  @ApiProperty()
+  activeTenants!: number;
+
+  @ApiProperty({ description: 'Devices held by tenants; platform stock excluded' })
+  totalTenantDevices!: number;
+
+  @ApiProperty({ type: SystemDashboardPeriodSchema, nullable: true })
+  period!: SystemDashboardPeriodSchema | null;
 
   @ApiProperty()
   totalVehicles!: number;
@@ -1394,6 +1426,9 @@ export class SystemSimDataUsageDaySchema {
 
   @ApiProperty({ description: 'Megabytes used that day: growth between consecutive daily snapshots, 0 when either is missing' })
   usageMb!: number;
+
+  @ApiProperty({ description: 'False when a daily snapshot is missing; usageMb is then not a reading' })
+  hasData!: boolean;
 }
 
 export class SystemSimDataUsageDataSchema {

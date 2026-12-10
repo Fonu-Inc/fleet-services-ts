@@ -54,6 +54,8 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
         if (filters.entityId && entry.entityId !== filters.entityId) return false;
         if (filters.action && entry.action !== filters.action) return false;
         if (filters.actorId && entry.actorId !== filters.actorId) return false;
+        if (filters.from && Date.parse(entry.occurredAt) < filters.from.getTime()) return false;
+        if (filters.to && Date.parse(entry.occurredAt) > filters.to.getTime()) return false;
         return true;
       })
       .slice(-limit)

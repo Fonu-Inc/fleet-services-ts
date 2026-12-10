@@ -27,6 +27,8 @@ export type ActivityLogQuery = {
   entityId?: string;
   action?: string;
   actorId?: string;
+  from?: Date;
+  to?: Date;
   limit?: number;
 };
 

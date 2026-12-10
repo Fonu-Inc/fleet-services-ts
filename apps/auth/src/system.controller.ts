@@ -74,7 +74,7 @@ import { UpdateOrganizationUserStatusDto } from './dto/update-organization-user-
 import { UpdateSystemFeatureFlagDto } from './dto/update-system-feature-flag.dto';
 import { UpdateSystemSettingsDto } from './dto/update-system-settings.dto';
 import { GetSystemActivityLogUseCase } from './get-system-activity-log.use-case';
-import { GetSystemDashboardUseCase } from './get-system-dashboard.use-case';
+import { GetSystemDashboardUseCase, parseDashboardRange } from './get-system-dashboard.use-case';
 import { GetSystemHealthUseCase } from './get-system-health.use-case';
 import { GetSystemSettingsUseCase } from './get-system-settings.use-case';
 import { GetSystemSubscriptionPlansUseCase } from './get-system-subscription-plans.use-case';
@@ -790,6 +790,8 @@ export class SystemController extends BaseAuthController {
   @ApiQuery({ name: 'entityId', required: false, type: String })
   @ApiQuery({ name: 'action', required: false, type: String })
   @ApiQuery({ name: 'actorId', required: false, type: String })
+  @ApiQuery({ name: 'from', required: false, type: String, description: 'ISO date-time, inclusive' })
+  @ApiQuery({ name: 'to', required: false, type: String, description: 'ISO date-time, inclusive' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiOkResponse({ type: ActivityLogResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
@@ -804,9 +806,16 @@ export class SystemController extends BaseAuthController {
     @Query('action') action?: string,
     @Query('actorId') actorId?: string,
     @Query('limit') limit?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const fromDate = from ? new Date(from) : undefined;
+    const toDate = to ? new Date(to) : undefined;
+    if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
+      throw new BadRequestException('from and to must be ISO dates');
+    }
 
     try {
       return await this.getSystemActivityLogUseCase.execute(accessToken, {
@@ -815,6 +824,8 @@ export class SystemController extends BaseAuthController {
         entityId,
         action,
         actorId,
+        from: fromDate,
+        to: toDate,
         limit: limit ? parseInt(limit, 10) : undefined,
       });
     } catch (error) {
@@ -840,12 +851,25 @@ export class SystemController extends BaseAuthController {
   @ApiForbiddenResponse({
     description: 'Caller is not permitted to view the system dashboard',
   })
-  async getSystemDashboard(@Headers('authorization') authorization?: string) {
+  @ApiQuery({ name: 'from', required: false, description: 'ISO start of the report period; send with to' })
+  @ApiQuery({ name: 'to', required: false, description: 'ISO end of the report period; send with from' })
+  async getSystemDashboard(
+    @Headers('authorization') authorization?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
+    let range: ReturnType<typeof parseDashboardRange>;
     try {
-      return await this.getSystemDashboardUseCase.execute(accessToken);
+      range = parseDashboardRange(from, to);
+    } catch (error) {
+      throw new BadRequestException((error as Error).message);
+    }
+
+    try {
+      return await this.getSystemDashboardUseCase.execute(accessToken, range);
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError)

@@ -80,6 +80,12 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
     if (filters.entityId) where.entityId = filters.entityId;
     if (filters.action) where.action = filters.action;
     if (filters.actorId) where.actorId = filters.actorId;
+    if (filters.from || filters.to) {
+      where.occurredAt = {
+        ...(filters.from && { $gte: filters.from }),
+        ...(filters.to && { $lte: filters.to }),
+      };
+    }
 
     const rows = await em.find(ActivityLogRecord, where, {
       orderBy: { occurredAt: "desc", recordedAt: "desc" },
