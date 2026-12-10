@@ -211,6 +211,9 @@ import { DriverPerformanceListener } from "./driver-performance.listener";
 import { AnalyticsController } from "./analytics.controller";
 import { MaintenanceController } from "./maintenance.controller";
 import { MaintenanceSettingsController } from "./maintenance-settings.controller";
+import { FuelMonitoringSettingsController } from "./fuel-monitoring-settings.controller";
+import { FUEL_MONITORING_REPOSITORY, MikroFuelMonitoringRepository } from "./fuel-monitoring.repository";
+import { FuelMonitorService } from "./fuel-monitor.service";
 import { MAINTENANCE_SETTINGS_REPOSITORY, MikroMaintenanceSettingsRepository } from "./maintenance-settings.repository";
 import { GeofencesController } from "./geofences.controller";
 import { ComplianceController } from "./compliance.controller";
@@ -395,6 +398,7 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     AnalyticsController,
     MaintenanceController,
     MaintenanceSettingsController,
+    FuelMonitoringSettingsController,
     GeofencesController,
     FleetGroupsController,
     DriverGroupsController,
@@ -585,6 +589,9 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     { provide: MAINTENANCE_PROFILE_REPOSITORY, useExisting: MikroMaintenanceProfileRepository },
     MikroMaintenanceSettingsRepository,
     { provide: MAINTENANCE_SETTINGS_REPOSITORY, useExisting: MikroMaintenanceSettingsRepository },
+    MikroFuelMonitoringRepository,
+    { provide: FUEL_MONITORING_REPOSITORY, useExisting: MikroFuelMonitoringRepository },
+    FuelMonitorService,
     MaintenanceProfilesUseCase,
     MikroGeofenceZoneRepository,
     { provide: GEOFENCE_ZONE_REPOSITORY, useExisting: MikroGeofenceZoneRepository },
@@ -1033,6 +1040,7 @@ export class AppModule implements NestModule {
         AnalyticsController,
         MaintenanceController,
         MaintenanceSettingsController,
+        FuelMonitoringSettingsController,
         GeofencesController,
         FleetGroupsController,
         DriverGroupsController,

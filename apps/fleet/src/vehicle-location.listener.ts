@@ -5,6 +5,7 @@ import { GeofenceEvaluatorService } from "./contexts/fleet/tracking/application/
 import { LiveTrackingCountsService } from "./live-tracking-counts.service";
 import { busVerifier } from "./verified-bus-handler";
 import { ViolationsService } from "./violations.service";
+import { FuelMonitorService } from "./fuel-monitor.service";
 import {
   VEHICLE_POSITION_REPOSITORY,
   type GeoPoint,
@@ -22,6 +23,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     private readonly geofenceEvaluator: GeofenceEvaluatorService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
+    @Inject(FuelMonitorService) private readonly fuel: FuelMonitorService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -40,6 +42,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
       if (point) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
       await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, ts, envelope.data["alarm"]);
+      const fuelLevel = envelope.data["fuel_level"];
+      if (typeof fuelLevel === "number") await this.evaluateFuel(envelope.tenant_id, vehicleId, fuelLevel, ts);
     }));
 
     // Counts live in each pod's memory, so every pod needs every fix, not its share of the durable.
@@ -77,6 +81,32 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       });
     } catch (error) {
       this.logger.warn(`violation_evaluation_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`);
+    }
+  }
+
+  /** A fall in fuel faster than the tenant's threshold raises a fuel_drop alert. */
+  private async evaluateFuel(tenantId: string, vehicleId: string, levelPercent: number, timestamp: number): Promise<void> {
+    try {
+      const drop = await this.fuel.onReading(tenantId, vehicleId, levelPercent, new Date(Number.isFinite(timestamp) ? timestamp : Date.now()));
+      if (!drop) return;
+      await this.bus.publish(`tm.${tenantId}.alert.triggered`, {
+        id: crypto.randomUUID(),
+        type: "alert.triggered",
+        version: 1,
+        occurred_at: new Date().toISOString(),
+        tenant_id: tenantId,
+        data: {
+          alert_type: "fuel_drop",
+          severity: "high",
+          vehicle_id: vehicleId,
+          message: `Fuel fell ${drop.dropPercent}% in ${drop.minutes} min (${drop.previousPercent}% to ${drop.currentPercent}%)`,
+          previous_percent: drop.previousPercent,
+          current_percent: drop.currentPercent,
+          drop_percent: drop.dropPercent,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(`fuel_evaluation_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`);
     }
   }
 

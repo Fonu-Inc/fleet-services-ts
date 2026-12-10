@@ -1935,6 +1935,16 @@ export class MaintenanceSettingsResponse extends StandardApiResponse<Maintenance
   data!: MaintenanceSettingsSchema;
 }
 
+export class FuelMonitoringSettingsSchema {
+  @ApiProperty() fuelAnomalyAlertsEnabled!: boolean;
+  @ApiProperty({ minimum: 1, maximum: 100, description: "Percentage points lost within 30 minutes" }) fuelDropThresholdPercent!: number;
+}
+
+export class FuelMonitoringSettingsResponse extends StandardApiResponse<FuelMonitoringSettingsSchema> {
+  @ApiProperty({ type: FuelMonitoringSettingsSchema })
+  data!: FuelMonitoringSettingsSchema;
+}
+
 export class DispatchEligibilitySchema {
   @ApiProperty() eligible!: boolean;
   @ApiProperty({ nullable: true, type: String }) blockReason!: string | null;
