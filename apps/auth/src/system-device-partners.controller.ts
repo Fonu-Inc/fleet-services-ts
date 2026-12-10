@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Inject, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Portals, Requires } from '@shared/access';
 import {
@@ -6,7 +6,7 @@ import {
 } from './contexts/device-partner/domain/device-partner';
 import { KYC_STATUSES, KYC_SUBJECTS } from './contexts/device-partner/domain/kyc';
 import {
-  AdminDevicePartnersUseCases, type InviteDevicePartnerInput,
+  AdminDevicePartnersUseCases, type InviteDevicePartnerInput, type UpdateDevicePartnerInput,
 } from './contexts/device-partner/application/admin-device-partners.use-cases';
 import { bearer, numeric, ok } from './installation-http';
 import { isoDate, mapped, oneOf } from './device-partner-http';
@@ -26,13 +26,20 @@ export class SystemDevicePartnersController {
   @ApiOperation({ summary: 'Device partners with counters' })
   @ApiQuery({ name: 'search', required: false, description: 'Company, contact name or email' })
   @ApiQuery({ name: 'status', required: false, enum: DEVICE_PARTNER_STATUSES })
+  @ApiQuery({ name: 'kycStatus', required: false, enum: KYC_STATUSES })
+  @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time, on the date added' })
+  @ApiQuery({ name: 'dateTo', required: false, description: 'ISO date or time, inclusive' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async list(
     @Query('search') search?: string, @Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
+    @Query('kycStatus') kycStatus?: string, @Query('dateFrom') dateFrom?: string, @Query('dateTo') dateTo?: string,
   ) {
-    const query = { search, status: oneOf('status', status, DEVICE_PARTNER_STATUSES), page: numeric(page), limit: numeric(limit) };
+    const query = {
+      search, status: oneOf('status', status, DEVICE_PARTNER_STATUSES), kycStatus: oneOf('kycStatus', kycStatus, KYC_STATUSES),
+      createdFrom: isoDate('dateFrom', dateFrom), createdTo: isoDate('dateTo', dateTo), page: numeric(page), limit: numeric(limit),
+    };
     return ok(await mapped(() => this.partners.list(bearer(authorization), query)));
   }
 
@@ -152,6 +159,13 @@ export class SystemDevicePartnersController {
     return ok(await mapped(() => this.partners.get(bearer(authorization), id)));
   }
 
+  @Patch(':id')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Edit a device partner: fullName, companyName, phoneNumber, and email while the invite is unaccepted' })
+  async update(@Param('id') id: string, @Body() body: UpdateDevicePartnerInput, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.update(bearer(authorization), id, body ?? {})), 'Device partner updated');
+  }
+
   @Post(':id/suspend')
   @Requires('admin.device_partners.manage')
   @ApiOperation({ summary: 'Suspend a device partner and end its sessions' })
@@ -164,6 +178,13 @@ export class SystemDevicePartnersController {
   @ApiOperation({ summary: 'Reactivate a suspended device partner' })
   async reactivate(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.partners.reactivate(bearer(authorization), id)), 'Device partner reactivated');
+  }
+
+  @Post(':id/terminate')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Terminate a device partner for good: ends its sessions; it cannot be reactivated' })
+  async terminate(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.terminate(bearer(authorization), id)), 'Device partner terminated');
   }
 
   @Post(':id/resend-invite')

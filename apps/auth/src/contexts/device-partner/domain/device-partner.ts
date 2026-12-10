@@ -1,4 +1,4 @@
-export const DEVICE_PARTNER_STATUSES = ['invited', 'active', 'suspended'] as const;
+export const DEVICE_PARTNER_STATUSES = ['invited', 'active', 'suspended', 'terminated'] as const;
 export type DevicePartnerStatus = (typeof DEVICE_PARTNER_STATUSES)[number];
 
 export type DevicePartnerProfile = {

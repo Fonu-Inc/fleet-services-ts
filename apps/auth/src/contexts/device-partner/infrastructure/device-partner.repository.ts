@@ -52,6 +52,10 @@ const toKyc = (r: Row): StoredKyc => ({
   updatedAt: new Date(r.updated_at),
 });
 
+export type DevicePartnerListFilter = {
+  search?: string; status?: DevicePartnerStatus; kycStatus?: KycStatus; createdFrom?: Date; createdTo?: Date;
+};
+
 export type KycSubmissionFilter = { subjectType?: KycSubject; statuses?: (KycStatus | 'failed')[]; q?: string; from?: Date; to?: Date };
 
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -76,10 +80,12 @@ export class DevicePartnerRepository {
     return (await this.sql(`select * from device_partners where status = 'active' and user_id is not null order by created_at`)).map(toPartner);
   }
 
-  async savePartner(p: StoredDevicePartner): Promise<void> {
+  /** The email is kept on update unless updateEmail is set: it is the partner's identity once invited. */
+  async savePartner(p: StoredDevicePartner, updateEmail = false): Promise<void> {
     await this.sql(`insert into device_partners (id,user_id,company_name,contact_name,email,phone_number,status,profile,branding,invited_by,created_at,updated_at)
       values (?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?,?)
       on conflict (id) do update set user_id=excluded.user_id, company_name=excluded.company_name, contact_name=excluded.contact_name,
+        ${updateEmail ? 'email=excluded.email,' : ''}
         phone_number=excluded.phone_number, status=excluded.status, profile=excluded.profile, branding=excluded.branding, updated_at=excluded.updated_at`,
     [p.id, p.userId, p.companyName, p.contactName, p.email, p.phoneNumber, p.status, json(p.profile), p.branding ? json(p.branding) : null,
       p.invitedBy, p.createdAt, p.updatedAt]);
@@ -91,7 +97,7 @@ export class DevicePartnerRepository {
     return row ? toPartner(row) : null;
   }
 
-  async listPartners(filters: { search?: string; status?: DevicePartnerStatus }, page: { page: number; limit: number }) {
+  async listPartners(filters: DevicePartnerListFilter, page: { page: number; limit: number }) {
     const where: string[] = [];
     const params: unknown[] = [];
     if (filters.status) { where.push('status = ?'); params.push(filters.status); }
@@ -99,6 +105,12 @@ export class DevicePartnerRepository {
       where.push('(company_name ilike ? or contact_name ilike ? or email ilike ?)');
       params.push(like(filters.search), like(filters.search), like(filters.search));
     }
+    if (filters.kycStatus) {
+      where.push(`coalesce((select k.status from kyc_records k where k.subject_type = 'partner' and k.subject_id = device_partners.id::text), 'not_started') = ?`);
+      params.push(filters.kycStatus);
+    }
+    if (filters.createdFrom) { where.push('created_at >= ?'); params.push(filters.createdFrom); }
+    if (filters.createdTo) { where.push('created_at <= ?'); params.push(filters.createdTo); }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
     const rows = await this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
       [...params, page.limit, (page.page - 1) * page.limit]);

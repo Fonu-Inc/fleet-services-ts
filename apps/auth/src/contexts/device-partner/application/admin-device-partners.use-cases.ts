@@ -28,7 +28,7 @@ import {
   DevicePartnerNotFoundError, DevicePartnerStateError,
   type DevicePartnerStatus, type PartnerModelStatus, type RestockStatus, type StoredDevicePartner, type StoredPartnerModel,
 } from '../domain/device-partner';
-import { DevicePartnerRepository, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
+import { DevicePartnerRepository, type DevicePartnerListFilter, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
 import { isKycFailed } from '../domain/kyc';
 import { KycService } from './kyc.service';
 import { toModelView, toPartnerView } from './partner-views';
@@ -39,6 +39,13 @@ const LOGO_URL_TTL_SECONDS = 300;
 const FEATURE_TO_CATALOG: Record<string, SystemDeviceFeatureKey> = { obd: 'obd2', fuel_monitoring: 'fuel', sos: 'sos' };
 
 export type InviteDevicePartnerInput = { fullName?: unknown; companyName?: unknown; email?: unknown; phoneNumber?: unknown };
+export type UpdateDevicePartnerInput = Partial<InviteDevicePartnerInput>;
+
+const companyNameOf = (value: unknown): string => {
+  const companyName = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (companyName.length < 2 || companyName.length > 160) throw new OnboardingValidationError('companyName', 'companyName must be between 2 and 160 characters');
+  return companyName;
+};
 
 const reasonOf = (value: unknown): string => {
   const reason = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -69,7 +76,7 @@ export class AdminDevicePartnersUseCases {
     @Inject(DeviceStockWaitlistRepository) private readonly stock: DeviceStockWaitlistRepository,
   ) {}
 
-  async list(token: string, query: { search?: string; status?: DevicePartnerStatus; page?: number; limit?: number }) {
+  async list(token: string, query: DevicePartnerListFilter & { page?: number; limit?: number }) {
     await this.staff(token, 'admin.device_partners.read');
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
@@ -77,7 +84,10 @@ export class AdminDevicePartnersUseCases {
     const kyc = await this.repo.kycStatuses('partner', found.items.map((p) => p.id));
     const c = found.counts;
     return {
-      summary: { total: (c.invited ?? 0) + (c.active ?? 0) + (c.suspended ?? 0), active: c.active ?? 0, invited: c.invited ?? 0, suspended: c.suspended ?? 0 },
+      summary: {
+        total: (c.invited ?? 0) + (c.active ?? 0) + (c.suspended ?? 0) + (c.terminated ?? 0),
+        active: c.active ?? 0, invited: c.invited ?? 0, suspended: c.suspended ?? 0, terminated: c.terminated ?? 0,
+      },
       items: found.items.map((p) => toPartnerView(p, kyc.get(p.id) ?? 'not_started')),
       page, limit, total: found.total,
     };
@@ -96,8 +106,7 @@ export class AdminDevicePartnersUseCases {
   async invite(token: string, input: InviteDevicePartnerInput) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const email = installerEmail(input.email);
-    const companyName = String(input.companyName ?? '').replace(/\s+/g, ' ').trim();
-    if (companyName.length < 2 || companyName.length > 160) throw new OnboardingValidationError('companyName', 'companyName must be between 2 and 160 characters');
+    const companyName = companyNameOf(input.companyName);
     const contactName = personName('fullName', input.fullName);
     const phoneNumber = validateNigerianPhone(input.phoneNumber, 'phoneNumber');
     await this.assertEmailFree(email);
@@ -112,12 +121,59 @@ export class AdminDevicePartnersUseCases {
     return toPartnerView(partner, 'not_started');
   }
 
+  /** The email can change only while the invite is unaccepted, since it is the partner's sign-in identity after that. */
+  async update(token: string, id: string, input: UpdateDevicePartnerInput) {
+    const staff = await this.staff(token, 'admin.device_partners.manage');
+    const partner = await this.found(id);
+    if (partner.status === 'terminated') throw new DevicePartnerStateError('A terminated partner cannot be edited');
+    const next: StoredDevicePartner = {
+      ...partner,
+      companyName: input.companyName === undefined ? partner.companyName : companyNameOf(input.companyName),
+      contactName: input.fullName === undefined ? partner.contactName : personName('fullName', input.fullName),
+      phoneNumber: input.phoneNumber === undefined ? partner.phoneNumber : validateNigerianPhone(input.phoneNumber, 'phoneNumber'),
+      updatedAt: new Date(),
+    };
+    const email = input.email === undefined ? partner.email : installerEmail(input.email);
+    const emailChanged = email !== partner.email;
+    if (emailChanged) {
+      if (partner.userId || partner.status !== 'invited') {
+        throw new OnboardingValidationError('email', 'The email can only be changed before the partner accepts the invite');
+      }
+      await this.assertEmailFree(email);
+      const invite = await this.invites.findByEmail(partner.email, 'partner');
+      if (invite?.role === Role.DEVICE_PARTNER && invite.status === 'pending') await this.invites.deleteById(invite.id);
+      next.email = email;
+    }
+    await this.repo.savePartner(next, emailChanged);
+    if (emailChanged) await this.sendInvite(next, staff.id);
+    await this.audit(staff, 'system.device_partner.updated', 'Device partner updated', next);
+    return toPartnerView(next, (await this.kyc.record('partner', id)).status);
+  }
+
   /** Ends the partner's sessions; its installers stop receiving offers and its stock stops being picked. */
   async suspend(token: string, id: string) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const partner = await this.found(id);
     if (partner.status === 'suspended') throw new DevicePartnerStateError('This partner is already suspended');
+    if (partner.status === 'terminated') throw new DevicePartnerStateError('This partner is terminated');
     const next = await this.setStatus(partner, 'suspended');
+    await this.closeAccess(partner);
+    await this.audit(staff, 'system.device_partner.suspended', 'Device partner suspended', next);
+    return toPartnerView(next, (await this.kyc.record('partner', id)).status);
+  }
+
+  /** Final: like suspend, but the partner cannot be reactivated. Its installers keep their partner link and get no jobs. */
+  async terminate(token: string, id: string) {
+    const staff = await this.staff(token, 'admin.device_partners.manage');
+    const partner = await this.found(id);
+    if (partner.status === 'terminated') throw new DevicePartnerStateError('This partner is already terminated');
+    const next = await this.setStatus(partner, 'terminated');
+    await this.closeAccess(partner);
+    await this.audit(staff, 'system.device_partner.terminated', 'Device partner terminated', next);
+    return toPartnerView(next, (await this.kyc.record('partner', id)).status);
+  }
+
+  private async closeAccess(partner: StoredDevicePartner) {
     if (partner.userId) {
       await this.users.updateAccountStatus(partner.userId, 'disabled');
       await this.sessions.deleteAllForUser(partner.userId);
@@ -125,8 +181,6 @@ export class AdminDevicePartnersUseCases {
       const invite = await this.invites.findByEmail(partner.email, 'partner');
       if (invite?.role === Role.DEVICE_PARTNER && invite.status === 'pending') await this.invites.deleteById(invite.id);
     }
-    await this.audit(staff, 'system.device_partner.suspended', 'Device partner suspended', next);
-    return toPartnerView(next, (await this.kyc.record('partner', id)).status);
   }
 
   async reactivate(token: string, id: string) {
