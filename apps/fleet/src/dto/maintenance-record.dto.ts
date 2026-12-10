@@ -29,6 +29,12 @@ export class CreateMaintenanceRecordDto {
   @MaxLength(100)
   maintenanceType!: string;
 
+  /** What was serviced, e.g. "Oil Change" */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  serviceCategory?: string | null;
+
   /** Free-text description */
   @IsOptional()
   @IsString()
@@ -62,19 +68,23 @@ export class CreateMaintenanceRecordDto {
   @Min(0)
   cost?: number | null;
 
-  /** ISO currency code; defaults to "NGN" when omitted or blank */
+  /** Costs are in naira only; defaults to "NGN" when omitted or blank */
   @IsOptional()
   @Transform(({ value }) => (value === "" || value === null ? undefined : value))
-  @IsString()
-  @MinLength(3)
-  @MaxLength(3)
-  currency?: string;
+  @IsIn(["NGN"])
+  currency?: "NGN";
 
   /** Technician name */
   @IsOptional()
   @IsString()
   @MaxLength(100)
   technician?: string | null;
+
+  /** Workshop or garage doing the work */
+  @IsOptional()
+  @IsString()
+  @MaxLength(150)
+  workshop?: string | null;
 
   /** Internal notes */
   @IsOptional()

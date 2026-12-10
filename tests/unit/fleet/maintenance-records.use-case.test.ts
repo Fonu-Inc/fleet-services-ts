@@ -206,3 +206,26 @@ describe("MaintenanceRecordsUseCase export", () => {
     expect(row).toContain(`"'=HYPERLINK(""http://x"")"`);
   });
 });
+
+describe("MaintenanceRecordsUseCase — summary and search", () => {
+  it("counts overdue work once, and never counts an undated record as overdue", async () => {
+    const records = [
+      seedRecord({ id: "past", scheduledDate: "2020-01-01" }),
+      seedRecord({ id: "future", scheduledDate: "2999-01-01" }),
+      seedRecord({ id: "undated", scheduledDate: null }),
+      seedRecord({ id: "done", status: "completed", scheduledDate: "2020-01-01" }),
+    ];
+    const useCase = new MaintenanceRecordsUseCase(fakeMaintenanceRepo(records), fakeVehicleRepo());
+
+    const summary = await useCase.summary(TENANT);
+
+    expect(summary).toMatchObject({ total: 4, scheduled: 2, overdue: 1, completed: 1 });
+  });
+
+  it("finds records by the vehicle's registration", async () => {
+    const useCase = new MaintenanceRecordsUseCase(fakeMaintenanceRepo([seedRecord()]), fakeVehicleRepo());
+
+    expect(await useCase.list(TENANT, { search: "lag-234" })).toHaveLength(1);
+    expect(await useCase.list(TENANT, { search: "abc-999" })).toHaveLength(0);
+  });
+});

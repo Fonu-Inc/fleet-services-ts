@@ -782,6 +782,7 @@ export class MaintenanceRecordOrmRecord {
   tenantId!: string;
   vehicleId!: string;
   maintenanceType!: string;
+  serviceCategory!: string | null;
   description!: string | null;
   status!: string;
   priority!: string;
@@ -790,6 +791,7 @@ export class MaintenanceRecordOrmRecord {
   cost!: number | null;
   currency!: string;
   technician!: string | null;
+  workshop!: string | null;
   notes!: string | null;
   createdAt!: Date;
   updatedAt!: Date;
@@ -803,6 +805,7 @@ export const MaintenanceRecordOrmSchema = new EntitySchema<MaintenanceRecordOrmR
     tenantId: { type: "string", length: 64 },
     vehicleId: { type: "string", length: 255 },
     maintenanceType: { type: "string", length: 64 },
+    serviceCategory: { fieldName: "service_category", type: "string", length: 100, nullable: true },
     description: { type: "text", nullable: true },
     status: { type: "string", length: 32, defaultRaw: "'scheduled'" },
     priority: { type: "string", length: 16, defaultRaw: "'medium'" },
@@ -811,6 +814,7 @@ export const MaintenanceRecordOrmSchema = new EntitySchema<MaintenanceRecordOrmR
     cost: { type: "decimal", runtimeType: "number", nullable: true, precision: 12, scale: 2 },
     currency: { type: "string", length: 8, defaultRaw: "'NGN'" },
     technician: { type: "string", length: 255, nullable: true },
+    workshop: { type: "string", length: 150, nullable: true },
     notes: { type: "text", nullable: true },
     createdAt: { type: "datetime", defaultRaw: "now()" },
     updatedAt: { type: "datetime", onUpdate: () => new Date(), defaultRaw: "now()" },

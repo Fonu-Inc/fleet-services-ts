@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import {
+  isOverdueRecord,
   MAINTENANCE_RECORD_REPOSITORY,
   type CreateMaintenanceRecordInput,
   type MaintenanceRecordFilters,
@@ -40,8 +41,15 @@ export class MaintenanceRecordsUseCase {
   }
 
   async list(tenantId: string, filters?: MaintenanceRecordFilters, allowed?: AllowedVehicleIds) {
-    const records = onlyAllowedVehicles(await this.repo.findAllByTenant(tenantId, filters), allowed);
-    return Promise.all(records.map((rec) => this.withPlateNumber(rec)));
+    const { search, ...rest } = filters ?? {};
+    const records = onlyAllowedVehicles(await this.repo.findAllByTenant(tenantId, rest), allowed);
+    const withPlates = await Promise.all(records.map((rec) => this.withPlateNumber(rec)));
+    const q = search?.trim().toLowerCase();
+    if (!q) return withPlates;
+    return withPlates.filter((r) =>
+      [r.vehicleRegistrationNumber, r.vehiclePlateNumber, r.maintenanceType, r.serviceCategory, r.description, r.technician, r.workshop]
+        .some((value) => (value ?? "").toLowerCase().includes(q)),
+    );
   }
 
   /**
@@ -72,6 +80,7 @@ export class MaintenanceRecordsUseCase {
       tenantId,
       vehicleId,
       maintenanceType: data.maintenanceType,
+      serviceCategory: data.serviceCategory ?? null,
       status: data.status ?? "scheduled",
       priority: data.priority,
       currency: data.currency ?? "NGN",
@@ -80,6 +89,7 @@ export class MaintenanceRecordsUseCase {
       completedDate: data.completedDate ?? null,
       cost: data.cost ?? null,
       technician: data.technician ?? null,
+      workshop: data.workshop ?? null,
       notes: data.notes ?? null,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -126,10 +136,10 @@ export class MaintenanceRecordsUseCase {
     const today = lagosToday();
     return {
       total: records.length,
-      scheduled: records.filter((r) => r.status === "scheduled").length,
+      scheduled: records.filter((r) => r.status === "scheduled" && !isOverdueRecord(r, today)).length,
       inProgress: records.filter((r) => r.status === "in_progress").length,
       completed: records.filter((r) => r.status === "completed").length,
-      overdue: records.filter((r) => r.status === "scheduled" && (r.scheduledDate ?? "") < today).length,
+      overdue: records.filter((r) => isOverdueRecord(r, today)).length,
       totalCostNgn: records.reduce((sum, r) => sum + (r.cost ?? 0), 0),
     };
   }
@@ -140,6 +150,7 @@ export class MaintenanceRecordsUseCase {
     const headers = [
       "Vehicle",
       "Maintenance Type",
+      "Service Category",
       "Description",
       "Status",
       "Priority",
@@ -148,19 +159,22 @@ export class MaintenanceRecordsUseCase {
       "Cost",
       "Currency",
       "Technician",
+      "Workshop",
     ];
     return toCsv(
       records.map((r) => ({
         "Vehicle": r.vehicleRegistrationNumber ?? "",
         "Maintenance Type": humanize(r.maintenanceType),
+        "Service Category": r.serviceCategory ?? "",
         "Description": r.description ?? "",
-        "Status": r.status === "scheduled" && (r.scheduledDate ?? "") < today && r.scheduledDate ? "Overdue" : humanize(r.status),
+        "Status": isOverdueRecord(r, today) ? "Overdue" : humanize(r.status),
         "Priority": humanize(r.priority),
         "Scheduled Date": exportDate(r.scheduledDate),
         "Completed Date": exportDate(r.completedDate),
         "Cost": exportAmount(r.cost),
         "Currency": r.cost === null ? "" : r.currency,
         "Technician": r.technician ?? "",
+        "Workshop": r.workshop ?? "",
       })),
       headers,
     );

@@ -26,6 +26,8 @@ export type StoredMaintenanceProfile = {
 
 export type MaintenanceProfileFilters = {
   vehicleId?: string;
+  /** Vehicle registration or plate, service type or label. */
+  search?: string;
   lifecycleStatus?: MaintenanceLifecycleStatus;
   nextDueDateFrom?: string;
   nextDueDateTo?: string;
@@ -54,6 +56,18 @@ export const MAINTENANCE_SERVICE_CATEGORIES = [
   "wheel_alignment",
   "general_inspection",
 ] as const;
+
+export const RECENTLY_SERVICED_DAYS = 30;
+
+/**
+ * Serviced in the last 30 Lagos days. Counted beside the lifecycle status, not
+ * instead of it: a profile just serviced is also upcoming for its next service.
+ */
+export function isRecentlyServiced(profile: Pick<StoredMaintenanceProfile, "lastServiceDate">, today = lagosToday()): boolean {
+  if (!profile.lastServiceDate) return false;
+  const since = lagosDayOffset(-RECENTLY_SERVICED_DAYS);
+  return profile.lastServiceDate >= since && profile.lastServiceDate <= today;
+}
 
 export function computeLifecycleStatus(profile: StoredMaintenanceProfile, dueWithinDays = 14): MaintenanceLifecycleStatus {
   const today = lagosToday();

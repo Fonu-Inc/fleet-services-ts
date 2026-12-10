@@ -10,7 +10,9 @@ import {
   type MaintenanceLifecycleStatus,
   type StoredMaintenanceProfile,
   computeLifecycleStatus,
+  isRecentlyServiced,
 } from "./maintenance-profile.repository";
+import { exportDate, humanize } from "./utils/export-format";
 import { isVehicleAllowed, onlyAllowedVehicles, type AllowedVehicleIds } from "./allowed-vehicles";
 import { toCsv } from "./utils/csv";
 import { lagosToday } from "./utils/lagos-date";
@@ -66,11 +68,29 @@ export class MaintenanceProfilesUseCase {
     allowed?: AllowedVehicleIds,
   ) {
     const profiles = onlyAllowedVehicles(await this.repo.findAllByTenant(tenantId, filters), allowed);
-    const withStatus = profiles.map((p) => ({ ...p, lifecycleStatus: computeLifecycleStatus(p) }));
-    if (filters?.lifecycleStatus) {
-      return withStatus.filter((p) => p.lifecycleStatus === filters.lifecycleStatus);
+    const vehicles = await this.vehicleLabels(tenantId, profiles);
+    let rows = profiles.map((p) => ({
+      ...p,
+      lifecycleStatus: computeLifecycleStatus(p),
+      vehicleRegistrationNumber: vehicles.get(p.vehicleId)?.registrationNumber ?? null,
+      vehiclePlateNumber: vehicles.get(p.vehicleId)?.plateNumber ?? null,
+    }));
+    if (filters?.lifecycleStatus === "completed") rows = rows.filter((p) => isRecentlyServiced(p));
+    else if (filters?.lifecycleStatus) rows = rows.filter((p) => p.lifecycleStatus === filters.lifecycleStatus);
+    const q = filters?.search?.trim().toLowerCase();
+    if (q) {
+      rows = rows.filter((p) =>
+        [p.vehicleRegistrationNumber, p.vehiclePlateNumber, p.serviceType, p.serviceLabel]
+          .some((value) => (value ?? "").toLowerCase().includes(q)),
+      );
     }
-    return withStatus;
+    return rows;
+  }
+
+  private async vehicleLabels(tenantId: string, profiles: StoredMaintenanceProfile[]) {
+    const ids = [...new Set(profiles.map((p) => p.vehicleId))];
+    const found = await this.vehicles.findByIds(ids, tenantId);
+    return new Map(found.map((v) => [v.id, { registrationNumber: v.registrationNumber, plateNumber: v.plateNumber }]));
   }
 
   async create(tenantId: string, data: CreateMaintenanceProfileInput) {
@@ -151,7 +171,7 @@ export class MaintenanceProfilesUseCase {
       if (status === "overdue") counts.overdue++;
       else if (status === "due") counts.due++;
       else if (status === "upcoming") counts.upcoming++;
-      else if (status === "completed") counts.completed++;
+      if (isRecentlyServiced(p)) counts.completed++;
     }
     return counts;
   }
@@ -160,11 +180,48 @@ export class MaintenanceProfilesUseCase {
     return MAINTENANCE_SERVICE_CATEGORIES;
   }
 
-  async export(tenantId: string, allowed?: AllowedVehicleIds): Promise<string> {
-    const profiles = onlyAllowedVehicles(await this.repo.findAllByTenant(tenantId), allowed);
-    const headers = ["id", "vehicleId", "serviceType", "serviceLabel", "intervalType", "nextDueDate", "nextDueMileage", "lastServiceDate", "lifecycleStatus"];
-    return toCsv(profiles.map((p) => ({ ...p, lifecycleStatus: computeLifecycleStatus(p) })), headers);
+  /** The rows the list shows for the same filters, under the table's column names. */
+  async export(
+    tenantId: string,
+    allowed?: AllowedVehicleIds,
+    filters?: MaintenanceProfileFilters & { lifecycleStatus?: MaintenanceLifecycleStatus },
+  ): Promise<string> {
+    const profiles = await this.list(tenantId, filters, allowed);
+    const headers = [
+      "Vehicle",
+      "Service Category",
+      "Status",
+      "Next Due Date",
+      "Next Due Mileage (km)",
+      "Current Mileage (km)",
+      "Mileage Source",
+      "Interval",
+      "Last Service Date",
+    ];
+    return toCsv(
+      profiles.map((p) => ({
+        "Vehicle": p.vehicleRegistrationNumber ?? p.vehiclePlateNumber ?? "",
+        "Service Category": p.serviceLabel || humanize(p.serviceType),
+        "Status": humanize(p.lifecycleStatus),
+        "Next Due Date": exportDate(p.nextDueDate),
+        "Next Due Mileage (km)": p.nextDueMileage ?? "",
+        "Current Mileage (km)": p.currentMileage ?? "",
+        "Mileage Source": p.mileageSource === "telemetry" ? "GPS" : "Manual",
+        "Interval": intervalText(p),
+        "Last Service Date": exportDate(p.lastServiceDate),
+      })),
+      headers,
+    );
   }
+}
+
+function intervalText(p: StoredMaintenanceProfile): string {
+  const parts = [
+    p.intervalKm ? `${p.intervalKm} km` : null,
+    p.intervalMonths ? `${p.intervalMonths} month${p.intervalMonths === 1 ? "" : "s"}` : null,
+    p.intervalDays ? `${p.intervalDays} day${p.intervalDays === 1 ? "" : "s"}` : null,
+  ].filter(Boolean);
+  return parts.join(" or ");
 }
 
 function nextDueDateFrom(today: string, profile: StoredMaintenanceProfile): string | null {

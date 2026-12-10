@@ -9,6 +9,7 @@ export type StoredMaintenanceRecord = {
   tenantId: string;
   vehicleId: string;
   maintenanceType: string;
+  serviceCategory: string | null;
   description: string | null;
   status: MaintenanceRecordStatus;
   priority: MaintenanceRecordPriority;
@@ -17,6 +18,7 @@ export type StoredMaintenanceRecord = {
   cost: number | null;
   currency: string;
   technician: string | null;
+  workshop: string | null;
   notes: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,11 +30,13 @@ export type CreateMaintenanceRecordInput = {
   status?: MaintenanceRecordStatus;
   priority: MaintenanceRecordPriority;
   currency?: string;
+  serviceCategory?: string | null;
   description?: string | null;
   scheduledDate?: string | null;
   completedDate?: string | null;
   cost?: number | null;
   technician?: string | null;
+  workshop?: string | null;
   notes?: string | null;
 };
 
@@ -54,3 +58,8 @@ export interface MaintenanceRecordRepository {
 }
 
 export const MAINTENANCE_RECORD_REPOSITORY = Symbol("MAINTENANCE_RECORD_REPOSITORY");
+
+/** Scheduled work whose date has passed. A record with no date is never overdue. */
+export function isOverdueRecord(record: Pick<StoredMaintenanceRecord, "status" | "scheduledDate">, today: string): boolean {
+  return record.status === "scheduled" && !!record.scheduledDate && record.scheduledDate < today;
+}

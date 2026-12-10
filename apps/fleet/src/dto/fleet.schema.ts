@@ -1551,6 +1551,8 @@ export class MaintenanceProfileSchema {
   @ApiProperty() id!: string;
   @ApiProperty() tenantId!: string;
   @ApiProperty() vehicleId!: string;
+  @ApiPropertyOptional({ nullable: true }) vehicleRegistrationNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true }) vehiclePlateNumber?: string | null;
   @ApiProperty() serviceType!: string;
   @ApiProperty() serviceLabel!: string;
   @ApiProperty({ enum: ["date", "mileage", "both", "months"] })
@@ -1586,7 +1588,7 @@ export class MaintenanceProfilesSummarySchema {
   @ApiProperty() overdue!: number;
   @ApiProperty() due!: number;
   @ApiProperty() upcoming!: number;
-  @ApiProperty() completed!: number;
+  @ApiProperty({ description: "Serviced in the last 30 days; also counted in their lifecycle status" }) completed!: number;
 }
 
 export class MaintenanceProfilesSummaryResponse extends StandardApiResponse<MaintenanceProfilesSummarySchema> {
@@ -1603,6 +1605,7 @@ export class MaintenanceRecordSchema {
   @ApiPropertyOptional({ nullable: true, description: "Vehicle registration number, joined from the vehicle record" })
   vehicleRegistrationNumber?: string | null;
   @ApiProperty() maintenanceType!: string;
+  @ApiProperty({ nullable: true }) serviceCategory!: string | null;
   @ApiProperty({ nullable: true }) description!: string | null;
   @ApiProperty({ enum: ["scheduled", "in_progress", "completed", "cancelled"] })
   status!: "scheduled" | "in_progress" | "completed" | "cancelled";
@@ -1613,6 +1616,7 @@ export class MaintenanceRecordSchema {
   @ApiProperty({ nullable: true }) cost!: number | null;
   @ApiProperty() currency!: string;
   @ApiProperty({ nullable: true }) technician!: string | null;
+  @ApiProperty({ nullable: true, description: "Workshop or garage doing the work" }) workshop!: string | null;
   @ApiProperty({ nullable: true }) notes!: string | null;
   @ApiProperty() createdAt!: string;
   @ApiProperty() updatedAt!: string;

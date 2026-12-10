@@ -50,6 +50,7 @@ import {
 import { CreateMaintenanceProfileDto, UpdateMaintenanceProfileDto } from "./dto/maintenance-profile.dto";
 import { CreateMaintenanceRecordDto, UpdateMaintenanceRecordDto } from "./dto/maintenance-record.dto";
 import { MaintenanceProfilesUseCase, MaintenanceProfileNotFoundError } from "./maintenance-profiles.use-case";
+import type { MaintenanceLifecycleStatus } from "./maintenance-profile.repository";
 import { MaintenanceRecordsUseCase, MaintenanceRecordNotFoundError } from "./maintenance-records.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
@@ -87,30 +88,24 @@ export class MaintenanceController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List maintenance profiles" })
   @ApiQuery({ name: "vehicleId", required: false, type: String })
-  @ApiQuery({ name: "lifecycleStatus", required: false, enum: ["overdue", "due", "upcoming", "completed"] })
+  @ApiQuery({
+    name: "lifecycleStatus",
+    required: false,
+    enum: ["overdue", "due", "upcoming", "completed"],
+    description: "completed: serviced in the last 30 days, whatever the next service's status.",
+  })
   @ApiQuery({ name: "nextDueDateFrom", required: false, type: String })
   @ApiQuery({ name: "nextDueDateTo", required: false, type: String })
   @ApiQuery({ name: "currentMileageMin", required: false, type: Number, description: "Minimum current mileage (km)" })
   @ApiQuery({ name: "currentMileageMax", required: false, type: Number, description: "Maximum current mileage (km)" })
+  @ApiQuery({ name: "search", required: false, type: String, description: "Vehicle registration or plate, service type or label." })
   @ApiOkResponse({ description: "Maintenance profiles array", type: MaintenanceProfileListResponse })
   async listMaintenanceProfiles(
-    @Query("vehicleId") vehicleId: string,
-    @Query("lifecycleStatus") lifecycleStatus: string,
-    @Query("nextDueDateFrom") nextDueDateFrom: string,
-    @Query("nextDueDateTo") nextDueDateTo: string,
-    @Query("currentMileageMin") currentMileageMin: string,
-    @Query("currentMileageMax") currentMileageMax: string,
+    @Query() query: MaintenanceProfileQuery,
     @Req() req: FleetRequestContext,
   ) {
     const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.maintenanceProfilesUseCase.list(tenantId, {
-      vehicleId,
-      lifecycleStatus: lifecycleStatus as any,
-      nextDueDateFrom,
-      nextDueDateTo,
-      currentMileageMin: currentMileageMin != null && currentMileageMin !== "" ? Number(currentMileageMin) : undefined,
-      currentMileageMax: currentMileageMax != null && currentMileageMax !== "" ? Number(currentMileageMax) : undefined,
-    }, await this.ownedVehicleIds(tenantId, req));
+    const data = await this.maintenanceProfilesUseCase.list(tenantId, profileFilters(query), await this.ownedVehicleIds(tenantId, req));
     return { status: true, message: "success", data };
   }
 
@@ -203,10 +198,21 @@ export class MaintenanceController extends BaseFleetController {
   @Get("profiles/export")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Export maintenance profiles as CSV" })
+  @ApiQuery({ name: "vehicleId", required: false, type: String })
+  @ApiQuery({ name: "lifecycleStatus", required: false, enum: ["overdue", "due", "upcoming", "completed"] })
+  @ApiQuery({ name: "nextDueDateFrom", required: false, type: String })
+  @ApiQuery({ name: "nextDueDateTo", required: false, type: String })
+  @ApiQuery({ name: "currentMileageMin", required: false, type: Number })
+  @ApiQuery({ name: "currentMileageMax", required: false, type: Number })
+  @ApiQuery({ name: "search", required: false, type: String })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async exportMaintenanceProfiles(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportMaintenanceProfiles(
+    @Req() req: FleetRequestContext,
+    @Res({ passthrough: false }) res: any,
+    @Query() query: MaintenanceProfileQuery = {},
+  ) {
     const tenantId = this.tenantIdFromRequest(req);
-    const csv = await this.maintenanceProfilesUseCase.export(tenantId, await this.ownedVehicleIds(tenantId, req));
+    const csv = await this.maintenanceProfilesUseCase.export(tenantId, await this.ownedVehicleIds(tenantId, req), profileFilters(query));
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=maintenance-profiles.csv");
     res.send(csv);
@@ -221,7 +227,9 @@ export class MaintenanceController extends BaseFleetController {
   @ApiQuery({ name: "status", required: false, enum: ["scheduled", "in_progress", "completed", "cancelled", "overdue"] })
   @ApiQuery({ name: "priority", required: false, enum: ["low", "medium", "high", "critical"] })
   @ApiQuery({ name: "maintenanceType", required: false, type: String })
-  @ApiQuery({ name: "search", required: false, type: String })
+  @ApiQuery({ name: "search", required: false, type: String, description: "Matches the vehicle registration or plate, type, service category, description or technician." })
+  @ApiQuery({ name: "costMin", required: false, type: Number })
+  @ApiQuery({ name: "costMax", required: false, type: Number })
   @ApiOkResponse({ description: "Maintenance records array", type: MaintenanceRecordListResponse })
   async listMaintenanceRecords(
     @Query("vehicleId") vehicleId: string,
@@ -229,11 +237,15 @@ export class MaintenanceController extends BaseFleetController {
     @Query("priority") priority: string,
     @Query("maintenanceType") maintenanceType: string,
     @Query("search") search: string,
+    @Query("costMin") costMin: string,
+    @Query("costMax") costMax: string,
     @Req() req: FleetRequestContext,
   ) {
     const tenantId = this.tenantIdFromRequest(req);
     const data = await this.maintenanceRecordsUseCase.list(tenantId, {
       vehicleId, status: status as any, priority: priority as any, maintenanceType, search,
+      costMin: optionalAmount(costMin, "costMin"),
+      costMax: optionalAmount(costMax, "costMax"),
     }, await this.ownedVehicleIds(tenantId, req));
     return { status: true, message: "success", data };
   }
@@ -270,11 +282,13 @@ export class MaintenanceController extends BaseFleetController {
   @ApiQuery({ name: "priority", required: false, enum: ["low", "medium", "high", "critical"] })
   @ApiQuery({ name: "maintenanceType", required: false, type: String })
   @ApiQuery({ name: "search", required: false, type: String })
+  @ApiQuery({ name: "costMin", required: false, type: Number })
+  @ApiQuery({ name: "costMax", required: false, type: Number })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
   async exportMaintenanceRecords(
     @Req() req: FleetRequestContext,
     @Res({ passthrough: false }) res: any,
-    @Query() query: Partial<Record<"vehicleId" | "status" | "priority" | "maintenanceType" | "search", string>> = {},
+    @Query() query: Partial<Record<"vehicleId" | "status" | "priority" | "maintenanceType" | "search" | "costMin" | "costMax", string>> = {},
   ) {
     const tenantId = this.tenantIdFromRequest(req);
     const csv = await this.maintenanceRecordsUseCase.export(tenantId, await this.ownedVehicleIds(tenantId, req), {
@@ -283,6 +297,8 @@ export class MaintenanceController extends BaseFleetController {
       priority: (query.priority || undefined) as never,
       maintenanceType: query.maintenanceType || undefined,
       search: query.search || undefined,
+      costMin: optionalAmount(query.costMin, "costMin"),
+      costMax: optionalAmount(query.costMax, "costMax"),
     });
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=maintenance-records.csv");
@@ -483,5 +499,29 @@ function presentSchedule(schedule: MaintenanceReminderSchedule) {
     lastRunAt: schedule.lastRunAt?.toISOString() ?? null,
     lastSentCount: schedule.lastSentCount,
     updatedAt: schedule.updatedAt.toISOString(),
+  };
+}
+
+function optionalAmount(raw: string | undefined, field: string): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) throw new BadRequestException(`${field} must be a number of 0 or more`);
+  return value;
+}
+
+type MaintenanceProfileQuery = Partial<Record<
+  "vehicleId" | "lifecycleStatus" | "nextDueDateFrom" | "nextDueDateTo" | "currentMileageMin" | "currentMileageMax" | "search",
+  string
+>>;
+
+function profileFilters(query: MaintenanceProfileQuery) {
+  return {
+    vehicleId: query.vehicleId || undefined,
+    lifecycleStatus: (query.lifecycleStatus || undefined) as MaintenanceLifecycleStatus | undefined,
+    nextDueDateFrom: query.nextDueDateFrom || undefined,
+    nextDueDateTo: query.nextDueDateTo || undefined,
+    currentMileageMin: query.currentMileageMin ? Number(query.currentMileageMin) : undefined,
+    currentMileageMax: query.currentMileageMax ? Number(query.currentMileageMax) : undefined,
+    search: query.search || undefined,
   };
 }
