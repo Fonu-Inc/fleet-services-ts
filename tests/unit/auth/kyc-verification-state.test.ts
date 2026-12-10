@@ -16,10 +16,10 @@ import {
 } from '@auth/kyc/domain/verification';
 
 const ALLOWED: Record<KycVerificationState, KycVerificationState[]> = {
-  queued: ['reading_documents', 'checking'],
+  queued: ['reading_documents', 'checking', 'needs_review'],
   reading_documents: ['checking', 'waiting_to_retry', 'needs_review'],
-  checking: ['waiting_to_retry', 'passed', 'failed', 'needs_review'],
-  waiting_to_retry: ['reading_documents', 'checking'],
+  checking: ['reading_documents', 'waiting_to_retry', 'passed', 'failed', 'needs_review'],
+  waiting_to_retry: ['reading_documents', 'checking', 'needs_review'],
   passed: [],
   failed: [],
   needs_review: [],

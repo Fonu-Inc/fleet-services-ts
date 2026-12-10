@@ -65,7 +65,7 @@ describe('document reading', () => {
     ]);
 
     expect(findDocumentContradictions(claims, [read])).toEqual([
-      'rc_number reads RC-7654321 on the document, not RC-1234567',
+      'rc_number reads ******4321 on the document, not ******4567',
     ]);
   });
 

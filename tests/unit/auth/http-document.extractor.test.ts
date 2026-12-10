@@ -113,6 +113,16 @@ describe("Document extractor identity", () => {
     expect(extraction.fields).toEqual([]);
   });
 
+  it.each([404, 408])("retries a %i, which is our fault and not the document's", async (status) => {
+    writeToken();
+    vi.stubGlobal("fetch", vi.fn(async () => reply(status, {})));
+
+    const extraction = await new HttpDocumentExtractor(config()).extract(document);
+
+    expect(extraction.outcome).toBe("unavailable");
+    expect(extraction.engineVersion).toBe(`responded ${status}`);
+  });
+
   it("keeps an extraction to the known fields and clamps its confidence", async () => {
     writeToken();
     vi.stubGlobal(
