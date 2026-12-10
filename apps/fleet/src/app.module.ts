@@ -1,6 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD, DiscoveryModule, HttpAdapterHost } from "@nestjs/core";
-import { SentryExceptionFilter } from "@shared/observability";
+import { SentryExceptionFilter, systemErrorAlerts } from "@shared/observability";
 import { ConfigModule, AppConfigService } from "@shared/config";
 import { EVENT_BUS, EventBusModule, type EventBus } from "@shared/eventbus";
 import { MetricsModule } from "@shared/metrics";
@@ -699,8 +699,9 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     { provide: APP_GUARD, useClass: TenantActiveGuard },
     {
       provide: APP_FILTER,
-      inject: [HttpAdapterHost],
-      useFactory: (host: HttpAdapterHost) => new SentryExceptionFilter(host, "fleet"),
+      inject: [HttpAdapterHost, EVENT_BUS],
+      useFactory: (host: HttpAdapterHost, bus: EventBus) =>
+        new SentryExceptionFilter(host, "fleet", systemErrorAlerts(bus, "fleet")),
     },
     InMemoryAuditLogRepository,
     MikroAuditLogRepository,

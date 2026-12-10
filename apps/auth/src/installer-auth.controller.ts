@@ -41,6 +41,7 @@ export class InstallerAuthController extends BaseAuthController {
   @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
   @ApiErrorResponse(404, 'Not an active installer, or the account is disabled or unverified. Answered as a missing route.')
   @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
+  @ApiErrorResponse(503, '{ message, code: "maintenance_mode" }: Platform Admin turned on maintenance mode')
   async login(
     @Body(BodyOrDataPipe) payload: LoginDto,
     @Req() req: { ip?: string },

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   INDEMNITY_AGREEMENT_REPOSITORY,
   type IndemnityAgreementRepository,
@@ -18,6 +18,11 @@ import {
   ONBOARDING_ADMIN_NOTIFIER,
   type OnboardingAdminNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-admin-notifier.port';
+import {
+  REGISTRATION_POLICY,
+  assertRegistrationOpen,
+  type RegistrationPolicy,
+} from '@auth/onboarding/domain/ports/registration-policy.port';
 import { ApplyAutomatedDecisionUseCase } from './apply-automated-decision.use-case';
 import { loadApplicationView } from './support/load-application-view';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
@@ -59,6 +64,9 @@ export class SubmitOnboardingApplicationUseCase {
     private readonly adminNotifier: OnboardingAdminNotifier,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory: OnboardingDeviceInventoryService,
+    @Optional()
+    @Inject(REGISTRATION_POLICY)
+    private readonly registration?: RegistrationPolicy,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -67,6 +75,7 @@ export class SubmitOnboardingApplicationUseCase {
       applicationToken,
     );
     assertApplicationEditable(application);
+    await assertRegistrationOpen(this.registration);
 
     const [documents, vehicles, deviceRequests, signature] = await Promise.all([
       this.applications.findDocumentsByApplicationId(application.id),

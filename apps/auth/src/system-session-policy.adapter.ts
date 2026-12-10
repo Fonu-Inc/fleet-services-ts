@@ -4,6 +4,7 @@ import {
   type OrganizationSettingsRepository,
 } from './contexts/auth/session/domain/ports/organization-settings.repository.port';
 import type { SessionPolicyReader } from './contexts/auth/session/domain/ports/session-policy.port';
+import type { RegistrationPolicy } from './contexts/onboarding/domain/ports/registration-policy.port';
 import {
   SYSTEM_SETTINGS_REPOSITORY,
   type SystemSettingsRepository,
@@ -12,16 +13,16 @@ import {
 const CACHE_TTL_MS = 10_000;
 
 /**
- * Reads the idle timeout an administrator set on the security screen.
+ * Reads the idle timeout, maintenance and registration switches an administrator set.
  *
  * Cached briefly: every refresh asks, and the answer changes when somebody
- * opens a settings page. An unreadable settings row returns null — no timeout
- * — because refusing every session on a storage blip would lock the platform
- * out of itself.
+ * opens a settings page. An unreadable settings row means no timeout and no
+ * maintenance and open registration, because refusing every session on a storage blip would lock the
+ * platform out of itself.
  */
 @Injectable()
-export class SystemSessionPolicyAdapter implements SessionPolicyReader {
-  private cached: { minutes: number | null; expiresAt: number } | null = null;
+export class SystemSessionPolicyAdapter implements SessionPolicyReader, RegistrationPolicy {
+  private cached: { minutes: number | null; maintenance: boolean; registration: boolean; expiresAt: number } | null = null;
 
   constructor(
     @Inject(SYSTEM_SETTINGS_REPOSITORY)
@@ -31,7 +32,7 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader {
   ) {}
 
   async idleTimeoutMinutes(tenantId?: string): Promise<number | null> {
-    const platform = await this.platformTimeout();
+    const platform = (await this.read())?.minutes ?? null;
     if (!tenantId) return platform;
     const own = await this.organizations
       .findByTenantId(tenantId)
@@ -41,16 +42,28 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader {
     return platform === null ? own : Math.min(platform, own);
   }
 
-  private async platformTimeout(): Promise<number | null> {
+  async maintenanceMode(): Promise<boolean> {
+    return (await this.read())?.maintenance ?? false;
+  }
+
+  async registrationOpen(): Promise<boolean> {
+    return (await this.read())?.registration ?? true;
+  }
+
+  private async read() {
     const now = Date.now();
-    if (this.cached && this.cached.expiresAt > now) return this.cached.minutes;
+    if (this.cached && this.cached.expiresAt > now) return this.cached;
 
     try {
       const settings = await this.settings.get();
       const minutes = settings?.security?.sessionTimeoutMinutes ?? null;
-      const resolved = typeof minutes === 'number' && minutes > 0 ? minutes : null;
-      this.cached = { minutes: resolved, expiresAt: now + CACHE_TTL_MS };
-      return resolved;
+      this.cached = {
+        minutes: typeof minutes === 'number' && minutes > 0 ? minutes : null,
+        maintenance: settings?.features?.maintenanceMode === true,
+        registration: settings?.features?.allowNewTenantRegistration !== false,
+        expiresAt: now + CACHE_TTL_MS,
+      };
+      return this.cached;
     } catch {
       return null;
     }

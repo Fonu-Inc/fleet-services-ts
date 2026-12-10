@@ -1,9 +1,10 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { holdsMisplacedSystemRole } from "@shared/identity";
+import { holdsMisplacedSystemRole, isPlatformActor } from "@shared/identity";
 import { AuthUser } from "../../domain/entities/auth-user.entity";
 import { EmailNotVerifiedError } from "../../domain/errors/email-not-verified.error";
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
 import { InvalidRefreshTokenError } from "../../domain/errors/invalid-refresh-token.error";
+import { MaintenanceModeError } from "../../domain/errors/maintenance-mode.error";
 import { SessionExpiredError } from "../../domain/errors/session-expired.error";
 import {
   SESSION_POLICY_READER,
@@ -76,6 +77,10 @@ export class RefreshUseCase {
       role: storedUser.role,
       tenantId: storedUser.tenantId,
     });
+    // Refused, not destroyed: the session resumes once maintenance ends.
+    if (!isPlatformActor(current) && (await this.policy.maintenanceMode())) {
+      throw new MaintenanceModeError();
+    }
 
     // Rotate on every use: the old refresh token is invalidated and a new
     // one issued, so a leaked/replayed token has a single-use window

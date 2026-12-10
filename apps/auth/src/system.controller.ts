@@ -342,6 +342,13 @@ export class SystemController extends BaseAuthController {
         entityType: 'system_settings',
         entityId: 'system',
         summary: 'System settings updated',
+        // Turning the trail or maintenance off and on is what an auditor looks for first.
+        ...(payload.security?.auditLogging === false
+          ? { severity: 'critical' as const }
+          : payload.features?.maintenanceMode !== undefined ||
+              payload.features?.allowNewTenantRegistration !== undefined
+            ? { severity: 'high' as const }
+            : {}),
         metadata: {
           updatedSections: {
             platformName: payload.platformName !== undefined,

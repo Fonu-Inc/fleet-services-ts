@@ -13,6 +13,7 @@ import type {
   NewApplicationAlert,
   OnboardingAdminNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-admin-notifier.port';
+import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 
 const PLATFORM_TENANT_ID = SYSTEM_TENANT_ID;
 
@@ -23,9 +24,19 @@ export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
   constructor(
     @Inject(MailerService) private readonly mailer: MailerService,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
+    @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
   ) {}
 
   async sendNewApplicationAlert(alert: NewApplicationAlert): Promise<void> {
+    // The Tenant Applications switch in Notifications settings routes this one.
+    await this.alerts.raise({
+      alertType: 'new_tenant_signup',
+      severity: 'low',
+      subject: `New tenant application: ${alert.organizationName}`,
+      body: `${alert.organizationName} (${alert.applicantType.replace(/_/g, ' ')}) submitted application ${alert.reference} with ${alert.vehicleCount} vehicle(s). Automated checks: ${alert.automatedOutcome.replace(/_/g, ' ')}.`,
+      context: { reference: alert.reference, automatedOutcome: alert.automatedOutcome },
+    });
+
     const admins = await this.users.findAllByTenant(PLATFORM_TENANT_ID);
     const recipients = admins
       .filter((admin) => admin.accountStatus !== 'disabled')

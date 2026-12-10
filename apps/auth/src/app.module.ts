@@ -3,7 +3,7 @@ import { ManufacturerStockImportController } from './manufacturer-stock-import.c
 import { DeviceStockWaitlistController } from './device-stock-waitlist.controller';
 import { type MiddlewareConsumer, type NestModule, Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
-import { SentryExceptionFilter } from '@shared/observability';
+import { SentryExceptionFilter, systemErrorAlerts } from '@shared/observability';
 import { CryptoModule } from "@shared/crypto";
 import { ConfigModule, AppConfigService } from '@shared/config';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
@@ -21,7 +21,7 @@ import { EMAIL_BITSET, InMemoryEmailBitset } from './contexts/onboarding/email-a
 import { EmailBloomService } from './contexts/onboarding/email-availability/email-bloom.service';
 import { RedisEmailBitset, type BitRedis } from './contexts/onboarding/email-availability/redis-email-bitset';
 import { MikroTakenEmailSource, TAKEN_EMAIL_SOURCE } from './contexts/onboarding/email-availability/taken-email-source';
-import { EventBusModule } from '@shared/eventbus';
+import { EVENT_BUS, EventBusModule, type EventBus } from '@shared/eventbus';
 import { MetricsModule } from '@shared/metrics';
 import { ReadinessController } from './readiness.controller';
 import { LoggerModule } from '@shared/logger';
@@ -353,6 +353,7 @@ import {
 } from './two-factor.use-cases';
 import { SystemSessionPolicyAdapter } from './system-session-policy.adapter';
 import { SESSION_POLICY_READER } from './contexts/auth/session/domain/ports/session-policy.port';
+import { REGISTRATION_POLICY } from './contexts/onboarding/domain/ports/registration-policy.port';
 import { AiGatewayService } from './ai-gateway.service';
 import { AI_GOVERNANCE_REPOSITORY } from './ai-governance.repository';
 import { AI_REQUEST_LOG_REPOSITORY } from './ai-request-log.repository';
@@ -1004,8 +1005,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ...fleetSyncProviders,
     {
       provide: APP_FILTER,
-      inject: [HttpAdapterHost],
-      useFactory: (host: HttpAdapterHost) => new SentryExceptionFilter(host, 'auth'),
+      inject: [HttpAdapterHost, EVENT_BUS],
+      useFactory: (host: HttpAdapterHost, bus: EventBus) =>
+        new SentryExceptionFilter(host, 'auth', systemErrorAlerts(bus, 'auth')),
     },
     RequestContextMiddleware,
     // Unified OTP/SMS. In-process for auth; other services call the internal route.
@@ -1086,6 +1088,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     SystemSessionPolicyAdapter,
     { provide: SESSION_POLICY_READER, useExisting: SystemSessionPolicyAdapter },
+    { provide: REGISTRATION_POLICY, useExisting: SystemSessionPolicyAdapter },
     AiGatewayService,
     GetAiGovernanceUseCase,
     UpdateAiGovernanceUseCase,

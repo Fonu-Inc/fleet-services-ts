@@ -4,6 +4,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
   HttpException,
@@ -51,6 +52,7 @@ import {
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { Portals } from '@shared/access';
+import { RegistrationClosedError } from './contexts/onboarding/domain/ports/registration-policy.port';
 import {
   AddApplicationVehicleUseCase,
   ApplicationIncompleteError,
@@ -308,6 +310,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
     ApiErrorBody,
     DuplicateIdentityErrorBody,
   )
+  @ApiErrorResponse(403, '{ message, code: "registration_closed" }: Platform Admin has turned off new tenant registration')
   @RateLimited()
   @RecordsApplicationActivity('created', 'Application started')
   async create(@Body() payload: OnboardingApplicationDto) {
@@ -1315,6 +1318,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   )
   @TokenErrors()
   @ApiErrorResponse(409, NOT_EDITABLE)
+  @ApiErrorResponse(403, '{ message, code: "registration_closed" }: Platform Admin has turned off new tenant registration')
   @ApplicationTokenHeader()
   @RecordsApplicationActivity('submitted', 'Application submitted')
   async submit(
@@ -1393,6 +1397,9 @@ export class OnboardingApplicationsController extends BaseAuthController {
       }
       if (error instanceof VerificationDispatchError) {
         throw new ServiceUnavailableException(error.message);
+      }
+      if (error instanceof RegistrationClosedError) {
+        throw new ForbiddenException({ message: error.message, code: error.code });
       }
       if (
         error instanceof VehicleCsvEmptyError ||

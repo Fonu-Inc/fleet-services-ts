@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { resolveClientIp } from '@shared/http';
 import type { AuthFailureReason } from './auth-event.repository';
-import { EmailNotVerifiedError, ForbiddenError } from './contexts/auth/session';
+import { EmailNotVerifiedError, ForbiddenError, MaintenanceModeError } from './contexts/auth/session';
 import { RecordAuthEventUseCase } from './record-auth-event.use-case';
 import { InvalidChallengeError, LoginCodeRefusedError } from './two-factor-login.use-case';
 import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
@@ -25,7 +25,11 @@ export function loginFailureReason(error: unknown): AuthFailureReason {
     || error instanceof InvalidTwoFactorCodeError
     || error instanceof TwoFactorCooldownError
   ) return 'mfa_failed';
-  if (error instanceof EmailNotVerifiedError || error instanceof ForbiddenError) return 'account_locked';
+  if (
+    error instanceof EmailNotVerifiedError
+    || error instanceof ForbiddenError
+    || error instanceof MaintenanceModeError
+  ) return 'account_locked';
   return 'invalid_password';
 }
 

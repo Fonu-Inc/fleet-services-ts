@@ -11,6 +11,8 @@ export interface SessionPolicyReader {
    * tenant, the lower of the platform's and the tenant's own timeout.
    */
   idleTimeoutMinutes(tenantId?: string): Promise<number | null>;
+  /** While true, only platform staff may sign in or renew a session. */
+  maintenanceMode(): Promise<boolean>;
 }
 
 export const SESSION_POLICY_READER = Symbol("SESSION_POLICY_READER");

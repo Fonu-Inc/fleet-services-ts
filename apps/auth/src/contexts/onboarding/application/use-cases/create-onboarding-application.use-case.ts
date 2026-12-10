@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   USER_REPOSITORY,
@@ -39,6 +39,11 @@ import {
   OnboardingValidationError,
 } from '@auth/onboarding/domain/onboarding-application.validation';
 import { normalizeMtnNumber } from '@auth/sims/application/use-cases/telecom-master.use-cases';
+import {
+  REGISTRATION_POLICY,
+  assertRegistrationOpen,
+  type RegistrationPolicy,
+} from '@auth/onboarding/domain/ports/registration-policy.port';
 import { enforceIdentityClaims } from './support/enforce-identity-claims';
 import { resolveBillingCycle, resolveM2mPlanCode } from './support/resolve-m2m-plan';
 
@@ -77,9 +82,13 @@ export class CreateOnboardingApplicationUseCase {
     private readonly plans: M2mLicensePlanRepository,
     @Inject(IDENTITY_CLAIM_REPOSITORY)
     private readonly identityClaims: IdentityClaimRepository,
+    @Optional()
+    @Inject(REGISTRATION_POLICY)
+    private readonly registration?: RegistrationPolicy,
   ) {}
 
   async execute(command: CreateOnboardingApplicationCommand) {
+    await assertRegistrationOpen(this.registration);
     const details = validateApplicationDetails(command);
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
     const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, 'annual');

@@ -17,6 +17,11 @@ import {
 import { Role, isBackOfficeRole, isSystemRole } from '@shared/rbac';
 import { INSTALLER_PORTAL_ROLES, isAdminPortalActor, isInstallerActor } from '@shared/identity';
 import { ForbiddenError } from '../../domain/errors/forbidden.error';
+import { MaintenanceModeError } from '../../domain/errors/maintenance-mode.error';
+import {
+  SESSION_POLICY_READER,
+  type SessionPolicyReader,
+} from '../../domain/ports/session-policy.port';
 
 export type LoginCommand = {
   email: string;
@@ -43,6 +48,9 @@ export class LoginUseCase {
     @Optional()
     @Inject(TenantOrganizationTypeReader)
     private readonly organizationTypes?: TenantOrganizationTypeReader,
+    @Optional()
+    @Inject(SESSION_POLICY_READER)
+    private readonly policy?: SessionPolicyReader,
   ) {}
 
   async execute(command: LoginCommand) {
@@ -70,6 +78,8 @@ export class LoginUseCase {
       scope ?? (audience === 'system' ? 'admin' : audience),
     );
     this.assertAudience(user, audience);
+    // Checked before a second-factor challenge too, so nobody types a code only to be turned away.
+    await this.assertOpenFor(user);
     return user;
   }
 
@@ -93,7 +103,14 @@ export class LoginUseCase {
     if (!this.admits(user, audience)) throw new ForbiddenError(AUDIENCE_REFUSALS[audience]);
   }
 
+  /** Maintenance mode keeps everyone but platform staff out; staff must stay able to switch it off. */
+  async assertOpenFor(user: AuthUser): Promise<void> {
+    if (isPlatformActor(user)) return;
+    if (await this.policy?.maintenanceMode()) throw new MaintenanceModeError();
+  }
+
   async issueSession(user: AuthUser) {
+    await this.assertOpenFor(user);
     const accessToken = this.tokenService.issueAccessToken(user);
     const refreshToken = this.tokenService.issueRefreshToken(user);
 

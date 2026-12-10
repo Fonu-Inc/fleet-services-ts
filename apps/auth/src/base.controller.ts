@@ -1,4 +1,11 @@
-import { ForbiddenException, HttpException, HttpStatus, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ActivityLogService } from './activity-log.service';
 import {
   EmailNotVerifiedError,
@@ -6,6 +13,7 @@ import {
   InvalidAccessTokenError,
   InvalidCredentialsError,
   InvalidRefreshTokenError,
+  MaintenanceModeError,
   UserNotFoundError,
 } from './contexts/auth/session';
 import { SessionExpiredError } from './contexts/auth/session/domain/errors/session-expired.error';
@@ -31,6 +39,9 @@ export abstract class BaseAuthController {
       return await fn();
     } catch (error) {
       this.rethrowCodeCooldown(error);
+      if (error instanceof MaintenanceModeError) {
+        throw new ServiceUnavailableException({ message: error.message, code: error.code });
+      }
       // A timed-out session is a 401 like any other dead credential. The code
       // says why so the client can show "signed out for inactivity" rather
       // than implying the password was wrong.

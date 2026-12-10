@@ -46,7 +46,11 @@ export function registerSentryProcessHandlers() {
  */
 @Catch()
 export class SentryExceptionFilter extends ApiExceptionFilter {
-  constructor(adapterHost: HttpAdapterHost, private readonly serviceName: string) {
+  constructor(
+    adapterHost: HttpAdapterHost,
+    private readonly serviceName: string,
+    private readonly onServerError?: (exception: unknown) => void,
+  ) {
     super(adapterHost);
   }
 
@@ -60,6 +64,7 @@ export class SentryExceptionFilter extends ApiExceptionFilter {
       scope.setContext("http", this.getHttpContext(host));
       Sentry.captureException(exception);
     });
+    if (status >= 500) this.onServerError?.(exception);
 
     super.catch(exception, host);
   }

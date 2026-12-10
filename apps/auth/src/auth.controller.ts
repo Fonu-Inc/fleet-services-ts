@@ -229,6 +229,7 @@ export class AuthController extends BaseAuthController {
   @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
   @ApiErrorResponse(404, 'Not a tenant account, or the account is disabled or unverified. Answered as a missing route.')
   @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
+  @ApiErrorResponse(503, '{ message, code: "maintenance_mode" }: Platform Admin turned on maintenance mode')
   async login(
     @Body(BodyOrDataPipe) payload: LoginDto,
     @Req() req: { ip?: string },
@@ -295,6 +296,7 @@ export class AuthController extends BaseAuthController {
   @Portals('public')
   @Post('refresh')
   @ApiOkResponse({ type: AuthResponse })
+  @ApiErrorResponse(503, '{ message, code: "maintenance_mode" }: refused, not ended, while maintenance mode is on')
   async refresh(
     @Body(BodyOrDataPipe) payload: RefreshDto,
     @Req() req: { ip?: string },

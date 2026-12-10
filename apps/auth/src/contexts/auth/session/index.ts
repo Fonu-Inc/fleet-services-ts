@@ -13,6 +13,7 @@ export { UserNotFoundError } from "./domain/errors/user-not-found.error";
 export { ForbiddenError } from "./domain/errors/forbidden.error";
 export { InvalidSettingsError } from "./domain/errors/invalid-settings.error";
 export { IncorrectCurrentPasswordError } from "./domain/errors/incorrect-current-password.error";
+export { MaintenanceModeError } from "./domain/errors/maintenance-mode.error";
 
 // Domain ports
 export { IDENTITY_PROVIDER } from "./domain/ports/identity-provider.port";
