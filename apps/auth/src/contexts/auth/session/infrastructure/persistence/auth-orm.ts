@@ -1402,6 +1402,7 @@ export class IotSimRecord {
   signalStrength!: number | null;
   networkType!: string | null;
   roaming!: boolean;
+  usageReportedAt?: Date | null;
   fonuSimId!: string | null;
   fonuStatus!: string | null;
   createdAt!: Date;
@@ -1440,6 +1441,7 @@ export const IotSimRecordSchema = new EntitySchema<IotSimRecord>({
     signalStrength: { fieldName: 'signal_strength', type: 'number', nullable: true },
     networkType: { fieldName: 'network_type', type: 'string', length: 16, nullable: true },
     roaming: { type: 'boolean', default: false },
+    usageReportedAt: { fieldName: 'usage_reported_at', type: 'datetime', nullable: true },
     fonuSimId: { fieldName: 'fonu_sim_id', type: 'string', length: 128, nullable: true },
     fonuStatus: { fieldName: 'fonu_status', type: 'string', length: 32, nullable: true },
     createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },

@@ -28,6 +28,10 @@ export class InMemorySimUsageRepository implements SimUsageRepository {
     return new Map([...this.snapshots].filter(([day]) => day >= fromDay && day <= toDay));
   }
 
+  async syncActivityFromDevices(): Promise<number> {
+    return 0;
+  }
+
   async totalBundleMbBought(): Promise<number> {
     const { items } = await this.allocations.findAll();
     return items.filter((item) => item.status !== 'cancelled').reduce((sum, item) => sum + item.dataTotalMb, 0);

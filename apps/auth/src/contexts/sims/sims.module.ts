@@ -2,6 +2,8 @@ import type { Provider } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SimRecurringChargeService } from './application/services/sim-recurring-charge.service';
 import { SimUsageSnapshotService } from './application/services/sim-usage-snapshot.service';
+import { SimDeviceActivitySyncService } from './application/services/sim-device-activity-sync.service';
+import { RecordSimReadingsUseCase } from './application/use-cases/record-sim-readings.use-case';
 import { ApproveSystemSimRequestUseCase } from './application/use-cases/approve-system-sim-request.use-case';
 import { BulkSystemSimStatusUseCase } from './application/use-cases/bulk-system-sim-status.use-case';
 import { CreateSystemSimUseCase } from './application/use-cases/create-system-sim.use-case';
@@ -116,6 +118,8 @@ export const simsProviders: Provider[] = [
   SimRecurringChargeService,
   GetSystemSimDataUsageUseCase,
   SimUsageSnapshotService,
+  SimDeviceActivitySyncService,
+  RecordSimReadingsUseCase,
   InMemorySimUsageRepository,
   MikroSimUsageRepository,
   {

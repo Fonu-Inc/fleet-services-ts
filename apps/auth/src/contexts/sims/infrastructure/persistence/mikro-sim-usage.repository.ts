@@ -21,6 +21,23 @@ export class MikroSimUsageRepository implements SimUsageRepository {
     return { totalUsageMb: Number(rows[0]?.total_mb ?? 0), simsCount: Number(rows[0]?.sims ?? 0) };
   }
 
+  // Same tenant only: a SIM whose device moved tenants keeps its own history.
+  async syncActivityFromDevices(): Promise<number> {
+    const rows = await this.run(
+      `with moved as (
+         update iot_sims s
+            set last_activity = d.last_seen,
+                signal_strength = coalesce(d.signal_strength, s.signal_strength),
+                updated_at = now()
+           from fleet_devices d
+          where s.device_id = d.id::text and s.tenant_id = d.tenant_id
+            and d.last_seen is not null and (s.last_activity is null or d.last_seen > s.last_activity)
+          returning s.id)
+       select count(*)::int as moved from moved`,
+    );
+    return Number(rows[0]?.moved ?? 0);
+  }
+
   async saveSnapshot(day: string, totals: SimUsageTotals, capturedAt: Date): Promise<void> {
     await this.run(
       `insert into sim_usage_daily (day, total_usage_mb, sims_count, captured_at) values (?, ?, ?, ?)

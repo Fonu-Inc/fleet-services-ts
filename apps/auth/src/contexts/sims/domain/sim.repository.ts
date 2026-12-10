@@ -56,14 +56,20 @@ export type StoredSim = {
   signalStrength: number | null;
   networkType: string | null;
   roaming: boolean;
+  /** When a usage reading last set dataUsageMb; null means usage was never reported. */
+  usageReportedAt?: Date | null;
   fonuSimId: string | null;
   fonuStatus: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
+export const SIM_ASSIGNMENTS = ['tenant', 'no_tenant', 'device', 'no_device'] as const;
+export type SimAssignment = (typeof SIM_ASSIGNMENTS)[number];
+
 export type SimFilters = {
   status?: string;
+  assignment?: SimAssignment;
   carrier?: string;
   tenantId?: string;
   search?: string;
@@ -89,6 +95,7 @@ export interface SimRepository {
   countByStatus(): Promise<Record<string, number>>;
   countByCarrier(addedWithinDays?: number | null): Promise<Record<string, number>>;
   countUnassigned(): Promise<number>;
+  countAssignment(): Promise<{ assignedToTenant: number; linkedToDevice: number }>;
   countActiveByTenant(): Promise<TenantSimCount[]>;
 }
 

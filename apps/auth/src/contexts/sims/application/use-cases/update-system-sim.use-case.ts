@@ -27,6 +27,7 @@ export type UpdateSystemSimInput = {
   carrier?: string;
   dataLimitMb?: number;
   smsLimit?: number;
+  monthlyCostNgn?: number;
 };
 
 @Injectable()
@@ -52,6 +53,7 @@ export class UpdateSystemSimUseCase {
     if (patch.carrier !== undefined) sim.carrier = cleanText(patch.carrier);
     if (patch.dataLimitMb !== undefined) sim.dataLimitMb = patch.dataLimitMb;
     if (patch.smsLimit !== undefined) sim.smsLimit = patch.smsLimit;
+    if (patch.monthlyCostNgn !== undefined) sim.monthlyCostNgn = patch.monthlyCostNgn;
     sim.updatedAt = new Date();
     await this.simRepo.save(sim);
     await emitSimChanged(this.simEvents, sim, 'updated');

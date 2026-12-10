@@ -24,11 +24,12 @@ export class GetSystemSimSummaryUseCase {
       forbiddenMessage: 'You are not permitted to view SIM summary data',
     });
 
-    const [byStatus, byCarrier, pendingRequests, unassigned] = await Promise.all([
+    const [byStatus, byCarrier, pendingRequests, unassigned, assignment] = await Promise.all([
       this.simRepo.countByStatus(),
       this.simRepo.countByCarrier(),
       this.requestRepo.findAll({ status: 'pending' }),
       this.simRepo.countUnassigned(),
+      this.simRepo.countAssignment(),
     ]);
 
     const total = Object.values(byStatus).reduce((sum, n) => sum + n, 0);
@@ -42,6 +43,8 @@ export class GetSystemSimSummaryUseCase {
         assigned: byStatus['assigned'] ?? 0,
         suspended: byStatus['suspended'] ?? 0,
         unassigned,
+        assignedToTenant: assignment.assignedToTenant,
+        linkedToDevice: assignment.linkedToDevice,
         pendingRequests: pendingRequests.length,
         carriers: Object.keys(byCarrier).length,
         byStatus,

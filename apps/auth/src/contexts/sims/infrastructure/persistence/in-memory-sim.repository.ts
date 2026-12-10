@@ -10,6 +10,10 @@ export class InMemorySimRepository implements SimRepository {
     let sims = [...this.store.values()];
     if (filters?.status === 'unassigned') sims = sims.filter((s) => s.tenantId === null);
     else if (filters?.status) sims = sims.filter((s) => s.status === filters.status);
+    if (filters?.assignment === 'tenant') sims = sims.filter((s) => s.tenantId !== null);
+    if (filters?.assignment === 'no_tenant') sims = sims.filter((s) => s.tenantId === null);
+    if (filters?.assignment === 'device') sims = sims.filter((s) => !!s.deviceId);
+    if (filters?.assignment === 'no_device') sims = sims.filter((s) => !s.deviceId);
     if (filters?.carrier) sims = sims.filter((s) => s.carrier.toLowerCase() === filters.carrier!.toLowerCase());
     if (filters?.tenantId !== undefined) sims = sims.filter((s) => s.tenantId === filters.tenantId);
     if (filters?.deviceIds) sims = sims.filter((s) => !!s.deviceId && filters.deviceIds!.includes(s.deviceId));
@@ -84,6 +88,11 @@ export class InMemorySimRepository implements SimRepository {
 
   async countUnassigned(): Promise<number> {
     return [...this.store.values()].filter((s) => s.tenantId === null).length;
+  }
+
+  async countAssignment(): Promise<{ assignedToTenant: number; linkedToDevice: number }> {
+    const sims = [...this.store.values()];
+    return { assignedToTenant: sims.filter((s) => s.tenantId !== null).length, linkedToDevice: sims.filter((s) => !!s.deviceId).length };
   }
 
   async countActiveByTenant(): Promise<TenantSimCount[]> {

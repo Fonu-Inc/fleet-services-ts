@@ -6,9 +6,12 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsDateString,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -68,6 +71,64 @@ export class UpdateSystemSimDto {
   @IsInt()
   @Min(0)
   smsLimit?: number;
+
+  @ApiPropertyOptional({ description: 'What the SIM costs per month, in naira; 0 reads as not set' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  monthlyCostNgn?: number;
+}
+
+export const MAX_SIM_READINGS = 5000;
+
+export class SimReadingDto {
+  @ApiProperty({ description: 'ICCID of the SIM the reading is for' })
+  @IsString()
+  @MaxLength(32)
+  iccid!: string;
+
+  @ApiPropertyOptional({ description: 'Data used in the current billing period, MB' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  dataUsageMb?: number;
+
+  @ApiPropertyOptional({ description: 'Signal strength, 0 to 100' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  signalStrength?: number;
+
+  @ApiPropertyOptional({ description: 'e.g. 2G, 3G, 4G, LTE-M, NB-IoT' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  networkType?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  roaming?: boolean;
+
+  @ApiPropertyOptional({ description: 'Last time the SIM was on the network, ISO time' })
+  @IsOptional()
+  @IsDateString()
+  lastActivity?: string;
+
+  @ApiProperty({ description: 'When the reading was taken, ISO time; older readings than the stored one are ignored' })
+  @IsDateString()
+  observedAt!: string;
+}
+
+export class RecordSimReadingsDto {
+  @ApiProperty({ type: [SimReadingDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_SIM_READINGS)
+  @ValidateNested({ each: true })
+  @Type(() => SimReadingDto)
+  readings!: SimReadingDto[];
 }
 
 export class ReassignSystemSimDto {

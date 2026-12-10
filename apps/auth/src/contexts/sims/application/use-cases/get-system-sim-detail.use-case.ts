@@ -18,6 +18,7 @@ export function serializeSim(s: StoredSim) {
     activationDate: s.activationDate?.toISOString() ?? null,
     expiryDate: s.expiryDate?.toISOString() ?? null,
     lastActivity: s.lastActivity?.toISOString() ?? null,
+    usageReportedAt: s.usageReportedAt?.toISOString() ?? null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   };

@@ -6,7 +6,14 @@ import {
   IotSimRecord,
 } from '@auth/session/infrastructure/persistence/auth-orm';
 import { DuplicateSimIccidError } from '../../domain/sim.repository';
-import type { SimFilters, SimRepository, StoredSim, TenantSimCount } from '../../domain/sim.repository';
+import type { SimAssignment, SimFilters, SimRepository, StoredSim, TenantSimCount } from '../../domain/sim.repository';
+
+const ASSIGNMENT_SQL: Record<SimAssignment, string> = {
+  tenant: 'tenant_id is not null',
+  no_tenant: 'tenant_id is null',
+  device: 'device_id is not null',
+  no_device: 'device_id is null',
+};
 
 function toStored(record: IotSimRecord): StoredSim {
   return {
@@ -38,6 +45,7 @@ function toStored(record: IotSimRecord): StoredSim {
     signalStrength: record.signalStrength,
     networkType: record.networkType,
     roaming: record.roaming,
+    usageReportedAt: record.usageReportedAt ?? null,
     fonuSimId: record.fonuSimId,
     fonuStatus: record.fonuStatus,
     createdAt: record.createdAt,
@@ -67,6 +75,7 @@ export class MikroSimRepository implements SimRepository {
     }
     if (filters?.status === 'unassigned') conditions.push(`tenant_id is null`);
     else if (filters?.status) { conditions.push(`status = ?`); params.push(filters.status); }
+    if (filters?.assignment) conditions.push(ASSIGNMENT_SQL[filters.assignment]);
     if (filters?.carrier) { conditions.push(`lower(carrier) = lower(?)`); params.push(filters.carrier); }
     if (filters?.tenantId !== undefined) { conditions.push(`tenant_id = ?`); params.push(filters.tenantId); }
     if (filters?.deviceIds) {
@@ -180,6 +189,15 @@ export class MikroSimRepository implements SimRepository {
       'select count(*)::int as count from iot_sims where tenant_id is null',
     );
     return Number(rows[0]?.count ?? 0);
+  }
+
+  async countAssignment(): Promise<{ assignedToTenant: number; linkedToDevice: number }> {
+    const orm = await getAuthOrm(this.config.db);
+    const [row] = await orm.em.getConnection().execute<Array<{ tenant: number; device: number }>>(
+      `select (count(*) filter (where tenant_id is not null))::int as tenant,
+         (count(*) filter (where device_id is not null))::int as device from iot_sims`,
+    );
+    return { assignedToTenant: Number(row?.tenant ?? 0), linkedToDevice: Number(row?.device ?? 0) };
   }
 
   async countActiveByTenant(): Promise<TenantSimCount[]> {

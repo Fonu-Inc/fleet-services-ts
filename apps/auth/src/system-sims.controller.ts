@@ -57,6 +57,7 @@ import {
   CreateSystemSimDto,
   ImportSystemSimsDto,
   UpdateSystemSimDto,
+  RecordSimReadingsDto,
   SuspendSystemSimDto,
   ReassignSystemSimDto,
   RejectSimRequestDto,
@@ -88,6 +89,14 @@ import { RejectSystemSimRequestUseCase } from '@auth/sims/application/use-cases/
 import { SimBatchNotFoundError, RetrySystemSimBatchUseCase, SimBatchNotRetryableError } from '@auth/sims/application/use-cases/retry-system-sim-batch.use-case';
 import { SuspendSystemSimUseCase } from '@auth/sims/application/use-cases/suspend-system-sim.use-case';
 import { UpdateSystemSimUseCase } from '@auth/sims/application/use-cases/update-system-sim.use-case';
+import { RecordSimReadingsUseCase } from '@auth/sims/application/use-cases/record-sim-readings.use-case';
+import { SIM_ASSIGNMENTS, type SimAssignment } from '@auth/sims/domain/sim.repository';
+
+function simAssignment(value: string | undefined): SimAssignment | undefined {
+  if (!value) return undefined;
+  if (!(SIM_ASSIGNMENTS as readonly string[]).includes(value)) throw new BadRequestException(`assignment must be one of ${SIM_ASSIGNMENTS.join(', ')}`);
+  return value as SimAssignment;
+}
 import { Portals, OnResource } from '@shared/access';
 
 @ApiTags('System SIMs')
@@ -107,6 +116,7 @@ export class SystemSimsController extends BaseAuthController {
     @Inject(ListSystemSimBatchesUseCase) private readonly listSystemSimBatchesUseCase: ListSystemSimBatchesUseCase,
     @Inject(GetSystemSimDetailUseCase) private readonly getSystemSimDetailUseCase: GetSystemSimDetailUseCase,
     @Inject(UpdateSystemSimUseCase) private readonly updateSystemSimUseCase: UpdateSystemSimUseCase,
+    @Inject(RecordSimReadingsUseCase) private readonly recordSimReadingsUseCase: RecordSimReadingsUseCase,
     @Inject(ReassignSystemSimUseCase) private readonly reassignSystemSimUseCase: ReassignSystemSimUseCase,
     @Inject(SuspendSystemSimUseCase) private readonly suspendSystemSimUseCase: SuspendSystemSimUseCase,
     @Inject(GetSystemSimRequestsSummaryUseCase) private readonly getSystemSimRequestsSummaryUseCase: GetSystemSimRequestsSummaryUseCase,
@@ -205,6 +215,7 @@ export class SystemSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'List system SIM inventory', description: 'Platform-wide SIM inventory.' })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'assignment', required: false, enum: SIM_ASSIGNMENTS, description: 'tenant / no_tenant: held by a tenant or not; device / no_device: linked to a device or not' })
   @ApiQuery({ name: 'carrier', required: false, type: String })
   @ApiQuery({ name: 'tenantId', required: false, type: String })
   @ApiQuery({ name: 'deviceIds', required: false, type: String, description: 'Comma-separated device ids, max 100' })
@@ -222,6 +233,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('deviceIds') deviceIds?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('assignment') assignment?: string,
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
@@ -231,6 +243,7 @@ export class SystemSimsController extends BaseAuthController {
       return await this.listSystemSimsUseCase.execute(accessToken, {
         search,
         status,
+        assignment: simAssignment(assignment),
         carrier,
         tenantId,
         deviceIds: deviceIdList,
@@ -248,6 +261,7 @@ export class SystemSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Export system SIM inventory', description: 'CSV export of platform SIM inventory.' })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'assignment', required: false, enum: SIM_ASSIGNMENTS })
   @ApiQuery({ name: 'carrier', required: false, type: String })
   @ApiQuery({ name: 'tenantId', required: false, type: String })
   @ApiProduces('text/csv')
@@ -261,11 +275,12 @@ export class SystemSimsController extends BaseAuthController {
     @Query('carrier') carrier: string | undefined,
     @Query('tenantId') tenantId: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
+    @Query('assignment') assignment?: string,
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     try {
-      const exported = await this.exportSystemSimsUseCase.execute(accessToken, { search, status, carrier, tenantId });
+      const exported = await this.exportSystemSimsUseCase.execute(accessToken, { search, status, carrier, tenantId, assignment: simAssignment(assignment) });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -722,6 +737,38 @@ export class SystemSimsController extends BaseAuthController {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
       if (error instanceof SimNotFoundError) throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
+  @Post('readings')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Record SIM readings',
+    description: 'Data usage, signal, network type, roaming and last activity per ICCID, from a carrier feed or an operator upload. Readings older than the stored one are skipped.',
+  })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiForbiddenResponse({ description: 'Caller is not permitted to record SIM readings' })
+  @ApiBadRequestResponse({ description: 'Invalid readings payload' })
+  async recordSimReadings(
+    @Body(BodyOrDataPipe) payload: RecordSimReadingsDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    try {
+      const result = await this.recordSimReadingsUseCase.execute(accessToken, payload.readings);
+      await this.tryRecordActivityFromAccessToken(accessToken, {
+        service: 'auth',
+        action: 'system.sims.readings_recorded',
+        entityType: 'sim',
+        entityId: 'system-sim-inventory',
+        summary: `Recorded readings for ${result.data.updated} SIMs`,
+      });
+      return result;
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
       throw error;
     }
   }

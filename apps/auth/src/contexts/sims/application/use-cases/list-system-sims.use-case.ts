@@ -3,11 +3,12 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { ensureSystemActor } from '../../../../system-authz';
-import { SIM_REPOSITORY, type SimRepository, type StoredSim } from '../../domain/sim.repository';
+import { SIM_REPOSITORY, type SimAssignment, type SimRepository, type StoredSim } from '../../domain/sim.repository';
 import { TENANT_NAME_READER, type TenantNameReader } from '../../../../tenant-name-reader.port';
 
 export type SystemSimListFilters = {
   status?: string;
+  assignment?: SimAssignment;
   carrier?: string;
   tenantId?: string;
   deviceIds?: string[];
@@ -45,6 +46,7 @@ export class ListSystemSimsUseCase {
           activationDate: s.activationDate?.toISOString() ?? null,
           expiryDate: s.expiryDate?.toISOString() ?? null,
           lastActivity: s.lastActivity?.toISOString() ?? null,
+    usageReportedAt: s.usageReportedAt?.toISOString() ?? null,
           createdAt: s.createdAt.toISOString(),
           updatedAt: s.updatedAt.toISOString(),
         })),

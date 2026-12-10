@@ -11,6 +11,8 @@ export interface SimUsageRepository {
   totalBundleMbBought(): Promise<number>;
   /** Writes a carrier's usage reading onto the tenant's SIM with this number. */
   recordSimUsage(tenantId: string, msisdn: string, usedMb: number, at: Date): Promise<void>;
+  /** Moves each linked SIM's last activity (and signal, when the device has one) up to its device's last report. */
+  syncActivityFromDevices(): Promise<number>;
 }
 
 export const SIM_USAGE_REPOSITORY = Symbol('SIM_USAGE_REPOSITORY');

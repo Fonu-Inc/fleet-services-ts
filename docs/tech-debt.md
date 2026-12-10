@@ -95,6 +95,40 @@ an edge header if a CDN is put in front), resolve it in
 ("Lagos, NG"); then compare the country with the account's previous sign-ins in
 `RecordAuthEventUseCase` and raise `security_alerts` at medium.
 
+## TD-29 — SIM usage, signal and network type need a carrier feed
+
+**Status:** in-system part built 16 December 2026. What is still missing is the
+feed itself.
+
+Built:
+
+- `POST /auth/system/sims/readings` takes `{ readings: [{ iccid, dataUsageMb?,
+  signalStrength?, networkType?, roaming?, lastActivity?, observedAt }] }` (up to
+  5000) and writes them to `iot_sims`. Each applied reading stamps
+  `usage_reported_at`; a reading older than the stored one is skipped. It is the
+  write path a carrier adapter, or an operator upload, calls.
+- `SimDeviceActivitySyncService` (every 5 minutes) moves a linked SIM's
+  `last_activity` to its device's `fleet_devices.last_seen`, and copies the
+  device's `signal_strength` when the device has one. Same tenant only.
+- `GET /auth/system/sims` and `/sims/:id` return `usageReportedAt`; the admin
+  SIM Assignment Log and device details show "Not reported" for usage, signal and
+  network type until a reading arrives.
+
+Missing:
+
+- No adapter pulls readings from MTN (M2M portal/API or CDR files) or any other
+  carrier, so `data_usage_mb`, `network_type` and `roaming` stay unreported and
+  the Weekly Data Usage chart stays flat.
+- Trackers' GSM signal reaches the Go tracking telemetry (Timescale
+  `signal_strength`) but is not copied to `fleet_devices.signal_strength`, so the
+  device-derived signal is usually empty too.
+
+**Direction:** a scheduled adapter per carrier that reads per-ICCID usage and
+network state and posts it to `/auth/system/sims/readings` (or calls
+`RecordSimReadingsUseCase` in-process); and have the fleet telemetry path write
+the latest signal to `fleet_devices.signal_strength`. Related: TD-24 (bundle
+usage needs the same feed).
+
 ## TD-24 — Data bundle usage needs a carrier usage feed
 
 **Status:** in-system part built 10 December 2026; the carrier feed is not.
