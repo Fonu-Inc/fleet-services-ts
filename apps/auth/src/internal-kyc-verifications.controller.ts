@@ -63,7 +63,8 @@ export class InternalKycVerificationsController {
         })),
         identificationDocument: dto.identificationDocument ?? null,
       },
-      dto.idempotencyKey ?? dto.subjectId,
+      // No key means "the live one, or a fresh one"; the subject id would replay its first verification forever.
+      dto.idempotencyKey,
     );
 
     // Not awaited: the caller should not wait for a vendor, and the sweep is the backstop.

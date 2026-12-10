@@ -58,6 +58,18 @@ describe('Internal KYC verification routes', () => {
       .send(body);
   }
 
+  async function stateOnceSettled(id: string): Promise<string> {
+    let state = '';
+    for (let attempt = 0; attempt < 40 && state !== 'passed'; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const res = await request(app.getHttpServer())
+        .get(`/auth/internal/kyc/verifications/${id}`)
+        .set(as('fleet-sync'));
+      state = res.body.data?.state ?? '';
+    }
+    return state;
+  }
+
   it('answers an unauthenticated call like an unknown route: 404 and no data', async () => {
     const refused = await request(app.getHttpServer())
       .post('/auth/internal/kyc/verifications')
@@ -134,6 +146,20 @@ describe('Internal KYC verification routes', () => {
     const again = await open(body);
 
     expect(again.body.data.verificationId).toBe(first.body.data.verificationId);
+  });
+
+  it('opens a fresh verification without a key once the last one has finished', async () => {
+    const body = { subjectType: 'installer', subjectId: 'installer-7', checks: [] };
+
+    const first = await open(body);
+    expect(first.status).toBe(201);
+    const firstId = first.body.data.verificationId as string;
+    expect(await stateOnceSettled(firstId)).toBe('passed');
+
+    const second = await open(body);
+
+    expect(second.status).toBe(201);
+    expect(second.body.data.verificationId).not.toBe(firstId);
   });
 
   it('masks the identifiers it echoes back', async () => {
