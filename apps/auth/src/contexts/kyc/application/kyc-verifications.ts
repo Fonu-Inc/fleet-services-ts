@@ -23,6 +23,7 @@ import {
 import {
   KYC_LEASE_MS,
   KYC_MAX_ATTEMPTS,
+  KYC_RETRY_DELAYS_MINUTES,
   type CheckFailureReason,
   type KycFinalState,
   type KycStoredCheckResult,
@@ -47,6 +48,12 @@ type CheckTarget = {
   reference: string;
   run(): Promise<KybCheckResult>;
 };
+
+/** Column widths from Migration20261208120000: a value wider than its column fails every attempt. */
+const SUMMARY_MAX_LENGTH = 300;
+const IDENTIFIER_MAX_LENGTH = 64;
+
+type AttemptStep = 'claim' | 'reading_documents' | 'checking' | 'concluding';
 
 /** Runs a verification one attempt at a time, on whichever pod claimed it. */
 @Injectable()
@@ -154,7 +161,10 @@ export class KycVerifications {
     if (claimed) await this.run(claimed);
   }
 
-  /** One attempt. Never throws: the lease expiry is what recovers a crashed run. */
+  /**
+   * One attempt. Never throws: a failed attempt gives its lease back with the
+   * retry delay, and the lease expiry only recovers a pod that died.
+   */
   async run(claimed: KycVerification): Promise<KycVerification> {
     const lease = claimed.leaseUntil;
     // Not claimed means nothing may be written: the claim is the permission.
@@ -163,13 +173,26 @@ export class KycVerifications {
     if (isFinalState(claimed.state)) return this.deliver(claimed, lease);
 
     let verification = claimed;
+    let step: AttemptStep = 'claim';
     try {
+      // Attempts are counted at the claim, so a row that keeps failing before it
+      // concludes still runs out, and a person decides it instead of a loop.
+      if (verification.attempts > KYC_MAX_ATTEMPTS) {
+        this.logger.warn(
+          `kyc_verification_attempts_spent:${verification.id}:state=${verification.state}:attempts=${verification.attempts}`,
+        );
+        step = 'concluding';
+        return await this.finish(verification, 'needs_review', lease);
+      }
       if (this.needsDocumentRead(verification)) {
+        step = 'reading_documents';
         verification = await this.moveTo(verification, 'reading_documents', lease);
         verification = await this.readDocument(verification, lease);
       }
+      step = 'checking';
       verification = await this.moveTo(verification, 'checking', lease);
       const results = await this.runChecks(verification, lease);
+      step = 'concluding';
       return await this.conclude(verification, results, lease);
     } catch (error) {
       if (error instanceof LeaseLostError) {
@@ -178,8 +201,38 @@ export class KycVerifications {
         return verification;
       }
       this.logger.warn(
-        `kyc_verification_failed:${verification.id}:${errorName(error)}`,
+        `kyc_verification_failed:${verification.id}:state=${verification.state}:attempts=${verification.attempts}:step=${step}:${errorName(error)}`,
       );
+      return this.releaseAfterFailure(verification, lease);
+    }
+  }
+
+  /**
+   * Back to the sweep after the retry delay. Holding the lease would stall the
+   * row for the whole lease; releasing it bare would re-run a failing row, and
+   * its paid registry call, on every tick.
+   */
+  private async releaseAfterFailure(
+    verification: KycVerification,
+    lease: Date,
+  ): Promise<KycVerification> {
+    const delay =
+      retryDelayMinutes(verification.attempts) ??
+      KYC_RETRY_DELAYS_MINUTES[KYC_RETRY_DELAYS_MINUTES.length - 1];
+    try {
+      const released = await this.repository.update(
+        verification.id,
+        {
+          leaseUntil: null,
+          nextAttemptAt: new Date(this.clock.now() + delay * 60_000),
+        },
+        this.now(),
+        lease,
+      );
+      return released ?? verification;
+    } catch (error) {
+      // Most likely the database itself; the lease expiry is the backstop.
+      this.logger.warn(`kyc_release_failed:${verification.id}:${errorName(error)}`);
       return verification;
     }
   }
@@ -214,9 +267,12 @@ export class KycVerifications {
         mimeType: document.mimeType,
         bytes,
       });
-    } catch {
-      // Nothing is written to disk, and the key stays out of the log.
-      this.logger.warn(`kyc_document_unreadable:${verification.id}`);
+    } catch (error) {
+      // The extractor maps its own failures to an outcome, so this is the storage read.
+      // Only the error class: the message can carry the file key.
+      this.logger.warn(
+        `kyc_document_fetch_failed:${verification.id}:${errorName(error)}`,
+      );
     }
 
     if (!extraction || extraction.outcome === 'unavailable') {
@@ -226,7 +282,14 @@ export class KycVerifications {
       return this.saveReading(verification, { ocrOutcome: 'unreadable' }, lease);
     }
 
-    const value = readExtractedField(extraction, 'identification_number');
+    const read = readExtractedField(extraction, 'identification_number');
+    // Wider than the column is not an identification number, it is a misread.
+    const value = read && read.length <= IDENTIFIER_MAX_LENGTH ? read : null;
+    if (read && !value) {
+      this.logger.warn(
+        `kyc_document_value_too_long:${verification.id}:length=${read.length}`,
+      );
+    }
     const contradictions = findDocumentContradictions(
       [
         { field: 'rc_number', claimed: verification.rcNumber },
@@ -465,7 +528,8 @@ export class KycVerifications {
       verdict: result.verdict,
       provider: result.provider,
       reference: result.reference,
-      summary: result.summary,
+      // describeMismatch quotes both values, so a long name could overflow the column.
+      summary: result.summary.slice(0, SUMMARY_MAX_LENGTH),
       failureReason:
         result.verdict === 'unavailable'
           ? result.provider === 'none'

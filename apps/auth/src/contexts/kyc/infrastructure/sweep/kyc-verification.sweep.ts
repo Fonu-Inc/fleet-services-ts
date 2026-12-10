@@ -15,7 +15,7 @@ import {
   type KycVerificationRepository,
 } from '../../domain/verification-repository';
 
-type SweepSummary = { claimed: number; released: number };
+type SweepSummary = { claimed: number };
 
 /**
  * Runs due verifications and redelivers finished ones.
@@ -60,14 +60,13 @@ export class KycVerificationSweep
   }
 
   async tick(now?: Date): Promise<SweepSummary> {
-    if (this.running) return { claimed: 0, released: 0 };
+    if (this.running) return { claimed: 0 };
     this.running = true;
 
     try {
       const { batchSize, leaseMs } = this.config.kyc.sweep;
       const start = now?.getTime() ?? this.clock.now();
       let claimed = 0;
-      let released = 0;
 
       for (let index = 0; index < batchSize; index += 1) {
         // Each row is leased when it starts, so a slow one cannot expire the next.
@@ -76,24 +75,10 @@ export class KycVerificationSweep
         if (!row) break;
         claimed += 1;
 
-        try {
-          await this.verifications.run(row);
-        } catch {
-          // One bad row must not stop the batch, and must not be reclaimed
-          // within this tick: it comes back after an interval.
-          released += 1;
-          await this.repository.update(
-            row.id,
-            {
-              leaseUntil: null,
-              nextAttemptAt: new Date(at.getTime() + this.config.kyc.sweep.intervalMs),
-            },
-            at,
-            row.leaseUntil ?? at,
-          );
-        }
+        // run never throws: a failed attempt releases its own lease with the retry delay.
+        await this.verifications.run(row);
       }
-      return { claimed, released };
+      return { claimed };
     } finally {
       this.running = false;
     }

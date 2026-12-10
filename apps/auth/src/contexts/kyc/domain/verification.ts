@@ -36,10 +36,12 @@ export function isFinalState(
 
 /** Final states are terminal: reopening one would let a second decision overrule the first. */
 const TRANSITIONS: Record<KycVerificationState, readonly KycVerificationState[]> = {
-  queued: ['reading_documents', 'checking'],
+  // Every live state may end in review: a spent attempt budget goes to a person wherever it stopped.
+  queued: ['reading_documents', 'checking', 'needs_review'],
   reading_documents: ['checking', 'waiting_to_retry', 'needs_review'],
-  checking: ['waiting_to_retry', 'passed', 'failed', 'needs_review'],
-  waiting_to_retry: ['reading_documents', 'checking'],
+  // Back to reading: an attempt that died mid-check after an extractor outage reads again.
+  checking: ['reading_documents', 'waiting_to_retry', 'passed', 'failed', 'needs_review'],
+  waiting_to_retry: ['reading_documents', 'checking', 'needs_review'],
   passed: [],
   failed: [],
   needs_review: [],

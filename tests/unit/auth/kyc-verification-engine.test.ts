@@ -78,6 +78,7 @@ describe('verification engine', () => {
   let clock: number;
   let hold: Promise<void> | null;
   let called: (() => void) | null;
+  let summaryText: string | undefined;
   let delivered: Array<{
     state: KycVerificationState;
     results: readonly KycStoredCheckResult[];
@@ -114,7 +115,9 @@ describe('verification engine', () => {
         verdict,
         provider: verdict === 'unavailable' ? 'none' : 'qoreid',
         reference,
-        summary: verdict === 'unavailable' ? 'No registry is configured.' : 'Answered.',
+        summary:
+          summaryText ??
+          (verdict === 'unavailable' ? 'No registry is configured.' : 'Answered.'),
         fields: [],
         checkedAt: new Date(clock),
       };
@@ -158,6 +161,7 @@ describe('verification engine', () => {
     hold = null;
     called = null;
     delivered = [];
+    summaryText = undefined;
     extractorResult = extraction(readNumber('12345678901'));
     storageResult = Buffer.from('image');
     extract.mockReset().mockImplementation(async () => extractorResult);
@@ -273,8 +277,8 @@ describe('verification engine', () => {
     const finished = await attempt();
 
     expect(finished.state).toBe('needs_review');
-    expect(finished.contradiction).toBe(
-      'rc_number reads RC-7654321 on the document, not RC-1234567',
+    expect(finished.contradiction).toMatch(
+      /^rc_number reads \*+4321 on the document, not \*+4567$/,
     );
   });
 
@@ -547,6 +551,87 @@ describe('verification engine', () => {
     expect((await repository.findById(claimedB.id))?.state).toBe('passed');
     expect(stalled.deliveredAt).toBeNull();
     expect(deliveries).toBe(1);
+  });
+
+  it('masks both numbers when the document reads an identification number differently', async () => {
+    extractorResult = extraction(readNumber('12345678909'));
+
+    await start({ ...IDENTITY_REQUEST, identificationNumber: '12345678901' });
+    const finished = await attempt();
+
+    expect(finished.state).toBe('needs_review');
+    expect(finished.contradiction).toMatch(
+      /^identification_number reads \*+8909 on the document, not \*+8901$/,
+    );
+  });
+
+  it('reads again when an attempt died in checking after an extractor outage', async () => {
+    extractorResult = extraction([], 'unavailable');
+    vi.spyOn(repository, 'saveResults').mockRejectedValueOnce(new Error('database is away'));
+
+    const created = await start();
+    const crashed = await attempt();
+    expect(crashed.state).toBe('checking');
+
+    clock += MINUTE;
+    const next = await attempt();
+
+    expect(next.id).toBe(created.id);
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(next.state).toBe('waiting_to_retry');
+  });
+
+  it('gives a failed attempt back with the retry delay instead of holding the lease', async () => {
+    vi.spyOn(repository, 'saveResults').mockRejectedValueOnce(new Error('database is away'));
+    await start({ ...IDENTITY_REQUEST, identificationNumber: '12345678901' });
+
+    const failed = await attempt();
+
+    expect(failed.leaseUntil).toBeNull();
+    expect(failed.nextAttemptAt).toEqual(new Date(NOW.getTime() + MINUTE));
+    expect(await repository.claimDue(new Date(clock), 10, 120_000)).toEqual([]);
+
+    clock += MINUTE;
+    expect((await attempt()).state).toBe('passed');
+  });
+
+  it('sends a row that keeps failing before it concludes to review once its attempts are spent', async () => {
+    vi.spyOn(repository, 'saveResults').mockRejectedValue(new Error('value too long'));
+    await start({ ...IDENTITY_REQUEST, identificationNumber: '12345678901' });
+
+    let row: KycVerification | undefined;
+    // Six attempts fail; the seventh claim finds the budget spent.
+    for (let attemptNumber = 0; attemptNumber < 7; attemptNumber += 1) {
+      row = await attempt();
+      clock += 30 * MINUTE;
+    }
+
+    expect(row?.attempts).toBe(7);
+    expect(row?.state).toBe('needs_review');
+    expect(row?.finalStateSavedAt).not.toBeNull();
+  });
+
+  it('cuts a long registry summary to the column instead of failing every attempt', async () => {
+    summaryText = `Registry name ${'A'.repeat(400)} does not match the form`;
+    await start({ ...IDENTITY_REQUEST, identificationNumber: '12345678901' });
+
+    const finished = await attempt();
+
+    expect(finished.state).toBe('passed');
+    const [result] = await repository.resultsFor(finished.id);
+    expect(result.summary).toHaveLength(300);
+  });
+
+  it('treats an OCR value wider than the column as unreadable', async () => {
+    extractorResult = extraction(readNumber('1'.repeat(65)));
+
+    await start();
+    const finished = await attempt();
+
+    expect(finished.ocrOutcome).toBe('unreadable');
+    expect(finished.identificationNumber).toBeNull();
+    expect(finished.state).toBe('needs_review');
+    expect(calls).toEqual([]);
   });
 
   it('records a refused vehicle without stopping the other plates', async () => {

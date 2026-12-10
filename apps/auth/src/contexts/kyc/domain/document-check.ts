@@ -1,4 +1,5 @@
 import type { DocumentExtraction, ExtractionField } from './document-extraction';
+import { maskIdentifier } from './masking';
 
 /** Below this an extraction is a guess, and a guess must not stop an approval. */
 export const CONTRADICTION_CONFIDENCE_FLOOR = 0.6;
@@ -43,8 +44,10 @@ export function findDocumentContradictions(
         continue;
       }
 
+      // Masked here, once: the row, the GET response and any log built from it
+      // must never hold the full numbers.
       contradictions.push(
-        `${field} reads ${read.value} on the document, not ${claimed}`,
+        `${field} reads ${maskIdentifier(read.value)} on the document, not ${maskIdentifier(claimed)}`,
       );
     }
   }

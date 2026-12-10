@@ -65,7 +65,7 @@ describe('verification sweep', () => {
 
     const summary = await sweep().tick(NOW);
 
-    expect(summary).toEqual({ claimed: 1, released: 0 });
+    expect(summary).toEqual({ claimed: 1 });
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0][0]).toMatchObject({ id: created.id, attempts: 1 });
   });
@@ -76,7 +76,7 @@ describe('verification sweep', () => {
 
     const summary = await sweep().tick(new Date(NOW.getTime() + 1_000));
 
-    expect(summary).toEqual({ claimed: 0, released: 0 });
+    expect(summary).toEqual({ claimed: 0 });
     expect(run).not.toHaveBeenCalled();
   });
 
@@ -103,19 +103,6 @@ describe('verification sweep', () => {
 
     expect((await sweep({ batchSize: 2 }).tick(NOW)).claimed).toBe(2);
     expect((await sweep({ batchSize: 2 }).tick(NOW)).claimed).toBe(1);
-  });
-
-  it('releases the row when the engine throws so the next tick retries it', async () => {
-    const created = await repository.create(request(), NOW);
-    run.mockRejectedValue(new Error('provider blew up'));
-
-    const summary = await sweep().tick(NOW);
-
-    expect(summary).toEqual({ claimed: 1, released: 1 });
-    expect(await repository.findById(created.id)).toMatchObject({
-      leaseUntil: null,
-      nextAttemptAt: new Date(NOW.getTime() + 30_000),
-    });
   });
 
   it('leases each row when it starts, not when the batch was claimed', async () => {

@@ -79,9 +79,12 @@ export class HttpDocumentExtractor implements DocumentExtractor {
     }
   }
 
-  /** A refusal of this document is final; a refusal of the request or an outage is not. */
+  /**
+   * A refusal of this document is final; a refusal of the request or an outage is not.
+   * 404 and 408 are ours: the document travels in the body, so a 404 is a wrong serviceUrl.
+   */
   private outcomeFor(response: Response): DocumentExtractionOutcome {
-    if ([401, 403, 429].includes(response.status)) return 'unavailable';
+    if ([401, 403, 404, 408, 429].includes(response.status)) return 'unavailable';
     return response.status >= 500 ? 'unavailable' : 'rejected';
   }
 
