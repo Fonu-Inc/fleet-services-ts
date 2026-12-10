@@ -3,6 +3,7 @@ export const IDENTITY_CLAIM_TYPES = [
   'tax_identification_number',
   'identification_number',
   'document_hash',
+  'organization_name',
 ] as const;
 export type IdentityClaimType = (typeof IDENTITY_CLAIM_TYPES)[number];
 

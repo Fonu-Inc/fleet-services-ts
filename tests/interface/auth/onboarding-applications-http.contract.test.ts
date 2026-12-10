@@ -36,9 +36,10 @@ const VEHICLE = {
 };
 
 function applicationPayload(overrides: Record<string, string> = {}) {
+  const mailbox = (overrides.businessEmail ?? 'jane@arne.com').split('@')[0];
   return {
     applicantType: 'enterprise',
-    organizationName: 'Arne logistics Ltd',
+    organizationName: `Arne logistics ${mailbox} Ltd`,
     businessEmail: 'jane@arne.com',
     organizationPhone: '+234 80 0000 0000',
     contactFullName: 'Jane Doe',
@@ -441,6 +442,17 @@ describe('Onboarding applications HTTP contract', () => {
       .send(applicationPayload({ businessEmail: 'duplicate@arne.com' }));
 
     expect(res.status).toBe(409);
+  });
+
+  it('refuses a second company with the same name under another email', async () => {
+    await startApplication('samename@arne.com');
+
+    const res = await request(app.getHttpServer())
+      .post('/auth/onboarding/applications')
+      .send(applicationPayload({ businessEmail: 'other@arne.com', organizationName: 'ARNE LOGISTICS samename limited' }));
+
+    expect(res.status).toBe(409);
+    expect(res.body.claimTypes).toEqual(['organization_name']);
   });
 
   it('reports whether a business email is still free while it is typed', async () => {

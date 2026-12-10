@@ -21,7 +21,7 @@ function application(
     reference: `APP-2026-${id.toUpperCase()}`,
     tokenHash: `hash-${id}`,
     applicantType: "enterprise",
-    organizationName: "Arne logistics Ltd",
+    organizationName: `Arne logistics ${id} Ltd`,
     businessEmail: `${id}@arne.com`,
     organizationPhone: "+2348000000000",
     contactFullName: "Jane Doe",
@@ -182,7 +182,46 @@ describe("Identity claims", () => {
     expect(identityClaimsOf(app, [])).toEqual([
       { claimType: "rc_number", claimValue: "RC1234567" },
       { claimType: "tax_identification_number", claimValue: "12345678" },
+      { claimType: "organization_name", claimValue: "arne logistics first" },
+      { claimType: "rc_number", claimValue: "RC1234567" },
+      { claimType: "tax_identification_number", claimValue: "12345678" },
       { claimType: "identification_number", claimValue: "NIN123456789" },
     ]);
+  });
+
+  it("blocks a second company with the same name under another email", async () => {
+    await register(application("first", { organizationName: "Acme Haulage Ltd" }));
+    const second = application("second", { organizationName: "  ACME haulage, Limited " });
+
+    await expect(enforceIdentityClaims(claims, applications, second)).rejects.toMatchObject({
+      claimTypes: ["organization_name"],
+    });
+  });
+
+  it("lets owner operators share a name and frees a rejected company's name", async () => {
+    await register(application("first", { applicantType: "owner_operator", organizationName: "John Okafor" }));
+    await expect(
+      enforceIdentityClaims(claims, applications, application("second", { applicantType: "owner_operator", organizationName: "John Okafor" })),
+    ).resolves.toBeUndefined();
+
+    await register(application("third", { organizationName: "Delta Freight" }));
+    await applications.save({ ...(await applications.findById("third"))!, status: "rejected" });
+    await expect(
+      enforceIdentityClaims(claims, applications, application("fourth", { organizationName: "Delta Freight Ltd" })),
+    ).resolves.toBeUndefined();
+  });
+
+  it("blocks a name an existing tenant already uses", async () => {
+    const tenantNames = {
+      tenantIdsMatching: async (search: string) => (search === "haulage" ? ["tenant-1"] : []),
+      organizationNamesFor: async () => new Map([["tenant-1", "Acme Haulage Limited"]]),
+    };
+
+    await expect(
+      enforceIdentityClaims(claims, applications, application("first", { organizationName: "Acme Haulage" }), tenantNames),
+    ).rejects.toMatchObject({ claimTypes: ["organization_name"] });
+    await expect(
+      enforceIdentityClaims(claims, applications, application("own", { organizationName: "Acme Haulage", tenantId: "tenant-1" }), tenantNames),
+    ).resolves.toBeUndefined();
   });
 });

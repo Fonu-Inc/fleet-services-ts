@@ -45,6 +45,7 @@ import {
   type RegistrationPolicy,
 } from '@auth/onboarding/domain/ports/registration-policy.port';
 import { enforceIdentityClaims } from './support/enforce-identity-claims';
+import { TENANT_NAME_READER, type TenantNameReader } from '../../../../tenant-name-reader.port';
 import { resolveBillingCycle, resolveM2mPlanCode } from './support/resolve-m2m-plan';
 
 export type CreateOnboardingApplicationCommand = {
@@ -82,6 +83,9 @@ export class CreateOnboardingApplicationUseCase {
     private readonly plans: M2mLicensePlanRepository,
     @Inject(IDENTITY_CLAIM_REPOSITORY)
     private readonly identityClaims: IdentityClaimRepository,
+    @Optional()
+    @Inject(TENANT_NAME_READER)
+    private readonly tenantNames?: TenantNameReader,
     @Optional()
     @Inject(REGISTRATION_POLICY)
     private readonly registration?: RegistrationPolicy,
@@ -124,12 +128,8 @@ export class CreateOnboardingApplicationUseCase {
       updatedAt: now,
     };
 
+    await enforceIdentityClaims(this.identityClaims, this.applications, application, this.tenantNames);
     await this.applications.save(application);
-    await enforceIdentityClaims(
-      this.identityClaims,
-      this.applications,
-      application,
-    );
 
     return {
       status: true,

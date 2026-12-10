@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   IdentityClaimInput,
   StoredIdentityClaim,
@@ -40,6 +41,11 @@ export function identityClaimsOf(
 ): IdentityClaimInput[] {
   const claims: IdentityClaimInput[] = [];
 
+  if (application.applicantType === 'enterprise') {
+    const key = organizationNameKey(application.organizationName);
+    if (key) claims.push({ claimType: 'organization_name', claimValue: claimValueOf(key) });
+  }
+
   if (application.rcNumber) {
     claims.push({ claimType: 'rc_number', claimValue: application.rcNumber });
   }
@@ -64,7 +70,7 @@ export function identityClaimsOf(
   return dedupe(claims);
 }
 
-export function describeConflict(conflicts: StoredIdentityClaim[]): string {
+export function describeConflict(conflicts: Array<Pick<StoredIdentityClaim, 'claimType'>>): string {
   const types = [...new Set(conflicts.map((claim) => claim.claimType))];
   return `These details are already on another application: ${types
     .map(claimTypeLabel)
@@ -81,7 +87,31 @@ function claimTypeLabel(type: StoredIdentityClaim['claimType']): string {
       return 'identification number';
     case 'document_hash':
       return 'an uploaded document';
+    case 'organization_name':
+      return 'company name';
   }
+}
+
+const LEGAL_SUFFIXES = new Set(['ltd', 'limited', 'plc', 'llc', 'inc', 'incorporated']);
+
+/** Case, accents, punctuation, spacing and a trailing Ltd/Limited/PLC don't make a different company. */
+export function organizationNameKey(name: string): string {
+  const words = name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  while (words.length > 1 && LEGAL_SUFFIXES.has(words[words.length - 1])) words.pop();
+  return words.join(' ');
+}
+
+/** claim_value holds 128 characters; a longer key is stored as its hash. */
+function claimValueOf(key: string): string {
+  return key.length <= 128 ? key : createHash('sha256').update(key).digest('hex');
 }
 
 function dedupe(claims: IdentityClaimInput[]): IdentityClaimInput[] {

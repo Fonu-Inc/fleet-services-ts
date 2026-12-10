@@ -6,6 +6,7 @@ import {
   blocksOtherApplications,
   describeConflict,
   identityClaimsOf,
+  organizationNameKey,
 } from '@auth/onboarding/domain/identity-claims';
 import type {
   OnboardingApplicationRepository,
@@ -34,11 +35,20 @@ export class DuplicateIdentityError extends Error {
  * introduced on the first screen should be reported there, not after the
  * applicant has uploaded eight documents.
  */
+/** Tenant names live outside onboarding: a tenant set up by staff or renamed in settings has no application claim. */
+export type TenantNameLookup = {
+  tenantIdsMatching(search: string): Promise<string[]>;
+  organizationNamesFor(tenantIds: string[]): Promise<Map<string, string>>;
+};
+
 export async function enforceIdentityClaims(
   identityClaims: IdentityClaimRepository,
   applications: OnboardingApplicationRepository,
   application: StoredOnboardingApplication,
+  tenantNames?: TenantNameLookup,
 ): Promise<void> {
+  await assertNoTenantWithSameName(tenantNames, application);
+
   const documents = await applications.findDocumentsByApplicationId(
     application.id,
   );
@@ -82,4 +92,22 @@ async function blockingConflicts(
   }
 
   return blocking;
+}
+
+async function assertNoTenantWithSameName(
+  tenantNames: TenantNameLookup | undefined,
+  application: StoredOnboardingApplication,
+): Promise<void> {
+  if (!tenantNames || application.applicantType !== 'enterprise') return;
+  const key = organizationNameKey(application.organizationName);
+  const longestWord = key.split(' ').reduce((a, b) => (b.length > a.length ? b : a), '');
+  if (!longestWord) return;
+  const candidates = (await tenantNames.tenantIdsMatching(longestWord)).filter((id) => id !== application.tenantId);
+  if (candidates.length === 0) return;
+  const names = await tenantNames.organizationNamesFor(candidates);
+  if ([...names.values()].some((name) => organizationNameKey(name) === key)) {
+    throw new DuplicateIdentityError(describeConflict([{ claimType: 'organization_name' }]), [
+      'organization_name',
+    ]);
+  }
 }
