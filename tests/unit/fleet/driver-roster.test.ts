@@ -4,7 +4,9 @@ import {
   buildDriverAllowance,
   scoreBandFor,
   ownedDriverIdsFrom,
+  summarizeDriverLicences,
   summarizeDriverStatuses,
+  tallyDriverJobs,
   tripBandFor,
   type DriverRosterRow,
 } from "../../../apps/fleet/src/contexts/fleet/drivers/domain/driver-roster";
@@ -19,6 +21,7 @@ function driver(overrides: Partial<DriverRosterRow> = {}): DriverRosterRow {
     status: "active",
     behaviorScore: 94,
     trips: 342,
+    completedTrips: 342,
     preferredChannel: "whatsapp",
     ...overrides,
   };
@@ -78,9 +81,9 @@ describe("Driver roster search", () => {
 
 describe("Driver roster filters", () => {
   const roster = [
-    driver({ id: "d1", behaviorScore: 94, trips: 342, preferredChannel: "whatsapp" }),
-    driver({ id: "d2", behaviorScore: 62, trips: 12, preferredChannel: "sms" }),
-    driver({ id: "d3", behaviorScore: null, trips: 0, preferredChannel: "whatsapp" }),
+    driver({ id: "d1", behaviorScore: 94, trips: 342, completedTrips: 342, preferredChannel: "whatsapp" }),
+    driver({ id: "d2", behaviorScore: 62, trips: 80, completedTrips: 12, preferredChannel: "sms" }),
+    driver({ id: "d3", behaviorScore: null, trips: 3, completedTrips: 0, preferredChannel: "whatsapp" }),
   ];
 
   it("filters by score band, trip band and channel", () => {
@@ -96,6 +99,40 @@ describe("Driver roster filters", () => {
     expect(
       applyDriverRosterFilters(roster, { preferredChannel: "whatsapp", scoreBand: "unscored" }).map((d) => d.id),
     ).toEqual(["d3"]);
+  });
+});
+
+describe("Driver job tally", () => {
+  it("counts delivered jobs as completed trips and only started jobs as on a job", () => {
+    const tally = tallyDriverJobs([
+      { assignedDriverId: "d1", status: "delivered" },
+      { assignedDriverId: "d1", status: "assigned" },
+      { assignedDriverId: "d1", status: "cancelled" },
+      { assignedDriverId: "d2", status: "en-route" },
+      { assignedDriverId: null, status: "created" },
+    ]);
+    expect(tally.get("d1")).toEqual({ trips: 2, completedTrips: 1, onJob: false });
+    expect(tally.get("d2")).toEqual({ trips: 1, completedTrips: 0, onJob: true });
+    expect(tally.has("d3")).toBe(false);
+  });
+});
+
+describe("Driver licence summary", () => {
+  it("rates compliance over drivers with an expiry on file and counts the rest apart", () => {
+    expect(summarizeDriverLicences(["valid", "valid", "expiring", "expired", "unknown"])).toEqual({
+      total: 5,
+      valid: 2,
+      expiring: 1,
+      expired: 1,
+      noExpiry: 1,
+      complianceRate: 50,
+      expiringWithinDays: 30,
+    });
+  });
+
+  it("has no rate when no driver has an expiry date", () => {
+    expect(summarizeDriverLicences(["unknown"]).complianceRate).toBeNull();
+    expect(summarizeDriverLicences([]).complianceRate).toBeNull();
   });
 });
 

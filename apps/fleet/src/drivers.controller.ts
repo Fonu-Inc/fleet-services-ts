@@ -59,7 +59,7 @@ import {
   DriverMessagingUseCase,
 } from "./contexts/fleet/drivers/application/use-cases/driver-messaging.use-case";
 import { DriverMessageDispatchError } from "./contexts/fleet/drivers/infrastructure/http-driver-messenger";
-import { DriverDetailUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-detail.use-case";
+import { buildLicense, DriverDetailUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-detail.use-case";
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { DriverFatigueUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-fatigue.use-case";
 import type { StoredBehaviorEvent } from "./contexts/fleet/drivers/domain/driver-behavior";
@@ -74,9 +74,12 @@ import {
   buildDriverAllowance,
   ownedDriverIdsFrom,
   scoreBandFor,
+  summarizeDriverLicences,
   summarizeDriverStatuses,
+  tallyDriverJobs,
   tripBandFor,
   DRIVER_SCORE_BANDS,
+  EMPTY_DRIVER_JOB_TALLY,
   DRIVER_TRIP_BANDS,
   type DriverRosterRow,
 } from "./contexts/fleet/drivers/domain/driver-roster";
@@ -193,28 +196,49 @@ export class DriversController extends BaseFleetController {
   @ApiOperation({
     summary: "Driver roster summary",
     description:
-      "Status counts and the plan allowance behind the five cards at the top of the Drivers tab.",
+      "Status counts, drivers on a started job (onJob) and the plan allowance behind the cards at the top of the Drivers tab.",
   })
   @ApiOkResponse({ description: "Roster summary" })
   async getDriverSummary(@Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedDriverIds(tenantId, req);
-    const [drivers, limit] = await Promise.all([
+    const [drivers, limit, jobs] = await Promise.all([
       this.listDriversUseCase.execute({ tenantId }),
       owned ? null : this.driverQuotaReader.findDriverLimit(tenantId),
+      this.dispatchJobs.listJobs(tenantId),
     ]);
 
     const scoped = (drivers as unknown as Array<Record<string, unknown>>).filter(
       (driver) => owned === null || owned.has(String(driver["id"])),
     );
     const counts = summarizeDriverStatuses(scoped as unknown as Array<{ status: string }>);
+    const tally = tallyDriverJobs(jobs);
+    const onJob = scoped.filter((driver) => tally.get(String(driver["id"]))?.onJob).length;
     return {
       status: true,
       message: "success",
       // The allowance counts every driver on the roster, suspended included: a
       // suspended driver still occupies a seat until they are deleted.
-      data: { ...counts, allowance: buildDriverAllowance(limit, counts.total) },
+      data: { ...counts, onJob, allowance: buildDriverAllowance(limit, counts.total) },
     };
+  }
+
+  @Get("licences/summary")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
+  @ApiOperation({
+    summary: "Driver licence summary",
+    description:
+      "Licence counts over every driver in scope: valid, expiring within expiringWithinDays, expired, and noExpiry (no date on file). complianceRate is valid over drivers with an expiry date, null when none has one.",
+  })
+  @ApiOkResponse({ description: "Licence summary" })
+  async getDriverLicenceSummary(@Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedDriverIds(tenantId, req);
+    const drivers = (await this.listDriversUseCase.execute({ tenantId })) as unknown as Array<Record<string, unknown>>;
+    const states = drivers
+      .filter((driver) => owned === null || owned.has(String(driver["id"])))
+      .map((driver) => buildLicense("", (driver["licenseExpiryDate"] as string | null) ?? null).state);
+    return { status: true, message: "success", data: summarizeDriverLicences(states) };
   }
 
   @Get("filters")
@@ -304,11 +328,7 @@ export class DriversController extends BaseFleetController {
       this.dispatchJobs.listJobs(tenantId),
     ]);
 
-    const tripsByDriver = new Map<string, number>();
-    for (const job of jobs) {
-      if (!job.assignedDriverId || job.status === "cancelled") continue;
-      tripsByDriver.set(job.assignedDriverId, (tripsByDriver.get(job.assignedDriverId) ?? 0) + 1);
-    }
+    const tally = tallyDriverJobs(jobs);
 
     const raw = (drivers as unknown as Array<Record<string, unknown>>).filter(
       (driver) => owned === null || owned.has(String(driver["id"])),
@@ -320,7 +340,7 @@ export class DriversController extends BaseFleetController {
     const rows: DriverRosterRow[] = raw.map((driver) => {
       const id = String(driver["id"]);
       const behaviorScore = scores.get(id)?.overall ?? null;
-      const trips = tripsByDriver.get(id) ?? 0;
+      const { trips, completedTrips } = tally.get(id) ?? EMPTY_DRIVER_JOB_TALLY;
       return {
         id,
         name: String(driver["name"] ?? ""),
@@ -330,6 +350,7 @@ export class DriversController extends BaseFleetController {
         status: String(driver["status"] ?? ""),
         behaviorScore,
         trips,
+        completedTrips,
         preferredChannel: String(driver["communicationPreference"] ?? "whatsapp"),
       };
     });
@@ -341,17 +362,26 @@ export class DriversController extends BaseFleetController {
       preferredChannel: query.preferredChannel,
     });
     const keep = new Set(filtered.map((row) => row.id));
+    const rawById = new Map(raw.map((driver) => [String(driver["id"]), driver]));
 
     return {
       raw: raw.filter((driver) => keep.has(String(driver["id"]))),
-      items: filtered.map((row) => ({
-        ...raw.find((driver) => String(driver["id"]) === row.id),
-        behaviorScore: row.behaviorScore,
-        scoreBand: scoreBandFor(row.behaviorScore),
-        trips: row.trips,
-        tripBand: tripBandFor(row.trips),
-        preferredChannel: row.preferredChannel,
-      })),
+      items: filtered.map((row) => {
+        const driver = rawById.get(row.id);
+        const license = buildLicense("", (driver?.["licenseExpiryDate"] as string | null) ?? null);
+        return {
+          ...driver,
+          behaviorScore: row.behaviorScore,
+          scoreBand: scoreBandFor(row.behaviorScore),
+          trips: row.trips,
+          completedTrips: row.completedTrips,
+          tripBand: tripBandFor(row.completedTrips),
+          onJob: tally.get(row.id)?.onJob ?? false,
+          licenseDaysUntilExpiry: license.daysUntilExpiry,
+          licenseState: license.state,
+          preferredChannel: row.preferredChannel,
+        };
+      }),
     };
   }
 

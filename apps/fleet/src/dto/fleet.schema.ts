@@ -488,10 +488,20 @@ export class ScoredDriverResponse extends StandardApiResponse<ScoredDriverSchema
 
 /** Driver as listed on the roster, with the derived columns */
 export class DriverListItemSchema extends ScoredDriverSchema {
-  /** Dispatch jobs assigned to the driver */
+  /** Dispatch jobs assigned to the driver, cancelled ones excluded */
   trips!: number;
+  /** Assigned jobs that were delivered */
+  completedTrips!: number;
+  /** Band of completedTrips */
   @ApiProperty({ enum: DRIVER_TRIP_BANDS })
   tripBand!: DriverTripBand;
+  /** True while one of the driver's jobs is under way (en-route, arrived or loaded) */
+  onJob!: boolean;
+  /** Days until the licence expires, negative once lapsed; null with no expiry on file. Same rule as /drivers/{id}/detail */
+  @ApiProperty({ type: Number, nullable: true })
+  licenseDaysUntilExpiry!: number | null;
+  @ApiProperty({ enum: ["valid", "expiring", "expired", "unknown"] })
+  licenseState!: "valid" | "expiring" | "expired" | "unknown";
   /** Same value as communicationPreference, defaulting to whatsapp */
   preferredChannel!: string;
 }

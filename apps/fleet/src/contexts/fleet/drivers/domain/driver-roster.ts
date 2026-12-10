@@ -9,6 +9,7 @@ export type DriverRosterRow = {
   status: string;
   behaviorScore: number | null;
   trips: number;
+  completedTrips: number;
   preferredChannel: string;
 };
 
@@ -59,7 +60,7 @@ export function applyDriverRosterFilters<T extends DriverRosterRow>(
 
   return drivers.filter((driver) => {
     if (filters.scoreBand && scoreBandFor(driver.behaviorScore) !== filters.scoreBand) return false;
-    if (filters.tripBand && tripBandFor(driver.trips) !== filters.tripBand) return false;
+    if (filters.tripBand && tripBandFor(driver.completedTrips) !== filters.tripBand) return false;
     if (filters.preferredChannel && driver.preferredChannel !== filters.preferredChannel) return false;
     if (!term) return true;
 
@@ -75,6 +76,31 @@ export function applyDriverRosterFilters<T extends DriverRosterRow>(
   });
 }
 
+const COMPLETED_JOB_STATUSES = new Set(["delivered", "completed"]);
+// Started and not yet delivered. An assigned job the driver has not set off on
+// does not put them on a job.
+const ON_JOB_STATUSES = new Set(["en-route", "arrived", "loaded", "in_progress"]);
+
+export type DriverJobTally = { trips: number; completedTrips: number; onJob: boolean };
+
+/** Per driver: jobs assigned (not cancelled), jobs delivered, and whether one is under way now. */
+export function tallyDriverJobs(
+  jobs: Array<{ assignedDriverId: string | null; status: string }>,
+): Map<string, DriverJobTally> {
+  const tally = new Map<string, DriverJobTally>();
+  for (const job of jobs) {
+    if (!job.assignedDriverId || job.status === "cancelled") continue;
+    const entry = tally.get(job.assignedDriverId) ?? { trips: 0, completedTrips: 0, onJob: false };
+    entry.trips += 1;
+    if (COMPLETED_JOB_STATUSES.has(job.status)) entry.completedTrips += 1;
+    if (ON_JOB_STATUSES.has(job.status)) entry.onJob = true;
+    tally.set(job.assignedDriverId, entry);
+  }
+  return tally;
+}
+
+export const EMPTY_DRIVER_JOB_TALLY: DriverJobTally = { trips: 0, completedTrips: 0, onJob: false };
+
 export function summarizeDriverStatuses(drivers: Array<{ status: string }>) {
   const counts = { total: 0, active: 0, available: 0, offline: 0, suspended: 0 };
   for (const driver of drivers) {
@@ -85,6 +111,29 @@ export function summarizeDriverStatuses(drivers: Array<{ status: string }>) {
     else if (driver.status === "suspended") counts.suspended += 1;
   }
   return counts;
+}
+
+export const LICENCE_EXPIRING_WITHIN_DAYS = 30;
+
+export type LicenceState = "valid" | "expiring" | "expired" | "unknown";
+
+/**
+ * The compliance rate is over drivers with a recorded expiry: a licence with no
+ * date on file is counted on its own (noExpiry) rather than silently lowering
+ * the rate.
+ */
+export function summarizeDriverLicences(states: LicenceState[]) {
+  const counts = { total: states.length, valid: 0, expiring: 0, expired: 0, noExpiry: 0 };
+  for (const state of states) {
+    if (state === "unknown") counts.noExpiry += 1;
+    else counts[state] += 1;
+  }
+  const known = counts.total - counts.noExpiry;
+  return {
+    ...counts,
+    complianceRate: known > 0 ? Math.round((counts.valid / known) * 100) : null,
+    expiringWithinDays: LICENCE_EXPIRING_WITHIN_DAYS,
+  };
 }
 
 export function buildDriverAllowance(limit: number | null, used: number) {

@@ -21,6 +21,7 @@ import {
   type DispatchJobsReader,
 } from "../../../dispatch/domain/ports/dispatch-jobs-reader.port";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../../alerts/domain/alert.repository";
+import { LICENCE_EXPIRING_WITHIN_DAYS, type LicenceState } from "../../domain/driver-roster";
 
 const TRIP_HISTORY_LIMIT = 20;
 const RECENT_EVENT_LIMIT = 20;
@@ -74,6 +75,7 @@ export class DriverDetailUseCase {
         status: driver.status,
         preferredChannel: driver.communicationPreference,
         totalTrips: trips.length,
+        completedTrips: trips.filter((job) => job.status === "delivered" || job.status === "completed").length,
       },
       header: {
         behaviorScore: scores.overall,
@@ -170,6 +172,6 @@ export function buildLicense(licenseNumber: string, expiryDate: string | null) {
   }
 
   const daysUntilExpiry = Math.ceil((expiry - Date.now()) / DAY_MS);
-  const state = daysUntilExpiry < 0 ? "expired" : daysUntilExpiry <= 30 ? "expiring" : "valid";
+  const state: LicenceState = daysUntilExpiry < 0 ? "expired" : daysUntilExpiry <= LICENCE_EXPIRING_WITHIN_DAYS ? "expiring" : "valid";
   return { licenseNumber, expiryDate, daysUntilExpiry, state };
 }
