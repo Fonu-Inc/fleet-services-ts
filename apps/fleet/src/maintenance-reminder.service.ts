@@ -20,6 +20,7 @@ import {
   type MaintenanceRecordRepository,
   type StoredMaintenanceRecord,
 } from "./maintenance-record.repository";
+import { NotificationPreferencesReader } from "./notification-preferences.reader";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAINTENANCE_REMINDER_LOCK_ID = 8_246_113_070_041;
@@ -48,6 +49,7 @@ export class MaintenanceReminderService implements OnApplicationBootstrap, OnApp
     private readonly records: MaintenanceRecordRepository,
     @Inject(MailerService) private readonly mailer: MailerService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(NotificationPreferencesReader) private readonly preferences?: NotificationPreferencesReader,
   ) {
     this.sweepIntervalMs = config.fleet.maintenanceReminderSweepHours * 3_600_000;
   }
@@ -108,7 +110,8 @@ export class MaintenanceReminderService implements OnApplicationBootstrap, OnApp
   ): Promise<MaintenanceReminderDue[]> {
     const due = await this.findDue(schedule, now);
 
-    if (due.length > 0) {
+    const optedOut = due.length > 0 && (await this.preferences?.optedOut(schedule.tenantId, schedule.recipientEmail, "maintenanceReminders"));
+    if (due.length > 0 && !optedOut) {
       await this.mailer.send({
         to: schedule.recipientEmail,
         subject: `${due.length} vehicle(s) need maintenance attention — FleetPro`,

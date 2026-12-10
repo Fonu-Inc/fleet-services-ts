@@ -11,7 +11,7 @@ function csv(value: string | undefined): Set<string> | null {
   return items.length ? new Set(items) : null;
 }
 
-/** Who in a tenant can be pushed to, for the notification service. Auth owns the users and their toggles. */
+/** Who in a tenant can be notified, for the notification and fleet services. Auth owns the users and their toggles. */
 @ApiExcludeController()
 @Portals('service')
 @Controller('internal/notification-recipients')
@@ -28,7 +28,7 @@ export class InternalNotificationRecipientsController {
     @Query('userIds') userIds?: string,
     @Query('roles') roles?: string,
   ) {
-    const tenantId = await this.callers.tenantFor(headers, ['notification']);
+    const tenantId = await this.callers.tenantFor(headers, ['notification', 'fleet']);
     if (!tenantId) throw new UnauthorizedException('Invalid service token');
 
     const ids = csv(userIds);
@@ -44,7 +44,14 @@ export class InternalNotificationRecipientsController {
       .filter((user) => user.accountStatus !== 'disabled')
       .filter((user) => !ids || ids.has(user.id))
       .filter((user) => !wanted || wanted.has(user.role))
-      .map((user) => ({ id: user.id, role: user.role, organizationType, preferences: user.notificationPreferences }));
+      .map((user) => ({
+        id: user.id,
+        email: user.email,
+        phoneNumber: user.profile?.phoneNumber ?? null,
+        role: user.role,
+        organizationType,
+        preferences: user.notificationPreferences,
+      }));
     return { status: true, message: 'success', data };
   }
 }

@@ -29,11 +29,11 @@ function harness(users: unknown[], tenant: string | null = "tenant-a") {
 }
 
 describe("notification recipients route", () => {
-  it("answers the notification service only", async () => {
+  it("answers the notification and fleet services only", async () => {
     const { controller, tenantFor, findAllByTenant } = harness([], null);
 
     await expect(controller.recipients({})).rejects.toThrow("Invalid service token");
-    expect(tenantFor).toHaveBeenCalledWith({}, ["notification"]);
+    expect(tenantFor).toHaveBeenCalledWith({}, ["notification", "fleet"]);
     expect(findAllByTenant).not.toHaveBeenCalled();
   });
 
@@ -47,7 +47,7 @@ describe("notification recipients route", () => {
     expect(response).toEqual({
       status: true,
       message: "success",
-      data: [{ id: "u1", role: "DISPATCHER", organizationType: "aggregator", preferences: DEFAULTS }],
+      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "aggregator", preferences: DEFAULTS }],
     });
   });
 

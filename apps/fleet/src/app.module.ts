@@ -214,6 +214,7 @@ import { MaintenanceSettingsController } from "./maintenance-settings.controller
 import { FuelMonitoringSettingsController } from "./fuel-monitoring-settings.controller";
 import { FUEL_MONITORING_REPOSITORY, MikroFuelMonitoringRepository } from "./fuel-monitoring.repository";
 import { FuelMonitorService } from "./fuel-monitor.service";
+import { NotificationPreferencesReader } from "./notification-preferences.reader";
 import { MAINTENANCE_SETTINGS_REPOSITORY, MikroMaintenanceSettingsRepository } from "./maintenance-settings.repository";
 import { GeofencesController } from "./geofences.controller";
 import { ComplianceController } from "./compliance.controller";
@@ -592,6 +593,7 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     MikroFuelMonitoringRepository,
     { provide: FUEL_MONITORING_REPOSITORY, useExisting: MikroFuelMonitoringRepository },
     FuelMonitorService,
+    NotificationPreferencesReader,
     MaintenanceProfilesUseCase,
     MikroGeofenceZoneRepository,
     { provide: GEOFENCE_ZONE_REPOSITORY, useExisting: MikroGeofenceZoneRepository },
