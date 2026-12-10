@@ -7,7 +7,7 @@ import {
 } from "../../domain/repositories/vehicle.repository";
 import { VehicleNotFoundError } from "../../domain/errors/vehicle-not-found.error";
 import type { FleetAssetStatus } from "../../../shared/domain/fleet-status";
-import type { FleetVehicleType, FleetFuelType } from "../../domain/entities/vehicle.entity";
+import type { FleetVehicleType, FleetFuelType, VehiclePurchaseType } from "../../domain/entities/vehicle.entity";
 import type { VehicleCapacityUnit } from "../../domain/vehicle-capacity";
 import { assertRoomForActiveVehicles } from "./create-vehicle.use-case";
 
@@ -24,6 +24,10 @@ export type UpdateVehicleCommand = {
   fuelType?: FleetFuelType | null;
   capacity?: number | null;
   capacityUnit?: VehicleCapacityUnit | null;
+  engineNumber?: string | null;
+  color?: string | null;
+  engineCapacityCc?: number | null;
+  purchaseType?: VehiclePurchaseType | null;
   status?: FleetAssetStatus;
 };
 
@@ -63,6 +67,10 @@ export class UpdateVehicleUseCase {
       fuelType: command.fuelType,
       capacity: command.capacity,
       capacityUnit: command.capacityUnit,
+      engineNumber: command.engineNumber,
+      color: command.color,
+      engineCapacityCc: command.engineCapacityCc,
+      purchaseType: command.purchaseType,
       status: command.status,
     });
 

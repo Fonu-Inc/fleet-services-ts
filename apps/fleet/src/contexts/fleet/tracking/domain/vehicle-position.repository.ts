@@ -6,6 +6,9 @@ export type PositionFix = {
   deviceId: string | null;
   point: GeoPoint | null;
   recordedAt: Date;
+  /** Only when the tracker reported one; a fix without it keeps the last known value. */
+  fuelLevelPercent?: number | null;
+  odometerKm?: number | null;
 };
 
 export type VehiclePosition = {
@@ -16,6 +19,8 @@ export type VehiclePosition = {
   lastSeen: number;
   /** Distance to the requested origin in km; null without an origin or a position. */
   distanceKm: number | null;
+  fuelLevelPercent: number | null;
+  odometerKm: number | null;
 };
 
 /**

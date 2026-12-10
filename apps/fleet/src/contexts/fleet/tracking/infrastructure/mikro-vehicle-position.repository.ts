@@ -15,6 +15,8 @@ type PositionRow = {
   lng: number | null;
   last_seen: string | number;
   distance_km: string | number | null;
+  fuel_level_percent: string | number | null;
+  odometer_km: string | number | null;
 };
 
 const POINT = "ST_SetSRID(ST_MakePoint(?::float8, ?::float8), 4326)::geography";
@@ -23,7 +25,8 @@ const SELECT_TENANT_POSITIONS = `
   select vehicle_id, device_id,
          ST_Y(geom::geometry) as lat, ST_X(geom::geometry) as lng,
          extract(epoch from recorded_at) * 1000 as last_seen,
-         ST_Distance(geom, ${POINT}) / 1000 as distance_km
+         ST_Distance(geom, ${POINT}) / 1000 as distance_km,
+         fuel_level_percent, odometer_km
     from fleet_vehicle_last_positions
    where tenant_id = ?`;
 
@@ -42,11 +45,13 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
     // vehicle id lands in the writer's own tenant and touches nothing else.
     await this.query(
       `insert into fleet_vehicle_last_positions as p
-         (vehicle_id, tenant_id, device_id, geom, recorded_at, updated_at)
-       values (?, ?, ?, ${POINT}, ?, now())
+         (vehicle_id, tenant_id, device_id, geom, recorded_at, fuel_level_percent, odometer_km, updated_at)
+       values (?, ?, ?, ${POINT}, ?, ?, ?, now())
        on conflict (tenant_id, vehicle_id) do update set
          device_id = coalesce(excluded.device_id, p.device_id),
          geom = coalesce(excluded.geom, p.geom),
+         fuel_level_percent = coalesce(excluded.fuel_level_percent, p.fuel_level_percent),
+         odometer_km = coalesce(excluded.odometer_km, p.odometer_km),
          recorded_at = excluded.recorded_at,
          updated_at = now()
        where p.recorded_at <= excluded.recorded_at or p.recorded_at > now() + interval '10 minutes'`,
@@ -57,6 +62,8 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
         fix.point?.lng ?? null,
         fix.point?.lat ?? null,
         fix.recordedAt,
+        fix.fuelLevelPercent ?? null,
+        fix.odometerKm ?? null,
       ],
     );
   }
@@ -112,5 +119,7 @@ function toPosition(row: PositionRow): VehiclePosition {
     lng: row.lng,
     lastSeen: Number(row.last_seen),
     distanceKm: row.distance_km == null ? null : Number(row.distance_km),
+    fuelLevelPercent: row.fuel_level_percent == null ? null : Number(row.fuel_level_percent),
+    odometerKm: row.odometer_km == null ? null : Number(row.odometer_km),
   };
 }

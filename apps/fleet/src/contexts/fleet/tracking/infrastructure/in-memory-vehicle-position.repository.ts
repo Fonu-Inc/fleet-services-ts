@@ -7,7 +7,13 @@ import type {
   VehiclePositionRepository,
 } from "../domain/vehicle-position.repository";
 
-type Stored = { deviceId: string | null; point: GeoPoint | null; recordedAt: number };
+type Stored = {
+  deviceId: string | null;
+  point: GeoPoint | null;
+  recordedAt: number;
+  fuelLevelPercent: number | null;
+  odometerKm: number | null;
+};
 
 @Injectable()
 export class InMemoryVehiclePositionRepository implements VehiclePositionRepository {
@@ -21,6 +27,8 @@ export class InMemoryVehiclePositionRepository implements VehiclePositionReposit
       deviceId: fix.deviceId ?? existing?.deviceId ?? null,
       point: fix.point ?? existing?.point ?? null,
       recordedAt: fix.recordedAt.getTime(),
+      fuelLevelPercent: fix.fuelLevelPercent ?? existing?.fuelLevelPercent ?? null,
+      odometerKm: fix.odometerKm ?? existing?.odometerKm ?? null,
     });
   }
 
@@ -64,5 +72,7 @@ function toPosition(vehicleId: string, stored: Stored, origin?: GeoPoint): Vehic
     lng: point?.lng ?? null,
     lastSeen: stored.recordedAt,
     distanceKm: origin && point ? haversineKm(origin.lat, origin.lng, point.lat, point.lng) : null,
+    fuelLevelPercent: stored.fuelLevelPercent,
+    odometerKm: stored.odometerKm,
   };
 }

@@ -4,7 +4,7 @@ import type { FleetAssetStatus } from "@fleet/shared/domain/fleet-status";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../domain/repositories/vehicle.repository";
 import { FleetQuotaExceededError, QuotaService } from "../../../../../quota.service";
-import { Vehicle, type FleetVehicleType, type FleetFuelType } from "../../domain/entities/vehicle.entity";
+import { Vehicle, type FleetVehicleType, type FleetFuelType, type VehiclePurchaseType } from "../../domain/entities/vehicle.entity";
 import type { VehicleCapacityUnit } from "../../domain/vehicle-capacity";
 
 export class VehicleQuotaExceededError extends Error {
@@ -27,6 +27,10 @@ export type CreateVehicleCommand = {
   fuelType?: FleetFuelType;
   capacity?: number;
   capacityUnit?: VehicleCapacityUnit;
+  engineNumber?: string | null;
+  color?: string | null;
+  engineCapacityCc?: number | null;
+  purchaseType?: VehiclePurchaseType | null;
   tenantId?: string;
   status?: FleetAssetStatus;
   /** Set when an owner operator adds the vehicle, so it appears in their own list. */
@@ -75,6 +79,10 @@ export class CreateVehicleUseCase {
       fuelType: command.fuelType ?? null,
       capacity: command.capacity ?? null,
       capacityUnit: command.capacityUnit ?? null,
+      engineNumber: command.engineNumber ?? null,
+      color: command.color ?? null,
+      engineCapacityCc: command.engineCapacityCc ?? null,
+      purchaseType: command.purchaseType ?? null,
       tenantId,
       status,
       assignedDriverId: null,

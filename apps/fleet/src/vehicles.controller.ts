@@ -287,11 +287,24 @@ export class VehiclesController extends BaseFleetController {
     };
     // Without page or limit the whole matching list comes back, as it always has.
     if (query.page === undefined && query.limit === undefined) {
-      const data = await this.listVehiclesUseCase.execute(filters);
+      const data = await this.withLatestReadings(tenantId, await this.listVehiclesUseCase.execute(filters));
       return { status: true, message: "success", tab, data } as unknown as VehicleListResponse;
     }
     const { items, meta } = await this.listVehiclesUseCase.executePage(filters, query.page ?? 1, query.limit ?? DEFAULT_PAGE_SIZE);
-    return { status: true, message: "success", tab, data: items, meta } as unknown as VehicleListResponse;
+    const data = await this.withLatestReadings(tenantId, items);
+    return { status: true, message: "success", tab, data, meta } as unknown as VehicleListResponse;
+  }
+
+  /** Fuel and odometer as the vehicle's tracker last reported them; null until it reports one. */
+  private async withLatestReadings<V extends { id: string }>(tenantId: string, vehicles: V[]) {
+    const positions = await this.positions
+      .findByVehicleIds(tenantId, vehicles.map((vehicle) => vehicle.id))
+      .catch(() => new Map<string, VehiclePosition>());
+    return vehicles.map((vehicle) => ({
+      ...vehicle,
+      fuelLevelPercent: positions.get(vehicle.id)?.fuelLevelPercent ?? null,
+      odometerKm: positions.get(vehicle.id)?.odometerKm ?? null,
+    }));
   }
 
   /**
@@ -421,6 +434,7 @@ export class VehiclesController extends BaseFleetController {
       ownerOperatorId: this.ownerOperatorIdFromRequest(req),
       query: query.query,
       status: query.status,
+      assigned: this.parseOptionalBoolean(query.assigned, "assigned"),
       type: query.type,
       yearFrom: query.yearFrom ? parseInt(query.yearFrom, 10) : undefined,
       yearTo: query.yearTo ? parseInt(query.yearTo, 10) : undefined,
@@ -440,6 +454,10 @@ export class VehiclesController extends BaseFleetController {
         capacity: (v["capacity"] as number | null) ?? null,
         capacityUnit: normalizeCapacityUnit(v["capacityUnit"]),
         status: (v["status"] as string | null) ?? null,
+        engineNumber: (v["engineNumber"] as string | null) ?? null,
+        color: (v["color"] as string | null) ?? null,
+        engineCapacityCc: (v["engineCapacityCc"] as number | null) ?? null,
+        purchaseType: (v["purchaseType"] as string | null) ?? null,
       })),
     );
     res.setHeader("Content-Type", "text/csv");
@@ -623,6 +641,10 @@ export class VehiclesController extends BaseFleetController {
         capacity: row.capacity ?? undefined,
         capacityUnit: row.capacityUnit,
         status: (row.status ?? undefined) as never,
+        engineNumber: row.engineNumber ?? undefined,
+        color: row.color ?? undefined,
+        engineCapacityCc: row.engineCapacityCc ?? undefined,
+        purchaseType: (row.purchaseType ?? undefined) as never,
       })),
       tenantId,
     }));
@@ -653,7 +675,10 @@ export class VehiclesController extends BaseFleetController {
   async getVehicle(@Param("id") id: string, @Req() req: FleetRequestContext, @Query("view") view?: string): Promise<VehicleResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const vehicle = await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId));
+    const [vehicle] = await this.withLatestReadings(
+      tenantId,
+      [await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId))],
+    );
     if (view === "summary") return vehicle as unknown as VehicleResponse;
     const [devices, maintenanceRecords, trips] = await Promise.all([
       this.listDevicesUseCase.execute({ tenantId, vehicleId: id }).catch(() => []),

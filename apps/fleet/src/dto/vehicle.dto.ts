@@ -24,7 +24,12 @@ import {
 import { DEVICE_STATUS_FILTERS } from "../contexts/fleet/devices/domain/device-inventory";
 import { FLEET_ASSET_STATUSES } from "../contexts/fleet/shared/domain/fleet-status";
 import { DRIVER_STATUS_INPUTS } from "../contexts/fleet/drivers/domain/entities/driver.entity";
-import { FLEET_FUEL_TYPES } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import {
+  FLEET_FUEL_TYPES,
+  MAX_ENGINE_CAPACITY_CC,
+  VEHICLE_PURCHASE_TYPES,
+  type VehiclePurchaseType,
+} from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_CAPACITY_UNITS } from "../contexts/fleet/vehicles/domain/vehicle-capacity";
 
 const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
@@ -92,6 +97,28 @@ export class CreateVehicleDto {
   @IsString()
   @ApiPropertyOptional({ enum: [...VEHICLE_CAPACITY_UNITS] })
   capacityUnit?: (typeof VEHICLE_CAPACITY_UNITS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  engineNumber?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  color?: string | null;
+
+  /** Engine displacement in cubic centimetres. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_ENGINE_CAPACITY_CC)
+  engineCapacityCc?: number | null;
+
+  @IsOptional()
+  @IsIn(VEHICLE_PURCHASE_TYPES)
+  purchaseType?: VehiclePurchaseType | null;
 
   /** Operational availability status */
   @IsOptional()

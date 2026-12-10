@@ -26,6 +26,10 @@ export class VehicleRecord {
   fuelType?: string | null;
   capacity?: number | null;
   capacityUnit?: string | null;
+  engineNumber?: string | null;
+  color?: string | null;
+  engineCapacityCc?: number | null;
+  purchaseType?: string | null;
   tenantId!: string;
   status!: string;
   assignedDriverId?: string | null;
@@ -120,6 +124,10 @@ export const VehicleRecordSchema = new EntitySchema<VehicleRecord>({
     fuelType: { type: "string", length: 16, nullable: true },
     capacity: { type: "float", nullable: true },
     capacityUnit: { fieldName: "capacity_unit", type: "string", length: 16, nullable: true },
+    engineNumber: { fieldName: "engine_number", type: "string", length: 50, nullable: true },
+    color: { type: "string", length: 40, nullable: true },
+    engineCapacityCc: { fieldName: "engine_capacity_cc", type: "integer", nullable: true },
+    purchaseType: { fieldName: "purchase_type", type: "string", length: 8, nullable: true },
     tenantId: { type: "string", length: 64 },
     status: { type: "string", length: 16, defaultRaw: "'active'" },
     assignedDriverId: { type: "string", length: 64, nullable: true },

@@ -3,7 +3,7 @@ import type { FleetAssetStatus } from "@fleet/shared/domain/fleet-status";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
 import { QuotaService } from "../../../../../quota.service";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
-import { Vehicle, type FleetVehicleType, type FleetFuelType } from "../../domain/entities/vehicle.entity";
+import { Vehicle, type FleetVehicleType, type FleetFuelType, type VehiclePurchaseType } from "../../domain/entities/vehicle.entity";
 import type { VehicleCapacityUnit } from "../../domain/vehicle-capacity";
 import {
   VEHICLE_REPOSITORY,
@@ -22,6 +22,10 @@ export type BulkImportVehicleItem = {
   fuelType?: FleetFuelType;
   capacity?: number;
   capacityUnit?: VehicleCapacityUnit;
+  engineNumber?: string;
+  color?: string;
+  engineCapacityCc?: number;
+  purchaseType?: VehiclePurchaseType;
   tenantId?: string;
   status?: FleetAssetStatus;
 };
@@ -72,6 +76,10 @@ export class BulkImportVehiclesUseCase {
           fuelType: item.fuelType,
           capacity: item.capacity,
           capacityUnit: item.capacityUnit,
+          engineNumber: item.engineNumber,
+          color: item.color,
+          engineCapacityCc: item.engineCapacityCc,
+          purchaseType: item.purchaseType,
           tenantId,
           status: item.status ?? existingVehicle.status,
         });
@@ -93,6 +101,10 @@ export class BulkImportVehiclesUseCase {
         fuelType: item.fuelType ?? null,
         capacity: item.capacity ?? null,
         capacityUnit: item.capacityUnit ?? null,
+        engineNumber: item.engineNumber ?? null,
+        color: item.color ?? null,
+        engineCapacityCc: item.engineCapacityCc ?? null,
+        purchaseType: item.purchaseType ?? null,
         tenantId,
         status: item.status ?? "active",
         assignedDriverId: null,

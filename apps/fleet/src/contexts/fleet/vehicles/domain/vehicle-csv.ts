@@ -14,7 +14,7 @@ import {
   VehicleCapacityError,
   type VehicleCapacityUnit,
 } from "./vehicle-capacity";
-import { FLEET_FUEL_TYPES } from "./entities/vehicle.entity";
+import { FLEET_FUEL_TYPES, MAX_ENGINE_CAPACITY_CC, VEHICLE_PURCHASE_TYPES } from "./entities/vehicle.entity";
 
 export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
 
@@ -30,6 +30,10 @@ export type VehicleCsvRow = {
   capacity: number | null;
   capacityUnit: VehicleCapacityUnit;
   status: string | null;
+  engineNumber: string | null;
+  color: string | null;
+  engineCapacityCc: number | null;
+  purchaseType: string | null;
 };
 
 export type VehicleCsvColumn = CsvColumn;
@@ -64,6 +68,10 @@ export const VEHICLE_CSV_COLUMNS: readonly VehicleCsvColumn[] = [
     note: `One of: ${VEHICLE_CAPACITY_UNITS.join(", ")}. Defaults to ${DEFAULT_CAPACITY_UNIT}.`,
   },
   { header: "status", required: false, example: "active", note: `One of: ${FLEET_ASSET_STATUSES.join(", ")}. Defaults to active.` },
+  { header: "engine_number", required: false, example: "OM501LA-123456", note: "" },
+  { header: "color", required: false, example: "White", note: "" },
+  { header: "engine_capacity_cc", required: false, example: "11946", note: `Engine capacity in cc, 1 to ${MAX_ENGINE_CAPACITY_CC}.` },
+  { header: "purchase_type", required: false, example: "new", note: `One of: ${VEHICLE_PURCHASE_TYPES.join(", ")}.` },
 ];
 
 export class VehicleCsvError extends Error {
@@ -97,6 +105,10 @@ export function buildVehicleCsvExport(vehicles: VehicleCsvRow[]): string {
       vehicle.capacity,
       vehicle.capacityUnit,
       vehicle.status,
+      vehicle.engineNumber,
+      vehicle.color,
+      vehicle.engineCapacityCc,
+      vehicle.purchaseType,
     ]),
   );
 }
@@ -142,6 +154,11 @@ function toRow(record: Record<string, string>): VehicleCsvRow {
   const type = read(() => optionalEnum(record["type"], FLEET_VEHICLE_TYPES as readonly string[], "type"), null);
   const fuelType = read(() => optionalEnum(record["fuel_type"], FLEET_FUEL_TYPES as readonly string[], "fuel_type"), null);
   const status = read(() => optionalEnum(record["status"], FLEET_ASSET_STATUSES as readonly string[], "status"), null);
+  const purchaseType = read(() => optionalEnum(record["purchase_type"], VEHICLE_PURCHASE_TYPES as readonly string[], "purchase_type"), null);
+  const engineCapacityCc = read(() => optionalNumber(record["engine_capacity_cc"], "engine_capacity_cc"), null);
+  if (engineCapacityCc !== null && (!Number.isInteger(engineCapacityCc) || engineCapacityCc < 1 || engineCapacityCc > MAX_ENGINE_CAPACITY_CC)) {
+    problems.push(`engine_capacity_cc must be a whole number between 1 and ${MAX_ENGINE_CAPACITY_CC}`);
+  }
   // capacity_tons is still read so files exported before units existed import
   // unchanged, and they meant tons.
   const legacyTons = record["capacity_tons"];
@@ -171,6 +188,10 @@ function toRow(record: Record<string, string>): VehicleCsvRow {
     capacity,
     capacityUnit,
     status,
+    engineNumber: record["engine_number"] || null,
+    color: record["color"] || null,
+    engineCapacityCc,
+    purchaseType,
   };
 }
 

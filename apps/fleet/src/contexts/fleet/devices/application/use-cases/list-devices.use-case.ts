@@ -4,7 +4,7 @@ import {
   applyDeviceStatusFilter,
   type DeviceStatusFilter,
 } from "../../domain/device-inventory";
-import { heartbeatWindow } from "../../domain/device-heartbeat";
+import { deviceHeartbeat, heartbeatWindow } from "../../domain/device-heartbeat";
 import type { DeviceLifecycleStatus } from "../../domain/entities/device.entity";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 
@@ -58,10 +58,8 @@ export class ListDevicesUseCase {
       resolved.lastSeenAfter = new Date(Date.now() - Math.max(...windows));
     }
     const devices = await this.deviceRepository.findAll(resolved);
-    return applyDeviceStatusFilter(
-      devices.map((device) => device.toPrimitives()),
-      statusFilter,
-      heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds),
-    );
+    const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
+    return applyDeviceStatusFilter(devices.map((device) => device.toPrimitives()), statusFilter, window)
+      .map((device) => ({ ...device, heartbeat: deviceHeartbeat(device.lastSeen, window) }));
   }
 }

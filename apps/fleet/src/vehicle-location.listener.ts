@@ -37,7 +37,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       const speedKph = (envelope.data["speed_kph"] as number | null | undefined) ?? null;
 
       const point = lat != null && lng != null ? { lat, lng } : null;
-      await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts);
+      await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
       if (point) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
       await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, ts, envelope.data["alarm"]);
     }));
@@ -87,10 +87,11 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     deviceId: string | null,
     point: GeoPoint | null,
     timestamp: number,
+    readings: { fuelLevelPercent: number | null; odometerKm: number | null },
   ): Promise<void> {
     try {
       const recordedAt = new Date(Number.isFinite(timestamp) ? timestamp : Date.now());
-      await this.positions.record({ tenantId, vehicleId, deviceId, point, recordedAt });
+      await this.positions.record({ tenantId, vehicleId, deviceId, point, recordedAt, ...readings });
     } catch (error) {
       this.logger.warn(
         `position_record_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`,
@@ -141,6 +142,23 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
 /** The device's fix time, so a buffered upload arriving late never replaces a newer position. */
 function fixTimeOf(envelope: EventEnvelope): number {
   return timestampOf(envelope.data["fix_time"]) ?? new Date(envelope.occurred_at).getTime();
+}
+
+/**
+ * Fuel is only kept when it reads as a percentage; trackers that report litres
+ * need the tank size to convert, which no vehicle record holds yet.
+ */
+export function readingsOf(envelope: EventEnvelope): { fuelLevelPercent: number | null; odometerKm: number | null } {
+  const fuel = finiteNumber(envelope.data["fuel_level"]);
+  const odometerM = finiteNumber(envelope.data["odometer_m"]);
+  return {
+    fuelLevelPercent: fuel !== null && fuel >= 0 && fuel <= 100 ? fuel : null,
+    odometerKm: odometerM !== null && odometerM >= 0 ? Math.round(odometerM / 100) / 10 : null,
+  };
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function timestampOf(value: unknown): number | null {

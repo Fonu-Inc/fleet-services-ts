@@ -122,6 +122,12 @@ export class DeviceSchema {
   @ApiProperty({ nullable: true })
   lastSeen!: string | null;
 
+  @ApiPropertyOptional({
+    enum: ["online", "offline", "never_reported"],
+    description: "Whether lastSeen is inside the tracking status timeout. Listed devices only.",
+  })
+  heartbeat?: "online" | "offline" | "never_reported";
+
   @ApiProperty({ nullable: true })
   assignedAt!: string | null;
 
@@ -358,7 +364,17 @@ export class VehicleSchema {
   @ApiPropertyOptional({ nullable: true })
   assignedDriverName?: string | null;
   @ApiPropertyOptional({ nullable: true })
+  engineNumber?: string | null;
+  @ApiPropertyOptional({ nullable: true })
+  color?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: "Engine capacity in cc" })
+  engineCapacityCc?: number | null;
+  @ApiPropertyOptional({ enum: ["new", "used"], nullable: true })
+  purchaseType?: "new" | "used" | null;
+  @ApiPropertyOptional({ nullable: true, description: "Latest fuel level the tracker reported, 0-100" })
   fuelLevelPercent?: number | null;
+  @ApiPropertyOptional({ nullable: true, description: "Latest odometer reading the tracker reported, in km" })
+  odometerKm?: number | null;
   @ApiPropertyOptional({ description: "When the vehicle was added (ISO 8601)" })
   createdAt?: string;
   @ApiProperty({ type: VehicleGpsDeviceSchema, nullable: true })

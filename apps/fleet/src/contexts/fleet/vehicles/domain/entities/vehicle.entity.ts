@@ -21,6 +21,15 @@ export function isFleetFuelType(value: unknown): value is FleetFuelType {
   return typeof value === "string" && (FLEET_FUEL_TYPES as readonly string[]).includes(value);
 }
 
+export const VEHICLE_PURCHASE_TYPES = ["new", "used"] as const;
+export type VehiclePurchaseType = typeof VEHICLE_PURCHASE_TYPES[number];
+
+export function isVehiclePurchaseType(value: unknown): value is VehiclePurchaseType {
+  return typeof value === "string" && (VEHICLE_PURCHASE_TYPES as readonly string[]).includes(value);
+}
+
+export const MAX_ENGINE_CAPACITY_CC = 50_000;
+
 import {
   assertCapacityWithinRange,
   capacityPallets,
@@ -51,6 +60,10 @@ export type VehicleProps = {
   fuelType?: FleetFuelType | null;
   capacity: number | null;
   capacityUnit?: VehicleCapacityUnit | null;
+  engineNumber?: string | null;
+  color?: string | null;
+  engineCapacityCc?: number | null;
+  purchaseType?: VehiclePurchaseType | null;
   tenantId: string;
   status: FleetAssetStatus;
   assignedDriverId: string | null;
@@ -99,6 +112,14 @@ export class Vehicle {
     if (props.fuelType !== null && props.fuelType !== undefined && !isFleetFuelType(props.fuelType)) {
       throw new Error(`fuelType must be one of: ${FLEET_FUEL_TYPES.join(", ")}`);
     }
+    if (props.engineCapacityCc !== null && props.engineCapacityCc !== undefined) {
+      if (!Number.isInteger(props.engineCapacityCc) || props.engineCapacityCc < 1 || props.engineCapacityCc > MAX_ENGINE_CAPACITY_CC) {
+        throw new Error(`engineCapacityCc must be a whole number between 1 and ${MAX_ENGINE_CAPACITY_CC}`);
+      }
+    }
+    if (props.purchaseType !== null && props.purchaseType !== undefined && !isVehiclePurchaseType(props.purchaseType)) {
+      throw new Error(`purchaseType must be one of: ${VEHICLE_PURCHASE_TYPES.join(", ")}`);
+    }
     const capacityUnit = normalizeCapacityUnit(props.capacityUnit);
     if (props.capacity !== null && props.capacity !== undefined) {
       assertCapacityWithinRange(props.capacity, capacityUnit);
@@ -131,6 +152,10 @@ export class Vehicle {
       fuelType: props.fuelType ?? null,
       capacity: props.capacity ?? null,
       capacityUnit,
+      engineNumber: props.engineNumber?.trim().toUpperCase() || null,
+      color: props.color?.trim() || null,
+      engineCapacityCc: props.engineCapacityCc ?? null,
+      purchaseType: props.purchaseType ?? null,
       tenantId: props.tenantId.trim(),
       status: props.status,
       assignedDriverId: props.assignedDriverId?.trim() || null,
@@ -192,6 +217,22 @@ export class Vehicle {
     return normalizeCapacityUnit(this.props.capacityUnit);
   }
 
+  get engineNumber() {
+    return this.props.engineNumber ?? null;
+  }
+
+  get color() {
+    return this.props.color ?? null;
+  }
+
+  get engineCapacityCc() {
+    return this.props.engineCapacityCc ?? null;
+  }
+
+  get purchaseType() {
+    return this.props.purchaseType ?? null;
+  }
+
   /** Mass units resolved to kilograms; null for volume and pallet capacities. */
   get capacityWeightKg() {
     return capacityWeightKg(this.capacity, this.capacityUnit);
@@ -240,6 +281,10 @@ export class Vehicle {
     fuelType?: FleetFuelType | null;
     capacity?: number | null;
     capacityUnit?: VehicleCapacityUnit | null;
+    engineNumber?: string | null;
+    color?: string | null;
+    engineCapacityCc?: number | null;
+    purchaseType?: VehiclePurchaseType | null;
     tenantId?: string;
     status?: FleetAssetStatus;
   }): Vehicle {
@@ -255,6 +300,10 @@ export class Vehicle {
       fuelType: values.fuelType === undefined ? this.fuelType : values.fuelType,
       capacity: values.capacity === undefined ? this.capacity : values.capacity,
       capacityUnit: values.capacityUnit === undefined ? this.capacityUnit : values.capacityUnit,
+      engineNumber: values.engineNumber === undefined ? this.engineNumber : values.engineNumber,
+      color: values.color === undefined ? this.color : values.color,
+      engineCapacityCc: values.engineCapacityCc === undefined ? this.engineCapacityCc : values.engineCapacityCc,
+      purchaseType: values.purchaseType === undefined ? this.purchaseType : values.purchaseType,
       tenantId: values.tenantId ?? this.tenantId,
       status: values.status ?? this.status,
       assignedDriverId: this.assignedDriverId,
@@ -330,6 +379,10 @@ export class Vehicle {
       capacityWeightKg: this.capacityWeightKg,
       capacityVolumeM3: this.capacityVolumeM3,
       capacityPallets: this.capacityPallets,
+      engineNumber: this.engineNumber,
+      color: this.color,
+      engineCapacityCc: this.engineCapacityCc,
+      purchaseType: this.purchaseType,
       tenantId: this.tenantId,
       status: this.status,
       assignedDriverId: this.assignedDriverId,

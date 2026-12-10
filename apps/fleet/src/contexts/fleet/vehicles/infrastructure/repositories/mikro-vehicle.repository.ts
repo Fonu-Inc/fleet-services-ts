@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { Vehicle, isFleetFuelType } from "../../domain/entities/vehicle.entity";
+import { Vehicle, isFleetFuelType, isVehiclePurchaseType } from "../../domain/entities/vehicle.entity";
 import type {
   VehicleFilters,
   VehiclePage,
@@ -65,6 +65,10 @@ export class MikroVehicleRepository implements VehicleRepository {
       fuelType: vehicle.fuelType,
       capacity: vehicle.capacity,
       capacityUnit: vehicle.capacityUnit,
+      engineNumber: vehicle.engineNumber,
+      color: vehicle.color,
+      engineCapacityCc: vehicle.engineCapacityCc,
+      purchaseType: vehicle.purchaseType,
       tenantId: vehicle.tenantId,
       status: vehicle.status,
       assignedDriverId: vehicle.assignedDriverId,
@@ -199,6 +203,10 @@ export class MikroVehicleRepository implements VehicleRepository {
       fuelType: isFleetFuelType(record.fuelType) ? record.fuelType : null,
       capacity: record.capacity ?? null,
       capacityUnit: (record.capacityUnit as never) ?? null,
+      engineNumber: record.engineNumber ?? null,
+      color: record.color ?? null,
+      engineCapacityCc: record.engineCapacityCc ?? null,
+      purchaseType: isVehiclePurchaseType(record.purchaseType) ? record.purchaseType : null,
       tenantId: record.tenantId,
       status: (["active", "inactive", "maintenance", "decommissioned"].includes(record.status)
         ? record.status
