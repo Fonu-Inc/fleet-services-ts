@@ -129,6 +129,7 @@ import {
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { CarrierUsageSyncService } from './carrier-usage-sync.service';
+import { EmailDigestService } from './email-digest.service';
 import { CARRIER_USAGE_FEEDS } from './carrier-usage-feed';
 import { RecordBundleUsageUseCase } from './record-bundle-usage.use-case';
 import { RenewalAudit } from './renewal-audit';
@@ -1983,6 +1984,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     BundleExpirySweepService,
     RecordBundleUsageUseCase,
     CarrierUsageSyncService,
+    EmailDigestService,
     { provide: CARRIER_USAGE_FEEDS, useValue: [] },
     SettleRenewalPaymentUseCase,
     ListTenantInvoicesUseCase,
