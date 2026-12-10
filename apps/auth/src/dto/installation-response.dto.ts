@@ -197,6 +197,18 @@ export class JobInstallerSummarySchema {
   @ApiProperty() fullName!: string;
 }
 
+export class JobPartnerSchema {
+  @ApiProperty() id!: string;
+  @ApiProperty() companyName!: string;
+}
+
+export class WaitlistCountsSchema {
+  @ApiProperty({ description: 'Unassigned jobs under the filters.' }) total!: number;
+  @ApiProperty() requiresAttention!: number;
+  @ApiProperty({ description: 'Booked date already past (Lagos).' }) overdue!: number;
+  @ApiProperty({ description: 'Booked from today to seven days ahead (Lagos).' }) dueWithin7Days!: number;
+}
+
 export class JobIssueTicketSchema {
   @ApiProperty() id!: string;
   @ApiProperty({ example: '#tkt-12' }) displayId!: string;
@@ -241,6 +253,14 @@ export class InstallationJobListItemSchema extends JobListItemSchema {
     description: 'The newest issue report, only while the job is issue_reported.',
   })
   issueTicket!: JobIssueTicketSchema | null;
+  @ApiProperty({ ...NULLABLE_DATE_TIME, description: 'When it was cancelled; completedAt is only set for completed jobs.' })
+  cancelledAt!: string | null;
+  @ApiProperty({ type: JobPartnerSchema, nullable: true, description: 'The device partner the job is routed to.' })
+  partner!: JobPartnerSchema | null;
+  @ApiProperty({ description: 'Unassigned and nobody can take it now; always false for other statuses.' })
+  requiresAttention!: boolean;
+  @ApiProperty({ nullable: true, enum: ['no_ready_installer', 'no_installer_in_area', 'no_free_installer'] })
+  attentionReason!: string | null;
 }
 
 export class OfferRejectionSchema {
@@ -273,6 +293,12 @@ export class InstallationJobPageSchema {
     example: { unassigned: 3, assigned: 1, scheduled: 4, in_progress: 0, overdue: 0, issue_reported: 0, completed: 12, cancelled: 1 },
   })
   countsByStatus!: Record<string, number>;
+  @ApiProperty({
+    type: WaitlistCountsSchema,
+    nullable: true,
+    description: 'Set when the list is the waitlist: status=unassigned alone, or requiresAttention sent.',
+  })
+  waitlist!: WaitlistCountsSchema | null;
 }
 
 export class InstallationJobPageResponse extends StandardApiResponse<InstallationJobPageSchema> {

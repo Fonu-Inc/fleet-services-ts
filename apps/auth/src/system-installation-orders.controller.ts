@@ -94,10 +94,11 @@ export class SystemInstallationOrdersController {
   @ApiQuery({ name: 'scheduledTo', required: false, description: 'YYYY-MM-DD booked date, inclusive' })
   @ApiQuery({ name: 'startedFrom', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
   @ApiQuery({ name: 'startedTo', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
-  @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD Lagos day of completion or cancellation, inclusive' })
-  @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD Lagos day of completion or cancellation, inclusive' })
+  @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD Lagos day of completion, inclusive' })
+  @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD Lagos day of completion, inclusive' })
   @ApiQuery({ name: 'createdFrom', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
   @ApiQuery({ name: 'createdTo', required: false, description: 'YYYY-MM-DD Lagos day, inclusive' })
+  @ApiQuery({ name: 'requiresAttention', required: false, enum: ['true', 'false'], description: 'Unassigned jobs nobody can take now (true) or that someone can (false); implies status unassigned' })
   @ApiQuery({ name: 'sort', required: false, enum: JOB_SORTS, description: 'Default newest' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
@@ -128,6 +129,7 @@ export class SystemInstallationOrdersController {
       completedTo: q.completedTo,
       createdFrom: q.createdFrom,
       createdTo: q.createdTo,
+      requiresAttention: q.requiresAttention ? oneOf('requiresAttention', q.requiresAttention, ['true', 'false'] as const) === 'true' : undefined,
       sort: oneOf('sort', q.sort, JOB_SORTS),
       page: numeric(q.page),
       limit: numeric(q.limit),

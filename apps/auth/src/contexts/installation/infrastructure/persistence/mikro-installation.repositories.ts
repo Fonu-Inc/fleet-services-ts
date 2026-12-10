@@ -84,11 +84,44 @@ function toStoredInstaller(r: InstallerRecord): StoredInstaller {
   };
 }
 
+function dateRange(from?: Date, to?: Date) {
+  if (!from && !to) return undefined;
+  return { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
+}
+
+const ACTIVE_JOB_SQL = ACTIVE_JOB_STATUSES.map((status) => `'${status}'`).join(', ');
+
+/** SQL twin of availabilityOf(); keep the two in step. */
+export function availabilitySql(alias: string, capacity?: number): string {
+  const limit = Number.isInteger(capacity) ? String(capacity) : `${alias}.max_active_jobs`;
+  return `case
+    when ${alias}.status = 'invited' then 'not_onboarded'
+    when ${alias}.status = 'suspended' or ${alias}.work_preferences->>'availability' = 'unavailable' then 'unavailable'
+    when (select count(*) from installation_orders o
+           where o.installer_id = ${alias}.id::text and o.status in (${ACTIVE_JOB_SQL})) >= ${limit} then 'at_capacity'
+    else 'available' end`;
+}
+
 function installerWhere(filters: InstallerFilters): FilterQuery<InstallerRecord> {
+  const createdAt = dateRange(filters.createdFrom, filters.createdTo);
+  const lastActivityAt = dateRange(filters.lastActivityFrom, filters.lastActivityTo);
   const where: FilterQuery<InstallerRecord> = {
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.partnerId ? { partnerId: filters.partnerId } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(lastActivityAt ? { lastActivityAt } : {}),
   };
+  const and: FilterQuery<InstallerRecord>[] = [];
+  if (filters.kycStatus) {
+    and.push({
+      [raw((alias) => `coalesce((select k.status from kyc_records k
+        where k.subject_type = 'installer' and k.subject_id = ${alias}.id::text limit 1), 'not_started')`)]: filters.kycStatus,
+    });
+  }
+  if (filters.availability) {
+    and.push({ [raw((alias) => availabilitySql(alias, filters.capacity))]: filters.availability });
+  }
+  if (and.length) where.$and = and;
   const q = filters.search?.trim();
   if (!q) return where;
   const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

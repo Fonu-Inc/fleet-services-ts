@@ -86,12 +86,13 @@ function newestFirst(a: JobEvent, b: JobEvent): number {
 function matches(candidate: Candidate, filters: JobFilters): boolean {
   const { order } = candidate;
   return (!filters.orderId || order.id === filters.orderId) &&
+    (!filters.orderIds || filters.orderIds.includes(order.id)) &&
     (!filters.installerId || order.installerId === filters.installerId) &&
     // The in-memory backend holds no partners.
     !filters.partnerId &&
     (!filters.statuses || filters.statuses.includes(order.status)) &&
     scheduledIn(order, filters) &&
-    inRange(finishedAt(order), filters.completedFrom, filters.completedBefore) &&
+    inRange(filters.completedOnly ? order.completedAt : finishedAt(order), filters.completedFrom, filters.completedBefore) &&
     inRange(order.startedAt, filters.startedFrom, filters.startedBefore) &&
     inRange(order.createdAt, filters.createdFrom, filters.createdBefore) &&
     (!filters.tenantType || candidate.tenantType === filters.tenantType) &&
@@ -191,6 +192,7 @@ export class InMemoryInstallationJobReader implements InstallationJobReader {
       firstFleetDeviceId: assignments[0]?.fleetDeviceId ?? null,
       vehicleCount: new Set(assignments.map((a) => a.vehicleId)).size,
       deviceCount: assignments.length,
+      partner: null,
       registrations: fitted.map((v) => v.registrationNumber),
     };
   }

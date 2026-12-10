@@ -22,6 +22,7 @@ import {
   INSTALLER_STATUSES,
   InstallerNotFoundError,
   InstallerStateError,
+  type InstallerAvailability,
   type InstallerStatus,
 } from './contexts/installation/domain/installer';
 import { ManageInstallersUseCases } from './contexts/installation/application/use-cases/manage-installers.use-cases';
@@ -53,6 +54,31 @@ function statusFilter(value?: string): InstallerStatus | undefined {
   return value as InstallerStatus;
 }
 
+const AVAILABILITIES: readonly InstallerAvailability[] = ['available', 'at_capacity', 'unavailable', 'not_onboarded'];
+
+function availabilityFilter(value?: string): InstallerAvailability | undefined {
+  if (!value) return undefined;
+  if (!(AVAILABILITIES as readonly string[]).includes(value)) {
+    throw new BadRequestException(`availability must be one of: ${AVAILABILITIES.join(', ')}`);
+  }
+  return value as InstallerAvailability;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function partnerFilter(value?: string): string | undefined {
+  if (!value) return undefined;
+  if (!UUID.test(value)) throw new BadRequestException('partnerId must be a device partner id');
+  return value;
+}
+
+function dateParam(name: string, value?: string): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestException(`${name} must be an ISO date`);
+  return date;
+}
+
 function numeric(value?: string): number | undefined {
   const parsed = Number(value);
   return value && Number.isFinite(parsed) ? parsed : undefined;
@@ -72,6 +98,13 @@ export class SystemInstallersController {
   @ApiOperation({ summary: 'Installers with counters, availability and workload' })
   @ApiQuery({ name: 'search', required: false, description: 'Name, code, email or service area' })
   @ApiQuery({ name: 'status', required: false, enum: INSTALLER_STATUSES })
+  @ApiQuery({ name: 'partnerId', required: false })
+  @ApiQuery({ name: 'kycStatus', required: false, description: "KYC status; not_started matches installers with no KYC record" })
+  @ApiQuery({ name: 'availability', required: false, enum: ['available', 'at_capacity', 'unavailable', 'not_onboarded'] })
+  @ApiQuery({ name: 'createdFrom', required: false, description: 'ISO date-time, inclusive' })
+  @ApiQuery({ name: 'createdTo', required: false, description: 'ISO date-time, inclusive' })
+  @ApiQuery({ name: 'lastActivityFrom', required: false, description: 'ISO date-time, inclusive' })
+  @ApiQuery({ name: 'lastActivityTo', required: false, description: 'ISO date-time, inclusive' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async list(
@@ -80,8 +113,27 @@ export class SystemInstallersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
+    @Query('partnerId') partnerId?: string,
+    @Query('kycStatus') kycStatus?: string,
+    @Query('availability') availability?: string,
+    @Query('createdFrom') createdFrom?: string,
+    @Query('createdTo') createdTo?: string,
+    @Query('lastActivityFrom') lastActivityFrom?: string,
+    @Query('lastActivityTo') lastActivityTo?: string,
   ) {
-    const query = { search, status: statusFilter(status), page: numeric(page), limit: numeric(limit) };
+    const query = {
+      search,
+      status: statusFilter(status),
+      partnerId: partnerFilter(partnerId),
+      kycStatus: kycStatus || undefined,
+      availability: availabilityFilter(availability),
+      createdFrom: dateParam('createdFrom', createdFrom),
+      createdTo: dateParam('createdTo', createdTo),
+      lastActivityFrom: dateParam('lastActivityFrom', lastActivityFrom),
+      lastActivityTo: dateParam('lastActivityTo', lastActivityTo),
+      page: numeric(page),
+      limit: numeric(limit),
+    };
     return ok(await mapped(() => this.installers.list(bearer(authorization), query)));
   }
 

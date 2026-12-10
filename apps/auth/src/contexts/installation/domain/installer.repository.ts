@@ -1,4 +1,5 @@
 import type {
+  InstallerAvailability,
   InstallerCapability,
   InstallerNotificationPreferences,
   InstallerStatus,
@@ -38,7 +39,20 @@ export type StoredInstaller = {
   updatedAt: Date;
 };
 
-export type InstallerFilters = { search?: string; status?: InstallerStatus; partnerId?: string };
+export type InstallerFilters = {
+  search?: string;
+  status?: InstallerStatus;
+  partnerId?: string;
+  /** 'not_started' matches installers with no KYC record. */
+  kycStatus?: string;
+  availability?: InstallerAvailability;
+  /** The capacity availability is judged against when the platform overrides each installer's own. */
+  capacity?: number;
+  createdFrom?: Date;
+  createdTo?: Date;
+  lastActivityFrom?: Date;
+  lastActivityTo?: Date;
+};
 export type InstallerPageRequest = { page: number; limit: number };
 export type InstallerPage = { items: StoredInstaller[]; total: number };
 

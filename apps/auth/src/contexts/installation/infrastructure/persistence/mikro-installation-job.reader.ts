@@ -63,6 +63,8 @@ function whereOf(filters: JobFilters): { sql: string; params: unknown[] } {
   };
 
   if (filters.orderId) add('o.id = ?', filters.orderId);
+  if (filters.orderIds?.length === 0) add('false');
+  if (filters.orderIds?.length) add('o.id in (?)', [...filters.orderIds]);
   if (filters.installerId) add('o.installer_id = ?', filters.installerId);
   if (filters.partnerId) {
     add('(o.partner_id = ? or o.installer_id in (select id from installers where partner_id = ?))', filters.partnerId, filters.partnerId);
@@ -71,8 +73,9 @@ function whereOf(filters: JobFilters): { sql: string; params: unknown[] } {
   if (filters.statuses?.length) add('o.status in (?)', [...filters.statuses]);
   if (filters.scheduledFrom) add('o.scheduled_date >= ?', filters.scheduledFrom);
   if (filters.scheduledBefore) add('o.scheduled_date < ?', filters.scheduledBefore);
-  if (filters.completedFrom) add('coalesce(o.completed_at, o.cancelled_at) >= ?', filters.completedFrom);
-  if (filters.completedBefore) add('coalesce(o.completed_at, o.cancelled_at) < ?', filters.completedBefore);
+  const finished = filters.completedOnly ? 'o.completed_at' : 'coalesce(o.completed_at, o.cancelled_at)';
+  if (filters.completedFrom) add(`${finished} >= ?`, filters.completedFrom);
+  if (filters.completedBefore) add(`${finished} < ?`, filters.completedBefore);
   if (filters.startedFrom) add('o.started_at >= ?', filters.startedFrom);
   if (filters.startedBefore) add('o.started_at < ?', filters.startedBefore);
   if (filters.createdFrom) add('o.created_at >= ?', filters.createdFrom);
@@ -150,6 +153,7 @@ function toJobRow(row: Row): JobRow {
     firstFleetDeviceId: (row.fleet_device_id as string | null) ?? null,
     vehicleCount: Number(row.vehicle_count ?? 0),
     deviceCount: Number(row.device_count ?? 0),
+    partner: row.partner_id ? { id: String(row.partner_id), companyName: String(row.partner_name ?? '') } : null,
   };
 }
 
@@ -213,7 +217,8 @@ export class MikroInstallationJobReader implements InstallationJobReader {
               coalesce(fv.registration_number, stock_vehicle.v->>'registrationNumber') as registration_number,
               coalesce(fv.make, stock_vehicle.v->>'make') as make,
               coalesce(fv.model, stock_vehicle.v->>'model') as model, fa.fleet_device_id,
-              units.device_count, units.vehicle_count, count(*) over ()::int as total
+              units.device_count, units.vehicle_count, count(*) over ()::int as total,
+              (select p.company_name from device_partners p where p.id = o.partner_id) as partner_name
          ${FROM}
          ${where.sql}
         order by ${ORDER_BY[filters.sort ?? 'scheduled']}

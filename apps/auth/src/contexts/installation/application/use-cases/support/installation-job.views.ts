@@ -86,14 +86,23 @@ export function toJobListItem(row: JobRow, devices: DeviceIndex) {
     status: order.status,
     createdAt: order.createdAt.toISOString(),
     startedAt: order.startedAt?.toISOString() ?? null,
-    completedAt: (order.completedAt ?? order.cancelledAt)?.toISOString() ?? null,
+    completedAt: order.completedAt?.toISOString() ?? null,
+    cancelledAt: order.cancelledAt?.toISOString() ?? null,
   };
 }
 
 /** A row on the installer's Installation Jobs tabs. */
 export function toInstallerJobItem(row: JobRow, devices: DeviceIndex) {
   const { customer, location, ...item } = toJobListItem(row, devices);
-  return { ...item, companyName: customer, address: row.order.addressLine, city: location.city, state: location.state };
+  return {
+    ...item,
+    // The installer's history keeps one "finished" date for completed and cancelled jobs.
+    completedAt: item.completedAt ?? item.cancelledAt,
+    companyName: customer,
+    address: row.order.addressLine,
+    city: location.city,
+    state: location.state,
+  };
 }
 
 /** A dashboard card: an offer, today's job or an upcoming one. */
@@ -196,7 +205,16 @@ export function toJobDetail(parts: JobDetailParts) {
       ...schedule(order),
     },
     installer: parts.installer
-      ? { id: parts.installer.id, code: parts.installer.code, fullName: parts.installer.fullName }
+      ? {
+          id: parts.installer.id,
+          code: parts.installer.code,
+          fullName: parts.installer.fullName,
+          phoneNumber: parts.installer.phoneNumber,
+          email: parts.installer.email,
+          city: parts.installer.city,
+          state: parts.installer.state,
+          capabilities: parts.installer.capabilities,
+        }
       : null,
     units,
     checklist,

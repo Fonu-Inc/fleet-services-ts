@@ -86,3 +86,32 @@ export function chooseInstaller(
   eligible.sort((a, b) => nearby(a) - nearby(b) || load(a) - load(b) || a.fullName.localeCompare(b.fullName));
   return eligible[0] ?? null;
 }
+
+/**
+ * Why an unassigned order is stuck, judged by the same rules as chooseInstaller.
+ * `candidates` is the pool already routed to the order's partner (KYC-verified
+ * installers of a ready partner). Null means someone could take it now.
+ */
+export type WaitlistAttentionReason = 'no_ready_installer' | 'no_installer_in_area' | 'no_free_installer';
+
+export function waitlistAttention(
+  candidates: StoredInstaller[],
+  booking: Booking,
+  activeJobs: ReadonlyMap<string, number>,
+  excluded: ReadonlySet<string> = new Set(),
+  maxActiveJobs: number = DEFAULT_MAX_ACTIVE_JOBS,
+): WaitlistAttentionReason | null {
+  const ready = candidates.filter((installer) => installer.status === 'active' && installer.userId !== null);
+  if (ready.length === 0) return 'no_ready_installer';
+  const wanted = stateKey(booking.state);
+  const inArea = ready.filter(
+    (installer) => installer.serviceAreas.some((area) => stateKey(area) === wanted) && hasCapabilities(installer, booking),
+  );
+  if (inArea.length === 0) return 'no_installer_in_area';
+  const free = inArea.some(
+    (installer) =>
+      !excluded.has(installer.id) &&
+      canTake(installer, booking, wanted, activeJobs.get(installer.id) ?? 0, maxActiveJobs),
+  );
+  return free ? null : 'no_free_installer';
+}

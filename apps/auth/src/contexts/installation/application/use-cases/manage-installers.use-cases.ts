@@ -28,6 +28,7 @@ import {
 } from '@auth/installation/domain/installer';
 import {
   INSTALLER_REPOSITORY,
+  type InstallerFilters,
   type InstallerRepository,
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
@@ -64,7 +65,7 @@ const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
-export type ListInstallersQuery = { search?: string; status?: InstallerStatus; page?: number; limit?: number };
+export type ListInstallersQuery = Omit<InstallerFilters, 'capacity'> & { page?: number; limit?: number };
 export type CreateInstallerInput = InstallerDetailsInput & { email?: unknown };
 export type ReportInstallerInput = { reason?: unknown; details?: unknown };
 export type ListInstallerReportsQuery = { installerId?: string; partnerId?: string; page?: number; limit?: number };
@@ -100,7 +101,8 @@ export class ManageInstallersUseCases {
     await this.staff(accessToken, 'admin.installers.read');
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)));
-    const found = await this.installers.list({ search: query.search, status: query.status }, { page, limit });
+    const { page: _page, limit: _limit, ...filters } = query;
+    const found = await this.installers.list({ ...filters, capacity: this.config?.fleet.installerMaxScheduledJobs }, { page, limit });
     const counts = await this.installers.countByStatus();
     const ids = found.items.map((i) => i.id);
     const [jobs, profiles] = await Promise.all([

@@ -5,6 +5,8 @@ export type JobSort = 'scheduled' | 'completion' | 'newest';
 
 export type JobFilters = {
   orderId?: string;
+  /** Only these jobs; an empty list matches none. */
+  orderIds?: readonly string[];
   installerId?: string;
   /** Jobs routed to the partner or held by one of its installers. */
   partnerId?: string;
@@ -14,9 +16,10 @@ export type JobFilters = {
   /** Stored calendar dates: [from, before). */
   scheduledFrom?: Date;
   scheduledBefore?: Date;
-  /** Instants on completed_at, falling back to cancelled_at: [from, to). */
+  /** Instants on completed_at, falling back to cancelled_at unless completedOnly: [from, to). */
   completedFrom?: Date;
   completedBefore?: Date;
+  completedOnly?: boolean;
   /** Instants on started_at / created_at: [from, to). */
   startedFrom?: Date;
   startedBefore?: Date;
@@ -43,6 +46,8 @@ export type JobRow = {
   firstFleetDeviceId: string | null;
   vehicleCount: number;
   deviceCount: number;
+  /** The device partner the job is routed to, once routing has fixed it. */
+  partner: { id: string; companyName: string } | null;
 };
 
 /** A fleet device bound to one of an installer's jobs. */

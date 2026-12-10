@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -53,7 +54,12 @@ import {
   type SupportTicketRepository,
 } from '@auth/support/domain/support-ticket.repository';
 import { ActivityLogService } from '../../../../activity-log.service';
-import { lagosDayBounds, nextCalendarDay } from '@shared/devices';
+import { lagosDayBounds, lagosToday, nextCalendarDay } from '@shared/devices';
+import { DEFAULT_MAX_ACTIVE_JOBS } from '@auth/installation/domain/installer';
+import { waitlistAttention, type WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
+import { INSTALLER_POOL, forPartner, type InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
+import { rejectersByOrder } from '../services/installer-assignment.service';
+import { tallyJobs } from './support/installer-admin.support';
 import { pageOf } from './support/paging';
 import { calendarDay } from './installer-jobs.use-cases';
 import { devicesForJobs, toFeedbackView, toJobDetail, toJobListItem } from './support/installation-job.views';
@@ -66,7 +72,7 @@ export type ListInstallationOrdersQuery = {
   search?: string;
   tenantType?: string;
   assigned?: boolean;
-  /** Inclusive YYYY-MM-DD bounds: scheduled is the booked calendar date, the rest Lagos days (completed covers cancellation). */
+  /** Inclusive YYYY-MM-DD bounds: scheduled is the booked calendar date, the rest Lagos days. */
   scheduledFrom?: string;
   scheduledTo?: string;
   startedFrom?: string;
@@ -75,10 +81,19 @@ export type ListInstallationOrdersQuery = {
   completedTo?: string;
   createdFrom?: string;
   createdTo?: string;
+  /** Unassigned jobs nobody can take now (true) or that someone can (false). */
+  requiresAttention?: boolean;
   sort?: JobSort;
   page?: number;
   limit?: number;
 };
+
+/** Unassigned jobs are read whole to count the waitlist; far above any real backlog. */
+const WAITLIST_SCAN_LIMIT = 5000;
+const WAITLIST_DUE_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+type Attention = Map<string, WaitlistAttentionReason | null>;
 
 const storedDay = (field: string, value: string) => new Date(`${calendarDay(field, value)}T00:00:00Z`);
 const lagosFrom = (field: string, value?: string) => (value ? lagosDayBounds(calendarDay(field, value)).start : undefined);
@@ -96,6 +111,7 @@ function adminJobFilters(query: ListInstallationOrdersQuery): JobFilters {
     startedBefore: lagosBefore('startedTo', query.startedTo),
     completedFrom: lagosFrom('completedFrom', query.completedFrom),
     completedBefore: lagosBefore('completedTo', query.completedTo),
+    completedOnly: true,
     createdFrom: lagosFrom('createdFrom', query.createdFrom),
     createdBefore: lagosBefore('createdTo', query.createdTo),
     sort: query.sort ?? 'newest',
@@ -125,6 +141,8 @@ export class ManageInstallationOrdersUseCases {
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly tickets: SupportTicketRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
+    @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
+    @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
   ) {}
 
   async list(accessToken: string, query: ListInstallationOrdersQuery) {
@@ -143,14 +161,74 @@ export class ManageInstallationOrdersUseCases {
 
   private async listWhere(query: ListInstallationOrdersQuery, partnerId?: string) {
     const { page, limit } = pageOf(query);
-    const filters = { ...adminJobFilters(query), ...(partnerId ? { partnerId } : {}) };
+    const filters: JobFilters = { ...adminJobFilters(query), ...(partnerId ? { partnerId } : {}) };
+    const waitlistView = query.requiresAttention !== undefined
+      || (query.statuses?.length === 1 && query.statuses[0] === 'unassigned');
+    const waitlist = waitlistView ? await this.waitlist(filters) : null;
+    const statuses = query.requiresAttention !== undefined ? ['unassigned' as const] : query.statuses;
+    if (waitlist && query.requiresAttention !== undefined) {
+      filters.orderIds = [...waitlist.attention].filter(([, reason]) => (reason !== null) === query.requiresAttention).map(([id]) => id);
+    }
     // Tab badges: the same filters with the status left out.
     const [found, ...counts] = await Promise.all([
-      this.jobs.list({ ...filters, statuses: query.statuses?.length ? query.statuses : undefined }, { page, limit }),
+      this.jobs.list({ ...filters, statuses: statuses?.length ? statuses : undefined }, { page, limit }),
       ...INSTALLATION_ORDER_STATUSES.map((status) => this.jobs.count({ ...filters, statuses: [status] })),
     ]);
     const countsByStatus = Object.fromEntries(INSTALLATION_ORDER_STATUSES.map((status, i) => [status, counts[i]]));
-    return { items: await this.items(found.items), page, limit, total: found.total, countsByStatus };
+    const attention = waitlist?.attention ?? await this.attentionOf(found.items.filter((row) => row.order.status === 'unassigned'));
+    return {
+      items: await this.items(found.items, attention),
+      page,
+      limit,
+      total: found.total,
+      countsByStatus,
+      waitlist: waitlist?.counts ?? null,
+    };
+  }
+
+  /** Every unassigned job under the filters, with why each is stuck and the waitlist tiles. */
+  private async waitlist(filters: JobFilters) {
+    const { items } = await this.jobs.list(
+      { ...filters, orderIds: undefined, statuses: ['unassigned'] },
+      { page: 1, limit: WAITLIST_SCAN_LIMIT },
+    );
+    const attention = await this.attentionOf(items);
+    const today = lagosToday(new Date()).getTime();
+    const dueBy = today + WAITLIST_DUE_DAYS * DAY_MS;
+    const booked = items.map((row) => row.order.scheduledDate.getTime());
+    return {
+      attention,
+      counts: {
+        total: items.length,
+        requiresAttention: [...attention.values()].filter((reason) => reason !== null).length,
+        overdue: booked.filter((at) => at < today).length,
+        dueWithin7Days: booked.filter((at) => at >= today && at <= dueBy).length,
+      },
+    };
+  }
+
+  /** Judged with the auto-assigner's own rules: routed pool, area, capacity, rejections. */
+  private async attentionOf(rows: JobRow[]): Promise<Attention> {
+    if (rows.length === 0) return new Map();
+    const active = await this.installers.findActive();
+    const eligible = this.pool ? await this.pool.eligible(active) : active;
+    const [tallies, rejections] = await Promise.all([
+      this.orders.countByInstaller(eligible.map((installer) => installer.id)).then(tallyJobs),
+      this.orders.findOfferRejections(rows.map((row) => row.order.id)),
+    ]);
+    const load = new Map([...tallies].map(([id, tally]) => [id, tally.active]));
+    const rejected = rejectersByOrder(rejections);
+    const maxActiveJobs = this.config?.fleet.installerMaxScheduledJobs ?? DEFAULT_MAX_ACTIVE_JOBS;
+    return new Map(rows.map((row) => [
+      row.order.id,
+      waitlistAttention(
+        forPartner(eligible, row.partner?.id ?? null),
+        row.order,
+        load,
+        rejected.get(row.order.id),
+        maxActiveJobs,
+      ),
+    ]));
   }
 
   /** One job with its units, checklist and evidence, plus every installer who rejected the offer. */
@@ -257,7 +335,7 @@ export class ManageInstallationOrdersUseCases {
     return requireStaff({ tokens: this.tokens, access: this.access, users: this.users }, accessToken, permission);
   }
 
-  private async items(rows: JobRow[]) {
+  private async items(rows: JobRow[], attention: Attention = new Map()) {
     const orders = rows.map((row) => row.order);
     const [devices, installers, issues] = await Promise.all([
       devicesForJobs(this.devices, rows.map((row) => ({ tenantId: row.order.tenantId, deviceId: row.firstFleetDeviceId }))),
@@ -269,6 +347,9 @@ export class ManageInstallationOrdersUseCases {
       tenantId: row.order.tenantId,
       installer: installerSummary(installers.get(row.order.installerId ?? '')),
       issueTicket: issueSummary(issues.get(row.order.id)),
+      partner: row.partner,
+      requiresAttention: row.order.status === 'unassigned' ? (attention.get(row.order.id) ?? null) !== null : false,
+      attentionReason: row.order.status === 'unassigned' ? (attention.get(row.order.id) ?? null) : null,
     }));
   }
 

@@ -32,9 +32,10 @@ type InstallerDetails = Pick<
   'firstName' | 'lastName' | 'fullName' | 'phoneNumber' | 'state' | 'city' | 'serviceAreas' | 'capabilities' | 'maxActiveJobs'
 >;
 
-export type JobTally = { active: number; completed: number };
+/** active includes offers not yet accepted (they hold capacity); offers counts those alone. */
+export type JobTally = { active: number; offers: number; completed: number };
 
-const NO_JOBS: JobTally = { active: 0, completed: 0 };
+const NO_JOBS: JobTally = { active: 0, offers: 0, completed: 0 };
 
 export function personName(field: string, value: unknown): string {
   const name = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -127,6 +128,7 @@ export function tallyJobs(rows: InstallerJobCount[]): Map<string, JobTally> {
   for (const row of rows) {
     const tally = tallies.get(row.installerId) ?? { ...NO_JOBS };
     if (ACTIVE_JOB_STATUSES.includes(row.status)) tally.active += row.count;
+    if (row.status === 'assigned') tally.offers += row.count;
     if (row.status === 'completed') tally.completed += row.count;
     tallies.set(row.installerId, tally);
   }
@@ -153,6 +155,7 @@ export function toInstallerView(
     availability: availabilityOf({ ...installer, maxActiveJobs }, jobs.active),
     status: installer.status,
     activeJobs: jobs.active,
+    pendingOffers: jobs.offers,
     maxActiveJobs,
     jobsCompleted: jobs.completed,
     createdAt: installer.createdAt.toISOString(),

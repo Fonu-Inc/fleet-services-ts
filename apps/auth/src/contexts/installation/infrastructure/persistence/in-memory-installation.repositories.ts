@@ -51,6 +51,10 @@ function queueOrder(a: UnassignedCursor, b: UnassignedCursor): number {
 function matches(installer: StoredInstaller, filters: InstallerFilters): boolean {
   if (filters.status && installer.status !== filters.status) return false;
   if (filters.partnerId && installer.partnerId !== filters.partnerId) return false;
+  if (filters.createdFrom && installer.createdAt < filters.createdFrom) return false;
+  if (filters.createdTo && installer.createdAt > filters.createdTo) return false;
+  if (filters.lastActivityFrom && (!installer.lastActivityAt || installer.lastActivityAt < filters.lastActivityFrom)) return false;
+  if (filters.lastActivityTo && (!installer.lastActivityAt || installer.lastActivityAt > filters.lastActivityTo)) return false;
   const q = filters.search?.trim().toLowerCase();
   if (!q) return true;
   return [installer.fullName, installer.code, installer.email, ...installer.serviceAreas].some((field) =>
