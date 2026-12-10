@@ -325,6 +325,7 @@ function pricing(opts: { period?: boolean; customerType?: 'enterprise' | 'owner_
         installation_fee_owner_operator_ngn: { value: 12_500 },
       }),
     } as never,
+    {} as never,
   );
 }
 

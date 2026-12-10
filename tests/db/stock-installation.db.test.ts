@@ -34,7 +34,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const stock = new DeviceStockWaitlistService(repo, config as never, {} as never,
     { name: 'demo', demo: true, isConfigured: () => false } as never,
     {} as never, {} as never, {} as never,
-    { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready } as never,
+    { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() } as never,
     {} as never, {} as never, {} as never, {} as never, {} as never, { publish } as never);
   const notify = vi.fn(async () => {});
   const installation = new StockInstallationService(repo, installers, orders,

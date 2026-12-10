@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { buildSetupRequestCharges, type DeviceSetupRequestCharges } from '@shared/devices';
 import {
@@ -20,8 +21,20 @@ import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates'
 import { installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
 import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { INVOICE_NUMBER_ALLOCATOR, type InvoiceNumberAllocator } from '@auth/onboarding/domain/ports/invoice-number.port';
 
 export const FIRST_M2M_PLAN_REQUIRED = 'FIRST_M2M_PLAN_REQUIRED';
+
+export type StockPurchasePayment = {
+  tenantId: string;
+  reference: string;
+  provider: string;
+  amountKobo: number;
+  quantity: number;
+  paidAt: Date;
+  email: string;
+  organisation: string;
+};
 
 type FirstPurchaseSource = {
   id: string;
@@ -49,6 +62,7 @@ export class DeviceSetupRequestPricingService {
     @Inject(RENEWAL_FACTS_READER) private readonly facts: RenewalFactsReader,
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Inject(BILLING_SETTINGS_REPOSITORY) private readonly settings: BillingSettingsRepository,
+    @Inject(INVOICE_NUMBER_ALLOCATOR) private readonly numbers: InvoiceNumberAllocator,
   ) {}
 
   async chargesFor(
@@ -103,6 +117,51 @@ export class DeviceSetupRequestPricingService {
     await tx.execute('update system_tenant_onboardings set m2m_plan_code=?, updated_at=now() where id=? and m2m_plan_code is null',
       [plan.code, legacy.id]);
     return { ...legacy, plan_code: plan.code };
+  }
+
+  /**
+   * Paid invoice and payment row for a tenant stock purchase, so it shows under
+   * Invoices and Payments. Same transaction as the offer payment, before activation.
+   */
+  async recordStockPurchase(tx: EntityManager, p: StockPurchasePayment) {
+    const [seen] = await tx.execute<{ id: string }[]>('select id from onboarding_payments where reference=?', [p.reference]);
+    if (seen) return;
+    const today = lagosDate(p.paidAt);
+    const period = await this.periods.findActiveByTenant(p.tenantId, today);
+    const first = period ? null : await this.firstPurchaseSource(tx, p.tenantId);
+    const applicationId = period?.applicationId ?? first?.id;
+    const facts = period ? await this.facts.facts(p.tenantId, period.applicationId) : null;
+    const customerType = facts?.customerType ?? first?.customer_type;
+    if (!applicationId || !customerType) return;
+    const charges = await this.chargesFor(p.tenantId, p.quantity, tx);
+    const plan = await this.plans.findByCode(charges.planCode);
+    const validityDays = plan ? standingTerms(plan, storedBillingCycle(facts?.billingCycle ?? first?.billing_cycle)).validityDays : null;
+    const unit = (kind: string) => charges.lines.find((l) => l.kind === kind)?.unitPriceKobo ?? 0;
+    // The price can move between approval and payment; the invoice states what was paid.
+    const split = charges.totalKobo === p.amountKobo;
+    const lines = [
+      { kind: 'plan', planCode: charges.planCode, name: charges.planName, unitKobo: split ? unit('licence') : p.amountKobo / p.quantity, validityDays },
+      ...(split ? [{ kind: 'installation', planCode: null, name: 'Installation', unitKobo: unit('installation'), validityDays: null }] : []),
+    ];
+    const number = await this.numbers.next(p.paidAt);
+    const invoiceId = randomUUID();
+    const email = facts?.billingEmail ?? p.email;
+    const customerName = facts?.customerName ?? p.organisation;
+    await tx.execute(`insert into billing_invoices (id, number, prefix, year, sequence, application_id, tenant_id,
+        customer_name, customer_type, billing_email, status, issue_date, due_date, subtotal_kobo, total_kobo, amount_paid_kobo)
+      values (?,?,?,?,?,?,?,?,?,?,'paid',?::date,?::date,?,?,?)`,
+    [invoiceId, number.number, number.prefix, number.year, number.sequence, applicationId, p.tenantId,
+      customerName, customerType, email, today, today, p.amountKobo, p.amountKobo, p.amountKobo]);
+    for (const [position, line] of lines.entries()) {
+      await tx.execute(`insert into billing_invoice_lines (id, invoice_id, position, kind, plan_code, name, quantity,
+          unit_price_kobo, validity_days) values (?,?,?,?,?,?,?,?,?)`,
+      [randomUUID(), invoiceId, position, line.kind, line.planCode, line.name, p.quantity, line.unitKobo, line.validityDays]);
+    }
+    await tx.execute(`insert into onboarding_payments (id, application_id, tenant_id, reference, provider, amount_kobo,
+        billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?)`,
+    [randomUUID(), applicationId, p.tenantId, p.reference, p.provider, p.amountKobo, email, charges.planCode,
+      p.quantity, invoiceId, customerName, p.paidAt]);
   }
 
   /** Called in the offer payment transaction, never during approval or checkout preview. */

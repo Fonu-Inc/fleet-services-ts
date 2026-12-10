@@ -385,8 +385,28 @@ export class DeviceStockWaitlistService {
       coalesce(r.replaces_request_id,r.id) id,r.tenant_id,o.quantity,o.paid_at from device_stock_offers o
       join device_stock_waitlist r on r.id=o.request_id where o.id=? and r.application_id is null and o.state='paid'`,[offerId]);
     if (!root) return;
+    await this.recordPurchase(offerId,tx);
     await this.tenantPricing.activateFirstStockPurchase(tx,root.tenant_id,root.quantity,new Date(root.paid_at));
     if(await tableExists(tx.getConnection(),'fleet_device_setup_requests')) await this.syncPaidSetup(root.id,tx,note);
+  }
+  /** Invoice and payment row for a paid tenant offer; does nothing once recorded. */
+  private async recordPurchase(offerId:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0]) {
+    const [p]=await tx.execute<{tenant_id:string;quantity:number;paid_at:Date;email:string;organisation:string;reference:string;provider:string;amount_kobo:string}[]>(`select
+      r.tenant_id,o.quantity,o.paid_at,r.email,r.organisation,p.reference,p.provider,p.amount_kobo
+      from device_stock_offers o join device_stock_waitlist r on r.id=o.request_id
+      join device_stock_offer_payments p on p.offer_id=o.id and p.state='paid'
+      where o.id=? and r.application_id is null and o.state='paid'`,[offerId]);
+    if(p) await this.tenantPricing.recordStockPurchase(tx,{tenantId:p.tenant_id,reference:p.reference,provider:p.provider,
+      amountKobo:number(p.amount_kobo),quantity:p.quantity,paidAt:new Date(p.paid_at),email:p.email,organisation:p.organisation});
+  }
+  /** Purchases paid before invoicing existed, or whose recording failed. */
+  private async recordUninvoiced() {
+    const offers=await this.repo.atomic(tx=>tx.execute<{offer_id:string}[]>(`select p.offer_id from device_stock_offer_payments p
+      join device_stock_offers o on o.id=p.offer_id join device_stock_waitlist r on r.id=o.request_id
+      where p.state='paid' and o.state='paid' and r.application_id is null
+        and not exists(select 1 from onboarding_payments x where x.reference=p.reference) order by o.paid_at desc limit 50`));
+    for(const {offer_id} of offers) await this.repo.atomic(tx=>this.recordPurchase(offer_id,tx))
+      .catch(error=>this.logger.warn(`stock_purchase_invoice_retry:${offer_id}:${String(error)}`));
   }
   private async syncPaidSetup(id:string,tx:Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0],note='Payment verified by provider') {
     // Ready once the payable offers in this batch are cleared. Waitlisted
@@ -456,6 +476,7 @@ export class DeviceStockWaitlistService {
       await this.sendPending().catch(error=>this.logger.warn(`stock_offer_email_retry:${String(error)}`));
       await this.sendInstallerNotices().catch(error=>this.logger.warn(`stock_installation_notices_retry:${String(error)}`));
       await this.assignPending();
+      await this.recordUninvoiced();
       if (this.gateway.isConfigured() && !this.gateway.demo) {
         for(const {reference} of await this.repo.abandonedCandidates()) {
           try {

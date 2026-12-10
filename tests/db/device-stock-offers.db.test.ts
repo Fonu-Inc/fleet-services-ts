@@ -29,7 +29,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
       fleetSync(settings,sqlFleetStock(sql),sqlFleetSetupRequests(sql)));
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
-      {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn()} as never,
+      {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()} as never,
       {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never);
   });
   afterAll(async()=>{await orm?.close();});

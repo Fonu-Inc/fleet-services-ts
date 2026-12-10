@@ -35,6 +35,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let repo: DeviceStockWaitlistRepository;
   let service: DeviceStockWaitlistService;
   let demoService: DeviceStockWaitlistService;
+  let invoiceSequence = 0;
   let legacyService: DeviceStockWaitlistService;
   let facts: MikroRenewalFactsReader;
   let legacyPricing: DeviceSetupRequestPricingService;
@@ -78,7 +79,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);
     const mockPricing = { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
       quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
-    }), activateFirstStockPurchase:vi.fn() };
+    }), activateFirstStockPurchase:vi.fn(), recordStockPurchase:vi.fn() };
     const createService = (gateway: unknown, pricing: unknown = mockPricing) => new DeviceStockWaitlistService(repo, settings as never, {} as never,
       gateway as never,
       {} as never, {} as never, {} as never,
@@ -95,6 +96,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
       {findByCode:async (code:string)=>code==='m2m_standard'
         ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
       {getAll:async()=>({})} as never,
+      {next:async()=>{const sequence=++invoiceSequence;return {number:`TEST-${sequence}`,prefix:'TEST',year:2026,sequence};}} as never,
     );
     legacyService = createService(demoGateway, legacyPricing);
   });
