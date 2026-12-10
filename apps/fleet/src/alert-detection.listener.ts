@@ -23,6 +23,7 @@ export class AlertDetectionListener implements OnApplicationBootstrap {
         type: (envelope.data["alert_type"] as string) ?? "generic",
         severity: ((envelope.data["severity"] as string) ?? "medium") as AlertSeverity,
         vehicleId: (envelope.data["vehicle_id"] as string) || undefined,
+        driverId: (envelope.data["driver_id"] as string) || undefined,
         jobId: (envelope.data["job_id"] as string) || undefined,
         details: envelope.data,
       });

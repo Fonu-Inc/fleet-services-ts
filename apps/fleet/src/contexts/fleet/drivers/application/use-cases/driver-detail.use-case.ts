@@ -59,11 +59,12 @@ export class DriverDetailUseCase {
     const timed = trips.filter((job) => job.punctuality?.onTime != null);
     const onTime = timed.filter((job) => job.punctuality?.onTime === true).length;
     const jobIds = new Set(driverJobs.map((job) => job.id));
+    // Only alerts this driver is answerable for: raised on one of their jobs, or
+    // on a vehicle while they were the one assigned to it.
     const driverAlerts = alerts.filter(
       (alert) =>
         (alert.status === "open" || alert.status === "escalated") &&
-        ((alert.jobId !== null && jobIds.has(alert.jobId)) ||
-          (driver.assignedVehicleId !== null && alert.vehicleId === driver.assignedVehicleId)),
+        (alert.driverId === driverId || (alert.jobId !== null && jobIds.has(alert.jobId))),
     );
 
     return {

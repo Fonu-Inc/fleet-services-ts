@@ -12,6 +12,7 @@ function toDomain(record: AlertRecord): Alert {
     severity: record.severity as AlertSeverity,
     status: record.status as AlertStatus,
     vehicleId: record.vehicleId ?? null,
+    driverId: record.driverId ?? null,
     jobId: record.jobId ?? null,
     details: record.details ?? {},
     triggeredAt: record.triggeredAt,

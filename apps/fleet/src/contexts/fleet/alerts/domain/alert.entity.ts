@@ -8,6 +8,8 @@ export type AlertProps = {
   severity: AlertSeverity;
   status: AlertStatus;
   vehicleId: string | null;
+  /** The driver assigned to the vehicle when the alert was raised. */
+  driverId: string | null;
   jobId: string | null;
   details: Record<string, unknown>;
   triggeredAt: Date;
@@ -21,7 +23,8 @@ export type AlertProps = {
 export class Alert {
   private constructor(private readonly props: AlertProps) {}
 
-  static create(props: AlertProps): Alert {
+  static create(input: Omit<AlertProps, "driverId"> & { driverId?: string | null }): Alert {
+    const props: AlertProps = { ...input, driverId: input.driverId ?? null };
     if (!props.id.trim()) throw new Error("id is required");
     if (!props.tenantId.trim()) throw new Error("tenantId is required");
     if (!props.type.trim()) throw new Error("type is required");
@@ -46,6 +49,7 @@ export class Alert {
   get severity() { return this.props.severity; }
   get status() { return this.props.status; }
   get vehicleId() { return this.props.vehicleId; }
+  get driverId() { return this.props.driverId; }
   get jobId() { return this.props.jobId; }
   get details() { return this.props.details; }
   get triggeredAt() { return this.props.triggeredAt; }

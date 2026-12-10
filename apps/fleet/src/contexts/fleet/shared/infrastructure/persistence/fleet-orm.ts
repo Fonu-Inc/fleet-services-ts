@@ -860,6 +860,7 @@ export class AlertRecord {
   severity!: string;
   status!: string;
   vehicleId!: string | null;
+  driverId!: string | null;
   jobId!: string | null;
   details!: Record<string, unknown>;
   triggeredAt!: Date;
@@ -881,6 +882,7 @@ export const AlertRecordSchema = new EntitySchema<AlertRecord>({
     severity: { type: "string", length: 16 },
     status: { type: "string", length: 16 },
     vehicleId: { type: "string", length: 255, nullable: true },
+    driverId: { type: "string", length: 255, nullable: true },
     jobId: { type: "string", length: 255, nullable: true },
     details: { type: "json" },
     triggeredAt: { type: "datetime" },
