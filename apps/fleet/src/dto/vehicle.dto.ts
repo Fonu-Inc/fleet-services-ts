@@ -364,6 +364,13 @@ export class RecommendDriversQueryDto {
   @Min(0)
   requiredWeightKg?: number;
 
+  @ApiPropertyOptional({ description: "Cargo volume in m³; scored against the vehicle's volume capacity" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  requiredVolumeM3?: number;
+
   @IsOptional()
   @IsIn(FLEET_VEHICLE_TYPES)
   vehicleType?: "truck" | "van" | "trailer";
@@ -393,6 +400,13 @@ export class RecommendVehiclesQueryDto {
   @IsNumber()
   @Min(0)
   requiredWeightKg?: number;
+
+  @ApiPropertyOptional({ description: "Cargo volume in m³; scored against the vehicle's volume capacity" })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  requiredVolumeM3?: number;
 
   @ApiPropertyOptional({ enum: FLEET_VEHICLE_TYPES })
   @IsOptional()

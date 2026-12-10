@@ -20,6 +20,7 @@ import { BaseFleetController, FleetRequestContext } from "./base.controller";
 import { RecommendDriversUseCase } from "./contexts/fleet/dispatch/application/recommend-drivers.use-case";
 import { RecommendVehiclesUseCase } from "./contexts/fleet/dispatch/application/recommend-vehicles.use-case";
 import { ListDriversUseCase } from "./contexts/fleet/drivers";
+import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { normalizeDriverStatus, DRIVER_STATUS_INPUTS } from "./contexts/fleet/drivers/domain/entities/driver.entity";
 import { ownedDriverIdsFrom } from "./contexts/fleet/drivers/domain/driver-roster";
 import { ListVehiclesUseCase } from "./contexts/fleet/vehicles";
@@ -42,6 +43,7 @@ export class DispatchController extends BaseFleetController {
     @Inject(ListDriversUseCase) private readonly listDriversUseCase: ListDriversUseCase,
     @Inject(RecommendDriversUseCase) private readonly recommendDriversUseCase: RecommendDriversUseCase,
     @Inject(RecommendVehiclesUseCase) private readonly recommendVehiclesUseCase: RecommendVehiclesUseCase,
+    @Inject(DriverBehaviorUseCase) private readonly driverBehaviorUseCase: DriverBehaviorUseCase,
   ) {
     super(auditLog, bus);
   }
@@ -88,6 +90,7 @@ export class DispatchController extends BaseFleetController {
   @ApiOperation({ summary: "Rank drivers for a job by availability, capacity, type, and proximity" })
   @ApiQuery({ name: "requiredCapacity", required: false, type: Number, description: "Cargo weight in tonnes. Prefer requiredWeightKg." })
   @ApiQuery({ name: "requiredWeightKg", required: false, type: Number, description: "Cargo weight in kg; wins over requiredCapacity." })
+  @ApiQuery({ name: "requiredVolumeM3", required: false, type: Number, description: "Cargo volume in m³, scored against the vehicle's volume capacity." })
   @ApiQuery({ name: "vehicleType", required: false, enum: ["truck", "van", "trailer"] })
   @ApiQuery({ name: "pickupLat", required: false, type: Number })
   @ApiQuery({ name: "pickupLng", required: false, type: Number })
@@ -96,7 +99,9 @@ export class DispatchController extends BaseFleetController {
   async recommendDrivers(@Query() query: RecommendDriversQueryDto, @Req() req: FleetRequestContext): Promise<RecommendDriversResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
-    const data = await this.recommendDriversUseCase.execute(tenantId, query, owned);
+    const ranked = await this.recommendDriversUseCase.execute(tenantId, query, owned);
+    const scores = await this.driverBehaviorUseCase.scoresForDrivers(tenantId, ranked.map((rank) => rank.driverId));
+    const data = ranked.map((rank) => ({ ...rank, behaviorScore: scores.get(rank.driverId)?.overall ?? null }));
     return { status: true, message: "success", data } as unknown as RecommendDriversResponse;
   }
 

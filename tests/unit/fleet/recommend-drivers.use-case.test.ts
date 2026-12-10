@@ -129,3 +129,36 @@ describe("capacity is compared in kg", () => {
     expect(ranked.map((r) => r.driverId)).toEqual(["d1"]);
   });
 });
+
+describe("volume and trip counts", () => {
+  it("scores a volume-rated vehicle against the cargo volume", async () => {
+    const box = Vehicle.create({
+      id: "v1", plateNumber: "P-v1", model: "Box", tenantId: "t1", status: "active", type: "truck" as any,
+      capacity: 20, capacityUnit: "m3", vin: null, make: null, year: null, assignedDriverId: null, ownerOperatorId: null, gpsDevice: null,
+    } as never);
+    const { uc } = build([driver("d1", "available", "v1")], [box]);
+
+    const [tight] = await uc.execute("t1", { requiredVolumeM3: 40 });
+    const [roomy] = await uc.execute("t1", { requiredVolumeM3: 10 });
+
+    expect(tight.reasons).toContain("volume 20m³ vs 40m³ needed");
+    expect(roomy.score).toBeGreaterThan(tight.score);
+  });
+
+  it("returns each driver's delivered jobs as completedTrips", async () => {
+    const { uc } = build(
+      [driver("d1", "available", "v1")],
+      [vehicle("v1", 10, "truck")],
+      [
+        { assignedDriverId: "d1", status: "delivered" },
+        { assignedDriverId: "d1", status: "delivered" },
+        { assignedDriverId: "d1", status: "cancelled" },
+      ],
+    );
+
+    const [rank] = await uc.execute("t1", {});
+
+    expect(rank.completedTrips).toBe(2);
+    expect(rank.available).toBe(true);
+  });
+});

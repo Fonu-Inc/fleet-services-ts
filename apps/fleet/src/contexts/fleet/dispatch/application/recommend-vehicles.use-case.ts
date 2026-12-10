@@ -15,6 +15,7 @@ import { pickupOf } from "./pickup-point";
 
 export type RecommendVehiclesQuery = {
   requiredWeightKg?: number;
+  requiredVolumeM3?: number;
   vehicleType?: string;
   fuelType?: string;
   pickupLat?: number;
@@ -32,6 +33,7 @@ export type RecommendedVehicleRank = {
   fuelType: string | null;
   status: string;
   capacityWeightKg: number | null;
+  capacityVolumeM3: number | null;
   /** False when the vehicle cannot take the job now; unavailableReason says why. */
   available: boolean;
   unavailableReason: string | null;
@@ -50,6 +52,7 @@ type Candidate = {
   fuelType?: string | null;
   status: string;
   capacityWeightKg: number | null;
+  capacityVolumeM3: number | null;
 };
 
 type Factor = { value: number; reason?: string };
@@ -110,7 +113,7 @@ export class RecommendVehiclesUseCase {
     const unavailableReason = vehicleUnavailableReason(vehicle, onActiveJob, workshopWork);
     const factors = {
       availability: unavailableReason ? { value: 0, reason: unavailableReason } : { value: 1, reason: "free" },
-      capacity: capacityFit(vehicle.capacityWeightKg, query.requiredWeightKg),
+      capacity: capacityFit(vehicle, query),
       type: match(vehicle.type, query.vehicleType, "type"),
       fuel: match(vehicle.fuelType ?? null, query.fuelType, "fuel"),
       proximity: proximityOf(distanceKm),
@@ -131,6 +134,7 @@ export class RecommendVehiclesUseCase {
       fuelType: vehicle.fuelType ?? null,
       status: vehicle.status,
       capacityWeightKg: vehicle.capacityWeightKg,
+      capacityVolumeM3: vehicle.capacityVolumeM3,
       available: unavailableReason === null,
       unavailableReason,
       score: Math.round(100 * score),
@@ -148,11 +152,23 @@ function vehicleUnavailableReason(vehicle: Candidate, onActiveJob: boolean, work
   return null;
 }
 
-function capacityFit(capacityKg: number | null, requiredKg: number | undefined): Factor {
-  if (!requiredKg || requiredKg <= 0) return { value: 0.7 };
-  if (capacityKg == null) return { value: 0.3, reason: "capacity unknown" };
-  const value = capacityKg >= requiredKg ? 1 : Math.max(0, capacityKg / requiredKg);
-  return { value, reason: `capacity ${capacityKg}kg vs ${requiredKg}kg needed` };
+/** The tighter of weight and volume decides: a load can fit one and not the other. */
+function capacityFit(vehicle: Candidate, query: RecommendVehiclesQuery): Factor {
+  const fits: Factor[] = [];
+  if (query.requiredWeightKg && query.requiredWeightKg > 0) {
+    fits.push(fitOf(vehicle.capacityWeightKg, query.requiredWeightKg, "capacity", "kg"));
+  }
+  if (query.requiredVolumeM3 && query.requiredVolumeM3 > 0) {
+    fits.push(fitOf(vehicle.capacityVolumeM3, query.requiredVolumeM3, "volume", "m³"));
+  }
+  if (fits.length === 0) return { value: 0.7 };
+  return { value: Math.min(...fits.map((fit) => fit.value)), reason: fits.map((fit) => fit.reason).join(", ") };
+}
+
+function fitOf(capacity: number | null, required: number, label: string, unit: string): Factor {
+  if (capacity == null) return { value: 0.3, reason: `${label} unknown` };
+  const value = capacity >= required ? 1 : Math.max(0, capacity / required);
+  return { value, reason: `${label} ${capacity}${unit} vs ${required}${unit} needed` };
 }
 
 function match(actual: string | null, wanted: string | undefined, label: string): Factor {

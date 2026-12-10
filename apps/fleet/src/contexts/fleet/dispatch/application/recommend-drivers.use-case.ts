@@ -8,12 +8,14 @@ import {
 } from "../../tracking/domain/vehicle-position.repository";
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../domain/ports/dispatch-jobs-reader.port";
 import { ACTIVE_JOB_STATUSES } from "../domain/active-job-statuses";
+import { EMPTY_DRIVER_JOB_TALLY, tallyDriverJobs } from "../../drivers/domain/driver-roster";
 import { pickupOf } from "./pickup-point";
 
 export type RecommendDriversQuery = {
   /** Tonnes. Kept for older callers; requiredWeightKg wins when both are sent. */
   requiredCapacity?: number;
   requiredWeightKg?: number;
+  requiredVolumeM3?: number;
   vehicleType?: string;
   pickupLat?: number;
   pickupLng?: number;
@@ -31,9 +33,12 @@ export type RecommendedVehicle = {
 export type RecommendedDriver = {
   driverId: string;
   driverName: string;
+  phone: string | null;
   status: string;
   assignedVehicleId: string | null;
   vehicle: RecommendedVehicle | null;
+  /** Assigned jobs that were delivered, same as the roster's completedTrips. */
+  completedTrips: number;
   licenseExpiryDate: string | null;
   /** False when the driver cannot take the job now; unavailableReason says why. */
   available: boolean;
@@ -63,8 +68,9 @@ export class RecommendDriversUseCase {
   ): Promise<RecommendedDriver[]> {
     const [allDrivers, jobs] = await Promise.all([
       this.driverRepo.findAll({ tenantId }),
-      this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") }),
+      this.dispatchJobs.listJobs(tenantId),
     ]);
+    const tally = tallyDriverJobs(jobs);
     // Only the drivers' own vehicles matter here, not the whole fleet.
     const assignedIds = [...new Set(allDrivers.map((d) => d.assignedVehicleId).filter((id): id is string => !!id))];
     const assigned = assignedIds.length > 0 ? await this.vehicleRepo.findByIds(assignedIds, tenantId) : [];
@@ -87,7 +93,8 @@ export class RecommendDriversUseCase {
       .filter((d) => d.status !== "suspended")
       .map((d) => {
         const vehicle = vehicleById.get(d.assignedVehicleId ?? "") ?? null;
-        return this.rank(d, vehicle, vehicle ? fixes.get(vehicle.id) : undefined, query, busyDriverIds.has(d.id), today);
+        const ranked = this.rank(d, vehicle, vehicle ? fixes.get(vehicle.id) : undefined, query, busyDriverIds.has(d.id), today);
+        return { ...ranked, completedTrips: (tally.get(d.id) ?? EMPTY_DRIVER_JOB_TALLY).completedTrips };
       })
       .sort((a, b) => Number(b.available) - Number(a.available) || b.score - a.score);
 
@@ -95,20 +102,21 @@ export class RecommendDriversUseCase {
   }
 
   private rank(
-    driver: { id: string; name: string; status: string; assignedVehicleId: string | null; licenseExpiryDate: string | null },
+    driver: { id: string; name: string; phone: string; status: string; assignedVehicleId: string | null; licenseExpiryDate: string | null },
     vehicle: {
       id: string;
       plateNumber: string;
       type: string | null;
       capacity: number | null;
       capacityWeightKg: number | null;
+      capacityVolumeM3: number | null;
       status: string;
     } | null,
     fix: VehiclePosition | undefined,
     query: RecommendDriversQuery,
     onActiveJob: boolean,
     today: string,
-  ): RecommendedDriver {
+  ): Omit<RecommendedDriver, "completedTrips"> {
     const reasons: string[] = [];
 
     const unavailableReason = driverUnavailableReason(driver, onActiveJob, today);
@@ -117,12 +125,22 @@ export class RecommendDriversUseCase {
 
     let capacity = 0.7;
     const requiredKg = requiredWeightKg(query);
-    if (vehicle?.capacityWeightKg != null && requiredKg) {
-      capacity = vehicle.capacityWeightKg >= requiredKg ? 1 : Math.max(0, vehicle.capacityWeightKg / requiredKg);
-      reasons.push(`capacity ${vehicle.capacityWeightKg}kg vs ${requiredKg}kg needed`);
-    } else if (!vehicle) {
+    const requiredM3 = query.requiredVolumeM3 && query.requiredVolumeM3 > 0 ? query.requiredVolumeM3 : null;
+    if (!vehicle) {
       capacity = 0;
       reasons.push("no assigned vehicle");
+    } else {
+      // The tighter of weight and volume decides: a load can fit one and not the other.
+      const fits: number[] = [];
+      if (vehicle.capacityWeightKg != null && requiredKg) {
+        fits.push(vehicle.capacityWeightKg >= requiredKg ? 1 : Math.max(0, vehicle.capacityWeightKg / requiredKg));
+        reasons.push(`capacity ${vehicle.capacityWeightKg}kg vs ${requiredKg}kg needed`);
+      }
+      if (vehicle.capacityVolumeM3 != null && requiredM3) {
+        fits.push(vehicle.capacityVolumeM3 >= requiredM3 ? 1 : Math.max(0, vehicle.capacityVolumeM3 / requiredM3));
+        reasons.push(`volume ${vehicle.capacityVolumeM3}m³ vs ${requiredM3}m³ needed`);
+      }
+      if (fits.length > 0) capacity = Math.min(...fits);
     }
 
     let type = 0.7;
@@ -158,6 +176,7 @@ export class RecommendDriversUseCase {
     return {
       driverId: driver.id,
       driverName: driver.name,
+      phone: driver.phone || null,
       status: driver.status,
       assignedVehicleId: driver.assignedVehicleId,
       vehicle: vehicle
