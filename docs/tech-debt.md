@@ -4,6 +4,42 @@ Known debt with a decided direction, waiting on scheduling. Newest first.
 
 ---
 
+## TD-25 — Vehicle fuel level and odometer depend on what the trackers report
+
+Tracking now forwards `fuel_level` and `odometer_m` on `vehicle.location.updated`
+when a device reports them, and fleet keeps the latest of each on
+`fleet_vehicle_last_positions` (`fuel_level_percent`, `odometer_km`). They are
+returned as `fuelLevelPercent` and `odometerKm` on `GET /fleet/vehicles` and
+`GET /fleet/vehicles/:id`, and shown in the Vehicles and Fleet details Fuel
+columns and the vehicle Info tab's ODO Meter Readings. Until a tracker reports
+them they stay null and the screens show "-".
+
+- Fuel is only kept when it reads as 0-100. Traccar's `fuel` attribute is a
+  percentage on some devices and litres on others; a litre reading needs the
+  tank capacity, which no vehicle record holds. A litre value under 100 would
+  be read as a percentage today.
+- Odometer comes from the device's own `odometer` / `totalDistance`. Devices
+  that report neither give no reading.
+
+**Direction:** record per device model whether `fuel` is a percentage or
+litres, add a tank capacity to the vehicle for litre devices, and convert in
+`readingsOf` (`vehicle-location.listener.ts`). For odometer, fall back to the
+tracking service's accumulated trip distance when the device sends none.
+
+## TD-26 — Onboarding vehicle licences do not reach fleet compliance
+
+The vehicle Info tab shows the vehicle's current compliance document of type
+`vehicle_license` from `GET /fleet/compliance/documents?vehicleId=`. A licence
+uploaded during onboarding (`manage-application-vehicles.use-cases.ts`,
+`documentType: 'vehicle_license'`) stays on the application and never becomes
+a fleet compliance document, so those vehicles read "No vehicle licence
+uploaded" until someone adds the document in fleet.
+
+**Direction:** when an application is approved and its vehicles are created in
+fleet, create one compliance document per vehicle from its onboarding licence
+(type `vehicle_license`, file URL and size, expiry if extracted), through the
+same internal path that creates the vehicles.
+
 ## TD-24 — Data bundle usage needs a carrier usage feed
 
 `bundle_allocations.data_used_mb` is written as 0 when a bundle is bought and

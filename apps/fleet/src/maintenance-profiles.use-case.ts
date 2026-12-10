@@ -215,13 +215,13 @@ export class MaintenanceProfilesUseCase {
   }
 }
 
+/** The same text as the web table's Interval column. */
 function intervalText(p: StoredMaintenanceProfile): string {
-  const parts = [
-    p.intervalKm ? `${p.intervalKm} km` : null,
-    p.intervalMonths ? `${p.intervalMonths} month${p.intervalMonths === 1 ? "" : "s"}` : null,
-    p.intervalDays ? `${p.intervalDays} day${p.intervalDays === 1 ? "" : "s"}` : null,
-  ].filter(Boolean);
-  return parts.join(" or ");
+  if (p.intervalType === "mileage") return p.intervalKm ? `${p.intervalKm} km` : "";
+  if (p.intervalMonths) return `${p.intervalMonths} months`;
+  if (p.intervalDays) return `${p.intervalDays} days`;
+  if (p.intervalKm) return `${p.intervalKm} km`;
+  return "";
 }
 
 function nextDueDateFrom(today: string, profile: StoredMaintenanceProfile): string | null {
