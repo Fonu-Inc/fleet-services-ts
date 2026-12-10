@@ -82,10 +82,10 @@ export type ChainBreak = {
 
 /**
  * Walks a tenant's chain in seq order and reports the first entry that does not
- * verify. Returns null when the chain holds.
+ * verify. Returns null when the chain holds. Pass the last checked row's hash
+ * as `expectedPrev` to continue a chain read in batches.
  */
-export function findChainBreak(links: readonly ChainLink[]): ChainBreak | null {
-  let expectedPrev = GENESIS_HASH;
+export function findChainBreak(links: readonly ChainLink[], expectedPrev: string = GENESIS_HASH): ChainBreak | null {
 
   for (const link of links) {
     if (link.prevHash !== expectedPrev) {

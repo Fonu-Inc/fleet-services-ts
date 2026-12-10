@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { FilterQuery } from "@mikro-orm/core";
 import { ActivityLogRecord, getAuthOrm } from "./contexts/auth/session/infrastructure/persistence/auth-orm";
 import { AppConfigService } from "@shared/config";
-import { findChainBreak, sealAuditEntry, type ChainLink } from "@shared/audit";
+import { GENESIS_HASH, findChainBreak, sealAuditEntry, type ChainLink } from "@shared/audit";
 import type {
   ActivityLogEntry,
   ActivityLogQuery,
@@ -13,6 +13,8 @@ import { toHashableActivityEntry } from "./activity-log.repository";
 import { AUDIT_VERB_PATTERNS } from "./audit-verb";
 import { isAuditCategory, isAuditOutcome, isAuditSeverity } from "./audit-classification";
 import type { ActivityLogRepository, ChainVerification } from "./activity-log.repository";
+
+const VERIFY_BATCH = 1000;
 
 @Injectable()
 export class MikroActivityLogRepository implements ActivityLogRepository {
@@ -220,6 +222,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
    * Recomputes every hash in a tenant's chain, in seq order, and reports the
    * first entry that does not verify. Reads the whole chain deliberately: a
    * partial check cannot tell a missing entry from one that was never written.
+   * Read in seq batches so a large chain never sits in memory at once.
    */
   async verifyChain(tenantId: string): Promise<ChainVerification> {
     const orm = await getAuthOrm({
@@ -230,33 +233,41 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       dbName: this.config.db.dbName,
     });
 
-    const rows = await orm.em.fork().find(
-      ActivityLogRecord,
-      { tenantId } as FilterQuery<ActivityLogRecord>,
-      { orderBy: { seq: "asc" } },
-    );
+    let expectedPrev = GENESIS_HASH;
+    let afterSeq = 0;
+    let entriesChecked = 0;
+    for (;;) {
+      const rows = await orm.em.fork().find(
+        ActivityLogRecord,
+        { tenantId, seq: { $gt: afterSeq } } as FilterQuery<ActivityLogRecord>,
+        { orderBy: { seq: "asc" }, limit: VERIFY_BATCH },
+      );
+      const links: ChainLink[] = rows.map((row) => ({
+        ...toHashableActivityEntry({
+          ...row,
+          actorId: row.actorId ?? null,
+          actorRole: row.actorRole ?? null,
+          actorName: row.actorName ?? null,
+          actorEmail: row.actorEmail ?? null,
+          tenantName: row.tenantName ?? null,
+          category: undefined,
+          severity: undefined,
+          outcome: undefined,
+          occurredAt: row.occurredAt.toISOString(),
+          recordedAt: row.recordedAt.toISOString(),
+        }),
+        seq: Number(row.seq),
+        prevHash: row.prevHash,
+        rowHash: row.rowHash,
+      }));
 
-    const links: ChainLink[] = rows.map((row) => ({
-      ...toHashableActivityEntry({
-        ...row,
-        actorId: row.actorId ?? null,
-        actorRole: row.actorRole ?? null,
-        actorName: row.actorName ?? null,
-        actorEmail: row.actorEmail ?? null,
-        tenantName: row.tenantName ?? null,
-        category: undefined,
-        severity: undefined,
-        outcome: undefined,
-        occurredAt: row.occurredAt.toISOString(),
-        recordedAt: row.recordedAt.toISOString(),
-      }),
-      seq: Number(row.seq),
-      prevHash: row.prevHash,
-      rowHash: row.rowHash,
-    }));
-
-    const firstBreak = findChainBreak(links);
-    return { tenantId, entriesChecked: links.length, intact: firstBreak === null, firstBreak };
+      const firstBreak = findChainBreak(links, expectedPrev);
+      entriesChecked += links.length;
+      if (firstBreak) return { tenantId, entriesChecked, intact: false, firstBreak };
+      if (rows.length < VERIFY_BATCH) return { tenantId, entriesChecked, intact: true, firstBreak: null };
+      expectedPrev = links[links.length - 1].rowHash;
+      afterSeq = links[links.length - 1].seq;
+    }
   }
 }
 

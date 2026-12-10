@@ -179,9 +179,9 @@ export class VerifyAuditChainsUseCase {
     });
 
     const tenantIds = (await this.repository.listChainTenantIds()).slice(0, MAX_CHAINS_VERIFIED);
-    const results = await Promise.all(
-      tenantIds.map((tenantId) => this.repository.verifyChain(tenantId)),
-    );
+    // One chain at a time keeps the read off the pool the list queries share.
+    const results = [];
+    for (const tenantId of tenantIds) results.push(await this.repository.verifyChain(tenantId));
 
     const broken = results.filter((result) => !result.intact);
     return {
