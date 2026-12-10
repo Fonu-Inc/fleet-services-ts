@@ -3,6 +3,7 @@ import { AppConfigService } from "@shared/config";
 import { Vehicle, isFleetFuelType } from "../../domain/entities/vehicle.entity";
 import type {
   VehicleFilters,
+  VehiclePage,
   VehicleRepository,
 } from "../../domain/repositories/vehicle.repository";
 import {
@@ -10,6 +11,38 @@ import {
   VehicleRecord,
   getFleetOrm,
 } from "../../../shared/infrastructure/persistence/fleet-orm";
+
+// Id breaks ties between rows created in the same instant, so pages never overlap.
+const LIST_ORDER = { createdAt: "asc", id: "asc" } as const;
+
+const SEARCHED_COLUMNS = [
+  "id", "plateNumber", "registrationNumber", "vin", "make", "model", "type",
+  "gpsImei", "gpsDeviceId", "gpsManufacturer", "gpsProvider", "gpsModel", "gpsFirmwareVersion",
+] as const;
+
+/** The list filters as one database condition, so paging and counting see the same rows. */
+function vehicleWhere(filters: VehicleFilters) {
+  const query = filters.query?.trim();
+  const pattern = query ? `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const year = {
+    ...(filters.yearFrom ? { $gte: filters.yearFrom } : {}),
+    ...(filters.yearTo ? { $lte: filters.yearTo } : {}),
+  };
+  return {
+    tenantId: filters.tenantId,
+    ...(filters.ownerOperatorId ? { ownerOperatorId: filters.ownerOperatorId } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.type ? { type: filters.type } : {}),
+    ...(filters.ids ? { id: { $in: [...filters.ids] } } : {}),
+    ...(filters.assigned === undefined
+      ? {}
+      : filters.assigned
+        ? { assignedDriverId: { $ne: null } }
+        : { assignedDriverId: null }),
+    ...(Object.keys(year).length > 0 ? { year } : {}),
+    ...(pattern ? { $or: SEARCHED_COLUMNS.map((column) => ({ [column]: { $ilike: pattern } })) } : {}),
+  };
+}
 
 @Injectable()
 export class MikroVehicleRepository implements VehicleRepository {
@@ -67,47 +100,18 @@ export class MikroVehicleRepository implements VehicleRepository {
 
   async findAll(filters: VehicleFilters): Promise<Vehicle[]> {
     const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    const records = await em.find(
-      VehicleRecord,
-      {
-        tenantId: filters.tenantId,
-        ...(filters?.ownerOperatorId ? { ownerOperatorId: filters.ownerOperatorId } : {}),
-        ...(filters?.status ? { status: filters.status } : {}),
-        ...(filters?.type ? { type: filters.type } : {}),
-        ...(filters?.assigned === undefined
-          ? {}
-          : filters.assigned
-            ? { assignedDriverId: { $ne: null } }
-            : { assignedDriverId: null }),
-      },
-      { orderBy: { createdAt: "asc" } },
-    );
+    const records = await orm.em.fork().find(VehicleRecord, vehicleWhere(filters), { orderBy: LIST_ORDER });
+    return records.map((record) => this.toDomain(record));
+  }
 
-    const query = filters?.query?.trim().toLowerCase();
-    const yearFrom = filters?.yearFrom;
-    const yearTo = filters?.yearTo;
-
-    const filtered = records.filter((record) => {
-      if (yearFrom && (record.year == null || record.year < yearFrom)) return false;
-      if (yearTo && (record.year == null || record.year > yearTo)) return false;
-      if (!query) return true;
-      return [
-        record.id,
-        record.plateNumber,
-        record.registrationNumber ?? "",
-        record.vin ?? "",
-        record.make ?? "",
-        record.model,
-        record.type ?? "",
-        record.gpsImei ?? record.gpsDeviceId ?? "",
-        record.gpsManufacturer ?? record.gpsProvider ?? "",
-        record.gpsModel ?? "",
-        record.gpsFirmwareVersion ?? "",
-      ].some((value) => value.toLowerCase().includes(query));
+  async findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage> {
+    const orm = await getFleetOrm(this.config.db);
+    const [records, total] = await orm.em.fork().findAndCount(VehicleRecord, vehicleWhere(filters), {
+      orderBy: LIST_ORDER,
+      offset,
+      limit,
     });
-
-    return filtered.map((record) => this.toDomain(record));
+    return { items: records.map((record) => this.toDomain(record)), total };
   }
 
   async findById(id: string, tenantId: string): Promise<Vehicle | null> {

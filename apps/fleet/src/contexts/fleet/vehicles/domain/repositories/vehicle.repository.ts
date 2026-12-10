@@ -15,11 +15,17 @@ export type VehicleFilters = {
   type?: string;
   yearFrom?: number;
   yearTo?: number;
+  /** Only these vehicles. */
+  ids?: readonly string[];
 };
+
+export type VehiclePage = { items: Vehicle[]; total: number };
 
 export interface VehicleRepository {
   save(vehicle: Vehicle): Promise<void>;
   findAll(filters: VehicleFilters): Promise<Vehicle[]>;
+  /** One page of findAll, filtered and counted in the database. */
+  findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage>;
   /** Ids only, for callers that need to know what exists and nothing about it. */
   listIdsAndOwnersByTenant(tenantId: string): Promise<Array<{ id: string; ownerOperatorId: string | null }>>;
   /** Counted in the database, for the plan allowance check. */

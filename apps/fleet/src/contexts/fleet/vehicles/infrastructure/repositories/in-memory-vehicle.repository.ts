@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { Vehicle } from "../../domain/entities/vehicle.entity";
 import type {
   VehicleFilters,
+  VehiclePage,
   VehicleRepository,
 } from "../../domain/repositories/vehicle.repository";
 
@@ -13,12 +14,21 @@ export class InMemoryVehicleRepository implements VehicleRepository {
     this.data.set(vehicle.id, vehicle);
   }
 
+  async findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage> {
+    const all = await this.findAll(filters);
+    return { items: all.slice(offset, offset + limit), total: all.length };
+  }
+
   async findAll(filters: VehicleFilters): Promise<Vehicle[]> {
     const ownerOperatorId = filters?.ownerOperatorId;
+    const ids = filters.ids ? new Set(filters.ids) : null;
     const query = filters?.query?.trim().toLowerCase();
 
     return Array.from(this.data.values()).filter((vehicle) => {
       if (vehicle.tenantId !== filters.tenantId) {
+        return false;
+      }
+      if (ids && !ids.has(vehicle.id)) {
         return false;
       }
       if (ownerOperatorId && vehicle.ownerOperatorId !== ownerOperatorId) {

@@ -398,6 +398,9 @@ export class VehicleListResponse extends StandardApiResponse<VehicleSchema[]> {
 
   @ApiProperty({ type: VehicleSchema, isArray: true })
   data!: VehicleSchema[];
+
+  @ApiPropertyOptional({ type: PaginationMetaSchema, description: "Present when page or limit was sent" })
+  meta?: PaginationMetaSchema;
 }
 
 export class VehicleSummarySchema {

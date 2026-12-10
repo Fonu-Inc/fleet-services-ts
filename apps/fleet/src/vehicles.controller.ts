@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseIdsQuery } from "@shared/pagination";
+import { DEFAULT_PAGE_SIZE, parseIdsQuery } from "@shared/pagination";
 import {
   BadRequestException,
   Body,
@@ -237,6 +237,8 @@ export class VehiclesController extends BaseFleetController {
   @ApiQuery({ name: "yearFrom", required: false, type: Number })
   @ApiQuery({ name: "yearTo", required: false, type: Number })
   @ApiQuery({ name: "ids", required: false, type: String, description: "Comma-separated vehicle ids, at most 100." })
+  @ApiQuery({ name: "page", required: false, type: Number, description: "With page or limit the list is paged and meta carries the total." })
+  @ApiQuery({ name: "limit", required: false, type: Number, description: "Page size, 1 to 100, default 20." })
   @ApiOkResponse({ type: VehicleListResponse })
   @ApiBadRequestResponse({ description: "Invalid query parameter values" })
   async listVehicles(
@@ -259,7 +261,8 @@ export class VehiclesController extends BaseFleetController {
       } as unknown as VehicleListResponse;
     }
 
-    const vehicles = await this.listVehiclesUseCase.execute({
+    const ids = parseIdsQuery(query.ids);
+    const filters = {
       query: query.query,
       status: query.status,
       assigned: this.parseOptionalBoolean(query.assigned, "assigned"),
@@ -268,10 +271,15 @@ export class VehiclesController extends BaseFleetController {
       type: query.type,
       yearFrom: query.yearFrom ? parseInt(query.yearFrom, 10) : undefined,
       yearTo: query.yearTo ? parseInt(query.yearTo, 10) : undefined,
-    });
-    const ids = parseIdsQuery(query.ids);
-    const data = ids ? vehicles.filter((vehicle) => ids.has(vehicle.id)) : vehicles;
-    return { status: true, message: "success", tab, data } as unknown as VehicleListResponse;
+      ids: ids ? [...ids] : undefined,
+    };
+    // Without page or limit the whole matching list comes back, as it always has.
+    if (query.page === undefined && query.limit === undefined) {
+      const data = await this.listVehiclesUseCase.execute(filters);
+      return { status: true, message: "success", tab, data } as unknown as VehicleListResponse;
+    }
+    const { items, meta } = await this.listVehiclesUseCase.executePage(filters, query.page ?? 1, query.limit ?? DEFAULT_PAGE_SIZE);
+    return { status: true, message: "success", tab, data: items, meta } as unknown as VehicleListResponse;
   }
 
   /**

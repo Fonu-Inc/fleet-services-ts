@@ -4,6 +4,7 @@ import {
   type VehicleFilters,
   type VehicleRepository,
 } from "../../domain/repositories/vehicle.repository";
+import type { Vehicle } from "../../domain/entities/vehicle.entity";
 import {
   DRIVER_REPOSITORY,
   type DriverRepository,
@@ -19,7 +20,19 @@ export class ListVehiclesUseCase {
   ) {}
 
   async execute(filters: VehicleFilters) {
-    const vehicles = await this.vehicleRepository.findAll(filters);
+    return this.withDriverNames(await this.vehicleRepository.findAll(filters));
+  }
+
+  /** One page, with the total that matches the filters. */
+  async executePage(filters: VehicleFilters, page: number, limit: number) {
+    const found = await this.vehicleRepository.findPage(filters, (page - 1) * limit, limit);
+    return {
+      items: await this.withDriverNames(found.items),
+      meta: { total: found.total, page, limit, totalPages: Math.max(1, Math.ceil(found.total / limit)) },
+    };
+  }
+
+  private async withDriverNames(vehicles: Vehicle[]) {
     const primitives = vehicles.map((v) => v.toPrimitives());
 
     // Scope each driver lookup by its owning vehicle's own tenantId (not

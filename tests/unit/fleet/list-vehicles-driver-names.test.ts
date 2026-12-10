@@ -26,3 +26,19 @@ describe("ListVehiclesUseCase driver names", () => {
     expect(list.map((v) => v.assignedDriverName).sort()).toEqual(["Driver d1", "Driver d2", null]);
   });
 });
+
+describe("ListVehiclesUseCase pages", () => {
+  it("returns one page with the total that matches the filters", async () => {
+    const vehicles = new InMemoryVehicleRepository();
+    const create = new CreateVehicleUseCase(vehicles, runtime, { assertRoomFor: async () => {} } as never);
+    for (const plate of ["P-1", "P-2", "P-3", "P-4", "P-5"]) {
+      await create.execute({ plateNumber: plate, model: "T", tenantId: "t1" });
+    }
+    const drivers = { findByIds: vi.fn(async () => []) };
+
+    const page = await new ListVehiclesUseCase(vehicles, drivers as never).executePage({ tenantId: "t1" }, 2, 2);
+
+    expect(page.items.map((v) => v.plateNumber)).toEqual(["P-3", "P-4"]);
+    expect(page.meta).toEqual({ total: 5, page: 2, limit: 2, totalPages: 3 });
+  });
+});

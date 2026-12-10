@@ -317,7 +317,7 @@ export class BulkImportVehiclesDto {
   items!: VehicleImportItemDto[];
 }
 
-export class VehicleListQueryDto {
+export class VehicleListQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsString()
   query?: string;
