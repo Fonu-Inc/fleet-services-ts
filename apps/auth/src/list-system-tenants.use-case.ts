@@ -72,6 +72,11 @@ import {
   type TenantOrganizationType,
 } from './tenant-onboarding.repository';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { BackOfficeScope, inScope } from './back-office-scope';
+import {
+  SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
+  type SupportPartnerAssignmentRepository,
+} from './support-partner-assignment.repository';
 
 const SYSTEM_VIEWER_ROLES = new Set<string>([
   Role.SUPER_ADMIN,
@@ -158,6 +163,8 @@ type SystemTenantRow = {
   createdAt: string;
   lastActiveAt: string | null;
   suspendedAt: string | null;
+  /** The enterprise customer's support partner; set on the tenant list and detail. */
+  supportPartner?: { id: string; name: string } | null;
   suspendedByName: string | null;
   suspensionReason: string | null;
   features: TenantFeatureFlags;
@@ -440,10 +447,16 @@ export class ListSystemTenantsUseCase {
     @Optional()
     @Inject(TENANT_QUOTA_OVERRIDES_REPOSITORY)
     private readonly quotaOverrides?: TenantQuotaOverridesRepository,
+    @Optional()
+    @Inject(BackOfficeScope)
+    private readonly backOffice?: BackOfficeScope,
+    @Optional()
+    @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY)
+    private readonly supportPartners?: SupportPartnerAssignmentRepository,
   ) {}
 
   async execute(accessToken: string, filters: SystemTenantFilters) {
-    const tenants = await this.list(accessToken, filters);
+    const tenants = await this.listVisible(accessToken, filters);
     return {
       status: true,
       message: 'success',
@@ -460,6 +473,40 @@ export class ListSystemTenantsUseCase {
     filters: SystemTenantFilters = {},
   ): Promise<SystemTenantRow[]> {
     await this.ensureSystemViewer(accessToken);
+    return this.rows(filters);
+  }
+
+  /**
+   * The tenant list and detail: every tenant for platform staff, enterprise
+   * customers for order management, assigned customers for a support partner.
+   * Other callers of list() stay platform-staff only.
+   */
+  async listVisible(accessToken: string, filters: SystemTenantFilters = {}): Promise<SystemTenantRow[]> {
+    const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
+    const scope = await this.backOffice?.of(actor);
+    if (!scope) {
+      await this.ensureSystemViewer(accessToken);
+    }
+    const tenants = (await this.rows(filters)).filter((tenant) => !scope || inScope(scope, tenant));
+    await this.attachSupportPartners(tenants);
+    return tenants;
+  }
+
+  private async attachSupportPartners(tenants: SystemTenantRow[]) {
+    if (!this.supportPartners || tenants.length === 0) return;
+    const assignments = new Map((await this.supportPartners.findAll()).map((row) => [row.tenantId, row.partnerUserId]));
+    const names = new Map<string, string>();
+    for (const partnerId of new Set(assignments.values())) {
+      const user = await this.userRepository.findById(partnerId);
+      if (user) names.set(partnerId, user.profile?.fullName?.trim() || user.email);
+    }
+    for (const tenant of tenants) {
+      const partnerId = assignments.get(tenant.id);
+      tenant.supportPartner = partnerId && names.has(partnerId) ? { id: partnerId, name: names.get(partnerId)! } : null;
+    }
+  }
+
+  private async rows(filters: SystemTenantFilters): Promise<SystemTenantRow[]> {
     const tenants =
       this.config.persistence.backend === 'in-memory'
         ? await this.listInMemory()

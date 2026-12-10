@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { PREDEFINED_ROLES, isPermission, portalOfPermission, type PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { sweepSafely } from '@shared/observability';
-import { STAFF_ROLES, TENANT_ROLES, type Role } from '@shared/rbac';
+import { Role, STAFF_ROLES, TENANT_ROLES } from '@shared/rbac';
 import { ActivityLogService } from './activity-log.service';
 import { AccessChangeNotifier, AccessResolver } from './access-resolver';
 import { ForbiddenError, TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -16,6 +16,10 @@ import {
   type PermissionRemovalStatus,
 } from './permission-removal.repository';
 import { TENANT_ROLE_REPOSITORY, type TenantRoleRepository } from './tenant-role.repository';
+import {
+  SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
+  type SupportPartnerAssignmentRepository,
+} from './support-partner-assignment.repository';
 
 export class InvalidRemovalError extends Error {}
 export class RemovalNotFoundError extends Error {}
@@ -44,6 +48,9 @@ export class GovernanceUseCases {
     @Inject(AccessResolver) private readonly access: AccessResolver,
     @Inject(AccessChangeNotifier) private readonly changes: AccessChangeNotifier,
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
+    @Optional()
+    @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY)
+    private readonly supportPartners?: SupportPartnerAssignmentRepository,
   ) {}
 
   /** Every role in a tenant, what it grants, and who holds it. */
@@ -128,6 +135,9 @@ export class GovernanceUseCases {
     const granted = PREDEFINED_ROLES[role as Role].permissions;
     if (granted.some((p) => !staff.permissions.includes(p))) throw new ForbiddenError();
     await this.users.updateRole(userId, role);
+    if (target.role === Role.CUSTOMER_SUPPORT_PARTNER && role !== Role.CUSTOMER_SUPPORT_PARTNER) {
+      await this.supportPartners?.clearPartner(userId);
+    }
     // A custom role overrides the predefined one, so it is dropped or the change does nothing.
     if (target.customRoleId) await this.users.updateCustomRole(userId, null);
     await this.activity.record({

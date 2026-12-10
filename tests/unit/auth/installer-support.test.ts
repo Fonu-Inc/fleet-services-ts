@@ -27,6 +27,9 @@ import { InMemorySupportTicketAttachmentRepository } from "../../../apps/auth/sr
 import { ListMySupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-my-support-tickets.use-case";
 import { ListSystemSupportTicketsUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/list-system-support-tickets.use-case";
 import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/get-system-support-ticket.use-case";
+import { SupportTicketAccess } from "../../../apps/auth/src/contexts/support/application/use-cases/staff-support-tickets.use-cases";
+import { BackOfficeScope } from "../../../apps/auth/src/back-office-scope";
+import { InMemorySupportPartnerAssignmentRepository } from "../../../apps/auth/src/support-partner-assignment.repository";
 import { InMemorySupportMessageRepository } from "../../../apps/auth/src/contexts/support/infrastructure/persistence/in-memory-support-message.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";
@@ -653,13 +656,15 @@ describe("the support desk's view of installer tickets", () => {
     const staff = { id: "admin", email: "a@co.com", role: "SUPER_ADMIN", tenantId: "system", accountStatus: "active" };
     const auth = [{ resolveAccessToken: () => ({ id: "admin" }) } as never, { findById: async () => staff } as never] as const;
     const context = new InstallerTicketContextService(h.installers, h.orders);
-    const list = new ListSystemSupportTicketsUseCase(...auth, h.tickets, context);
+    const access = new SupportTicketAccess(...auth, new BackOfficeScope(new InMemorySupportPartnerAssignmentRepository()));
+    const list = new ListSystemSupportTicketsUseCase(...auth, h.tickets, context, access);
     const get = new GetSystemSupportTicketUseCase(
       ...auth,
       h.tickets,
       new InMemorySupportMessageRepository(),
       context,
       new InMemorySupportTicketAttachmentRepository(),
+      access,
     );
 
     const desk = await list.execute("token", { reporterType: "installer" });

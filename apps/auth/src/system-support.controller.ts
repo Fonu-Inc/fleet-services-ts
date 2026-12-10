@@ -16,7 +16,12 @@ import {
   Patch,
   UnauthorizedException,
   Query,
+  UploadedFiles,
+  UseInterceptors,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiUnauthorizedResponse,
   ApiOkResponse,
@@ -30,7 +35,21 @@ import {
   ApiOperation,
   ApiQuery,
   ApiCreatedResponse,
+  ApiConsumes,
+  ApiBody,
 } from '@nestjs/swagger';
+import {
+  AddStaffTicketAttachmentUseCase,
+  RaiseStaffSupportTicketUseCase,
+} from './contexts/support/application/use-cases/staff-support-tickets.use-cases';
+import { InvalidTicketFieldError } from './contexts/support/application/use-cases/create-support-ticket.use-case';
+import {
+  MAX_TICKET_ATTACHMENT_BYTES,
+  TicketAttachmentRejectedByScannerError,
+  TicketAttachmentTooLargeError,
+  TicketAttachmentTypeNotAllowedError,
+} from './contexts/support/domain/support-ticket-attachment.errors';
+import { StorageQuotaExceededError } from './storage-usage.repository';
 import { ActivityLogService } from './activity-log.service';
 import {
   AssignSystemSupportTicketUseCase,
@@ -71,6 +90,7 @@ import {
   UpdateTicketStatusDto,
   EscalateTicketDto,
   SendSupportMessageDto,
+  RaiseStaffSupportTicketDto,
 } from './dto/support.dto';
 import { InvalidEscalationTargetError, EscalateSystemSupportTicketUseCase } from './contexts/support/application/use-cases/escalate-system-support-ticket.use-case';
 import { DeviceSetupRequestUnpricedError } from '@auth/device-stock/application/services/device-setup-request-pricing.service';
@@ -130,6 +150,8 @@ export class SystemSupportController extends BaseAuthController {
     @Inject(ApproveSystemDeviceSetupRequestUseCase) private readonly approveSystemDeviceSetupRequestUseCase: ApproveSystemDeviceSetupRequestUseCase,
     @Inject(GetSystemDeviceSetupSummaryUseCase) private readonly getSystemDeviceSetupSummaryUseCase: GetSystemDeviceSetupSummaryUseCase,
     @Inject(ConfirmSystemDeviceSetupPaymentUseCase) private readonly confirmSystemDeviceSetupPaymentUseCase: ConfirmSystemDeviceSetupPaymentUseCase,
+    @Inject(RaiseStaffSupportTicketUseCase) private readonly raiseStaffTicketUseCase: RaiseStaffSupportTicketUseCase,
+    @Inject(AddStaffTicketAttachmentUseCase) private readonly addStaffAttachmentUseCase: AddStaffTicketAttachmentUseCase,
     @Inject(DeviceStockWaitlistRepository) private readonly stockWaitlist?: DeviceStockWaitlistRepository,
   ) {
     super(activityLogService);
@@ -533,6 +555,78 @@ export class SystemSupportController extends BaseAuthController {
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      throw error;
+    }
+  }
+
+  @Post('tickets')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Raise a ticket about a customer',
+    description: 'Platform staff for any customer; a customer support partner for an assigned customer only. The customer does not see it.',
+  })
+  @ApiCreatedResponse({ description: '{ status, data: { ticket } }' })
+  @ApiBadRequestResponse({ description: 'Invalid ticket fields' })
+  @ApiNotFoundResponse({ description: 'Customer outside the caller\'s scope' })
+  async raiseStaffSupportTicket(
+    @Body(BodyOrDataPipe) body: RaiseStaffSupportTicketDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    try {
+      const data = await this.raiseStaffTicketUseCase.execute(accessToken, body);
+      await this.tryRecordActivityFromAccessToken(accessToken, {
+        service: 'auth',
+        action: 'system.support_ticket.raised',
+        entityType: 'support_ticket',
+        entityId: data.ticket.id,
+        summary: `Ticket raised about tenant ${body.tenantId}`,
+        metadata: { tenantId: body.tenantId },
+      });
+      return { status: true, message: 'Support ticket raised', data };
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      if (error instanceof InvalidTicketFieldError) throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
+
+  @Post('tickets/:ticketId/attachments')
+  @UseInterceptors(FilesInterceptor('files', 5, { limits: { fileSize: MAX_TICKET_ATTACHMENT_BYTES, files: 5 } }))
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: { type: 'object', required: ['files'], properties: { files: { type: 'array', items: { type: 'string', format: 'binary' } } } },
+  })
+  @ApiOperation({ summary: 'Attach files to a ticket you raised from the admin portal', description: '10 MB per file.' })
+  async attachToStaffSupportTicket(
+    @Param('ticketId') ticketId: string,
+    @UploadedFiles() files: Array<{ originalname: string; mimetype: string; buffer: Buffer }>,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    if (!files?.length) throw new BadRequestException('At least one file is required');
+    try {
+      const data = await this.addStaffAttachmentUseCase.execute(
+        accessToken,
+        ticketId,
+        files.map((f) => ({ filename: f.originalname, contentType: f.mimetype, buffer: f.buffer })),
+      );
+      return { status: true, message: 'Attached', data };
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      if (
+        error instanceof TicketAttachmentTooLargeError ||
+        error instanceof TicketAttachmentTypeNotAllowedError ||
+        error instanceof TicketAttachmentRejectedByScannerError
+      ) {
+        throw new BadRequestException(error.message);
+      }
+      if (error instanceof StorageQuotaExceededError) throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
       throw error;
     }
   }

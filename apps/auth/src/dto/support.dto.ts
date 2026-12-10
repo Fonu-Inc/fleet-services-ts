@@ -94,6 +94,43 @@ export class CreateSupportTicketDto {
   contextId?: string | null;
 }
 
+export class RaiseStaffSupportTicketDto {
+  @ApiProperty({ description: 'The customer the ticket is about' })
+  @IsString()
+  @MaxLength(64)
+  tenantId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  subject!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(3)
+  description!: string;
+
+  @ApiProperty({ enum: TICKET_CATEGORIES })
+  @IsIn(TICKET_CATEGORIES)
+  category!: string;
+
+  @ApiPropertyOptional({ enum: SUPPORT_TICKET_CHANNELS })
+  @IsOptional()
+  @IsIn(SUPPORT_TICKET_CHANNELS)
+  channel?: string;
+
+  @ApiPropertyOptional({ description: 'Required when channel is "other".' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  otherChannel?: string;
+
+  @ApiPropertyOptional({ enum: ['low', 'medium', 'high', 'critical'] })
+  @IsOptional()
+  @IsIn(['low', 'medium', 'high', 'critical'])
+  priority?: string;
+}
+
 export class ReplyToTicketDto {
   @ApiProperty()
   @IsString()

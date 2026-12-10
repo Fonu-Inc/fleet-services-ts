@@ -323,6 +323,19 @@ import {
 } from './system-tenant-detail.use-cases';
 import { TENANT_SUSPENSION_REPOSITORY } from './tenant-suspension.repository';
 import {
+  InMemorySupportPartnerAssignmentRepository,
+  MikroSupportPartnerAssignmentRepository,
+  SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
+} from './support-partner-assignment.repository';
+import { BackOfficeScope } from './back-office-scope';
+import { SupportPartnersUseCases } from './support-partners.use-cases';
+import {
+  AddStaffTicketAttachmentUseCase,
+  RaiseStaffSupportTicketUseCase,
+  SupportTicketAccess,
+} from './contexts/support/application/use-cases/staff-support-tickets.use-cases';
+import { SystemSupportPartnersController } from './system-support-partners.controller';
+import {
   InMemoryTenantSuspensionRepository,
   MikroTenantSuspensionRepository,
 } from './mikro-tenant-suspension.repository';
@@ -921,6 +934,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   ],
   controllers: [
     DeviceStockWaitlistController,
+    SystemSupportPartnersController,
     AuthController,
     AppVersionController,
     InternalAccessController,
@@ -1017,6 +1031,22 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetSupportOptionsUseCase,
     PreviewTicketContextUseCase,
     ExportMySupportTicketsUseCase,
+    InMemorySupportPartnerAssignmentRepository,
+    MikroSupportPartnerAssignmentRepository,
+    {
+      provide: SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY,
+      inject: [InMemorySupportPartnerAssignmentRepository, MikroSupportPartnerAssignmentRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemorySupportPartnerAssignmentRepository,
+        mikro: MikroSupportPartnerAssignmentRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
+    },
+    BackOfficeScope,
+    SupportPartnersUseCases,
+    SupportTicketAccess,
+    RaiseStaffSupportTicketUseCase,
+    AddStaffTicketAttachmentUseCase,
     InMemoryTenantSuspensionRepository,
     MikroTenantSuspensionRepository,
     {

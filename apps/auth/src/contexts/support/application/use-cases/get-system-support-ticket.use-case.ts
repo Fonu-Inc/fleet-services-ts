@@ -1,8 +1,8 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor } from '../../../../system-authz';
+import { SupportTicketAccess } from './staff-support-tickets.use-cases';
 import { SUPPORT_TICKET_REPOSITORY, withDisplayId, type SupportTicketRepository } from '../../domain/support-ticket.repository';
 import { InstallerTicketContextService } from '@auth/installation/application/services/installer-ticket-context.service';
 import type { StoredUser } from '@auth/session/domain/ports/user-repository.port';
@@ -28,16 +28,14 @@ export class GetSystemSupportTicketUseCase {
     @Inject(InstallerTicketContextService) private readonly installerTickets: InstallerTicketContextService,
     @Inject(SUPPORT_TICKET_ATTACHMENT_REPOSITORY)
     private readonly attachmentRepo: SupportTicketAttachmentRepository,
+    @Inject(SupportTicketAccess) private readonly access: SupportTicketAccess,
     @Optional() @Inject(SUPPORT_TICKET_CSAT_REPOSITORY) private readonly csatRepo?: SupportTicketCsatRepository,
   ) {}
 
   async execute(accessToken: string, ticketId: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
-      forbiddenMessage: 'You are not permitted to view support tickets',
-    });
-
-    const ticket = await this.ticketRepo.findById(ticketId);
-    if (!ticket) throw new NotFoundException(`Ticket ${ticketId} not found`);
+    const found = await this.ticketRepo.findById(ticketId);
+    await this.access.ticket(accessToken, found, ticketId, 'You are not permitted to view support tickets');
+    const ticket = found!;
 
     const [messages, facts, attachments, csat] = await Promise.all([
       this.messageRepo.findByTicketId(ticketId),

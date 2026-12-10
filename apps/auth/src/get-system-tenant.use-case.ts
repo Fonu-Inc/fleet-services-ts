@@ -21,7 +21,7 @@ export class GetSystemTenantUseCase {
   ) {}
 
   async execute(accessToken: string, tenantId: string) {
-    const tenants = await this.listSystemTenantsUseCase.list(accessToken, {});
+    const tenants = await this.listSystemTenantsUseCase.listVisible(accessToken, {});
     const tenant = tenants.find((candidate) => candidate.id === tenantId);
     if (!tenant) {
       throw new SystemTenantNotFoundError();

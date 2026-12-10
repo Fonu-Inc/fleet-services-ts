@@ -83,7 +83,8 @@ export const SUPPORT_TICKET_CHANNELS = [
 ] as const;
 export type SupportTicketChannel = (typeof SUPPORT_TICKET_CHANNELS)[number];
 
-export const SUPPORT_TICKET_REPORTER_TYPES = ['tenant_user', 'installer', 'device_partner'] as const;
+/** staff: raised by platform or back-office staff about a customer (relatedTenantId), filed under the system tenant. */
+export const SUPPORT_TICKET_REPORTER_TYPES = ['tenant_user', 'installer', 'device_partner', 'staff'] as const;
 export type SupportTicketReporterType = (typeof SUPPORT_TICKET_REPORTER_TYPES)[number];
 
 export type StoredSupportTicket = {

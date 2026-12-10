@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor } from '../../../../system-authz';
+import { SupportTicketAccess } from './staff-support-tickets.use-cases';
 import {
   SUPPORT_TICKET_REPOSITORY,
   withDisplayId,
@@ -23,14 +23,13 @@ export class ListSystemSupportTicketsUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly ticketRepo: SupportTicketRepository,
     @Inject(InstallerTicketContextService) private readonly installerTickets: InstallerTicketContextService,
+    @Inject(SupportTicketAccess) private readonly access: SupportTicketAccess,
   ) {}
 
   async execute(accessToken: string, filters?: Pick<SupportTicketFilters, 'status' | 'category' | 'search' | 'reporterType'>) {
-    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
-      forbiddenMessage: 'You are not permitted to list support tickets',
-    });
+    const { visible } = await this.access.resolve(accessToken, 'You are not permitted to list support tickets');
 
-    const tickets = await this.ticketRepo.findAll(filters);
+    const tickets = (await this.ticketRepo.findAll(filters)).filter(visible);
     const facts = await this.installerTickets.describe(tickets);
     const userIds = tickets.flatMap((ticket) => {
       const known = facts.get(ticket.id)?.reporterName;

@@ -29,6 +29,9 @@ import {
   UpdateSystemSupportTicketStatusUseCase,
 } from "../../../apps/auth/src/contexts/support/application/use-cases/update-system-support-ticket-status.use-case";
 import { GetSystemSupportTicketUseCase } from "../../../apps/auth/src/contexts/support/application/use-cases/get-system-support-ticket.use-case";
+import { SupportTicketAccess } from "../../../apps/auth/src/contexts/support/application/use-cases/staff-support-tickets.use-cases";
+import { BackOfficeScope } from "../../../apps/auth/src/back-office-scope";
+import { InMemorySupportPartnerAssignmentRepository } from "../../../apps/auth/src/support-partner-assignment.repository";
 import type { ForbiddenError } from "../../../apps/auth/src/contexts/auth/session";
 
 const TENANT = "tenant-a";
@@ -589,13 +592,16 @@ describe("The support desk's ticket detail", () => {
       contentType: "image/png", sizeBytes: 10, uploadedBy: "user-1", createdAt: new Date("2026-09-01T00:00:00.000Z"),
     });
     const staff = { id: "staff-1", email: "s@truckmoov.com", role: "SYSTEM_ADMIN", tenantId: "system", accountStatus: "active" };
+    const tokens = { resolveAccessToken: () => ({ id: "staff-1" }) } as never;
+    const users = { findById: async () => staff } as never;
     const get = new GetSystemSupportTicketUseCase(
-      { resolveAccessToken: () => ({ id: "staff-1" }) } as never,
-      { findById: async () => staff } as never,
+      tokens,
+      users,
       kit.tickets,
       kit.messages,
       { describe: async () => new Map() } as never,
       kit.attachments,
+      new SupportTicketAccess(tokens, users, new BackOfficeScope(new InMemorySupportPartnerAssignmentRepository())),
     );
 
     const { data } = await get.execute("token", ticket.id);
