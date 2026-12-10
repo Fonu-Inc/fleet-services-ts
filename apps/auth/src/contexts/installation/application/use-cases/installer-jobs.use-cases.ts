@@ -59,6 +59,9 @@ export type ListJobsQuery = {
   search?: string;
   completedFrom?: string;
   completedTo?: string;
+  /** Booked Lagos days, inclusive. */
+  scheduledFrom?: string;
+  scheduledTo?: string;
   page?: number;
   limit?: number;
 };
@@ -114,6 +117,8 @@ function jobFilters(installerId: string, query: ListJobsQuery): JobFilters {
   return {
     installerId,
     statuses: scopedStatuses(scope, query.statuses),
+    scheduledFrom: query.scheduledFrom ? new Date(`${calendarDay('scheduledFrom', query.scheduledFrom)}T00:00:00Z`) : undefined,
+    scheduledBefore: query.scheduledTo ? nextCalendarDay(new Date(`${calendarDay('scheduledTo', query.scheduledTo)}T00:00:00Z`)) : undefined,
     search: query.search,
     ...completionRange(query),
     sort: scope === 'history' ? 'completion' : 'scheduled',

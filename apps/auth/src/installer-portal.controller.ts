@@ -128,6 +128,8 @@ export class InstallerPortalController {
   @ApiQuery({ name: 'search', required: false, description: SEARCH_FIELDS })
   @ApiQuery({ name: 'completedFrom', required: false, description: 'YYYY-MM-DD' })
   @ApiQuery({ name: 'completedTo', required: false, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'scheduledFrom', required: false, description: 'YYYY-MM-DD booked Lagos day, inclusive' })
+  @ApiQuery({ name: 'scheduledTo', required: false, description: 'YYYY-MM-DD booked Lagos day, inclusive' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
   @ApiOkResponse({ description: 'Page of jobs, soonest first; history by completion or cancellation, newest first', type: InstallerJobPageResponse })
@@ -139,11 +141,15 @@ export class InstallerPortalController {
     @Query('search') search?: string,
     @Query('completedFrom') completedFrom?: string,
     @Query('completedTo') completedTo?: string,
+    @Query('scheduledFrom') scheduledFrom?: string,
+    @Query('scheduledTo') scheduledTo?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
   ) {
     const query = {
+      scheduledFrom: scheduledFrom || undefined,
+      scheduledTo: scheduledTo || undefined,
       scope: scopeFilter(scope),
       statuses: status ? status.split(',').flatMap((s) => jobStatusFilter(s.trim()) ?? []) : undefined,
       search,
