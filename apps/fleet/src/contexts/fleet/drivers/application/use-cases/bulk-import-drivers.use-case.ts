@@ -91,7 +91,7 @@ export class BulkImportDriversUseCase {
         licenseNumber: item.licenseNumber,
         licenseExpiryDate: item.licenseExpiryDate ?? null,
         tenantId,
-        status: normalizeDriverStatus(item.status) ?? "active",
+        status: normalizeDriverStatus(item.status) ?? "available",
         communicationPreference,
         assignedVehicleId: null,
         contactChannels: {

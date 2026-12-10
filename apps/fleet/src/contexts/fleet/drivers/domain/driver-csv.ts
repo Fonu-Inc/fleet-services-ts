@@ -55,8 +55,8 @@ export const DRIVER_CSV_COLUMNS: readonly DriverCsvColumn[] = [
   {
     header: "status",
     required: false,
-    example: "active",
-    note: `One of: ${DRIVER_CSV_STATUSES.join(", ")}. Defaults to active.`,
+    example: "available",
+    note: `One of: ${DRIVER_CSV_STATUSES.join(", ")}. Defaults to available.`,
   },
 ];
 

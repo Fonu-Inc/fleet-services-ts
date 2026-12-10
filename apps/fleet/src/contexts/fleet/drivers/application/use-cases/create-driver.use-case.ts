@@ -50,7 +50,7 @@ export class CreateDriverUseCase {
       licenseNumber: command.licenseNumber,
       licenseExpiryDate: command.licenseExpiryDate ?? null,
       tenantId: command.tenantId ?? this.runtime.getDefaultTenantId(),
-      status: normalizeDriverStatus(command.status) ?? "active",
+      status: normalizeDriverStatus(command.status) ?? "available",
       communicationPreference,
       assignedVehicleId: null,
       contactChannels: {
