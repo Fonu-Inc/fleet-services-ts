@@ -23,6 +23,11 @@ export class ListVehiclesUseCase {
     return this.withDriverNames(await this.vehicleRepository.findAll(filters));
   }
 
+  /** Counted in the database, without loading a single vehicle. */
+  countByStatus(tenantId: string, ownerOperatorId?: string) {
+    return this.vehicleRepository.countByStatus(tenantId, ownerOperatorId);
+  }
+
   /** One page, with the total that matches the filters. */
   async executePage(filters: VehicleFilters, page: number, limit: number) {
     const found = await this.vehicleRepository.findPage(filters, (page - 1) * limit, limit);

@@ -373,21 +373,10 @@ export class VehiclesController extends BaseFleetController {
   @ApiOkResponse({ type: VehicleSummaryResponse })
   async getVehicleSummary(@Req() req: FleetRequestContext): Promise<VehicleSummaryResponse> {
     const tenantId = this.tenantIdFromRequest(req);
-    const [vehicles, limit] = await Promise.all([
-      this.listVehiclesUseCase.execute({
-        tenantId,
-        ownerOperatorId: this.ownerOperatorIdFromRequest(req),
-      }),
+    const [counts, limit] = await Promise.all([
+      this.listVehiclesUseCase.countByStatus(tenantId, this.ownerOperatorIdFromRequest(req)),
       this.vehicleQuotaReader.findActiveVehicleLimit(tenantId),
     ]);
-    const counts = { total: 0, active: 0, inactive: 0, maintenance: 0, decommissioned: 0 };
-    for (const v of vehicles as unknown as Array<{ status: string }>) {
-      counts.total++;
-      if (v.status === "active") counts.active++;
-      else if (v.status === "inactive") counts.inactive++;
-      else if (v.status === "maintenance") counts.maintenance++;
-      else if (v.status === "decommissioned") counts.decommissioned++;
-    }
 
     // The allowance counts active vehicles, matching what POST /vehicles
     // enforces. A null limit is unlimited, which is not the same as zero, so

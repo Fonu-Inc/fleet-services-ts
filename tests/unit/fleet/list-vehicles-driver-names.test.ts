@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CreateVehicleUseCase } from "../../../apps/fleet/src/contexts/fleet/vehicles/application/use-cases/create-vehicle.use-case";
+import { Vehicle } from "../../../apps/fleet/src/contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { ListVehiclesUseCase } from "../../../apps/fleet/src/contexts/fleet/vehicles/application/use-cases/list-vehicles.use-case";
 import { InMemoryVehicleRepository } from "../../../apps/fleet/src/contexts/fleet/vehicles/infrastructure/repositories/in-memory-vehicle.repository";
 
@@ -40,5 +41,27 @@ describe("ListVehiclesUseCase pages", () => {
 
     expect(page.items.map((v) => v.plateNumber)).toEqual(["P-3", "P-4"]);
     expect(page.meta).toEqual({ total: 5, page: 2, limit: 2, totalPages: 3 });
+  });
+});
+
+describe("ListVehiclesUseCase status counts", () => {
+  it("counts each status for the tenant, and only an owner operator's own when scoped", async () => {
+    const vehicles = new InMemoryVehicleRepository();
+    const rows = [
+      ["v1", "active", null], ["v2", "active", "op-1"], ["v3", "maintenance", "op-1"],
+      ["v4", "inactive", null], ["v5", "decommissioned", null], ["v6", "active", null],
+    ] as const;
+    for (const [id, status, ownerOperatorId] of rows) {
+      await vehicles.save(Vehicle.create({
+        id, plateNumber: `P-${id}`, model: "T", tenantId: "t1", status, assignedDriverId: null, ownerOperatorId, gpsDevice: null,
+      }));
+    }
+    await vehicles.save(Vehicle.create({
+      id: "other", plateNumber: "P-other", model: "T", tenantId: "t2", status: "active", assignedDriverId: null, ownerOperatorId: null, gpsDevice: null,
+    }));
+    const useCase = new ListVehiclesUseCase(vehicles, {} as never);
+
+    expect(await useCase.countByStatus("t1")).toEqual({ total: 6, active: 3, inactive: 1, maintenance: 1, decommissioned: 1 });
+    expect(await useCase.countByStatus("t1", "op-1")).toEqual({ total: 2, active: 1, inactive: 0, maintenance: 1, decommissioned: 0 });
   });
 });

@@ -4,6 +4,7 @@ import type {
   VehicleFilters,
   VehiclePage,
   VehicleRepository,
+  VehicleStatusCounts,
 } from "../../domain/repositories/vehicle.repository";
 
 @Injectable()
@@ -12,6 +13,15 @@ export class InMemoryVehicleRepository implements VehicleRepository {
 
   async save(vehicle: Vehicle): Promise<void> {
     this.data.set(vehicle.id, vehicle);
+  }
+
+  async countByStatus(tenantId: string, ownerOperatorId?: string): Promise<VehicleStatusCounts> {
+    const counts: VehicleStatusCounts = { total: 0, active: 0, inactive: 0, maintenance: 0, decommissioned: 0 };
+    for (const vehicle of await this.findAll({ tenantId, ownerOperatorId })) {
+      counts.total++;
+      counts[vehicle.status]++;
+    }
+    return counts;
   }
 
   async findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage> {

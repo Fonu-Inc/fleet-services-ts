@@ -21,6 +21,14 @@ export type VehicleFilters = {
 
 export type VehiclePage = { items: Vehicle[]; total: number };
 
+export type VehicleStatusCounts = {
+  total: number;
+  active: number;
+  inactive: number;
+  maintenance: number;
+  decommissioned: number;
+};
+
 export interface VehicleRepository {
   save(vehicle: Vehicle): Promise<void>;
   findAll(filters: VehicleFilters): Promise<Vehicle[]>;
@@ -28,6 +36,8 @@ export interface VehicleRepository {
   findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage>;
   /** Ids only, for callers that need to know what exists and nothing about it. */
   listIdsAndOwnersByTenant(tenantId: string): Promise<Array<{ id: string; ownerOperatorId: string | null }>>;
+  /** Counted in the database. An unrecognised status counts as active, as toDomain reads it. */
+  countByStatus(tenantId: string, ownerOperatorId?: string): Promise<VehicleStatusCounts>;
   /** Counted in the database, for the plan allowance check. */
   countActiveByTenant(tenantId: string): Promise<number>;
   findById(id: string, tenantId: string): Promise<Vehicle | null>;

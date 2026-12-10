@@ -5,6 +5,7 @@ import type {
   VehicleFilters,
   VehiclePage,
   VehicleRepository,
+  VehicleStatusCounts,
 } from "../../domain/repositories/vehicle.repository";
 import {
   FleetFinancialConfigRecord,
@@ -102,6 +103,19 @@ export class MikroVehicleRepository implements VehicleRepository {
     const orm = await getFleetOrm(this.config.db);
     const records = await orm.em.fork().find(VehicleRecord, vehicleWhere(filters), { orderBy: LIST_ORDER });
     return records.map((record) => this.toDomain(record));
+  }
+
+  async countByStatus(tenantId: string, ownerOperatorId?: string): Promise<VehicleStatusCounts> {
+    const orm = await getFleetOrm(this.config.db);
+    const em = orm.em.fork();
+    const scope = { tenantId, ...(ownerOperatorId ? { ownerOperatorId } : {}) };
+    const [total, inactive, maintenance, decommissioned] = await Promise.all([
+      em.count(VehicleRecord, scope),
+      em.count(VehicleRecord, { ...scope, status: "inactive" }),
+      em.count(VehicleRecord, { ...scope, status: "maintenance" }),
+      em.count(VehicleRecord, { ...scope, status: "decommissioned" }),
+    ]);
+    return { total, active: total - inactive - maintenance - decommissioned, inactive, maintenance, decommissioned };
   }
 
   async findPage(filters: VehicleFilters, offset: number, limit: number): Promise<VehiclePage> {
