@@ -183,7 +183,11 @@ type SystemTenantRow = {
   };
 };
 
-type CountRow = { tenant_id?: string; count?: number | string };
+type CountRow = {
+  tenant_id?: string;
+  count?: number | string;
+  first_created_at?: string | Date | null;
+};
 type SessionRow = { tenant_id?: string; last_active_at?: string | Date | null };
 type UserRow = {
   id?: string;
@@ -929,7 +933,17 @@ export class ListSystemTenantsUseCase {
       ...deviceCountByTenantId.keys(),
     ]);
     tenantIds.delete('');
+    // Platform stock sits in fleet_devices under the system tenant.
+    tenantIds.delete(SYSTEM_TENANT_ID);
     const terminatedTenantIds = new Set(await this.terminationRepository.listTenantIds());
+    const firstFleetRowAt = new Map<string, string>();
+    for (const row of [...vehicleCounts, ...driverCounts, ...deviceCounts]) {
+      const tenantId = row.tenant_id?.toString();
+      const at = toIsoString(row.first_created_at ?? null);
+      if (!tenantId || !at) continue;
+      const current = firstFleetRowAt.get(tenantId);
+      if (!current || at < current) firstFleetRowAt.set(tenantId, at);
+    }
 
     const rows = [...tenantIds].map((tenantId) => {
       const tenantUsers = usersByTenantId.get(tenantId) ?? [];
@@ -962,7 +976,8 @@ export class ListSystemTenantsUseCase {
         createdAt:
           onboarding?.createdAt.toISOString() ??
           firstUserCreatedAt ??
-          new Date().toISOString(),
+          firstFleetRowAt.get(tenantId) ??
+          new Date(0).toISOString(),
         invitationAccepted: Boolean(acceptedUser),
       });
     });
@@ -1169,7 +1184,7 @@ export class ListSystemTenantsUseCase {
       return [] as CountRow[];
     }
     return connection.execute<CountRow[]>(
-      `select tenant_id, count(*)::int as count from "${tableName}" group by tenant_id`,
+      `select tenant_id, count(*)::int as count, min(created_at) as first_created_at from "${tableName}" group by tenant_id`,
     );
   }
 }
