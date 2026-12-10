@@ -323,6 +323,7 @@ function searchClause(search?: string) {
       { tenantName: { $ilike: term } },
       { tenantId: { $ilike: term } },
       { service: { $ilike: term } },
+      { metadata: { ipAddress: { $ilike: term } } },
     ],
   };
 }

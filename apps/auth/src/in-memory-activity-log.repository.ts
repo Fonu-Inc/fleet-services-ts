@@ -121,6 +121,7 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
           entry.tenantName,
           entry.tenantId,
           entry.service,
+          typeof entry.metadata?.["ipAddress"] === "string" ? entry.metadata["ipAddress"] : null,
         ].some((value) => (value ?? "").toLowerCase().includes(term)),
       );
     }
