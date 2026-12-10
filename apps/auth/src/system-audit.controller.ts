@@ -59,6 +59,7 @@ export class SystemAuditController extends BaseAuthController {
     description:
       'The platform-wide audit trail, newest first. Every tenant, not only the system tenant.',
   })
+  @ApiQuery({ name: 'id', required: false, type: String, description: 'One entry, for a deep link' })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'tenantId', required: false, type: String })
   @ApiQuery({ name: 'actor', required: false, type: String, description: 'Id, name or email' })
@@ -171,6 +172,7 @@ function toFilters(query: Record<string, string>): AuditLogQuery {
     severity: parseEnum(query['severity'], isAuditSeverity, 'severity'),
     outcome: parseEnum(query['outcome'], isAuditOutcome, 'outcome'),
     offset: parseLimit(query['offset']),
+    id: query['id'] || undefined,
     search: query['search'],
     tenantId: query['tenantId'],
     actor: query['actor'],

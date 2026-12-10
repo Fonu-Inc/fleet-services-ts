@@ -42,6 +42,8 @@ export type ActivityLogQuery = {
  * one is always scoped to a single tenant and this one deliberately is not.
  */
 export type AuditLogQuery = {
+  /** One entry, for a deep link to it. */
+  id?: string;
   tenantId?: string;
   /** Matches an actor id, name or email — the screen offers one box for all three. */
   actor?: string;
@@ -71,6 +73,8 @@ export type AuditFilterOptions = {
   actions: string[];
   resourceTypes: string[];
   services: string[];
+  /** Everyone who has acted, by email (the actor filter matches id, name or email). */
+  actors: Array<{ email: string; name: string | null }>;
   /** Only the values present in the trail, so no option matches nothing. */
   categories: AuditCategory[];
   severities: AuditSeverity[];

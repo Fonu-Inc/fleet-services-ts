@@ -81,6 +81,7 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
   private matchAcrossTenants(filters: AuditLogQuery): ActivityLogEntry[] {
     let results = this.all();
 
+    if (filters.id) results = results.filter((e) => e.id === filters.id);
     if (filters.tenantId !== undefined) results = results.filter((e) => e.tenantId === filters.tenantId);
     if (filters.action) results = results.filter((e) => e.action === filters.action);
     if (filters.entityType) results = results.filter((e) => e.entityType === filters.entityType);
@@ -145,6 +146,10 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
       actions: distinct(entries.map((entry) => entry.action)),
       resourceTypes: distinct(entries.map((entry) => entry.entityType)),
       services: distinct(entries.map((entry) => entry.service)),
+      actors: distinct(entries.flatMap((entry) => (entry.actorEmail ? [entry.actorEmail] : []))).map((email) => ({
+        email,
+        name: entries.find((entry) => entry.actorEmail === email && entry.actorName)?.actorName ?? null,
+      })),
       categories: distinct(entries.flatMap((entry) => (entry.category ? [entry.category] : []))) as AuditFilterOptions['categories'],
       severities: distinct(entries.flatMap((entry) => (entry.severity ? [entry.severity] : []))) as AuditFilterOptions['severities'],
       outcomes: distinct(entries.flatMap((entry) => (entry.outcome ? [entry.outcome] : []))) as AuditFilterOptions['outcomes'],

@@ -141,7 +141,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
   async filterOptions(): Promise<AuditFilterOptions> {
     const connection = (await this.orm()).em.getConnection();
 
-    const [tenants, actions, resourceTypes, services, categories, severities, outcomes] = await Promise.all([
+    const [tenants, actions, resourceTypes, services, categories, severities, outcomes, actors] = await Promise.all([
       connection.execute<Array<{ tenant_id: string; tenant_name: string | null }>>(
         `select tenant_id, max(tenant_name) as tenant_name
            from activity_logs group by tenant_id order by tenant_id`,
@@ -164,6 +164,10 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       connection.execute<Array<{ value: string }>>(
         `select distinct outcome as value from activity_logs where outcome is not null`,
       ),
+      connection.execute<Array<{ email: string; name: string | null }>>(
+        `select actor_email as email, max(actor_name) as name from activity_logs
+          where actor_email is not null group by actor_email order by actor_email`,
+      ),
     ]);
 
     return {
@@ -177,6 +181,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
       categories: categories.map((row) => row.value).filter(isAuditCategory),
       severities: severities.map((row) => row.value).filter(isAuditSeverity),
       outcomes: outcomes.map((row) => row.value).filter(isAuditOutcome),
+      actors: actors.map((row) => ({ email: row.email, name: row.name ?? null })),
     };
   }
 
@@ -262,6 +267,7 @@ function normalizeLimit(limit?: number) {
 function buildAcrossTenantsWhere(filters: AuditLogQuery): FilterQuery<ActivityLogRecord> {
   const where: FilterQuery<ActivityLogRecord> = {};
 
+  if (filters.id) where.id = filters.id;
   if (filters.tenantId !== undefined) where.tenantId = filters.tenantId;
   if (filters.action) where.action = filters.action;
   if (filters.entityType) where.entityType = filters.entityType;
