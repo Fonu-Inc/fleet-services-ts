@@ -101,6 +101,14 @@ describe('findChainBreak', () => {
     expect(findChainBreak([])).toBeNull();
   });
 
+  it('continues a chain read in batches from the last checked hash', () => {
+    const links = chain([entry({ id: 'a' }), entry({ id: 'b' }), entry({ id: 'c' })]);
+
+    expect(findChainBreak(links.slice(0, 2))).toBeNull();
+    expect(findChainBreak(links.slice(2), links[1].rowHash)).toBeNull();
+    expect(findChainBreak(links.slice(2))).toMatchObject({ id: 'c', reason: 'broken_link' });
+  });
+
   it('catches an edited entry', () => {
     const links = chain([entry({ id: 'a' }), entry({ id: 'b' }), entry({ id: 'c' })]);
     links[1].action = 'user.deleted';

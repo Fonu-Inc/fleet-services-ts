@@ -18,6 +18,8 @@
       "admin.billing.manage",
       "admin.devices.read",
       "admin.devices.manage",
+      "admin.device_requests.read",
+      "admin.device_requests.manage",
       "admin.sims.read",
       "admin.sims.manage",
       "admin.support.read",
@@ -62,6 +64,8 @@
       "admin.billing.manage",
       "admin.devices.read",
       "admin.devices.manage",
+      "admin.device_requests.read",
+      "admin.device_requests.manage",
       "admin.sims.read",
       "admin.sims.manage",
       "admin.support.read",
@@ -123,6 +127,26 @@
       "admin.installations.manage",
       "admin.device_partners.read",
       "admin.device_partners.manage"
+    ]
+  },
+  "ORDER_MANAGER": {
+    "portal": "admin",
+    "permissions": [
+      "admin.dashboard.read",
+      "admin.tenants.read",
+      "admin.tenants.manage",
+      "admin.onboarding_review.read",
+      "admin.onboarding_review.manage",
+      "admin.device_requests.read"
+    ]
+  },
+  "CUSTOMER_SUPPORT_PARTNER": {
+    "portal": "admin",
+    "permissions": [
+      "admin.dashboard.read",
+      "admin.tenants.read",
+      "admin.support.read",
+      "admin.support.manage"
     ]
   },
   "INSTALLER": {

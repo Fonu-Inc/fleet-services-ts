@@ -46,7 +46,7 @@ describe('custom staff roles', () => {
 
   it('lists the predefined staff roles', async () => {
     const { predefined } = await h.roles.list('root');
-    expect(predefined.map((r) => r.role)).toEqual(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PLATFORM_ADMIN', 'GOVERNANCE_OFFICER']);
+    expect(predefined.map((r) => r.role)).toEqual(['SUPER_ADMIN', 'SYSTEM_ADMIN', 'PLATFORM_ADMIN', 'GOVERNANCE_OFFICER', 'ORDER_MANAGER', 'CUSTOMER_SUPPORT_PARTNER']);
   });
 
   it('gives a staff member exactly the role\'s admin permissions', async () => {

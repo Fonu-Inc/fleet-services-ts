@@ -13,7 +13,7 @@ async function setup() {
     store,
     { issueAccessToken: () => "access", issueRefreshToken: () => `new-${++issued}` } as never,
     { findById: async () => ({ ...user.toPrimitives(), accountStatus: "enabled", emailVerificationToken: null }) } as never,
-    { idleTimeoutMinutes: async () => null },
+    { idleTimeoutMinutes: async () => null, maintenanceMode: async () => false },
   );
   return { store, useCase };
 }

@@ -8,7 +8,7 @@ const partner = (over: Partial<StoredDevicePartner> = {}): StoredDevicePartner =
 });
 
 function admin(stored: StoredDevicePartner) {
-  const repo = { savePartner: vi.fn(async (p: StoredDevicePartner) => { stored = p; }), partner: async () => stored };
+  const repo = { savePartner: vi.fn(async (p: StoredDevicePartner) => { stored = p; }), partner: async (key: 'id' | 'email', value: string) => (stored[key] === value ? stored : null) };
   const users = { updateAccountStatus: vi.fn(), findByEmail: async () => null };
   const sessions = { deleteAllForUser: vi.fn() };
   const invites = { findByEmail: async () => null, deleteById: vi.fn(), save: vi.fn() };

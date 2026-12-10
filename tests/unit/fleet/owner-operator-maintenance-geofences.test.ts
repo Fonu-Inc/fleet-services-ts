@@ -37,6 +37,9 @@ const vehicleRepository = {
     const vehicle = vehicles.find((v) => v.id === id);
     return vehicle ? asEntity(vehicle) : null;
   }),
+  findByIds: vi.fn(async (ids: string[]) =>
+    vehicles.filter((v) => ids.includes(v.id)).map((v) => ({ id: v.id, plateNumber: v.plate, registrationNumber: v.plate })),
+  ),
   findByPlateNumber: vi.fn(async (plate: string) => {
     const vehicle = vehicles.find((v) => v.plate === plate);
     return vehicle ? asEntity(vehicle) : null;
@@ -97,7 +100,7 @@ async function exported(run: (res: unknown) => Promise<unknown>) {
 }
 
 describe("an owner operator's maintenance records", () => {
-  const list = (req: never) => maintenance().controller.listMaintenanceRecords("", "", "", "", "", req);
+  const list = (req: never) => maintenance().controller.listMaintenanceRecords("", "", "", "", "", "", "", req);
 
   it("shows each owner operator only their own vehicles' records", async () => {
     expect(vehicleIdsOf(await list(opOne))).toEqual(["v1"]);
@@ -162,7 +165,7 @@ describe("an owner operator's maintenance records", () => {
 });
 
 describe("an owner operator's maintenance profiles", () => {
-  const list = (req: never) => maintenance().controller.listMaintenanceProfiles("", "", "", "", "", "", req);
+  const list = (req: never) => maintenance().controller.listMaintenanceProfiles({}, req);
 
   it("shows each owner operator only their own vehicles' profiles, and an admin all", async () => {
     expect(vehicleIdsOf(await list(opOne))).toEqual(["v1"]);

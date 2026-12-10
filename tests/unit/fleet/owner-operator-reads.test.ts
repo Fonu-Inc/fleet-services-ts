@@ -169,6 +169,7 @@ describe("an owner operator's vehicle reads", () => {
     listDevicesUseCase: { execute: vi.fn(async () => []) },
     maintenanceRecordsUseCase: { list: vi.fn(async () => []) },
     listVehicleTripsUseCase: { execute: vi.fn(async () => []) },
+    positions: { findByVehicleIds: vi.fn(async () => new Map()) },
   };
 
   it("reads another owner's vehicle as not found", async () => {

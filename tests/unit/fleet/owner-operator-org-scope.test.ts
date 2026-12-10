@@ -172,13 +172,13 @@ describe("auth reports the kind of organisation", () => {
     expect((await resolver.resolve(users, "u1"))?.organizationType).toBeNull();
   });
 
-  it("treats a failing lookup as unknown, so access narrows and nothing breaks", async () => {
+  it("refuses rather than resolves when the lookup fails, so access is never granted unrestricted", async () => {
     const users = new InMemoryUserRepository();
     await users.save({ id: "u1", role: "OWNER_OPERATOR", tenantId: "t1", email: "u1@co.com", passwordHash: "x" } as never);
     const failing = { findByTenantId: async () => { throw new Error("db down"); } } as never;
     const resolver = new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository(), failing);
 
-    expect((await resolver.resolve(users, "u1"))?.organizationType).toBeNull();
+    await expect(resolver.resolve(users, "u1")).rejects.toThrow("db down");
   });
 });
 

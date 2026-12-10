@@ -35,6 +35,10 @@ describe("Vehicle CSV", () => {
         capacity: 30,
         capacityUnit: "tons",
         status: "active",
+        engineNumber: "OM471-0042",
+        color: "White",
+        engineCapacityCc: 12800,
+        purchaseType: "used",
       },
     ]);
 
@@ -52,6 +56,10 @@ describe("Vehicle CSV", () => {
       capacity: 30,
       capacityUnit: "tons",
       status: "active",
+      engineNumber: "OM471-0042",
+      color: "White",
+      engineCapacityCc: 12800,
+      purchaseType: "used",
     });
   });
 

@@ -16,6 +16,9 @@ const em = vi.hoisted(() => {
     upsert: vi.fn(),
     flush: vi.fn(),
     nativeDelete: vi.fn(),
+    execute: vi.fn(),
+    getConnection: () => ({ execute: fake.execute }),
+    getTransactionContext: () => "trx",
     transactional: vi.fn(async (fn: (tx: unknown) => Promise<void>) => fn(fake)),
   };
   return fake;
@@ -92,6 +95,7 @@ describe("deleting a vehicle", () => {
 
     expect(em.transactional).toHaveBeenCalledOnce();
     expect(em.nativeDelete).toHaveBeenCalledWith(FleetFinancialConfigRecord, { vehicleId: "v1", tenantId: "t1" });
+    expect(em.execute).toHaveBeenCalledWith(expect.stringContaining("delete from fleet_group_vehicles"), ["t1", "v1"], "run", "trx");
     expect(em.nativeDelete).toHaveBeenCalledWith(VehicleRecord, { id: "v1", tenantId: "t1" });
   });
 });

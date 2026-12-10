@@ -231,7 +231,7 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(refused.status).toBe(400);
     expect(list.body.data).toMatchObject({ counts: { total: 1, open: 1 }, total: 1 });
     expect(missing.status).toBe(404);
-    expect(options.body.data.supportCategories).toHaveLength(6);
+    expect(options.body.data.supportCategories).toHaveLength(7);
     expect(options.body.data.jobIssueTypes).toHaveLength(6);
     expect(options.body.data.fieldTips).toHaveLength(4);
     expect(desk.status).toBe(200);
@@ -270,7 +270,7 @@ describe('Installer portal over HTTP (auth)', () => {
 
     expect(profile.status).toBe(200);
     expect(profile.body.data.record).toEqual({ code: expect.any(String), status: 'active', serviceAreas: ['Lagos'], createdAt: expect.any(String) });
-    expect(display.body.data).toEqual({ timezone: 'Europe/London', defaultTimeRange: 'last_7_days' });
+    expect(display.body.data).toEqual({ timezone: 'Europe/London', defaultTimeRange: 'last_7_days', language: 'en', sessionTimeoutMinutes: 60 });
     expect(badZone.status).toBe(400);
     expect(work.body.data).toEqual({
       availability: 'unavailable', workingHours: { start: '08:00', end: '18:00' }, preferredPeriods: 'weekdays', serviceAreas: ['Lagos'],

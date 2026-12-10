@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { VehiclesController } from "../../../apps/fleet/src/vehicles.controller";
 
 const VEHICLES = [{ id: "v1", plateNumber: "ABC-123" }];
+const LISTED = [{ id: "v1", plateNumber: "ABC-123", fuelLevelPercent: null, odometerKm: null }];
+const positions = { findByVehicleIds: vi.fn(async () => new Map()) };
 
 function controllerWith(listVehicles: { execute: (...args: unknown[]) => Promise<unknown> }): VehiclesController {
   const rest = Array.from({ length: 19 }, () => ({}));
-  return Reflect.construct(VehiclesController, [{}, {}, listVehicles, ...rest]);
+  return Object.assign(Reflect.construct(VehiclesController, [{}, {}, listVehicles, ...rest]), { positions });
 }
 
 const req = { user: { tenantId: "tenant-a", userId: "u1", role: "OWNER_OPERATOR" } } as never;
@@ -16,7 +18,7 @@ describe("vehicles list tab echo", () => {
 
     const result = (await controller.listVehicles({} as never, req)) as unknown as Record<string, unknown>;
 
-    expect(result).toEqual({ status: true, message: "success", tab: "vehicles", data: VEHICLES });
+    expect(result).toEqual({ status: true, message: "success", tab: "vehicles", data: LISTED });
   });
 
   it("echoes vehicles when an unknown tab falls back", async () => {
@@ -25,6 +27,6 @@ describe("vehicles list tab echo", () => {
     const result = (await controller.listVehicles({} as never, req, "fule")) as unknown as Record<string, unknown>;
 
     expect(result.tab).toBe("vehicles");
-    expect(result.data).toEqual(VEHICLES);
+    expect(result.data).toEqual(LISTED);
   });
 });

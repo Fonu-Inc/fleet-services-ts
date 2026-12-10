@@ -16,7 +16,7 @@ afterEach(() => {
 
 /** These tests are about refresh, not about the idle timeout. */
 function noSessionTimeout() {
-  return { idleTimeoutMinutes: async () => null };
+  return { idleTimeoutMinutes: async () => null, maintenanceMode: async () => false };
 }
 
 

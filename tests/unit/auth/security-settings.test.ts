@@ -45,7 +45,7 @@ describe('Session idle timeout', () => {
   it('renews a session used inside the window', async () => {
     const store = sessionStore(minutesAgo(5));
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
-      idleTimeoutMinutes: async () => 30,
+      idleTimeoutMinutes: async () => 30, maintenanceMode: async () => false,
     });
 
     await expect(useCase.execute('refresh-1')).resolves.toMatchObject({ accessToken: 'access' });
@@ -54,7 +54,7 @@ describe('Session idle timeout', () => {
   it('refuses one that has been idle longer than the timeout', async () => {
     const store = sessionStore(minutesAgo(45));
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
-      idleTimeoutMinutes: async () => 30,
+      idleTimeoutMinutes: async () => 30, maintenanceMode: async () => false,
     });
 
     await expect(useCase.execute('refresh-1')).rejects.toBeInstanceOf(SessionExpiredError);
@@ -65,7 +65,7 @@ describe('Session idle timeout', () => {
   it('destroys the timed-out session rather than only refusing it', async () => {
     const store = sessionStore(minutesAgo(45));
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
-      idleTimeoutMinutes: async () => 30,
+      idleTimeoutMinutes: async () => 30, maintenanceMode: async () => false,
     });
 
     await expect(useCase.execute('refresh-1')).rejects.toThrow();
@@ -75,7 +75,7 @@ describe('Session idle timeout', () => {
   it('imposes nothing when no timeout is configured', async () => {
     const store = sessionStore(minutesAgo(60 * 24));
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
-      idleTimeoutMinutes: async () => null,
+      idleTimeoutMinutes: async () => null, maintenanceMode: async () => false,
     });
 
     await expect(useCase.execute('refresh-1')).resolves.toBeTruthy();
@@ -85,7 +85,7 @@ describe('Session idle timeout', () => {
   it('lets a session with no recorded activity through', async () => {
     const store = sessionStore(null);
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
-      idleTimeoutMinutes: async () => 30,
+      idleTimeoutMinutes: async () => 30, maintenanceMode: async () => false,
     });
 
     await expect(useCase.execute('refresh-1')).resolves.toBeTruthy();

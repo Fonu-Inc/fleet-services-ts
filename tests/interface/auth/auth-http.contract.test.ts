@@ -2125,7 +2125,8 @@ describe('Auth HTTP contract', () => {
     expect(invitedUser).toMatchObject({
       email: 'org-user-1@contract.com',
       accountStatus: 'enabled',
-      status: 'inactive',
+      status: 'active',
+      online: false,
       lastActiveAt: null,
     });
     expect(adminUser?.accountStatus).toBe('enabled');
