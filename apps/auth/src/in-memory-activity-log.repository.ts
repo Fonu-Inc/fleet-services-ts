@@ -87,7 +87,7 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     if (filters.entityType) results = results.filter((e) => e.entityType === filters.entityType);
     if (filters.entityId) results = results.filter((e) => e.entityId === filters.entityId);
     if (filters.service) results = results.filter((e) => e.service === filters.service);
-    if (filters.categories?.length) {
+    if (filters.categories) {
       results = results.filter((e) => e.category !== undefined && filters.categories!.includes(e.category));
     }
     if (filters.severity) results = results.filter((e) => e.severity === filters.severity);

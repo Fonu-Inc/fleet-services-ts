@@ -273,7 +273,8 @@ function buildAcrossTenantsWhere(filters: AuditLogQuery): FilterQuery<ActivityLo
   if (filters.entityType) where.entityType = filters.entityType;
   if (filters.entityId) where.entityId = filters.entityId;
   if (filters.service) where.service = filters.service;
-  if (filters.categories?.length) where.category = { $in: filters.categories };
+  // An empty list (a category outside the chosen tab) matches nothing.
+  if (filters.categories) where.category = { $in: filters.categories };
   if (filters.severity) where.severity = filters.severity;
   if (filters.outcome) where.outcome = filters.outcome;
   if (filters.from || filters.to) {
