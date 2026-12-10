@@ -232,7 +232,7 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(list.body.data).toMatchObject({ counts: { total: 1, open: 1 }, total: 1 });
     expect(missing.status).toBe(404);
     expect(options.body.data.supportCategories).toHaveLength(7);
-    expect(options.body.data.jobIssueTypes).toHaveLength(6);
+    expect(options.body.data.jobIssueTypes).toHaveLength(7);
     expect(options.body.data.fieldTips).toHaveLength(4);
     expect(desk.status).toBe(200);
     expect(desk.body.data.tickets).toEqual([

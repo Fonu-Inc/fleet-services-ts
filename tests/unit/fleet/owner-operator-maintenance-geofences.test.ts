@@ -179,8 +179,8 @@ describe("an owner operator's maintenance profiles", () => {
     const csv = await exported((res) => controller.exportMaintenanceProfiles(opOne, res));
 
     expect(summary.data.total).toBe(1);
-    expect(csv).toContain("p-v1");
-    expect(csv).not.toContain("p-v2");
+    expect(csv).toContain("OP1-PLATE");
+    expect(csv).not.toContain("OP2-PLATE");
   });
 
   it("deletes and completes another owner's profile as not found", async () => {

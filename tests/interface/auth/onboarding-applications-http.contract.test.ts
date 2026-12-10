@@ -268,11 +268,15 @@ describe('Onboarding applications HTTP contract', () => {
       '/auth/onboarding/applications/indemnity-agreement',
     );
     expect(agreement.status).toBe(200);
+    // The signer must match the application's company name, which differs per test.
+    const current = await request(app.getHttpServer())
+      .get(`/auth/onboarding/applications/${id}`)
+      .set('x-application-token', token);
 
     const res = await request(app.getHttpServer())
       .post(`/auth/onboarding/applications/${id}/indemnity-signature`)
       .set('x-application-token', token)
-      .field('signer_name', 'Arne Logistics Ltd')
+      .field('signer_name', current.body.data.organization.organizationName)
       .field('template_version', agreement.body.data.version)
       .field('method', 'drawn')
       .attach('file', REAL_PNG, 'signature.png');

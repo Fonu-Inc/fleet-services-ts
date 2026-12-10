@@ -180,8 +180,6 @@ describe("Identity claims", () => {
     });
 
     expect(identityClaimsOf(app, [])).toEqual([
-      { claimType: "rc_number", claimValue: "RC1234567" },
-      { claimType: "tax_identification_number", claimValue: "12345678" },
       { claimType: "organization_name", claimValue: "arne logistics first" },
       { claimType: "rc_number", claimValue: "RC1234567" },
       { claimType: "tax_identification_number", claimValue: "12345678" },

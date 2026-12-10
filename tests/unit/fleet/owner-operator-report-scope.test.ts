@@ -67,9 +67,17 @@ describe("owner operator report scope", () => {
   });
 
   it("charts only the operator's jobs", async () => {
-    const trend = new ActivityTrendUseCase({ listJobs: vi.fn().mockResolvedValue(jobs) } as any);
-    const points = await trend.execute("t1", "today", mine);
-    expect(points.reduce((n, p) => n + p.created, 0)).toBe(2);
+    // Today's buckets start at 08:00 Lagos, so pin the clock inside them.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T11:00:00Z"));
+    try {
+      const createdNow = jobs.map((j) => ({ ...j, createdAt: new Date().toISOString() }));
+      const trend = new ActivityTrendUseCase({ listJobs: vi.fn().mockResolvedValue(createdNow) } as any);
+      const points = await trend.execute("t1", "today", mine);
+      expect(points.reduce((n, p) => n + p.created, 0)).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
