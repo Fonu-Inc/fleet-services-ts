@@ -4,6 +4,8 @@ export type VehiclePosition = {
   longitude: number;
   speedKph: number | null;
   heading?: number | null;
+  /** Latest fuel reading from the tracker, when it reports one. */
+  fuelLevel?: number | null;
   recordedAt: string;
 };
 

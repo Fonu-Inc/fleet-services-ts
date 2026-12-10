@@ -23,6 +23,7 @@ export class InMemoryAlertRepository implements AlertRepository {
       .filter((a) => {
         if (a.tenantId !== tenantId) return false;
         if (filters?.status && a.status !== filters.status) return false;
+        if (filters?.statusIn && !filters.statusIn.includes(a.status)) return false;
         if (filters?.type && a.type !== filters.type) return false;
         if (filters?.vehicleId && a.vehicleId !== filters.vehicleId) return false;
         if (filters?.vehicleIdIn && !filters.vehicleIdIn.includes(a.vehicleId ?? "")) return false;

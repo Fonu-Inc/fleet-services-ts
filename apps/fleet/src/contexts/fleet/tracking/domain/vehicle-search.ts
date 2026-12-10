@@ -1,4 +1,5 @@
 export type SearchableVehicle = {
+  plateNumber?: string | null;
   registrationNumber: string | null;
   make: string | null;
   model: string | null;
@@ -19,7 +20,7 @@ export function matchesVehicleQuery(vehicle: SearchableVehicle, rawQuery: string
   const query = normalize(rawQuery);
   if (query === "") return true;
 
-  const haystacks = [vehicle.registrationNumber, vehicle.make, vehicle.model, vehicle.driverName]
+  const haystacks = [vehicle.plateNumber, vehicle.registrationNumber, vehicle.make, vehicle.model, vehicle.driverName]
     .filter((value): value is string => typeof value === "string" && value.trim() !== "")
     .map(normalize);
 

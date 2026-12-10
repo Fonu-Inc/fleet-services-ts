@@ -2,6 +2,7 @@ import type { Alert, AlertSeverity, AlertStatus } from "./alert.entity";
 
 export type AlertFilters = {
   status?: AlertStatus;
+  statusIn?: AlertStatus[];
   type?: string;
   vehicleId?: string;
   vehicleIdIn?: string[];

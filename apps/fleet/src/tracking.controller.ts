@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, NotFoundException, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Inject, NotFoundException, Param, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { Role, Roles, RolesGuard } from "@shared/rbac";
@@ -12,6 +12,9 @@ import {
   ViewSharedLocationUseCase,
 } from "./contexts/fleet/tracking/application/share-location.use-cases";
 import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
+import type { AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
+
+const ALERT_STATUSES = ["open", "acknowledged", "resolved", "escalated"] as const satisfies readonly AlertStatus[];
 import {
   VEHICLE_REPOSITORY,
   type VehicleRepository,
@@ -79,28 +82,33 @@ export class TrackingController extends BaseFleetController {
     description: "Recent alerts for the fleet, newest first. latitude/longitude are where the alert fired, null when unknown.",
   })
   @ApiQuery({ name: "limit", required: false, type: Number })
-  @ApiOkResponse({ description: "Recent alerts" })
-  async alertFeed(@Query("limit") limit: string | undefined, @Req() req: FleetRequestContext) {
+  @ApiQuery({ name: "status", required: false, type: String, description: "Comma list of open, acknowledged, resolved, escalated; default all" })
+  @ApiOkResponse({ description: "Recent alerts; total counts every matching alert, not just this page" })
+  async alertFeed(@Query("limit") limit: string | undefined, @Query("status") status: string | undefined, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const statuses = this.alertStatuses(status);
 
     // Alerts are keyed on the vehicle, so an owner operator sees only alerts
     // raised on vehicles they hold.
-    const recent = await this.alerts.findAll(tenantId, {
-      vehicleIdIn: owned === null ? undefined : [...owned],
-      limit: this.alertLimit(limit),
-    });
+    const vehicleIdIn = owned === null ? undefined : [...owned];
+    const [recent, counts] = await Promise.all([
+      this.alerts.findAll(tenantId, { vehicleIdIn, statusIn: statuses, limit: this.alertLimit(limit) }),
+      this.alerts.countBy(tenantId, vehicleIdIn),
+    ]);
+    const total = counts.filter((c) => !statuses || statuses.includes(c.status)).reduce((n, c) => n + c.count, 0);
     const items = recent.map((alert) => ({
       id: alert.id,
       type: alert.type,
       severity: alert.severity,
+      status: alert.status,
       vehicleId: alert.vehicleId,
       details: alert.details,
       ...alertPosition(alert.details),
       triggeredAt: alert.triggeredAt.toISOString(),
     }));
 
-    return { status: true, message: "success", data: { total: items.length, items } };
+    return { status: true, message: "success", data: { total, items } };
   }
 
   @Post("vehicles/:id/share")
@@ -132,6 +140,14 @@ export class TrackingController extends BaseFleetController {
     });
 
     return { status: true, message: "success", data };
+  }
+
+  private alertStatuses(raw: string | undefined): AlertStatus[] | undefined {
+    if (raw === undefined || raw.trim() === "") return undefined;
+    const statuses = raw.split(",").map((s) => s.trim());
+    const bad = statuses.find((s) => !(ALERT_STATUSES as readonly string[]).includes(s));
+    if (bad !== undefined) throw new BadRequestException({ message: `status must be among ${ALERT_STATUSES.join(", ")}`, field: "status" });
+    return statuses as AlertStatus[];
   }
 
   private alertLimit(raw: string | undefined): number {

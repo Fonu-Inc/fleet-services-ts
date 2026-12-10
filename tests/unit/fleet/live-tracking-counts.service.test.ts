@@ -16,12 +16,14 @@ const job = (vehicleId: string, status: string) => ({
   punctuality: null,
 });
 
-function build(jobs: unknown[] | Error, registered: string[] = [], latest: unknown[] | Error = [], owners: Record<string, string> = {}) {
+function build(jobs: unknown[] | Error, registered: string[] = ["v1", "v2"], latest: unknown[] | Error = [], owners: Record<string, string> = {}) {
   const published: Array<Record<string, number>> = [];
   const ownerCounts: Array<{ subject: string; data: unknown }> = [];
+  const vehicleJobs: unknown[] = [];
   const bus = {
     publish: vi.fn(async (subject: string, envelope: { data: Record<string, number> }) => {
       if (subject.endsWith(".tracking.owner_counts")) ownerCounts.push({ subject, data: envelope.data });
+      else if (subject.endsWith(".tracking.vehicle_jobs")) vehicleJobs.push(envelope.data);
       else published.push(envelope.data);
     }),
   };
@@ -32,7 +34,7 @@ function build(jobs: unknown[] | Error, registered: string[] = [], latest: unkno
   };
   const positions = { listLatestPositions: vi.fn(async () => { if (latest instanceof Error) throw latest; return latest; }) };
   const service = new LiveTrackingCountsService(bus as never, config as never, dispatch as never, vehicleList as never, positions as never);
-  return { service, published, ownerCounts, dispatch, vehicleList, positions };
+  return { service, published, ownerCounts, vehicleJobs, dispatch, vehicleList, positions };
 }
 
 const fix = (vehicleId: string) => ({ tenantId: "t1", vehicleId, fixedAt: new Date().toISOString(), speedKph: 0 });
@@ -62,7 +64,7 @@ describe("LiveTrackingCountsService in-progress count", () => {
       { vehicleId: "v2", latitude: 1, longitude: 2, speedKph: 0, recordedAt: stale },
       { vehicleId: "v3", latitude: 1, longitude: 2, speedKph: 0, recordedAt: "not-a-date" },
     ];
-    const { service } = build([], ["v1", "v2", "v3", "v4"], latest);
+    const { service } = build([], ["v1", "v2", "v3", "v4", "v9"], latest);
     service.record(fix("v9"));
     await vi.waitFor(() => expect(service.countsFor("t1").offline).toBe(3));
     expect(service.countsFor("t1")).toEqual({ active: 1, in_progress: 0, idle: 1, offline: 3 });
@@ -76,7 +78,7 @@ describe("LiveTrackingCountsService in-progress count", () => {
   });
 
   it("keeps counting without jobs when dispatch is unreachable", async () => {
-    const { service, dispatch } = build(new Error("dispatch down"));
+    const { service, dispatch } = build(new Error("dispatch down"), ["v1"]);
     service.record(fix("v1"));
     await vi.waitFor(() => expect(dispatch.listJobs).toHaveBeenCalled());
     expect(service.countsFor("t1")).toEqual({ active: 0, in_progress: 0, idle: 1, offline: 0 });
@@ -89,6 +91,30 @@ describe("LiveTrackingCountsService in-progress count", () => {
     service.record(fix("v1"));
     await vi.waitFor(() => expect(dispatch.listJobs).toHaveBeenCalledTimes(1));
     expect(dispatch.listJobs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("LiveTrackingCountsService after a restart", () => {
+  it("publishes no counts until the tenant's vehicles are loaded, and drops deleted ones that once reported", async () => {
+    const { service, published, vehicleList } = build([], ["v1"]);
+    let release!: () => void;
+    vehicleList.listIdsAndOwnersByTenant.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([{ id: "v1", ownerOperatorId: null }]))),
+    );
+    service.record(fix("v1"));
+    service.record(fix("gone"));
+    expect(published).toEqual([]);
+
+    release();
+    await vi.waitFor(() => expect(published.length).toBeGreaterThan(0));
+    expect(published.at(-1)).toEqual({ active: 0, in_progress: 0, idle: 1, offline: 0 });
+  });
+
+  it("tells the map when a vehicle's job starts", async () => {
+    const { service, vehicleJobs } = build([job("v1", "en-route")]);
+    service.record(fix("v1"));
+    await vi.waitFor(() => expect(vehicleJobs).toHaveLength(1));
+    expect(vehicleJobs[0]).toMatchObject({ vehicle_id: "v1", job: { id: "job-v1", status: "en-route" } });
   });
 });
 

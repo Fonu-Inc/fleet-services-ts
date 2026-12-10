@@ -31,6 +31,7 @@ function toWhere(tenantId: string, filters?: AlertFilters) {
   return {
     tenantId,
     ...(filters?.status ? { status: filters.status } : {}),
+    ...(filters?.statusIn ? { status: { $in: filters.statusIn } } : {}),
     ...(filters?.type ? { type: filters.type } : {}),
     ...(filters?.vehicleId ? { vehicleId: filters.vehicleId } : {}),
     ...(filters?.vehicleIdIn ? { vehicleId: { $in: filters.vehicleIdIn } } : {}),

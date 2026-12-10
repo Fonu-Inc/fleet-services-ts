@@ -21,6 +21,7 @@ import {
   type VehiclePositionsReader,
 } from "./contexts/fleet/reports/domain/ports/vehicle-positions-reader.port";
 import { ACTIVE_JOBS_FILTER, activeJobByVehicle } from "./contexts/fleet/tracking/domain/active-jobs";
+import type { DispatchJob } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
 import {
   countLiveStatuses,
   liveCountsEqual,
@@ -61,6 +62,10 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   private readonly publishedForOwner = new Map<string, LiveStatusCounts>();
   private readonly jobsRefreshedAt = new Map<string, number>();
   private readonly jobsRefreshing = new Set<string>();
+  /** Tenants whose registered vehicles are loaded; counts are not published before, or they would cover only vehicles heard since a restart. */
+  private readonly seeded = new Set<string>();
+  /** The job last published per vehicle, keyed tenant:vehicle; absent means none. */
+  private readonly publishedJobs = new Map<string, string>();
   private sweep: NodeJS.Timeout | null = null;
 
   constructor(
@@ -104,7 +109,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
       ownerOperatorId: current?.ownerOperatorId ?? null,
     });
 
-    this.recheckTenant(input.tenantId);
+    if (this.seeded.has(input.tenantId)) this.recheckTenant(input.tenantId);
     void this.refreshActiveJobs(input.tenantId);
   }
 
@@ -118,9 +123,10 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     this.jobsRefreshing.add(tenantId);
     await this.seedVehicles(tenantId);
     try {
-      const jobs = await this.dispatchJobs.listJobs(tenantId, ACTIVE_JOBS_FILTER);
+      const jobs = activeJobByVehicle(await this.dispatchJobs.listJobs(tenantId, ACTIVE_JOBS_FILTER));
       this.jobsRefreshedAt.set(tenantId, Date.now());
-      this.setActiveJobs(tenantId, new Set(activeJobByVehicle(jobs).keys()));
+      this.setActiveJobs(tenantId, new Set(jobs.keys()));
+      this.publishJobChanges(tenantId, jobs);
     } catch (error) {
       this.logger.warn(
         `tracking_counts_jobs_refresh_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
@@ -146,6 +152,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         const tracked = this.vehicles.get(this.keyFor(tenantId, vehicle.id));
         if (tracked) tracked.ownerOperatorId = vehicle.ownerOperatorId;
       }
+      this.seeded.add(tenantId);
     } catch (error) {
       this.logger.warn(
         `tracking_counts_vehicles_seed_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
@@ -172,8 +179,45 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
 
   private dropRemovedVehicles(tenantId: string, registeredIds: Set<string>): void {
     for (const [key, tracked] of this.vehicles) {
-      if (tracked.tenantId !== tenantId || tracked.lastFixAt !== null) continue;
+      if (tracked.tenantId !== tenantId) continue;
       if (!registeredIds.has(key.slice(tenantId.length + 1))) this.vehicles.delete(key);
+    }
+  }
+
+  /**
+   * Tells open maps which vehicles started or finished a job, so a marker's
+   * "in progress" and job card move with the status bar instead of staying as
+   * the first snapshot drew them.
+   */
+  private publishJobChanges(tenantId: string, jobs: Map<string, DispatchJob>): void {
+    const prefix = `${tenantId}:`;
+    const changed: Array<{ vehicleId: string; job: DispatchJob | null }> = [];
+    for (const [vehicleId, job] of jobs) {
+      const key = this.keyFor(tenantId, vehicleId);
+      const signature = `${job.id}:${job.status}`;
+      if (this.publishedJobs.get(key) === signature) continue;
+      this.publishedJobs.set(key, signature);
+      changed.push({ vehicleId, job });
+    }
+    for (const key of [...this.publishedJobs.keys()]) {
+      if (!key.startsWith(prefix) || jobs.has(key.slice(prefix.length))) continue;
+      this.publishedJobs.delete(key);
+      changed.push({ vehicleId: key.slice(prefix.length), job: null });
+    }
+    for (const { vehicleId, job } of changed) {
+      void this.publishEvent(`tm.${tenantId}.tracking.vehicle_jobs`, "tracking.vehicle_jobs", tenantId, {
+        vehicle_id: vehicleId,
+        job: job
+          ? {
+              id: job.id,
+              reference: job.reference,
+              status: job.status,
+              pickupAddress: job.pickupAddress,
+              dropoffAddress: job.dropoffAddress,
+              deadline: job.deadline,
+            }
+          : null,
+      });
     }
   }
 
@@ -184,7 +228,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
       const vehicleId = key.slice(tenantId.length + 1);
       tracked.hasActiveJob = vehicleIdsOnJobs.has(vehicleId);
     }
-    this.recheckTenant(tenantId);
+    if (this.seeded.has(tenantId)) this.recheckTenant(tenantId);
   }
 
   countsFor(tenantId: string): LiveStatusCounts {
@@ -194,7 +238,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   private recheckAll(): void {
     const tenants = new Set([...this.vehicles.values()].map((tracked) => tracked.tenantId));
     for (const tenantId of tenants) {
-      this.recheckTenant(tenantId);
+      if (this.seeded.has(tenantId)) this.recheckTenant(tenantId);
       void this.refreshActiveJobs(tenantId);
     }
   }

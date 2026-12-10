@@ -15,6 +15,7 @@ type LatestLocationApi = {
   longitude?: number;
   speed_kph?: number | null;
   heading?: number | null;
+  fuel_level?: number | null;
   observed_at?: string;
   fix_time?: string;
   recorded_at?: string;
@@ -39,6 +40,7 @@ export function toVehiclePositions(rows: LatestLocationApi[]): VehiclePosition[]
       longitude: position.longitude as number,
       speedKph: position.speed_kph ?? null,
       heading: position.heading ?? null,
+      fuelLevel: position.fuel_level ?? null,
       recordedAt: positionTimestamp(position),
     }));
 }

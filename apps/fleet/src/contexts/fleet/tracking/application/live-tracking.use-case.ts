@@ -87,6 +87,7 @@ export class LiveTrackingUseCase {
 
       return {
         vehicleId: id,
+        plateNumber: (vehicle["plateNumber"] as string | null | undefined) ?? null,
         registrationNumber: vehicle["registrationNumber"] ?? null,
         make: vehicle["make"] ?? null,
         model: vehicle["model"] ?? null,
@@ -113,7 +114,7 @@ export class LiveTrackingUseCase {
               deadline: job.deadline,
             }
           : null,
-        fuelLevel: vehicle["fuelLevel"] ?? null,
+        fuelLevel: position?.fuelLevel ?? null,
       };
     });
 
