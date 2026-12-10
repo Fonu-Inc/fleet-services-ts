@@ -191,11 +191,6 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     return this.scopedSockets.has(tenantId);
   }
 
-  /** Delivers to every socket limited to its own vehicles in this tenant. */
-  emitToScoped(tenantId: string, event: string, payload: unknown): void {
-    this.server?.to(scopedRoomFor(tenantId)).emit(event, payload);
-  }
-
   /** Delivers to one owner operator's limited sockets. */
   emitToOwner(tenantId: string, ownerOperatorId: string, event: string, payload: unknown): void {
     this.server?.to(ownerRoomFor(tenantId, ownerOperatorId)).emit(event, payload);

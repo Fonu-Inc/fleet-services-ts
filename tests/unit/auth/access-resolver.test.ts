@@ -95,4 +95,14 @@ describe('concurrent lookups', () => {
     await resolver.resolve(repo, 'u1');
     expect(findById).toHaveBeenCalledTimes(3);
   });
+
+  it('refuses an owner operator, without caching, when the organisation lookup fails', async () => {
+    const findByTenantId = vi.fn().mockRejectedValueOnce(new Error('db down')).mockResolvedValue({ organizationType: 'enterprise' });
+    const resolver = new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository(), { findByTenantId } as never);
+    const repo = await users({ id: 'u1', role: 'OWNER_OPERATOR', tenantId: 't1' });
+
+    await expect(resolver.resolve(repo, 'u1')).rejects.toThrow('db down');
+    const access = await resolver.resolve(repo, 'u1');
+    expect(access?.permissions).not.toContain('tenant.organization.read');
+  });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NotFoundException } from "@nestjs/common";
+import { GUARDS_METADATA } from "@nestjs/common/constants";
+import { DriversController } from "../../../apps/fleet/src/drivers.controller";
 import {
   NotForGuestOwnerOperatorsGuard,
   isGuestOwnerOperatorUser,
@@ -26,6 +28,10 @@ describe("guest owner operators", () => {
     const guard = new NotForGuestOwnerOperatorsGuard();
     expect(() => guard.canActivate(context({ role: "OWNER_OPERATOR", organizationType: "enterprise" }))).toThrow(NotFoundException);
     expect(guard.canActivate(context({ role: "ENTERPRISE_ADMIN", organizationType: "enterprise" }))).toBe(true);
+  });
+
+  it("cannot bulk import drivers, which matches licences across the tenant", () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, DriversController.prototype.bulkImportDrivers)).toContain(NotForGuestOwnerOperatorsGuard);
   });
 
   it("see a count of their own devices, not the tenant's plan", async () => {

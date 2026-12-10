@@ -120,14 +120,10 @@ export class AccessResolver {
     return bundle && bundle.portal === portal ? [...bundle.permissions] : [];
   }
 
-  /** Unknown is null, never a guess: callers treat an unknown type as the stricter case. */
+  /** No record is null; a failed lookup throws so the request is refused rather than resolved as unrestricted. */
   private async organizationTypeOf(tenantId: string): Promise<string | null> {
     if (!this.onboarding) return null;
-    try {
-      return (await this.onboarding.findByTenantId(tenantId))?.organizationType ?? null;
-    } catch {
-      return null;
-    }
+    return (await this.onboarding.findByTenantId(tenantId))?.organizationType ?? null;
   }
 
   forget(userId: string): void {

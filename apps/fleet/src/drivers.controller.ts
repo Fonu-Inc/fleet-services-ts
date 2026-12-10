@@ -136,6 +136,7 @@ import {
   ScoredDriverResponse,
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
+import { NotForGuestOwnerOperatorsGuard } from "./not-for-guest-owner-operators.guard";
 
 @ApiTags("Drivers")
 @Portals("tenant")
@@ -389,7 +390,7 @@ export class DriversController extends BaseFleetController {
   @Post("import")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR)
   @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
+  @UseGuards(NotForGuestOwnerOperatorsGuard, IdempotencyGuard)
   @ApiOperation({
     summary: "Bulk import drivers",
     description: "Epic C (US-C05): bulk upsert drivers by license number.",
