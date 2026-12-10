@@ -32,7 +32,8 @@ export class StorageUsageController {
   @ApiOperation({
     summary: 'Storage used against the plan limit, broken out by category',
     description:
-      'usedBytes is the sum of every category: fleet files (PODs, waybills, compliance) as fleet counts them now, KYC documents, and other files (logos, ticket attachments, fetched email). When fleet cannot be reached its categories read null and its last reported total is used.',
+      'usedBytes is the sum of every category: fleet files (PODs, waybills, compliance) as fleet counts them now, KYC documents, and other files (logos, ticket attachments, fetched email). When fleet cannot be reached its categories read null and its last reported total is used. ' +
+      'enforcedUsedBytes is the stored counter new uploads are checked against, so it decides whether uploads are blocked.',
   })
   @ApiOkResponse({ type: TenantStorageUsageResponse })
   @ApiNotFoundResponse({ description: "Owner operator inside another company: storage is the company's" })
@@ -75,6 +76,7 @@ export class StorageUsageController {
       message: 'success',
       data: {
         usedBytes: fleetBytes + kyc.bytes + otherBytes,
+        enforcedUsedBytes: report.usedBytes,
         planName: plan?.name ?? null,
         limitBytes: report.limitGb === null ? null : report.limitGb * BYTES_PER_GB,
         kyc,
