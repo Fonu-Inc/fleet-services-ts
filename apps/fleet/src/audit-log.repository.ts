@@ -5,6 +5,8 @@ export type AuditLogFilters = {
   entityType?: AuditEntityType;
   entityId?: string;
   action?: string;
+  /** Only entries this user performed. */
+  actorId?: string;
   /** ISO instants; entries outside [from, to] are left out. */
   from?: string;
   to?: string;

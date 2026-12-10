@@ -76,6 +76,7 @@ export class MikroAuditLogRepository implements AuditLogRepository {
     if (filters.entityType) where.entityType = filters.entityType;
     if (filters.entityId) where.entityId = filters.entityId;
     if (filters.action) where.action = filters.action;
+    if (filters.actorId) where.actorId = filters.actorId;
     if (filters.from || filters.to) {
       where.occurredAt = {
         ...(filters.from ? { $gte: new Date(filters.from) } : {}),

@@ -9,6 +9,7 @@ import {
   UseGuards,
   Post,
   Query,
+  NotFoundException,
 } from "@nestjs/common";
 import {
   ApiCreatedResponse,
@@ -110,11 +111,13 @@ export class DeviceSetupRequestsController extends BaseFleetController {
     @Query() query: DeviceSetupRequestListQueryDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceSetupRequestListResponse> {
-    const requests = await this.listDeviceSetupRequestsUseCase.execute({
+    const all = await this.listDeviceSetupRequestsUseCase.execute({
       query: query.query,
       status: query.status,
       tenantId: this.tenantIdFromRequest(req),
     });
+    const ownerId = this.ownerOperatorIdFromRequest(req);
+    const requests = ownerId ? all.filter((request) => request.requestedByUserId === ownerId) : all;
     const { items, meta } = paginate(requests, query);
     return { status: true, message: "success", data: items, meta } as unknown as DeviceSetupRequestListResponse;
   }
@@ -142,9 +145,11 @@ export class DeviceSetupRequestsController extends BaseFleetController {
     @Param("id") id: string,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceSetupRequestResponse> {
-    return this.runFleetUseCase(() =>
-      this.getDeviceSetupRequestUseCase.execute(id, this.tenantIdFromRequest(req)),
-    ) as unknown as Promise<DeviceSetupRequestResponse>;
+    const tenantId = this.tenantIdFromRequest(req);
+    return this.runFleetUseCase(async () => {
+      await this.assertOwnRequest(id, tenantId, req);
+      return this.getDeviceSetupRequestUseCase.execute(id, tenantId);
+    }) as unknown as Promise<DeviceSetupRequestResponse>;
   }
 
   @Patch(":id/status")
@@ -159,14 +164,11 @@ export class DeviceSetupRequestsController extends BaseFleetController {
     @Body() payload: UpdateDeviceSetupRequestStatusDto,
     @Req() req: FleetRequestContext,
   ): Promise<DeviceSetupRequestResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.updateDeviceSetupRequestStatusUseCase.execute({
-        id,
-        status: payload.status,
-        note: payload.note,
-        tenantId: this.tenantIdFromRequest(req),
-      }),
-    ) as unknown as DeviceSetupRequestResponse;
+    const tenantId = this.tenantIdFromRequest(req);
+    const result = await this.runFleetUseCase(async () => {
+      await this.assertOwnRequest(id, tenantId, req);
+      return this.updateDeviceSetupRequestStatusUseCase.execute({ id, status: payload.status, note: payload.note, tenantId });
+    }) as unknown as DeviceSetupRequestResponse;
     await this.recordActivity(req, {
       entityType: "device_setup_request",
       entityId: id,
@@ -175,6 +177,14 @@ export class DeviceSetupRequestsController extends BaseFleetController {
       metadata: { status: payload.status },
     });
     return result;
+  }
+
+  /** A guest owner operator reaches only the setup requests they made; anyone else's reads as not found. */
+  private async assertOwnRequest(id: string, tenantId: string, req: FleetRequestContext): Promise<void> {
+    const ownerId = this.ownerOperatorIdFromRequest(req);
+    if (!ownerId) return;
+    const request = await this.getDeviceSetupRequestUseCase.execute(id, tenantId);
+    if (request.requestedByUserId !== ownerId) throw new NotFoundException("Device setup request not found");
   }
 }
 

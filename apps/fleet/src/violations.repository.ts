@@ -10,6 +10,8 @@ export type ViolationFilters = {
   limit?: number;
 };
 
+export type OwnedSubjects = { vehicleIds: readonly string[]; driverIds: readonly string[] };
+
 export interface ViolationsRepository {
   listRules(tenantId: string, entity?: RuleEntity): Promise<ViolationRule[]>;
   findRule(tenantId: string, id: string): Promise<ViolationRule | null>;
@@ -21,7 +23,8 @@ export interface ViolationsRepository {
   insertViolation(violation: Violation, dedupeKey: string): Promise<boolean>;
   listViolations(tenantId: string, filters: ViolationFilters): Promise<Violation[]>;
   findViolation(tenantId: string, id: string): Promise<Violation | null>;
-  countViolationsByRule(tenantId: string, since: Date): Promise<Map<string, number>>;
+  /** With owned, only violations on those vehicles or drivers. */
+  countViolationsByRule(tenantId: string, since: Date, owned?: OwnedSubjects): Promise<Map<string, number>>;
   setViolationStatus(tenantId: string, id: string, status: ViolationStatus): Promise<Violation | null>;
   /** Marks a vehicle over a speeding rule's limit, returning when the unbroken run began. */
   startStreak(tenantId: string, ruleId: string, vehicleId: string, at: Date): Promise<Date>;
@@ -29,6 +32,15 @@ export interface ViolationsRepository {
 }
 
 export const VIOLATIONS_REPOSITORY = Symbol("VIOLATIONS_REPOSITORY");
+
+function ownedSubjectsSql(owned: OwnedSubjects): { sql: string; params: string[] } {
+  const marks = (ids: readonly string[]) => ids.map(() => "?").join(", ");
+  const parts = [
+    owned.vehicleIds.length ? `vehicle_id in (${marks(owned.vehicleIds)})` : null,
+    owned.driverIds.length ? `driver_id in (${marks(owned.driverIds)})` : null,
+  ].filter(Boolean);
+  return { sql: ` and (${parts.join(" or ")})`, params: [...owned.vehicleIds, ...owned.driverIds] };
+}
 
 type Row = Record<string, unknown>;
 
@@ -168,10 +180,12 @@ export class MikroViolationsRepository implements ViolationsRepository {
     return row ? toViolation(row) : null;
   }
 
-  async countViolationsByRule(tenantId: string, since: Date): Promise<Map<string, number>> {
+  async countViolationsByRule(tenantId: string, since: Date, owned?: OwnedSubjects): Promise<Map<string, number>> {
+    if (owned && owned.vehicleIds.length === 0 && owned.driverIds.length === 0) return new Map();
+    const subjects = owned ? ownedSubjectsSql(owned) : { sql: "", params: [] };
     const rows = await this.query(
-      `select rule_id, count(*)::int as n from violations where tenant_id = ? and occurred_at >= ? group by rule_id`,
-      [tenantId, since],
+      `select rule_id, count(*)::int as n from violations where tenant_id = ? and occurred_at >= ?${subjects.sql} group by rule_id`,
+      [tenantId, since, ...subjects.params],
     );
     return new Map(rows.map((row) => [String(row.rule_id), Number(row.n)]));
   }
@@ -255,9 +269,10 @@ export class InMemoryViolationsRepository implements ViolationsRepository {
     return this.violations.find((v) => v.tenantId === tenantId && v.id === id) ?? null;
   }
 
-  async countViolationsByRule(tenantId: string, since: Date) {
+  async countViolationsByRule(tenantId: string, since: Date, owned?: OwnedSubjects) {
     const counts = new Map<string, number>();
     for (const v of this.violations) {
+      if (owned && !((v.vehicleId && owned.vehicleIds.includes(v.vehicleId)) || (v.driverId && owned.driverIds.includes(v.driverId)))) continue;
       if (v.tenantId === tenantId && v.occurredAt >= since) counts.set(v.ruleId, (counts.get(v.ruleId) ?? 0) + 1);
     }
     return counts;

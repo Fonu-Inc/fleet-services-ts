@@ -71,6 +71,8 @@ export class AuditController extends BaseFleetController {
       entityType: entityType as AuditEntityType | undefined,
       entityId,
       action,
+      // An owner operator in someone else's organisation sees only what they did themselves.
+      actorId: this.ownerOperatorIdFromRequest(req),
       limit: limit ? parseInt(limit, 10) : undefined,
     });
     return { status: true, message: "success", data: entries };

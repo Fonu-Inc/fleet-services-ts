@@ -715,6 +715,8 @@ export class DriversController extends BaseFleetController {
   @ApiBadRequestResponse({ description: "Unknown type or severity" })
   async recordBehaviorEvent(@Body() payload: RecordBehaviorEventDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
+    await this.assertDriverInScope(tenantId, req, payload.driverId);
+    if (payload.vehicleId) this.assertAmongOwned(await this.ownedVehicleIdsFor(this.vehicleRepository, tenantId, req), [payload.vehicleId]);
     const data = await this.driverBehaviorUseCase.recordEvent(tenantId, payload);
     await this.violations.onHarshEvent({
       tenantId,

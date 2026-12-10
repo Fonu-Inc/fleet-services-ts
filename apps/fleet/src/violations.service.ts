@@ -126,8 +126,12 @@ export class ViolationsService {
 
   // ─── Rules ──────────────────────────────────────────────────────────────────
 
-  async listRules(tenantId: string, entity?: RuleEntity) {
-    const [rules, counts] = await Promise.all([this.repo.listRules(tenantId, entity), this.repo.countViolationsByRule(tenantId, new Date(0))]);
+  async listRules(tenantId: string, entity?: RuleEntity, owned: Owned = null) {
+    const subjects = owned ? { vehicleIds: [...owned.vehicles], driverIds: [...owned.drivers] } : undefined;
+    const [rules, counts] = await Promise.all([
+      this.repo.listRules(tenantId, entity),
+      this.repo.countViolationsByRule(tenantId, new Date(0), subjects),
+    ]);
     return rules.map((rule) => toRuleView(rule, counts.get(rule.id) ?? 0));
   }
 

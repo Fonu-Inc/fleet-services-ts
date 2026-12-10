@@ -65,6 +65,8 @@ export class ViolationRulesController extends BaseFleetController {
     protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
+    @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,
+    @Inject(DRIVER_REPOSITORY) private readonly driverRepository: DriverRepository,
   ) {
     super(auditLog, bus);
   }
@@ -79,7 +81,11 @@ export class ViolationRulesController extends BaseFleetController {
   @ApiQuery({ name: "entity", required: false, enum: RULE_ENTITIES })
   @ApiOkResponse({ type: ViolationRuleListResponse })
   async list(@Query("entity") entity: string | undefined, @Req() req: FleetRequestContext) {
-    const data = await this.violations.listRules(this.tenantIdFromRequest(req), entityParam(entity, false));
+    const tenantId = this.tenantIdFromRequest(req);
+    const vehicles = await this.ownedVehicleIdsFor(this.vehicleRepository, tenantId, req);
+    const drivers = vehicles ? await this.ownedDriverIdsFor(this.vehicleRepository, this.driverRepository, tenantId, req) : null;
+    const owned = vehicles ? { vehicles, drivers: drivers ?? new Set<string>() } : null;
+    const data = await this.violations.listRules(tenantId, entityParam(entity, false), owned);
     return { status: true, message: "success", data };
   }
 

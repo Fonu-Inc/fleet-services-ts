@@ -85,6 +85,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { paginate } from "@shared/pagination";
 import { OnboardingSettledGuard } from "./onboarding-settled.guard";
+import { NotForGuestOwnerOperatorsGuard } from "./not-for-guest-owner-operators.guard";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { DeviceNotFoundError } from "./contexts/fleet/devices/domain/errors/device-not-found.error";
 
@@ -273,7 +274,7 @@ export class DevicesController extends BaseFleetController {
   @Post()
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @RequireIdempotency()
-  @UseGuards(OnboardingSettledGuard, IdempotencyGuard)
+  @UseGuards(NotForGuestOwnerOperatorsGuard, OnboardingSettledGuard, IdempotencyGuard)
   @ApiOperation({
     summary: "Create device",
     description: "Registers a standalone GPS/IoT device before it is assigned to a vehicle.",
@@ -302,7 +303,7 @@ export class DevicesController extends BaseFleetController {
   @Post("import")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @RequireIdempotency()
-  @UseGuards(OnboardingSettledGuard, IdempotencyGuard)
+  @UseGuards(NotForGuestOwnerOperatorsGuard, OnboardingSettledGuard, IdempotencyGuard)
   @ApiOperation({
     summary: "Bulk import devices",
     description:

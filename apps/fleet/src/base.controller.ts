@@ -3,7 +3,6 @@ import { Inject } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { clientIpFrom, type IncomingLike } from "@shared/http";
-import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from "@shared/rbac";
 import { randomUUID } from "node:crypto";
 import { AuditLogService, type AuditEntityType } from "./audit-log.service";
 import { DeviceNotFoundError } from "./contexts/fleet/devices";
@@ -17,6 +16,7 @@ import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/flee
 import { FleetQuotaExceededError } from "./quota.service";
 import { VehicleCapacityError } from "./contexts/fleet/vehicles/domain/vehicle-capacity";
 import { FleetRuleError } from "./contexts/fleet/shared/domain/errors/fleet-rule.error";
+import { isGuestOwnerOperatorUser } from "./not-for-guest-owner-operators.guard";
 
 export type FleetRequestContext = {
   user?: {
@@ -60,10 +60,8 @@ export abstract class BaseFleetController {
    * narrows access rather than widening it.
    */
   protected ownerOperatorIdFromRequest(req: FleetRequestContext): string | undefined {
-    if (req.user?.role !== Role.OWNER_OPERATOR) return undefined;
     // A service holds the role only to pass role checks; it acts for the whole tenant.
-    if (req.user.service) return undefined;
-    if (req.user.organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) return undefined;
+    if (!isGuestOwnerOperatorUser(req.user)) return undefined;
     return req.user?.userId ?? "__no_owner_operator__";
   }
 

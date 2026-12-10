@@ -192,7 +192,7 @@ export class InternalFleetController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   async vehicleCount(@Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const active = await this.vehicles.findAll({ tenantId, status: "active" });
+    const active = await this.vehicles.findAll({ tenantId, status: "active", ownerOperatorId: this.ownerOperatorIdFromRequest(req) });
 
     return { status: true, message: "success", data: { tenantId, activeVehicles: active.length } };
   }

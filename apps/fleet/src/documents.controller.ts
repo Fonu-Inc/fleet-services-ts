@@ -1,5 +1,6 @@
 import {
   HttpException,
+  NotFoundException,
   HttpStatus,
   UploadedFile,
   UseInterceptors,
@@ -48,6 +49,11 @@ import {
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
+import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
+import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
+import { DOCUMENT_REPOSITORY, type DocumentRepository } from "./contexts/fleet/documents/domain/document.repository";
+import { ownedDriverIdsFrom } from "./contexts/fleet/drivers/domain/driver-roster";
 
 @ApiTags("Documents")
 @Portals("tenant")
@@ -63,6 +69,10 @@ export class DocumentsController extends BaseFleetController {
     @Inject(GetDownloadUrlUseCase) private readonly getDownloadUrlUseCase: GetDownloadUrlUseCase,
     @Inject(ListDocumentsUseCase) private readonly listDocumentsUseCase: ListDocumentsUseCase,
     @Inject(ListAccessLogUseCase) private readonly listAccessLogUseCase: ListAccessLogUseCase,
+    @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
+    @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
+    @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
+    @Inject(DOCUMENT_REPOSITORY) private readonly documents: DocumentRepository,
   ) {
     super(auditLog, bus);
   }
@@ -90,10 +100,12 @@ export class DocumentsController extends BaseFleetController {
     if (!validDocTypes.includes(docType as DocumentType)) throw new BadRequestException("invalid docType");
     if (!file) throw new BadRequestException("file is required");
 
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertEntityInScope(tenantId, req, entityType, entityId);
     let doc;
     try {
       doc = await this.uploadDocumentUseCase.execute({
-        tenantId: this.tenantIdFromRequest(req),
+        tenantId,
         entityType: entityType as EntityType,
         entityId,
         docType: docType as DocumentType,
@@ -144,7 +156,9 @@ export class DocumentsController extends BaseFleetController {
     @Query("entityType") entityType: string,
     @Query("entityId") entityId: string,
   ): Promise<DocumentListResponse> {
-    const docs = await this.listDocumentsUseCase.execute(this.tenantIdFromRequest(req), entityType as EntityType, entityId);
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertEntityInScope(tenantId, req, entityType, entityId);
+    const docs = await this.listDocumentsUseCase.execute(tenantId, entityType as EntityType, entityId);
     const data = docs.map((d) => ({ ...d.toPrimitives(), uploadedAt: d.uploadedAt.toISOString(), expiresAt: d.expiresAt?.toISOString() ?? null }));
     return { status: true, message: "success", data } as unknown as DocumentListResponse;
   }
@@ -157,8 +171,14 @@ export class DocumentsController extends BaseFleetController {
     @Param("id") id: string,
     @Req() req: FleetRequestContext,
   ): Promise<DownloadUrlResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    if (this.ownerOperatorIdFromRequest(req)) {
+      const doc = await this.documents.findById(id, tenantId);
+      if (!doc) throw new NotFoundException("Document not found");
+      await this.assertEntityInScope(tenantId, req, doc.entityType, doc.entityId);
+    }
     const result = await this.getDownloadUrlUseCase.execute(
-      this.tenantIdFromRequest(req),
+      tenantId,
       id,
       req.user?.userId ?? "system",
       req.ip ?? "unknown",
@@ -177,5 +197,19 @@ export class DocumentsController extends BaseFleetController {
     const entries = await this.listAccessLogUseCase.execute(this.tenantIdFromRequest(req), docId);
     const data = entries.map((e) => ({ ...e, at: e.at.toISOString() }));
     return { status: true, message: "success", data } as unknown as AccessLogListResponse;
+  }
+
+  /** A guest owner operator reaches documents only on their own vehicles, their drivers, or jobs using either. */
+  private async assertEntityInScope(tenantId: string, req: FleetRequestContext, entityType: string, entityId: string): Promise<void> {
+    const vehicleIds = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    if (!vehicleIds) return;
+    if (entityType === "vehicle" && vehicleIds.has(entityId)) return;
+    const driverIds = ownedDriverIdsFrom(vehicleIds, await this.drivers.findAll({ tenantId }));
+    if (entityType === "driver" && driverIds.has(entityId)) return;
+    if (entityType === "job") {
+      const job = await this.dispatchJobs.getJob(tenantId, entityId);
+      if (job && ((job.assignedVehicleId && vehicleIds.has(job.assignedVehicleId)) || (job.assignedDriverId && driverIds.has(job.assignedDriverId)))) return;
+    }
+    throw new NotFoundException("Not found");
   }
 }

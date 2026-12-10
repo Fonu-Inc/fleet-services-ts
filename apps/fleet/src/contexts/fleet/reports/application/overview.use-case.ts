@@ -183,7 +183,8 @@ export class OverviewUseCase {
         drivers: ownedDrivers,
         ownedVehicleIds,
       }),
-      recentChats: chats,
+      // Chats are the organisation's inbox, not tied to a vehicle, so a guest owner operator gets none.
+      recentChats: scope.ownerOperatorId === null ? chats : [],
       generatedAt: new Date().toISOString(),
     };
   }
