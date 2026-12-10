@@ -21,9 +21,12 @@ function signFleetToken(
   return `${encodedPayload}.${signature}`;
 }
 
+// fleet_manager maps to OWNER_OPERATOR; this one runs their own organisation, so sees the whole tenant.
+const STANDALONE_OWNER_OPERATOR = "owner-operator-1";
+
 function authToken(role: string, tenantId = "default") {
   return `Bearer ${signFleetToken({
-    sub: "user-1",
+    sub: role === "fleet_manager" ? STANDALONE_OWNER_OPERATOR : "user-1",
     email: "fleet@example.com",
     role,
     tenantId,
@@ -46,8 +49,14 @@ describe("Fleet HTTP contract", () => {
     const { AppModule } = await import("../../../apps/fleet/src/app.module");
 
     const { TRACCAR_DEVICE_PROVISIONER } = await import("../../../apps/fleet/src/contexts/fleet/devices/domain/ports/traccar-device.port");
+    const { AccessClient, predefinedRole } = await import("@shared/access");
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
+    }).overrideProvider(AccessClient).useValue({
+      get: async (userId: string) =>
+        userId === STANDALONE_OWNER_OPERATOR
+          ? { userId, tenantId: "default", portal: "tenant", active: true, permissions: predefinedRole("OWNER_OPERATOR")?.permissions ?? [], organizationType: "owner_operator" }
+          : undefined,
     }).overrideProvider(TRACCAR_DEVICE_PROVISIONER).useValue({
       register: registerTracker,
       deregister: async () => {},
