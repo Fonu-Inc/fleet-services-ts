@@ -197,10 +197,10 @@ export class DriversController extends BaseFleetController {
   @ApiOkResponse({ description: "Roster summary" })
   async getDriverSummary(@Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const [drivers, limit, owned] = await Promise.all([
+    const owned = await this.ownedDriverIds(tenantId, req);
+    const [drivers, limit] = await Promise.all([
       this.listDriversUseCase.execute({ tenantId }),
-      this.driverQuotaReader.findDriverLimit(tenantId),
-      this.ownedDriverIds(tenantId, req),
+      owned ? null : this.driverQuotaReader.findDriverLimit(tenantId),
     ]);
 
     const scoped = (drivers as unknown as Array<Record<string, unknown>>).filter(

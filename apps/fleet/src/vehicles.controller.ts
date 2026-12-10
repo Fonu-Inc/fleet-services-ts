@@ -386,9 +386,10 @@ export class VehiclesController extends BaseFleetController {
   @ApiOkResponse({ type: VehicleSummaryResponse })
   async getVehicleSummary(@Req() req: FleetRequestContext): Promise<VehicleSummaryResponse> {
     const tenantId = this.tenantIdFromRequest(req);
+    const ownerOperatorId = this.ownerOperatorIdFromRequest(req);
     const [counts, limit] = await Promise.all([
-      this.listVehiclesUseCase.countByStatus(tenantId, this.ownerOperatorIdFromRequest(req)),
-      this.vehicleQuotaReader.findActiveVehicleLimit(tenantId),
+      this.listVehiclesUseCase.countByStatus(tenantId, ownerOperatorId),
+      ownerOperatorId ? null : this.vehicleQuotaReader.findActiveVehicleLimit(tenantId),
     ]);
 
     // The allowance counts active vehicles, matching what POST /vehicles

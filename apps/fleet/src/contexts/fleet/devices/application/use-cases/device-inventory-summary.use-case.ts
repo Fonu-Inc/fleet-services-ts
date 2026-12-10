@@ -23,12 +23,11 @@ export class DeviceInventorySummaryUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  /** With ownedVehicleIds, counts only devices on those vehicles; the plan allowance stays the tenant's. */
+  /** With ownedVehicleIds, counts only devices on those vehicles and leaves the tenant's plan out. */
   async execute(tenantId: string, ownedVehicleIds?: readonly string[]) {
-    const [devices, limit, tenantDeviceCount] = await Promise.all([
+    const [devices, limit] = await Promise.all([
       this.devices.findAll({ tenantId, vehicleIdIn: ownedVehicleIds }),
-      this.quota.findDeviceLimit(tenantId),
-      ownedVehicleIds ? this.devices.findAll({ tenantId }).then((all) => all.length) : null,
+      ownedVehicleIds ? null : this.quota.findDeviceLimit(tenantId),
     ]);
 
     const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
@@ -39,7 +38,7 @@ export class DeviceInventorySummaryUseCase {
       // Every registered device holds a plan seat, including a suspended or
       // faulty one. A seat is released by deleting the device, not by taking it
       // out of service.
-      allowance: buildQuotaAllowance(limit, tenantDeviceCount ?? devices.length),
+      allowance: buildQuotaAllowance(limit, devices.length),
     };
   }
 }

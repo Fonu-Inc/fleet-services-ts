@@ -7,6 +7,7 @@ import {
 import { InMemoryAuditLogRepository } from "../../../apps/fleet/src/in-memory-audit-log.repository";
 import { InMemoryViolationsRepository } from "../../../apps/fleet/src/violations.repository";
 import type { Violation } from "../../../apps/fleet/src/violations.domain";
+import { DeviceInventorySummaryUseCase } from "../../../apps/fleet/src/contexts/fleet/devices/application/use-cases/device-inventory-summary.use-case";
 
 const context = (user: Record<string, unknown>) =>
   ({ switchToHttp: () => ({ getRequest: () => ({ user, method: "GET", originalUrl: "/device-installation" }) }) }) as never;
@@ -24,6 +25,21 @@ describe("guest owner operators", () => {
     const guard = new NotForGuestOwnerOperatorsGuard();
     expect(() => guard.canActivate(context({ role: "OWNER_OPERATOR", organizationType: "enterprise" }))).toThrow(NotFoundException);
     expect(guard.canActivate(context({ role: "ENTERPRISE_ADMIN", organizationType: "enterprise" }))).toBe(true);
+  });
+
+  it("see a count of their own devices, not the tenant's plan", async () => {
+    const quota = { findDeviceLimit: async () => 50 };
+    const devices = {
+      findAll: async (f: { vehicleIdIn?: readonly string[] }) =>
+        [{ vehicleId: "mine" }, { vehicleId: "theirs" }]
+          .filter((d) => !f.vehicleIdIn || f.vehicleIdIn.includes(d.vehicleId))
+          .map((d) => ({ ...d, lifecycleStatus: "active", provisionStatus: "provisioned", lastSeen: null })),
+    };
+    const config = { fleet: { deviceOnlineThresholdSeconds: 300 } };
+    const summary = new DeviceInventorySummaryUseCase(devices as never, quota as never, config as never);
+
+    expect((await summary.execute("t1", ["mine"])).allowance).toMatchObject({ limit: null, used: 1, unlimited: true });
+    expect((await summary.execute("t1")).allowance).toMatchObject({ limit: 50, used: 2 });
   });
 
   it("read only their own audit entries", async () => {

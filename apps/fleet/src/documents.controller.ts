@@ -164,7 +164,7 @@ export class DocumentsController extends BaseFleetController {
   }
 
   @Get(":id/download-url")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER, "driver")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Get secure download URL — J02" })
   @ApiOkResponse({ type: DownloadUrlResponse })
   async getDocumentDownloadUrl(
