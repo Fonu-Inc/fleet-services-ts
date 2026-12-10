@@ -142,7 +142,6 @@ import { CARRIER_USAGE_FEEDS } from './carrier-usage-feed';
 import { RecordBundleUsageUseCase } from './record-bundle-usage.use-case';
 import { RenewalAudit } from './renewal-audit';
 import { KycModule } from '@auth/kyc';
-import { InternalKycVerificationsController } from './internal-kyc-verifications.controller';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
@@ -966,7 +965,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InternalNotificationRecipientsController,
     InternalTenantContactController,
     InternalOnboardingGateController,
-    InternalKycVerificationsController,
     InternalOtpController,
     SystemInstallersController,
     SystemDevicePartnersController,

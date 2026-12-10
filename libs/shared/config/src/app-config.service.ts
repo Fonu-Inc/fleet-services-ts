@@ -388,16 +388,6 @@ export class AppConfigService {
       // Off accepts device partner and installer KYC unchecked; for test environments only.
       devicePartnerChecksEnabled:
         this.config.get<string>("DEVICE_PARTNER_KYC_CHECKS_ENABLED", "true") !== "false",
-      /** Services allowed to open a verification; empty means nobody, not everybody. */
-      allowedCallers: [
-        ...new Set(
-          this.config
-            .get<string>("KYC_ALLOWED_CALLERS", "")
-            .split(",")
-            .map((name) => name.trim().toLowerCase())
-            .filter(Boolean),
-        ),
-      ],
       sweep: {
         intervalMs,
         // The first tick waits less than an interval, so a small interval still starts soon.

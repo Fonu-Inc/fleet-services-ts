@@ -154,15 +154,6 @@ describe("AppConfigService.kyc timeout safety", () => {
     }
   });
 
-  it("allows no caller to open a verification unless one is named", () => {
-    expect(new AppConfigService(makeConfig({})).kyc.allowedCallers).toEqual([]);
-    expect(
-      new AppConfigService(
-        makeConfig({ KYC_ALLOWED_CALLERS: " Fleet-Sync , partner-api , fleet-sync " }),
-      ).kyc.allowedCallers,
-    ).toEqual(["fleet-sync", "partner-api"]);
-  });
-
   it("sweeps every thirty seconds in batches of twenty-five by default", () => {
     expect(new AppConfigService(makeConfig({})).kyc.sweep).toEqual({
       intervalMs: 30_000,
