@@ -138,6 +138,9 @@ export class OrganizationUserSchema {
   @ApiProperty()
   role!: string;
 
+  @ApiProperty({ nullable: true, type: String, description: 'A custom role replacing the predefined role permissions' })
+  customRoleId!: string | null;
+
   @ApiProperty({ nullable: true, enum: ['enabled', 'disabled'] })
   accountStatus!: 'enabled' | 'disabled' | null;
 

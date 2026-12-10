@@ -36,6 +36,8 @@ type OrganizationUserView = {
   inviteId: string | null;
   email: string;
   role: string;
+  /** A custom role replacing the predefined role's permissions, or null. */
+  customRoleId: string | null;
   tenantId: string;
   accountStatus: "enabled" | "disabled" | null;
   /** The account: active is enabled, inactive is disabled. Signed-in presence is `online`. */
@@ -116,6 +118,7 @@ export class ListOrganizationUsersUseCase {
         inviteId: inv.id,
         email: inv.email,
         role: inv.role,
+        customRoleId: null,
         tenantId: inv.tenantId,
         accountStatus: null,
         status: "invited" as const,
@@ -136,6 +139,7 @@ export class ListOrganizationUsersUseCase {
       inviteId: null,
       email: user.email,
       role: user.role,
+      customRoleId: user.customRoleId ?? null,
       tenantId: user.tenantId,
       accountStatus: user.accountStatus ?? "enabled",
       status: user.accountStatus === "disabled" ? "inactive" : "active",
