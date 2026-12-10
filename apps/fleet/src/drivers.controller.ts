@@ -976,8 +976,10 @@ export class DriversController extends BaseFleetController {
     @Body() payload: UpdateDriverDto,
     @Req() req: FleetRequestContext,
   ): Promise<DriverResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertDriverInScope(tenantId, req, id);
     const result = await this.runFleetUseCase(() =>
-      this.updateDriverUseCase.execute({ id, ...payload, tenantId: this.tenantIdFromRequest(req) }),
+      this.updateDriverUseCase.execute({ id, ...payload, tenantId }),
     ) as unknown as DriverResponse;
     await this.recordActivity(req, {
       entityType: "driver",
@@ -1005,10 +1007,12 @@ export class DriversController extends BaseFleetController {
     @Body() payload: SetDriverStatusDto,
     @Req() req: FleetRequestContext,
   ): Promise<DriverResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertDriverInScope(tenantId, req, id);
     const result = await this.runFleetUseCase(() =>
       this.setDriverStatusUseCase.execute({
         id,
-        tenantId: this.tenantIdFromRequest(req),
+        tenantId,
         status: normalizeDriverStatus(payload.status) ?? "active",
       }),
     ) as unknown as DriverResponse;
@@ -1041,10 +1045,12 @@ export class DriversController extends BaseFleetController {
     @Body() payload: UpdateDriverContactChannelsDto,
     @Req() req: FleetRequestContext,
   ): Promise<DriverResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertDriverInScope(tenantId, req, id);
     const result = await this.runFleetUseCase(() =>
       this.updateDriverContactChannelsUseCase.execute({
         id,
-        tenantId: this.tenantIdFromRequest(req),
+        tenantId,
         channels: payload,
       }),
     ) as unknown as DriverResponse;

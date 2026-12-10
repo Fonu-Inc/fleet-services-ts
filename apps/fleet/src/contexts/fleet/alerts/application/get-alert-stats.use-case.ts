@@ -13,10 +13,10 @@ export type AlertStats = {
 export class GetAlertStatsUseCase {
   constructor(@Inject(ALERT_REPOSITORY) private readonly repo: AlertRepository) {}
 
-  async execute(tenantId: string): Promise<AlertStats> {
+  async execute(tenantId: string, vehicleIds?: readonly string[]): Promise<AlertStats> {
     const [counts, meanTimeToResolveMs] = await Promise.all([
-      this.repo.countBy(tenantId),
-      this.repo.meanTimeToResolveMs(tenantId),
+      this.repo.countBy(tenantId, vehicleIds),
+      this.repo.meanTimeToResolveMs(tenantId, vehicleIds),
     ]);
     const byStatus: Record<string, number> = {};
     const byType: Record<string, number> = {};

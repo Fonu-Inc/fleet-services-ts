@@ -16,9 +16,10 @@ export interface AlertRepository {
   findById(tenantId: string, id: string): Promise<Alert | null>;
   /** Newest first by trigger time. */
   findAll(tenantId: string, filters?: AlertFilters): Promise<Alert[]>;
-  countBy(tenantId: string): Promise<AlertCount[]>;
+  /** With vehicleIds, only alerts on those vehicles; an empty list counts nothing. */
+  countBy(tenantId: string, vehicleIds?: readonly string[]): Promise<AlertCount[]>;
   /** Mean trigger-to-resolve time over resolved alerts; null when none are resolved. */
-  meanTimeToResolveMs(tenantId: string): Promise<number | null>;
+  meanTimeToResolveMs(tenantId: string, vehicleIds?: readonly string[]): Promise<number | null>;
   /** Open alerts raised before the cutoff, across every tenant. Only the escalation sweep calls this. */
   findOpenTriggeredBefore(cutoff: Date, limit: number): Promise<Alert[]>;
   /** Escalates only if still open, so a concurrent acknowledgement wins; true when this call changed it. */

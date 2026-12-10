@@ -38,6 +38,11 @@ function toWhere(tenantId: string, filters?: AlertFilters) {
   };
 }
 
+function vehicleScope(vehicleIds?: readonly string[]): { sql: string; params: string[] } {
+  if (!vehicleIds) return { sql: "", params: [] };
+  return { sql: ` and vehicle_id in (${vehicleIds.map(() => "?").join(", ")})`, params: [...vehicleIds] };
+}
+
 @Injectable()
 export class MikroAlertRepository implements AlertRepository {
   private readonly logger = new Logger(MikroAlertRepository.name);
@@ -72,27 +77,31 @@ export class MikroAlertRepository implements AlertRepository {
     return records.map(toDomain);
   }
 
-  async countBy(tenantId: string): Promise<AlertCount[]> {
+  async countBy(tenantId: string, vehicleIds?: readonly string[]): Promise<AlertCount[]> {
+    if (vehicleIds?.length === 0) return [];
     const orm = await getFleetOrm(this.config.db);
+    const scope = vehicleScope(vehicleIds);
     const rows = await orm.em.fork().getConnection().execute<
       Array<{ status: AlertStatus; type: string; severity: AlertSeverity; count: number | string }>
     >(
       `select status, type, severity, count(*)::int as count
          from fleet_alerts
-        where tenant_id = ?
+        where tenant_id = ?${scope.sql}
         group by status, type, severity`,
-      [tenantId],
+      [tenantId, ...scope.params],
     );
     return rows.map((row) => ({ status: row.status, type: row.type, severity: row.severity, count: Number(row.count) }));
   }
 
-  async meanTimeToResolveMs(tenantId: string): Promise<number | null> {
+  async meanTimeToResolveMs(tenantId: string, vehicleIds?: readonly string[]): Promise<number | null> {
+    if (vehicleIds?.length === 0) return null;
     const orm = await getFleetOrm(this.config.db);
+    const scope = vehicleScope(vehicleIds);
     const [row] = await orm.em.fork().getConnection().execute<Array<{ mean_ms: number | string | null }>>(
       `select avg(extract(epoch from resolved_at - triggered_at)) * 1000 as mean_ms
          from fleet_alerts
-        where tenant_id = ? and resolved_at is not null`,
-      [tenantId],
+        where tenant_id = ? and resolved_at is not null${scope.sql}`,
+      [tenantId, ...scope.params],
     );
     return row?.mean_ms == null ? null : Number(row.mean_ms);
   }

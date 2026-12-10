@@ -30,6 +30,8 @@ import { Alert as FleetAlert, AlertStatus } from "./contexts/fleet/alerts/domain
 import { AlertStatsResponse, AlertResponse, AlertListResponse } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
+import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 
 const MAX_ALERTS = 200;
 
@@ -47,6 +49,8 @@ export class AlertsController extends BaseFleetController {
     @Inject(AcknowledgeAlertUseCase) private readonly acknowledgeAlertUseCase: AcknowledgeAlertUseCase,
     @Inject(ResolveAlertUseCase) private readonly resolveAlertUseCase: ResolveAlertUseCase,
     @Inject(GetAlertStatsUseCase) private readonly getAlertStatsUseCase: GetAlertStatsUseCase,
+    @Inject(ALERT_REPOSITORY) private readonly alerts: AlertRepository,
+    @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
   ) {
     super(auditLog, bus);
   }
@@ -56,7 +60,9 @@ export class AlertsController extends BaseFleetController {
   @ApiOperation({ summary: "Alert statistics — H06" })
   @ApiOkResponse({ type: AlertStatsResponse })
   async getAlertStats(@Req() req: FleetRequestContext): Promise<AlertStatsResponse> {
-    const data = await this.getAlertStatsUseCase.execute(this.tenantIdFromRequest(req));
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const data = await this.getAlertStatsUseCase.execute(tenantId, owned ? [...owned] : undefined);
     return { status: true, message: "success", data } as unknown as AlertStatsResponse;
   }
 
@@ -75,10 +81,13 @@ export class AlertsController extends BaseFleetController {
     @Query("vehicleId") vehicleId?: string,
     @Query("limit") limit?: string,
   ): Promise<AlertListResponse> {
-    const alerts = await this.listAlertsUseCase.execute(this.tenantIdFromRequest(req), {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const alerts = await this.listAlertsUseCase.execute(tenantId, {
       status: status as AlertStatus | undefined,
       type,
-      vehicleId,
+      vehicleId: owned ? undefined : vehicleId,
+      vehicleIdIn: owned ? (vehicleId ? [...owned].filter((id) => id === vehicleId) : [...owned]) : undefined,
       limit: Math.min(Math.max(Math.floor(Number(limit)) || MAX_ALERTS, 1), MAX_ALERTS),
     });
     const data = alerts.map((alert) => this.serializeAlert(alert));
@@ -94,8 +103,10 @@ export class AlertsController extends BaseFleetController {
     @Req() req: FleetRequestContext,
   ): Promise<AlertResponse> {
     try {
+      const tenantId = this.tenantIdFromRequest(req);
+      await this.assertAlertInScope(tenantId, id, req);
       const alert = await this.acknowledgeAlertUseCase.execute(
-        this.tenantIdFromRequest(req),
+        tenantId,
         id,
         req.user?.userId ?? "system",
       );
@@ -126,8 +137,10 @@ export class AlertsController extends BaseFleetController {
     @Req() req: FleetRequestContext,
   ): Promise<AlertResponse> {
     try {
+      const tenantId = this.tenantIdFromRequest(req);
+      await this.assertAlertInScope(tenantId, id, req);
       const alert = await this.resolveAlertUseCase.execute(
-        this.tenantIdFromRequest(req),
+        tenantId,
         id,
         req.user?.userId ?? "system",
       );
@@ -161,4 +174,12 @@ export class AlertsController extends BaseFleetController {
   }
 
   /** Health check */
+
+  /** An owner operator acts only on alerts raised on their own vehicles; any other reads as not found. */
+  private async assertAlertInScope(tenantId: string, id: string, req: FleetRequestContext): Promise<void> {
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    if (!owned) return;
+    const alert = await this.alerts.findById(tenantId, id);
+    if (!alert?.vehicleId || !owned.has(alert.vehicleId)) throw new NotFoundException("Alert not found");
+  }
 }

@@ -33,10 +33,11 @@ export class InMemoryAlertRepository implements AlertRepository {
       .slice(0, filters?.limit);
   }
 
-  async countBy(tenantId: string): Promise<AlertCount[]> {
+  async countBy(tenantId: string, vehicleIds?: readonly string[]): Promise<AlertCount[]> {
     const counts = new Map<string, AlertCount>();
     for (const a of this.store.values()) {
       if (a.tenantId !== tenantId) continue;
+      if (vehicleIds && !vehicleIds.includes(a.vehicleId ?? "")) continue;
       const key = `${a.status}|${a.type}|${a.severity}`;
       const entry = counts.get(key) ?? { status: a.status, type: a.type, severity: a.severity, count: 0 };
       entry.count += 1;
@@ -45,9 +46,9 @@ export class InMemoryAlertRepository implements AlertRepository {
     return [...counts.values()];
   }
 
-  async meanTimeToResolveMs(tenantId: string): Promise<number | null> {
+  async meanTimeToResolveMs(tenantId: string, vehicleIds?: readonly string[]): Promise<number | null> {
     const durations = Array.from(this.store.values())
-      .filter((a) => a.tenantId === tenantId && a.resolvedAt)
+      .filter((a) => a.tenantId === tenantId && a.resolvedAt && (!vehicleIds || vehicleIds.includes(a.vehicleId ?? "")))
       .map((a) => a.resolvedAt!.getTime() - a.triggeredAt.getTime());
     return durations.length ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length : null;
   }

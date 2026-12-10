@@ -8,6 +8,8 @@ import { Driver } from "../../../apps/fleet/src/contexts/fleet/drivers/domain/en
 import { Device } from "../../../apps/fleet/src/contexts/fleet/devices/domain/entities/device.entity";
 import { InMemoryDeviceRepository } from "../../../apps/fleet/src/contexts/fleet/devices/infrastructure/repositories/in-memory-device.repository";
 import { InMemoryVehiclePositionRepository } from "../../../apps/fleet/src/contexts/fleet/tracking/infrastructure/in-memory-vehicle-position.repository";
+import { InMemoryAlertRepository } from "../../../apps/fleet/src/contexts/fleet/alerts/infrastructure/in-memory-alert.repository";
+import { Alert } from "../../../apps/fleet/src/contexts/fleet/alerts/domain/alert.entity";
 import type { DispatchJob } from "../../../apps/fleet/src/contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
 
 const vehicle = (id: string) =>
@@ -98,5 +100,22 @@ describe("device list scoped to an owner operator", () => {
     expect(ids).toEqual(["1"]);
     expect(await repo.findAll({ tenantId: "t1", vehicleIdIn: [] })).toHaveLength(0);
     expect(await repo.findAll({ tenantId: "t1" })).toHaveLength(3);
+  });
+});
+
+describe("alert stats scoped to an owner operator", () => {
+  const alert = (id: string, vehicleId: string | null) =>
+    Alert.create({ id, tenantId: "t1", type: "speeding", severity: "low", status: "open" as any, vehicleId, jobId: null, details: {}, triggeredAt: new Date(), acknowledgedAt: null, resolvedAt: null, escalatedAt: null, acknowledgedBy: null, resolvedBy: null });
+
+  it("counts only alerts on the operator's vehicles", async () => {
+    const repo = new InMemoryAlertRepository();
+    await repo.save(alert("a1", "v-mine"));
+    await repo.save(alert("a2", "v-other"));
+    await repo.save(alert("a3", null));
+
+    const total = (counts: Array<{ count: number }>) => counts.reduce((n, c) => n + c.count, 0);
+    expect(total(await repo.countBy("t1", ["v-mine"]))).toBe(1);
+    expect(total(await repo.countBy("t1", []))).toBe(0);
+    expect(total(await repo.countBy("t1"))).toBe(3);
   });
 });

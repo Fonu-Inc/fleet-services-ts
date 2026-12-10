@@ -18,6 +18,7 @@ import {
   UploadedFile,
   Post,
   Query,
+  NotFoundException,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from "@shared/http";
@@ -71,6 +72,8 @@ import {
 } from "./contexts/fleet/vehicles/domain/ports/vehicle-quota-reader.port";
 import { BaseFleetController, FleetRequestContext } from "./base.controller";
 import { ListDevicesUseCase, ListVehicleTripsUseCase } from "./contexts/fleet/devices";
+import { DEVICE_REPOSITORY, type DeviceRepository } from "./contexts/fleet/devices/domain/repositories/device.repository";
+import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
 import { Portals, OnResource, Requires } from "@shared/access";
 import {
   BulkImportVehiclesUseCase,
@@ -153,6 +156,8 @@ export class VehiclesController extends BaseFleetController {
     @Inject(ComplianceDocumentsUseCase) private readonly complianceDocumentsUseCase: ComplianceDocumentsUseCase,
     @Inject(FleetFinancialsUseCase) private readonly fleetFinancialsUseCase: FleetFinancialsUseCase,
     @Inject(FleetAnalyticsUseCase) private readonly fleetAnalyticsUseCase: FleetAnalyticsUseCase,
+    @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
+    @Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository,
   ) {
     super(auditLog, bus);
   }
@@ -165,6 +170,7 @@ export class VehiclesController extends BaseFleetController {
   @ApiOkResponse({ type: VehicleHealthResponse })
   async getVehicleHealth(@Param("vehicleId") vehicleId: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
+    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, vehicleId, req);
     const vehicle = (await this.runFleetUseCase(() =>
       this.getVehicleUseCase.execute(vehicleId, tenantId),
     )) as unknown as HealthVehicle;
@@ -700,8 +706,10 @@ export class VehiclesController extends BaseFleetController {
     @Body() payload: SetVehicleStatusDto,
     @Req() req: FleetRequestContext,
   ): Promise<VehicleResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
     const result = await this.runFleetUseCase(() =>
-      this.setVehicleStatusUseCase.execute({ id, status: payload.status, tenantId: this.tenantIdFromRequest(req) }),
+      this.setVehicleStatusUseCase.execute({ id, status: payload.status, tenantId }),
     ) as unknown as VehicleResponse;
     await this.recordActivity(req, {
       entityType: "vehicle",
@@ -731,11 +739,19 @@ export class VehiclesController extends BaseFleetController {
     @Body() payload: AssignDriverToVehicleDto,
     @Req() req: FleetRequestContext,
   ): Promise<VehicleDriverAssignmentResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
+    this.assertAmongOwned(owned, [vehicleId]);
+    if (owned) {
+      // Taking another operator's driver onto your truck would hand you that driver's record.
+      const driver = await this.drivers.findById(payload.driverId, tenantId);
+      if (driver?.assignedVehicleId && !owned.has(driver.assignedVehicleId)) throw new NotFoundException("Driver not found");
+    }
     const result = await this.runFleetUseCase(() =>
       this.assignDriverToVehicleUseCase.execute({
         vehicleId,
         driverId: payload.driverId,
-        tenantId: this.tenantIdFromRequest(req),
+        tenantId,
       }),
     ) as unknown as VehicleDriverAssignmentResponse;
     await this.recordActivity(req, {
@@ -761,8 +777,10 @@ export class VehiclesController extends BaseFleetController {
     @Param("id") vehicleId: string,
     @Req() req: FleetRequestContext,
   ): Promise<VehicleResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, vehicleId, req);
     const result = await this.runFleetUseCase(() =>
-      this.unassignDriverFromVehicleUseCase.execute(vehicleId, this.tenantIdFromRequest(req)),
+      this.unassignDriverFromVehicleUseCase.execute(vehicleId, tenantId),
     ) as unknown as VehicleResponse;
     await this.recordActivity(req, {
       entityType: "vehicle",
@@ -789,11 +807,19 @@ export class VehiclesController extends BaseFleetController {
     @Body() payload: RegisterGpsDeviceDto,
     @Req() req: FleetRequestContext,
   ): Promise<VehicleResponse> {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
+    this.assertAmongOwned(owned, [vehicleId]);
+    if (owned) {
+      // Registering moves the IMEI off whatever vehicle holds it, so it must not be another operator's.
+      const device = await this.devices.findByImei(payload.imei, tenantId);
+      if (device?.vehicleId && !owned.has(device.vehicleId)) throw new NotFoundException("Device not found");
+    }
     const result = await this.runFleetUseCase(() =>
       this.registerVehicleGpsDeviceUseCase.execute({
         vehicleId,
         ...payload,
-        tenantId: this.tenantIdFromRequest(req),
+        tenantId,
       }),
     ) as unknown as VehicleResponse;
     await this.recordActivity(req, {
