@@ -297,7 +297,7 @@ export class MikroOnboardingApplicationRepository
 
   async countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>> {
     const em = await this.em();
-    const where: string[] = [`status <> 'draft'`];
+    const where: string[] = ['true'];
     const params: unknown[] = [];
     if (filters.excludeApplicantType) {
       where.push('applicant_type <> ?');
@@ -324,7 +324,7 @@ export class MikroOnboardingApplicationRepository
   }> {
     const em = await this.em();
     const where: Record<string, unknown> = {};
-    where.status = filters?.status ?? { $ne: 'draft' };
+    if (filters?.status) where.status = filters.status;
     if (filters?.applicantType) where.applicantType = filters.applicantType;
     if (filters?.search) {
       const term = `%${filters.search.trim().toLowerCase()}%`;

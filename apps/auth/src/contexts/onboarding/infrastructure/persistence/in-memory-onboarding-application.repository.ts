@@ -153,7 +153,6 @@ export class InMemoryOnboardingApplicationRepository
     const counts: Partial<Record<OnboardingApplicationStatus, number>> = {};
     for (const application of this.applications.values()) {
       const at = application.submittedAt ?? application.createdAt;
-      if (application.status === 'draft') continue;
       if (filters.excludeApplicantType && application.applicantType === filters.excludeApplicantType) continue;
       if ((filters.from && at < filters.from) || (filters.to && at > filters.to)) continue;
       counts[application.status] = (counts[application.status] ?? 0) + 1;

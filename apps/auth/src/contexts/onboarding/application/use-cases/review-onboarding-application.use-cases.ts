@@ -480,6 +480,7 @@ export class GetOnboardingReviewSummaryUseCase {
       message: 'success',
       data: {
         total: Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0),
+        notSubmitted: countOf('draft'),
         // Submitted and under review are both waiting on the platform; the
         // screen makes no distinction between them.
         pendingReview: countOf('submitted', 'under_review'),

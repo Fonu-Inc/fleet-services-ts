@@ -77,6 +77,7 @@ export class ReviewQueueResponse extends StandardApiResponse<ReviewQueueSchema> 
 
 export class ReviewCountersSchema {
   @ApiProperty() total!: number;
+  @ApiProperty({ description: 'Started but not yet submitted by the applicant.' }) notSubmitted!: number;
   @ApiProperty({ description: 'Submitted and under review together.' }) pendingReview!: number;
   @ApiProperty() approved!: number;
   @ApiProperty() rejected!: number;

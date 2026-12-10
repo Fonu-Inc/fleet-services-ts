@@ -345,7 +345,7 @@ describe('Onboarding applications HTTP contract', () => {
     });
   });
 
-  it('keeps drafts out of the review queue unless asked for', async () => {
+  it('lists a draft in the review queue from its first save', async () => {
     const { id } = await startApplication('draft-queue@arne.com');
     const accessToken = await systemToken();
     const ids = async (query: string) => {
@@ -356,7 +356,7 @@ describe('Onboarding applications HTTP contract', () => {
       return (res.body.data.items as Array<{ id: string }>).map((item) => item.id);
     };
 
-    expect(await ids('')).not.toContain(id);
+    expect(await ids('')).toContain(id);
     expect(await ids('?status=draft')).toContain(id);
 
     const summary = await request(app.getHttpServer())

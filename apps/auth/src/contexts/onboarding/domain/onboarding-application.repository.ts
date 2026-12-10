@@ -298,7 +298,7 @@ export interface OnboardingApplicationRepository {
   findLiveByBusinessEmail(
     businessEmail: string,
   ): Promise<StoredOnboardingApplication | null>;
-  /** The review queue, newest first: drafts only when asked for by status. See inReviewQueue. */
+  /** The review queue, newest first, drafts included so staff see an onboarding from its first save. */
   /** Non-draft applications per status. */
   countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>>;
   findForReview(filters?: OnboardingApplicationQueueFilters): Promise<{
@@ -419,5 +419,5 @@ export function inReviewQueue(
   status: OnboardingApplicationStatus,
   wanted?: OnboardingApplicationStatus,
 ): boolean {
-  return wanted ? status === wanted : status !== 'draft';
+  return wanted ? status === wanted : true;
 }
