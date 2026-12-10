@@ -52,7 +52,7 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
     portal: "admin",
     permissions: [
       "admin.dashboard.read", "admin.tenants.read", "admin.tenants.manage",
-      "admin.onboarding_review.read", "admin.onboarding_review.manage",
+      "admin.onboarding_review.read", "admin.onboarding_review.manage", "admin.device_requests.read",
     ],
   },
   [Role.CUSTOMER_SUPPORT_PARTNER]: {

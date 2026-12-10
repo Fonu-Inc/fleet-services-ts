@@ -1,12 +1,15 @@
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { canTransitionSetupRequest, type DeviceSetupRequestCharges } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { ensureSystemActor, SYSTEM_MUTATOR_ROLES } from './system-authz';
+import { ListSystemTenantsUseCase } from './list-system-tenants.use-case';
+import { deviceRequestScope } from './list-system-device-setup-requests.use-case';
 import {
   appendSetupRequestTimeline,
+  summarizeSetupRequests,
   DEVICE_SETUP_REQUEST_REPOSITORY,
   type DeviceSetupRequestRepository,
   type DeviceSetupRequestStatus,
@@ -160,17 +163,18 @@ export class GetSystemDeviceSetupSummaryUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
+    @Optional() @Inject(ListSystemTenantsUseCase) private readonly tenants?: ListSystemTenantsUseCase,
   ) {}
 
   async execute(accessToken: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
-      forbiddenMessage: 'You are not permitted to view device setup requests',
-    });
+    const customers = await deviceRequestScope(accessToken, this.tokenService, this.userRepository, this.tenants);
 
     return {
       status: true,
       message: 'success',
-      data: await this.repo.summary(),
+      data: customers
+        ? summarizeSetupRequests((await this.repo.findAll()).filter((r) => customers.has(r.tenantId)))
+        : await this.repo.summary(),
     };
   }
 }

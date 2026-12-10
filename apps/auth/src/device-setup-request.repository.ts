@@ -1,4 +1,9 @@
-import type { DeviceSetupRequestCharges, DeviceSetupRequestStatus } from '@shared/devices';
+import {
+  SETUP_REQUEST_APPROVED_STATUSES,
+  SETUP_REQUEST_PENDING_STATUSES,
+  type DeviceSetupRequestCharges,
+  type DeviceSetupRequestStatus,
+} from '@shared/devices';
 
 export {
   SETUP_REQUEST_APPROVED_STATUSES,
@@ -101,6 +106,17 @@ export interface DeviceSetupRequestRepository {
 }
 
 export const DEVICE_SETUP_REQUEST_REPOSITORY = Symbol('DEVICE_SETUP_REQUEST_REPOSITORY');
+
+/** The approval queue counters over a set of requests, as repository.summary() counts the whole table. */
+export function summarizeSetupRequests(requests: readonly StoredDeviceSetupRequest[]): DeviceSetupRequestSummary {
+  return {
+    pendingApproval: requests.filter((r) => SETUP_REQUEST_PENDING_STATUSES.includes(r.status)).length,
+    awaitingPayment: requests.filter((r) => r.status === 'awaiting_payment').length,
+    approved: requests.filter((r) => SETUP_REQUEST_APPROVED_STATUSES.includes(r.status)).length,
+    rejected: requests.filter((r) => r.status === 'rejected').length,
+    devicesRequested: requests.reduce((total, r) => total + r.quantity, 0),
+  };
+}
 
 /** Every status change is recorded, so the detail drawer's timeline is complete. */
 export function appendSetupRequestTimeline(

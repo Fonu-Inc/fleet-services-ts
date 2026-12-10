@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { DeviceSetupRequestCharges } from '@shared/devices';
 import {
-  SETUP_REQUEST_APPROVED_STATUSES,
-  SETUP_REQUEST_PENDING_STATUSES,
+  summarizeSetupRequests,
   type DeviceSetupRequestFilters,
   type DeviceSetupRequestRepository,
   type DeviceSetupRequestStatus,
@@ -111,14 +110,7 @@ export class InMemoryDeviceSetupRequestRepository implements DeviceSetupRequestR
   }
 
   async summary(): Promise<DeviceSetupRequestSummary> {
-    const all = [...this.store.values()];
-    return {
-      pendingApproval: all.filter((r) => SETUP_REQUEST_PENDING_STATUSES.includes(r.status)).length,
-      awaitingPayment: all.filter((r) => r.status === 'awaiting_payment').length,
-      approved: all.filter((r) => SETUP_REQUEST_APPROVED_STATUSES.includes(r.status)).length,
-      rejected: all.filter((r) => r.status === 'rejected').length,
-      devicesRequested: all.reduce((total, r) => total + r.quantity, 0),
-    };
+    return summarizeSetupRequests([...this.store.values()]);
   }
 
   async recordDecision(input: {

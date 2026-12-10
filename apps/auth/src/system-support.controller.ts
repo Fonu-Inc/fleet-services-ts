@@ -126,6 +126,7 @@ function reporterTypeFilter(value?: string): SupportTicketReporterType | undefin
 }
 
 @ApiTags('System Support')
+// Device setup routes carry their own resource: order management reads them without the ticket queue.
 @Portals('admin')
 @OnResource('admin.support')
 @Controller('system/support')
@@ -193,6 +194,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Get('device-setup')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List device setup requests' })
@@ -229,6 +231,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Get('device-setup/export')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Export device setup requests as CSV' })
@@ -273,6 +276,7 @@ export class SystemSupportController extends BaseAuthController {
   // Declared AFTER the literal device-setup/export route so :requestId cannot
   // swallow `export`.
 
+  @OnResource('admin.device_requests')
   @Get('device-setup/summary')
   @ApiBearerAuth()
   @ApiOperation({
@@ -293,6 +297,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Get('device-setup/:requestId')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get device setup request detail' })
@@ -314,6 +319,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Patch('device-setup/:requestId/assign')
   @ApiBearerAuth()
   @ApiOperation({
@@ -351,6 +357,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Patch('device-setup/:requestId/approve')
   @ApiBearerAuth()
   @ApiOperation({
@@ -395,6 +402,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Patch('device-setup/:requestId/verify-payment')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Recheck a device request payment with the payment provider' })
@@ -409,6 +417,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Patch('device-setup/:requestId/confirm-payment')
   @ApiBearerAuth()
   @ApiOperation({
@@ -446,6 +455,7 @@ export class SystemSupportController extends BaseAuthController {
     }
   }
 
+  @OnResource('admin.device_requests')
   @Patch('device-setup/:requestId/reject')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Reject device setup request with a reason' })

@@ -1,10 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { setupRequestChargesView } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { INSTALLER_REPOSITORY, type InstallerRepository } from './contexts/installation/domain/installer.repository';
-import { ensureSystemActor } from './system-authz';
+import { ListSystemTenantsUseCase } from './list-system-tenants.use-case';
+import { deviceRequestScope } from './list-system-device-setup-requests.use-case';
 import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
   type DeviceSetupRequestRepository,
@@ -36,15 +37,14 @@ export class GetSystemDeviceSetupRequestUseCase {
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
+    @Optional() @Inject(ListSystemTenantsUseCase) private readonly tenants?: ListSystemTenantsUseCase,
   ) {}
 
   async execute(accessToken: string, requestId: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
-      forbiddenMessage: 'You are not permitted to view device setup requests',
-    });
+    const customers = await deviceRequestScope(accessToken, this.tokenService, this.userRepository, this.tenants);
 
     const request = await this.repo.findById(requestId);
-    if (!request) throw new DeviceSetupRequestNotFoundError(requestId);
+    if (!request || (customers && !customers.has(request.tenantId))) throw new DeviceSetupRequestNotFoundError(requestId);
 
     const [decider, installer] = await Promise.all([
       request.decidedBy ? this.userRepository.findById(request.decidedBy) : null,
