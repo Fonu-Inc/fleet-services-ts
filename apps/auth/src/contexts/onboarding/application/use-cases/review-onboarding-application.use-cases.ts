@@ -3,7 +3,13 @@ import { ObjectStorageService } from '@shared/object-storage';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor, SYSTEM_MUTATOR_ROLES } from '../../../../system-authz';
+import {
+  APPLICATION_DECIDER_ROLES,
+  APPLICATION_REVIEWER_ROLES,
+  ensureSystemActor,
+  seesApplication,
+} from '../../../../system-authz';
+import { Role } from '@shared/rbac';
 import { positiveInt } from './support/queue-paging';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -125,11 +131,22 @@ export class ListOnboardingApplicationsUseCase {
       limit?: number;
     },
   ) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users);
+    const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
+      allowedRoles: APPLICATION_REVIEWER_ROLES,
+    });
+    const requestedType = asApplicantType(filters.applicantType);
+    const enterpriseOnly = actor.role === Role.ORDER_MANAGER;
+    if (enterpriseOnly && requestedType && requestedType !== 'enterprise') {
+      return {
+        status: true,
+        message: 'success',
+        data: { items: [], total: 0, page: filters.page ?? 1, limit: filters.limit ?? 50 },
+      };
+    }
 
     const queueFilters: OnboardingApplicationQueueFilters = {
       status: asStatus(filters.status),
-      applicantType: asApplicantType(filters.applicantType),
+      applicantType: enterpriseOnly ? 'enterprise' : requestedType,
       search: filters.search,
       page: positiveInt(filters.page),
       limit: positiveInt(filters.limit),
@@ -187,10 +204,12 @@ export class GetOnboardingApplicationForReviewUseCase {
   ) {}
 
   async execute(accessToken: string, applicationId: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users);
+    const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
+      allowedRoles: APPLICATION_REVIEWER_ROLES,
+    });
 
     const application = await this.applications.findById(applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
 
     const [documents, vehicles, deviceRequests, verifications, reviewablePayments] =
       await Promise.all([
@@ -300,16 +319,23 @@ export class GetOnboardingApplicationDocumentLinkUseCase {
     applicationId: string,
     documentId: string,
   ) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users);
+    const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
+      allowedRoles: APPLICATION_REVIEWER_ROLES,
+    });
 
     const application = await this.applications.findById(applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
 
     const document = await this.applications.findDocumentById(documentId);
     if (!document || document.applicationId !== application.id) {
       throw new ApplicationDocumentNotFoundError();
     }
 
+    return this.linkFor(document);
+  }
+
+  /** Inline and download links for one stored document. */
+  async linkFor(document: StoredOnboardingApplicationDocument) {
     let url: string;
     let downloadUrl: string;
     const filename = document.documentName.replace(/["\\]/g, '');
@@ -368,11 +394,11 @@ export class ReviewOnboardingApplicationDocumentUseCase {
       input.accessToken,
       this.tokenService,
       this.users,
-      { allowedRoles: SYSTEM_MUTATOR_ROLES },
+      { allowedRoles: APPLICATION_DECIDER_ROLES },
     );
 
     const application = await this.applications.findById(input.applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
     if (!REVIEWABLE_STATUSES.includes(application.status)) {
       throw new ApplicationNotUnderReviewError(application.status);
     }
@@ -435,9 +461,17 @@ export class GetOnboardingReviewSummaryUseCase {
   ) {}
 
   async execute(accessToken: string, filters: OnboardingReviewCountFilters = {}) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users);
+    const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
+      allowedRoles: APPLICATION_REVIEWER_ROLES,
+    });
 
-    const counts = await this.applications.countForReview(filters);
+    const enterpriseOnly = actor.role === Role.ORDER_MANAGER;
+    const counts: Partial<Record<OnboardingApplicationStatus, number>> =
+      enterpriseOnly && filters.excludeApplicantType === 'enterprise'
+        ? {}
+        : await this.applications.countForReview(
+            enterpriseOnly ? { ...filters, excludeApplicantType: 'owner_operator' } : filters,
+          );
     const countOf = (...statuses: OnboardingApplicationStatus[]) =>
       statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0);
 

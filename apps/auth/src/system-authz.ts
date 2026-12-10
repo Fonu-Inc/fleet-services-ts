@@ -11,6 +11,15 @@ export const SYSTEM_VIEWER_ROLES = new Set<string>([
 ]);
 export const SYSTEM_MUTATOR_ROLES = SYSTEM_VIEWER_ROLES;
 
+/** Order management reviews and decides onboarding applications next to platform staff. */
+export const APPLICATION_REVIEWER_ROLES = new Set<string>([...SYSTEM_VIEWER_ROLES, Role.ORDER_MANAGER]);
+export const APPLICATION_DECIDER_ROLES = new Set<string>([...SYSTEM_MUTATOR_ROLES, Role.ORDER_MANAGER]);
+
+/** Order management works on enterprise applications only; any other reads as not found. */
+export function seesApplication(actor: { role: string }, application: { applicantType: string }): boolean {
+  return actor.role !== Role.ORDER_MANAGER || application.applicantType === 'enterprise';
+}
+
 export async function ensureSystemActor(
   accessToken: string,
   tokenService: TokenService,

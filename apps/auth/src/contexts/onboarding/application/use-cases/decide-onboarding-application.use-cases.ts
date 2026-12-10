@@ -19,7 +19,7 @@ import {
 } from '@auth/session/domain/ports/organization-settings.repository.port';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor, SYSTEM_MUTATOR_ROLES } from '../../../../system-authz';
+import { APPLICATION_DECIDER_ROLES, ensureSystemActor, seesApplication } from '../../../../system-authz';
 import {
   DEFAULT_TENANT_FEATURES,
   ORG_TYPE_TO_BOOTSTRAP_ROLE,
@@ -185,11 +185,11 @@ export class ApproveOnboardingApplicationUseCase {
       input.accessToken,
       this.tokenService,
       this.users,
-      { allowedRoles: SYSTEM_MUTATOR_ROLES },
+      { allowedRoles: APPLICATION_DECIDER_ROLES },
     );
 
     const application = await this.applications.findById(input.applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
     if (!REVIEWABLE_STATUSES.includes(application.status)) {
       throw new ApplicationNotUnderReviewError(application.status);
     }
@@ -422,11 +422,14 @@ export class RejectOnboardingApplicationUseCase {
       input.accessToken,
       this.tokenService,
       this.users,
-      { allowedRoles: SYSTEM_MUTATOR_ROLES },
+      { allowedRoles: APPLICATION_DECIDER_ROLES },
     );
 
     const reason = input.reason?.trim();
     if (!reason) throw new DecisionReasonRequiredError();
+
+    const application = await this.applications.findById(input.applicationId);
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
 
     return this.reject(input.applicationId, reason, actor.id);
   }
@@ -500,7 +503,7 @@ export class RequestOnboardingApplicationChangesUseCase {
       input.accessToken,
       this.tokenService,
       this.users,
-      { allowedRoles: SYSTEM_MUTATOR_ROLES },
+      { allowedRoles: APPLICATION_DECIDER_ROLES },
     );
 
     const reason = input.reason?.trim();
@@ -509,7 +512,7 @@ export class RequestOnboardingApplicationChangesUseCase {
     const sectionedReason = `${INFORMATION_REQUEST_SECTION_LABEL[section]}: ${reason}`;
 
     const application = await this.applications.findById(input.applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
     if (!REVIEWABLE_STATUSES.includes(application.status)) {
       throw new ApplicationNotUnderReviewError(application.status);
     }
@@ -566,11 +569,11 @@ export class ResendOnboardingSetupLinkUseCase {
       input.accessToken,
       this.tokenService,
       this.users,
-      { allowedRoles: SYSTEM_MUTATOR_ROLES },
+      { allowedRoles: APPLICATION_DECIDER_ROLES },
     );
 
     const application = await this.applications.findById(input.applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
     if (application.status !== 'approved' || !application.tenantId) {
       throw new SetupLinkNotResendableError(
         'Only an approved application has a setup link',

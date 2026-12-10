@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
-import { ensureSystemActor } from '../../../../system-authz';
+import { APPLICATION_REVIEWER_ROLES, ensureSystemActor, seesApplication } from '../../../../system-authz';
 import {
   ACTIVITY_LOG_REPOSITORY,
   type ActivityLogRepository,
@@ -35,10 +35,12 @@ export class GetOnboardingApplicationTimelineUseCase {
    * what happened.
    */
   async execute(accessToken: string, applicationId: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users);
+    const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
+      allowedRoles: APPLICATION_REVIEWER_ROLES,
+    });
 
     const application = await this.applications.findById(applicationId);
-    if (!application) throw new ApplicationNotFoundError();
+    if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
 
     const entries = await this.activity.queryAcrossTenants({
       entityType: ONBOARDING_ENTITY_TYPE,

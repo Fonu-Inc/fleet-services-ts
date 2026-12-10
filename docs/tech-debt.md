@@ -129,22 +129,6 @@ network state and posts it to `/auth/system/sims/readings` (or calls
 the latest signal to `fleet_devices.signal_strength`. Related: TD-24 (bundle
 usage needs the same feed).
 
-## TD-30 — Order management cannot reach onboarding review or device provisioning
-
-ORDER_MANAGER is a real staff role (admin portal, enterprise customers only) with
-`admin.onboarding_review.read/manage` in its predefined permissions, but the
-onboarding application and device provisioning endpoints still authorize
-SUPER_ADMIN/SYSTEM_ADMIN only. An Order management user signs in, sees All
-Tenants and can enable, disable and assign support partners, but the
-application review and Device Provisioning pages the persona links to are
-refused.
-
-**Direction:** let the onboarding review and device setup request use cases
-accept ORDER_MANAGER through `BackOfficeScope` (enterprise applications only,
-owner operator applications read as not-found), the same way
-`ListSystemTenantsUseCase.listVisible` scopes tenants. Pick up with the
-Onboarding screen when it is marked Ready.
-
 ## TD-24 — Data bundle usage needs a carrier usage feed
 
 **Status:** in-system part built 10 December 2026; the carrier feed is not.
