@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { GetTenantResourceUseCase } from '../../../apps/auth/src/system-tenant-detail.use-cases';
 import { SystemTenantNotFoundError } from '../../../apps/auth/src/get-system-tenant.use-case';
 
-const ACTOR = { id: 'admin-1', tenantId: 'system', role: 'SUPER_ADMIN' };
-
 function useCase(options: {
   tenants?: Array<{ id: string; planCode: string | null; quotas?: Record<string, number | null> }>;
   fleet?: { total: number; items: unknown[] } | null;
@@ -13,12 +11,10 @@ function useCase(options: {
   const findByPlanCode = vi.fn(async () => ({ quotas: options.quotas ?? {} }));
 
   const instance = new GetTenantResourceUseCase(
-    { resolveAccessToken: () => ({ userId: ACTOR.id, sub: ACTOR.id }) } as never,
-    { findById: async () => ACTOR } as never,
     { tenantResource } as never,
     { findAll: async () => ({ items: [], total: 0 }) } as never,
     { findByPlanCode } as never,
-    { list: async () => (options.tenants ?? []).map((row) => ({ quotas: {}, ...row })) } as never,
+    { listVisible: async () => (options.tenants ?? []).map((row) => ({ quotas: {}, ...row })) } as never,
   );
   return { instance, tenantResource, findByPlanCode };
 }

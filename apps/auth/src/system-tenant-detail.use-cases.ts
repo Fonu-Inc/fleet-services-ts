@@ -20,6 +20,7 @@ import {
 import { UNLIMITED } from './plan-entitlements';
 import { SIM_REPOSITORY, type SimRepository } from '@auth/sims/domain/sim.repository';
 import { ensureSystemActor } from './system-authz';
+import { GetOnboardingApplicationDocumentLinkUseCase } from '@auth/onboarding/application/use-cases/review-onboarding-application.use-cases';
 
 /** The Audit Log tab shows the ten most recent entries and nothing more. */
 const TENANT_AUDIT_LIMIT = 10;
@@ -41,8 +42,6 @@ export function isTenantResourceTab(value: string): value is TenantResourceTab {
 @Injectable()
 export class GetTenantResourceUseCase {
   constructor(
-    @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
-    @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
     @Inject(PLAN_ENTITLEMENTS_REPOSITORY)
@@ -52,13 +51,10 @@ export class GetTenantResourceUseCase {
   ) {}
 
   async execute(accessToken: string, tenantId: string, tab: TenantResourceTab, planCode: string | null) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users, {
-      forbiddenMessage: 'You are not permitted to view tenant detail',
-    });
-
     // Without this a mistyped id answers exactly like a real tenant whose
-    // fleet service is down, and the drawer cannot tell the two apart.
-    const tenant = (await this.tenants.list(accessToken, {})).find((row) => row.id === tenantId);
+    // fleet service is down, and the drawer cannot tell the two apart. It also
+    // keeps back-office staff to the customers they look after.
+    const tenant = (await this.tenants.listVisible(accessToken, {})).find((row) => row.id === tenantId);
     if (!tenant) throw new SystemTenantNotFoundError();
 
     // The caller should not have to know the tenant's plan to get its limit;
@@ -128,16 +124,16 @@ export class GetTenantResourceUseCase {
 @Injectable()
 export class GetTenantDocumentsUseCase {
   constructor(
-    @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
-    @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
+    @Inject(ListSystemTenantsUseCase)
+    private readonly tenants: ListSystemTenantsUseCase,
+    @Inject(GetOnboardingApplicationDocumentLinkUseCase)
+    private readonly links: GetOnboardingApplicationDocumentLinkUseCase,
   ) {}
 
   async execute(accessToken: string, tenantId: string) {
-    await ensureSystemActor(accessToken, this.tokenService, this.users, {
-      forbiddenMessage: 'You are not permitted to view tenant documents',
-    });
+    await this.requireVisible(accessToken, tenantId);
 
     const documents = await this.applications.findDocumentsByTenantId(tenantId);
     return {
@@ -158,6 +154,25 @@ export class GetTenantDocumentsUseCase {
         })),
       },
     };
+  }
+
+  /** A fresh link to one of the tenant's documents, for callers who see the tenant but not the review queue. */
+  async link(accessToken: string, tenantId: string, documentId: string) {
+    await this.requireVisible(accessToken, tenantId);
+    const document = await this.applications.findDocumentById(documentId);
+    if (!document || document.tenantId !== tenantId) throw new TenantDocumentNotFoundError();
+    return this.links.linkFor(document);
+  }
+
+  private async requireVisible(accessToken: string, tenantId: string) {
+    const tenants = await this.tenants.listVisible(accessToken, {});
+    if (!tenants.some((row) => row.id === tenantId)) throw new SystemTenantNotFoundError();
+  }
+}
+
+export class TenantDocumentNotFoundError extends Error {
+  constructor() {
+    super('Document not found');
   }
 }
 

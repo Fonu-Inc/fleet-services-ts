@@ -17,6 +17,7 @@ import {
   Query,
   Delete,
   GoneException,
+  BadGatewayException,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -56,7 +57,9 @@ import {
   GetTenantResourceUseCase,
   isTenantResourceTab,
   TENANT_RESOURCE_TABS,
+  TenantDocumentNotFoundError,
 } from './system-tenant-detail.use-cases';
+import { ApplicationDocumentLinkUnavailableError } from '@auth/onboarding/application/use-cases/review-onboarding-application.use-cases';
 import {
   TenantAlreadyTerminatedError,
   TerminateSystemTenantUseCase,
@@ -1067,6 +1070,37 @@ export class SystemTenantsController extends BaseAuthController {
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      if (error instanceof SystemTenantNotFoundError) throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
+  @Get(':tenantId/documents/:documentId/link')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'A fresh link to one tenant document',
+    description:
+      'Short-lived inline and download links for a document on the Documents tab. Back-office staff get links only for the customers they look after.',
+  })
+  @ApiOkResponse({ description: 'Document link returned' })
+  @ApiNotFoundResponse({ description: '"Tenant not found" or "Document not found"' })
+  async getTenantDocumentLink(
+    @Param('tenantId') tenantId: string,
+    @Param('documentId') documentId: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+
+    try {
+      return await this.getTenantDocumentsUseCase.link(accessToken, tenantId, documentId);
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      if (error instanceof SystemTenantNotFoundError || error instanceof TenantDocumentNotFoundError) {
+        throw new NotFoundException(error.message);
+      }
+      if (error instanceof ApplicationDocumentLinkUnavailableError) throw new BadGatewayException(error.message);
       throw error;
     }
   }
