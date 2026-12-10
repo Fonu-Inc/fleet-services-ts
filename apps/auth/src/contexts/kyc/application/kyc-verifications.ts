@@ -127,20 +127,6 @@ export class KycVerifications {
     }
   }
 
-  async find(
-    id: string,
-  ): Promise<{
-    verification: KycVerification;
-    results: readonly KycStoredCheckResult[];
-  } | null> {
-    const verification = await this.repository.findById(id);
-    if (!verification) return null;
-    return {
-      verification,
-      results: await this.repository.resultsFor(verification.id),
-    };
-  }
-
   /** The newest row for a subject, whatever its state: a started subject is not started twice. */
   async latestForSubject(
     subjectType: KycSubjectType,
