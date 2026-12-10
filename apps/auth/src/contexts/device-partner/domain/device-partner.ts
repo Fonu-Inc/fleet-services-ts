@@ -6,7 +6,20 @@ export type DevicePartnerProfile = {
   supportPhone?: string | null;
   address?: string | null;
   logoKey?: string | null;
+  sessionTimeoutMinutes?: number;
+  notificationPreferences?: Partial<Record<PartnerNotificationPreference, boolean>>;
+  /** Bell items read: everything up to `before`, and these ids after it. */
+  notificationReads?: { before: string | null; ids: string[] };
+  /** Notifications up to here have gone out in an email digest. */
+  notificationsEmailedAt?: string;
 };
+
+export const PARTNER_NOTIFICATION_PREFERENCES = [
+  'modelDecisions', 'lowStock', 'stockWaitlist', 'newInstallations', 'requiresAttention', 'installationIssues',
+  'installationsCompleted', 'installerVerification', 'offerResponses', 'support', 'email', 'inPlatform',
+] as const;
+export type PartnerNotificationPreference = (typeof PARTNER_NOTIFICATION_PREFERENCES)[number];
+export const SESSION_TIMEOUT_MINUTES = [15, 30, 60, 120, 240, 480] as const;
 
 export type DevicePartnerBranding = Record<string, string>;
 

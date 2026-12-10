@@ -135,6 +135,7 @@ import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
 import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
 import { SystemDevicePartnersController } from './system-device-partners.controller';
 import { PartnerPortalController } from './partner-portal.controller';
+import { PartnerAccountController, PartnerSupportController } from './partner-account.controller';
 import { InstallerKycController } from './installer-kyc.controller';
 import { fleetSyncProviders } from '@auth/fleet-sync/fleet-sync.module';
 import { deviceCatalogProviders } from '@auth/device-catalog/device-catalog.module';
@@ -938,6 +939,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemInstallersController,
     SystemDevicePartnersController,
     PartnerPortalController,
+    PartnerAccountController,
+    PartnerSupportController,
     InstallerKycController,
     SystemInstallationOrdersController,
     OnboardingApplicationsController,

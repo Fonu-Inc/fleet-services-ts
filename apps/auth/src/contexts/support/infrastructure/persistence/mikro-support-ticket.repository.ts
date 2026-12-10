@@ -63,8 +63,13 @@ function fieldFilters(filters: SupportTicketFilters): ObjectQuery<SupportTicketR
   const where: Record<string, unknown> = {};
   const statuses = statusList(filters.status);
   if (statuses.length) where.status = { $in: statuses };
-  if (filters.category) where.category = filters.category;
-  if (filters.priority) where.priority = filters.priority;
+  const categories = statusList(filters.category);
+  if (categories.length) where.category = { $in: categories };
+  const priorities = statusList(filters.priority);
+  if (priorities.length) where.priority = { $in: priorities };
+  if (filters.createdFrom || filters.createdBefore) {
+    where.createdAt = { ...(filters.createdFrom ? { $gte: filters.createdFrom } : {}), ...(filters.createdBefore ? { $lt: filters.createdBefore } : {}) };
+  }
   if (filters.reporterType) where.reporterType = filters.reporterType;
   if (filters.createdBy) where.createdBy = filters.createdBy;
   // $and so it never collides with a search $or spread alongside.

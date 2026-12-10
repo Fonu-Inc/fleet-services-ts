@@ -4,6 +4,9 @@ import { DeviceApprovalAlertsService } from './application/device-approval-alert
 import { InstallerKycUseCases } from './application/installer-kyc.use-cases';
 import { KycService } from './application/kyc.service';
 import { PartnerPortalUseCases } from './application/partner-portal.use-cases';
+import { PartnerAccountUseCases } from './application/partner-account.use-cases';
+import { PartnerSupportUseCases } from './application/partner-support.use-cases';
+import { PartnerNotificationDigestSweep } from './application/partner-notification-digest.sweep';
 import { KYC_VERIFIER } from './domain/kyc';
 import { DevicePartnerRepository } from './infrastructure/device-partner.repository';
 import { RegistryKycVerifier } from './infrastructure/registry-kyc-verifier';
@@ -20,6 +23,9 @@ export const devicePartnerProviders: Provider[] = [
   { provide: KYC_VERIFIER, useClass: RegistryKycVerifier },
   AdminDevicePartnersUseCases,
   PartnerPortalUseCases,
+  PartnerAccountUseCases,
+  PartnerSupportUseCases,
+  PartnerNotificationDigestSweep,
   InstallerKycUseCases,
   DeviceApprovalAlertsService,
   { provide: INSTALLER_POOL, useClass: SqlInstallerPool },

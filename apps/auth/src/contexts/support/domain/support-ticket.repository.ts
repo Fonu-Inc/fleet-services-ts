@@ -82,7 +82,7 @@ export const SUPPORT_TICKET_CHANNELS = [
 ] as const;
 export type SupportTicketChannel = (typeof SUPPORT_TICKET_CHANNELS)[number];
 
-export const SUPPORT_TICKET_REPORTER_TYPES = ['tenant_user', 'installer'] as const;
+export const SUPPORT_TICKET_REPORTER_TYPES = ['tenant_user', 'installer', 'device_partner'] as const;
 export type SupportTicketReporterType = (typeof SUPPORT_TICKET_REPORTER_TYPES)[number];
 
 export type StoredSupportTicket = {
@@ -130,6 +130,9 @@ export type SupportTicketFilters = {
   createdBy?: string;
   /** Matches the channel, or otherChannel case-insensitively (the chat widget uses otherChannel "live chat"). */
   channel?: string;
+  /** Raised at or after / before. */
+  createdFrom?: Date;
+  createdBefore?: Date;
 };
 
 export function statusList(status?: string): string[] {
@@ -142,8 +145,10 @@ export function matchesFieldFilters(ticket: StoredSupportTicket, filters: Suppor
   const channel = filters.channel?.toLowerCase();
   return (
     (statuses.length === 0 || statuses.includes(ticket.status)) &&
-    (!filters.category || ticket.category === filters.category) &&
-    (!filters.priority || ticket.priority === filters.priority) &&
+    (!filters.category || statusList(filters.category).includes(ticket.category)) &&
+    (!filters.createdFrom || ticket.createdAt >= filters.createdFrom) &&
+    (!filters.createdBefore || ticket.createdAt < filters.createdBefore) &&
+    (!filters.priority || statusList(filters.priority).includes(ticket.priority)) &&
     (!filters.reporterType || ticket.reporterType === filters.reporterType) &&
     (!filters.createdBy || ticket.createdBy === filters.createdBy) &&
     (!channel || ticket.channel === filters.channel || ticket.otherChannel?.toLowerCase() === channel)
