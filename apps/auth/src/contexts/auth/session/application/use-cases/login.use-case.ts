@@ -15,7 +15,7 @@ import {
   type TokenService,
 } from '../../domain/ports/token-service.port';
 import { Role, isBackOfficeRole, isSystemRole } from '@shared/rbac';
-import { INSTALLER_PORTAL_ROLES, isAdminPortalActor, isInstallerActor } from '@shared/identity';
+import { INSTALLER_PORTAL_ROLES, isAdminPortalActor, isInstallerActor, isPlatformActor } from '@shared/identity';
 import { ForbiddenError } from '../../domain/errors/forbidden.error';
 import { MaintenanceModeError } from '../../domain/errors/maintenance-mode.error';
 import {
