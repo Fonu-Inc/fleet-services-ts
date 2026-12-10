@@ -30,6 +30,7 @@ export const INSTALLATION_ORDER_STATUSES = [
   'unassigned',
   'assigned',
   'scheduled',
+  'en_route',
   'in_progress',
   'overdue',
   'issue_reported',
@@ -49,8 +50,9 @@ export const INSTALLATION_ORDER_TRANSITIONS: Record<
 > = {
   unassigned: ['assigned', 'cancelled'],
   assigned: ['scheduled', 'overdue', 'issue_reported', 'cancelled', 'unassigned'],
-  scheduled: ['in_progress', 'overdue', 'issue_reported', 'cancelled'],
-  overdue: ['in_progress', 'issue_reported', 'cancelled', 'scheduled'],
+  scheduled: ['en_route', 'in_progress', 'overdue', 'issue_reported', 'cancelled'],
+  en_route: ['in_progress', 'issue_reported', 'cancelled'],
+  overdue: ['en_route', 'in_progress', 'issue_reported', 'cancelled', 'scheduled'],
   in_progress: ['completed', 'issue_reported', 'cancelled'],
   issue_reported: ['cancelled'],
   completed: [],
@@ -61,6 +63,7 @@ export const INSTALLATION_ORDER_TRANSITIONS: Record<
 export const ACTIVE_JOB_STATUSES: readonly InstallationOrderStatus[] = [
   'assigned',
   'scheduled',
+  'en_route',
   'in_progress',
   'overdue',
   'issue_reported',
@@ -77,12 +80,16 @@ export const OVERDUE_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['ass
 export const REMINDER_STATUSES: readonly InstallationOrderStatus[] = ['scheduled'];
 
 /** Where Start Installation may begin. Resuming after an issue report is the admin's call, not a start. */
-export const START_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['scheduled', 'overdue'];
+export const START_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['scheduled', 'en_route', 'overdue'];
+
+/** Where the installer may set off to the customer. */
+export const EN_ROUTE_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['scheduled', 'overdue'];
 
 /** Where an installer may report an issue; the job waits in issue_reported for the admin. */
 export const ISSUE_SOURCE_STATUSES: readonly InstallationOrderStatus[] = [
   'assigned',
   'scheduled',
+  'en_route',
   'overdue',
   'in_progress',
 ];

@@ -78,6 +78,15 @@ export class InstallerJobWorkController {
     return ok(await mapped(() => this.rejections.execute(token, jobId, body.reason)), 'Offer rejected');
   }
 
+  @Post('on-the-way')
+  @ApiOperation({ summary: 'Set off to the customer: scheduled or overdue becomes en_route, and the customer is told by email, SMS and WhatsApp' })
+  @Changed('The job, now en route. message is "Customer told you are on the way".')
+  @InstallerErrors(JOB_NOT_FOUND)
+  @ApiErrorResponse(409, `"A job that is <status> cannot be marked on the way", or ${JOB_CHANGED}`)
+  async setOff(@Param('jobId') jobId: string, @Headers('authorization') authorization?: string) {
+    return this.changed(authorization, jobId, (token) => this.actions.setOff(token, jobId), 'Customer told you are on the way');
+  }
+
   @Post('start')
   @ApiOperation({ summary: 'Start the installation; every unit must have its device bound' })
   @Changed('The job, now in progress. message is "Installation started".')

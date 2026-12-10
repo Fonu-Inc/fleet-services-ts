@@ -33,7 +33,7 @@ export function dashboardCounters(counts: StatusCounts) {
 export function jobsPageCounters(counts: StatusCounts) {
   return {
     total: withoutOffers(counts),
-    scheduled: counts.scheduled,
+    scheduled: counts.scheduled + counts.en_route,
     inProgress: counts.in_progress,
     overdue: counts.overdue,
     completed: counts.completed,

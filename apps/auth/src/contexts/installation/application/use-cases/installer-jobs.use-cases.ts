@@ -79,7 +79,7 @@ const MAX_ACTIVITY_MONTHS = 24;
 const OFFER_SUMMARY_CAP = 2000;
 const RECENT_ACTIVITY_LIMIT = 10;
 const ACTIVITY_MONTHS = 6;
-const TODAY_STATUSES: InstallationOrderStatus[] = ['scheduled', 'in_progress', 'overdue', 'issue_reported'];
+const TODAY_STATUSES: InstallationOrderStatus[] = ['scheduled', 'en_route', 'in_progress', 'overdue', 'issue_reported'];
 
 const SCOPES: Record<JobScope, readonly InstallationOrderStatus[]> = {
   active: OPEN_JOB_STATUSES,

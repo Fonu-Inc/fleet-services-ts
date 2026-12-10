@@ -7,7 +7,7 @@ import {
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { assertStageAdvance } from '@auth/onboarding/domain/onboarding-stage';
-import { START_SOURCE_STATUSES, transitionOrder } from '@auth/installation/domain/installation-order';
+import { EN_ROUTE_SOURCE_STATUSES, START_SOURCE_STATUSES, transitionOrder } from '@auth/installation/domain/installation-order';
 import {
   CHECKLIST_GATES,
   CHECKLIST_ITEMS,
@@ -22,6 +22,7 @@ import {
 import {
   INSTALLER_REPOSITORY,
   type InstallerRepository,
+  type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
 import {
   FleetUnavailableError,
@@ -40,10 +41,27 @@ import {
   INSTALLATION_COMPLETION,
   type InstallationCompletion,
 } from '@auth/installation/domain/ports/installation-completion.port';
+import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
 import { installerJob } from './support/current-installer';
 import { JOB_CHANGED_MESSAGE, moveJob } from './support/job-transition';
 import { assertGateOpen } from './support/checklist-gates';
 import type { JobKnown } from './support/installation-job.views';
+
+/** One message per channel the customer can be reached on; the notification service skips channels the tenant has off. */
+export function enRouteMessages(
+  order: StoredInstallationOrder,
+  installer: StoredInstaller,
+  customerEmail: string | null,
+): Pick<TenantNotification, 'channel' | 'recipient' | 'content'>[] {
+  const line = `${installer.fullName} (${installer.phoneNumber}) is on the way to ${order.addressLine}, ${order.city} for installation ${order.orderNumber}.`;
+  const email = `Your installer is on the way\n\n${line} Call them on ${installer.phoneNumber} if you need to reach them.`;
+  return [
+    ...(customerEmail ? [{ channel: 'email' as const, recipient: customerEmail, content: email }] : []),
+    ...(order.siteContactPhone
+      ? (['sms', 'whatsapp'] as const).map((channel) => ({ channel, recipient: order.siteContactPhone, content: `TruckMoov: ${line}` }))
+      : []),
+  ];
+}
 
 function boundDeviceIds(units: StoredDeviceAssignment[]): string[] {
   return units.flatMap((unit) => (unit.fleetDeviceId ? [unit.fleetDeviceId] : []));
@@ -61,6 +79,7 @@ export class InstallerJobActionsUseCases {
     @Inject(JOB_DEVICE_LOOKUP) private readonly devices: JobDeviceLookup,
     @Inject(INSTALLATION_FLEET) private readonly fleet: InstallationFleet,
     @Inject(INSTALLATION_COMPLETION) private readonly completion: InstallationCompletion,
+    @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
   ) {}
 
   /** Accepting an offer schedules it. */
@@ -73,6 +92,21 @@ export class InstallerJobActionsUseCases {
       throw new InstallationJobConflictError('This job is overdue and can no longer be accepted. Contact support to reschedule');
     }
     await moveJob(this.orders, order, 'scheduled', now);
+  }
+
+  /** The installer sets off; the customer is told who is coming and how to reach them. */
+  async setOff(accessToken: string, jobId: string, now: Date = new Date()): Promise<void> {
+    const { installer, order } = await this.job(accessToken, jobId);
+    if (!EN_ROUTE_SOURCE_STATUSES.includes(order.status)) {
+      throw new InstallationJobConflictError(`A job that is ${order.status} cannot be marked on the way`);
+    }
+    await moveJob(this.orders, order, 'en_route', now);
+    const email = order.stockInstallation?.customerEmail
+      ?? (order.applicationId ? (await this.applications.findById(order.applicationId))?.businessEmail : null)
+      ?? null;
+    for (const message of enRouteMessages(order, installer, email)) {
+      await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'installer_en_route', ...message });
+    }
   }
 
   async start(accessToken: string, jobId: string, now: Date = new Date()): Promise<JobKnown> {

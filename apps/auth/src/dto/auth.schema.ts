@@ -2204,7 +2204,7 @@ export class OnboardingDeviceRequestSummarySchema {
 export class OnboardingInstallationSummarySchema {
   @ApiProperty({ example: 'FL-1002' }) orderNumber!: string;
   @ApiProperty({
-    enum: ['unassigned', 'assigned', 'scheduled', 'in_progress', 'overdue', 'issue_reported', 'completed', 'cancelled'],
+    enum: ['unassigned', 'assigned', 'scheduled', 'en_route', 'in_progress', 'overdue', 'issue_reported', 'completed', 'cancelled'],
   })
   status!: string;
   @ApiPropertyOptional({ type: String, format: 'date', nullable: true })

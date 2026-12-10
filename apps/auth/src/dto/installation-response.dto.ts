@@ -290,7 +290,7 @@ export class InstallationJobPageSchema {
   @ApiProperty() total!: number;
   @ApiProperty({
     description: 'Jobs per status under the same filters, status aside. Every status is present.',
-    example: { unassigned: 3, assigned: 1, scheduled: 4, in_progress: 0, overdue: 0, issue_reported: 0, completed: 12, cancelled: 1 },
+    example: { unassigned: 3, assigned: 1, scheduled: 4, en_route: 0, in_progress: 0, overdue: 0, issue_reported: 0, completed: 12, cancelled: 1 },
   })
   countsByStatus!: Record<string, number>;
   @ApiProperty({

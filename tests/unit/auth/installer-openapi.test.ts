@@ -18,7 +18,7 @@ type Documented = { type?: unknown; schema?: unknown; content?: unknown };
 
 const DOCUMENTED: Array<[string, object, string]> = [
   ...["dashboard", "options", "list", "exportHistory", "detail", "getProfile", "updateProfile", "uploadPhoto"].map((name) => ["InstallerPortalController", InstallerPortalController.prototype, name] as [string, object, string]),
-  ...["accept", "reject", "start", "setChecklistItem", "saveNotes", "reportIssue", "complete"].map(
+  ...["accept", "reject", "setOff", "start", "setChecklistItem", "saveNotes", "reportIssue", "complete"].map(
     (name) => ["InstallerJobWorkController", InstallerJobWorkController.prototype, name] as [string, object, string],
   ),
   ...["changePassword", "display", "updateDisplay", "work", "updateWork"].map(

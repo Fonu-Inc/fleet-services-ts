@@ -60,7 +60,7 @@ export class InstallerDashboardSchema {
   @ApiProperty({ type: DashboardCountersSchema }) counters!: DashboardCountersSchema;
   @ApiProperty({ type: DashboardSectionSchema, description: 'assigned jobs waiting for Accept or Reject.' })
   offers!: DashboardSectionSchema;
-  @ApiProperty({ type: DashboardSectionSchema, description: 'scheduled, in_progress, overdue or issue_reported, booked for today in Lagos.' })
+  @ApiProperty({ type: DashboardSectionSchema, description: 'scheduled, en_route, in_progress, overdue or issue_reported, booked for today in Lagos.' })
   todaysJobs!: DashboardSectionSchema;
   @ApiProperty({ type: DashboardSectionSchema, description: 'scheduled jobs from tomorrow in Lagos.' })
   upcomingJobs!: DashboardSectionSchema;

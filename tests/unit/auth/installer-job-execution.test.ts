@@ -100,8 +100,9 @@ async function harness() {
   const tokens = { resolveAccessToken: (token: string) => ({ id: token }) };
   const config = { fleet: { documentScanRequired: true } };
 
+  const publisher = { notify: vi.fn(async (_notification: Record<string, string>) => {}) };
   const completion = new InMemoryInstallationCompletion(orders, applications);
-  const actions = new InstallerJobActionsUseCases(tokens as never, installers, orders, applications, lookup, fleet, completion);
+  const actions = new InstallerJobActionsUseCases(tokens as never, installers, orders, applications, lookup, fleet, completion, publisher as never);
   const records = new InstallerJobRecordsUseCases(tokens as never, installers, orders, lookup, storage, scanner, config as never, activity as never);
   const reader = new InMemoryInstallationJobReader(orders, applications, installers);
   const jobs = new InstallerJobsUseCases(tokens as never, installers, orders, reader, applications, lookup, new InMemorySimRepository(), new InMemorySupportTicketRepository());
@@ -144,7 +145,7 @@ async function harness() {
     ]);
   }
 
-  return { installers, orders, applications, fleetDevices, lookup, fleet, storage, activity, scanner, actions, records, jobs, givenJob, tickAll, withEvidence, withSecondVehicle };
+  return { installers, orders, applications, fleetDevices, lookup, fleet, publisher, storage, activity, scanner, actions, records, jobs, givenJob, tickAll, withEvidence, withSecondVehicle };
 }
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -202,6 +203,61 @@ describe("accepting a job", () => {
     await expect(moveJob(h.orders, stale, "scheduled", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
     await expect(moveJob(h.orders, stale, "cancelled", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
     expect(await status(h)).toBe("scheduled");
+  });
+});
+
+describe("setting off to the customer", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await harness();
+  });
+
+  it("moves scheduled or overdue to en_route and tells the customer on email, SMS and WhatsApp", async () => {
+    for (const from of ["scheduled", "overdue"] as const) {
+      h.publisher.notify.mockClear();
+      await h.givenJob({ status: from });
+      await h.actions.setOff("user-ada", "job-1", NOW);
+
+      expect(await status(h)).toBe("en_route");
+      const sent = h.publisher.notify.mock.calls.map(([n]) => n);
+      expect(sent.map((n) => [n.channel, n.recipient])).toEqual([
+        ["email", "ops@lex.ng"],
+        ["sms", "+2347014452219"],
+        ["whatsapp", "+2347014452219"],
+      ]);
+      for (const n of sent) {
+        expect(n.tenantId).toBe(TENANT);
+        expect(n.content).toContain("ada Installer");
+        expect(n.content).toContain("+2348031234567");
+      }
+    }
+  });
+
+  it("emails the stock customer instead of the applicant", async () => {
+    await h.givenJob({
+      status: "scheduled", applicationId: null,
+      stockInstallation: { requestId: "req-1", customerName: "Kemi", customerEmail: "kemi@shop.ng", vehicles: [] },
+    });
+    await h.actions.setOff("user-ada", "job-1", NOW);
+
+    expect(h.publisher.notify).toHaveBeenCalledWith(expect.objectContaining({ channel: "email", recipient: "kemi@shop.ng" }));
+  });
+
+  it("refuses the other statuses and tells nobody", async () => {
+    for (const from of ["assigned", "en_route", "in_progress", "issue_reported", "completed", "cancelled"] as const) {
+      await h.givenJob({ status: from });
+      await expect(h.actions.setOff("user-ada", "job-1", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
+      expect(await status(h)).toBe(from);
+    }
+    expect(h.publisher.notify).not.toHaveBeenCalled();
+  });
+
+  it("can then start the installation", async () => {
+    await h.givenJob({ status: "scheduled" });
+    await h.actions.setOff("user-ada", "job-1", NOW);
+    await h.actions.start("user-ada", "job-1", NOW);
+
+    expect(await status(h)).toBe("in_progress");
   });
 });
 
