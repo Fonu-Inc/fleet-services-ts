@@ -88,14 +88,15 @@ describe("device list scoped to an owner operator", () => {
       assignedAt: vehicleId ? new Date().toISOString() : null,
     });
 
-  it("returns devices on the operator's vehicles and unfitted stock, never another operator's", async () => {
+  it("returns only devices installed on the operator's vehicles", async () => {
     const repo = new InMemoryDeviceRepository();
     await repo.save(device("1", "v-mine"));
     await repo.save(device("2", "v-other"));
     await repo.save(device("3", null));
 
-    const ids = (await repo.findAll({ tenantId: "t1", onVehiclesOrUnfitted: ["v-mine"] })).map((d) => d.id).sort();
-    expect(ids).toEqual(["1", "3"]);
+    const ids = (await repo.findAll({ tenantId: "t1", vehicleIdIn: ["v-mine"] })).map((d) => d.id);
+    expect(ids).toEqual(["1"]);
+    expect(await repo.findAll({ tenantId: "t1", vehicleIdIn: [] })).toHaveLength(0);
     expect(await repo.findAll({ tenantId: "t1" })).toHaveLength(3);
   });
 });

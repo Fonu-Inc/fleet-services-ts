@@ -601,7 +601,7 @@ export class DevicesController extends BaseFleetController {
   private async listFilters(query: DeviceListQueryDto, req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
     return {
-      onVehiclesOrUnfitted: await this.ownedVehicleList(tenantId, req),
+      vehicleIdIn: await this.ownedVehicleList(tenantId, req),
       query: query.query,
       ...manufacturerFilter(query.manufacturer),
       statusFilter: query.status,
@@ -619,14 +619,14 @@ export class DevicesController extends BaseFleetController {
   }
 
   /**
-   * An owner operator may touch unfitted stock and devices on their own vehicles;
-   * a device on someone else's vehicle reads as not found. A target vehicle must be theirs too.
+   * An owner operator may touch only devices installed on their own vehicles; any
+   * other device reads as not found. A target vehicle must be theirs too.
    */
   private async assertDeviceInScope(id: string, tenantId: string, req: FleetRequestContext, targetVehicleId?: string) {
     const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
     if (!owned) return;
     const device = await this.getDeviceUseCase.execute(id, tenantId);
-    if (device.vehicleId && !owned.has(device.vehicleId)) throw new DeviceNotFoundError(id);
+    if (!device.vehicleId || !owned.has(device.vehicleId)) throw new DeviceNotFoundError(id);
     if (targetVehicleId) this.assertAmongOwned(owned, [targetVehicleId]);
   }
 }

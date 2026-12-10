@@ -32,7 +32,7 @@ export type ListDevicesFilters = {
   lifecycleStatus?: DeviceLifecycleStatus;
   assigned?: boolean;
   vehicleId?: string;
-  onVehiclesOrUnfitted?: readonly string[];
+  vehicleIdIn?: readonly string[];
   /** Several buckets match a device in any of them. */
   lastSeenBuckets?: LastSeenBucket[];
 };

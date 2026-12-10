@@ -17,8 +17,8 @@ export type DeviceFilters = {
   verifiedAfter?: Date;
   assigned?: boolean;
   vehicleId?: string;
-  /** Only devices fitted to one of these vehicles, or not fitted to any. */
-  onVehiclesOrUnfitted?: readonly string[];
+  /** Only devices fitted to one of these vehicles; an empty list matches none. */
+  vehicleIdIn?: readonly string[];
   /** With lastSeenIsNull also set, a device matching either is kept. */
   lastSeenAfter?: Date;
   lastSeenIsNull?: boolean;

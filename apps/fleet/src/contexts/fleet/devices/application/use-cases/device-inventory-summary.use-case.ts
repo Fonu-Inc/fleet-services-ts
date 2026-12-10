@@ -23,10 +23,10 @@ export class DeviceInventorySummaryUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  /** With ownedVehicleIds, counts only devices on those vehicles or unfitted; the plan allowance stays the tenant's. */
+  /** With ownedVehicleIds, counts only devices on those vehicles; the plan allowance stays the tenant's. */
   async execute(tenantId: string, ownedVehicleIds?: readonly string[]) {
     const [devices, limit, tenantDeviceCount] = await Promise.all([
-      this.devices.findAll({ tenantId, onVehiclesOrUnfitted: ownedVehicleIds }),
+      this.devices.findAll({ tenantId, vehicleIdIn: ownedVehicleIds }),
       this.quota.findDeviceLimit(tenantId),
       ownedVehicleIds ? this.devices.findAll({ tenantId }).then((all) => all.length) : null,
     ]);
@@ -59,7 +59,7 @@ export class DeviceFilterOptionsUseCase {
    */
   async execute(tenantId: string, ownedVehicleIds?: readonly string[]) {
     const [devices, models] = await Promise.all([
-      this.devices.findAll({ tenantId, onVehiclesOrUnfitted: ownedVehicleIds }),
+      this.devices.findAll({ tenantId, vehicleIdIn: ownedVehicleIds }),
       this.catalog.findAll().catch(() => []),
     ]);
 
