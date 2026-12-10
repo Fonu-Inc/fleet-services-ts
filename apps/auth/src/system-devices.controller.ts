@@ -85,7 +85,7 @@ import {
   ApiInventoryFilters,
   parseDeviceInventoryQuery,
 } from './system-device-inventory-query';
-import { GetSystemDeviceManufacturersUseCase } from './get-system-device-manufacturers.use-case';
+import { GetSystemDeviceManufacturersUseCase, MANUFACTURER_SCOPES, type ManufacturerScope } from './get-system-device-manufacturers.use-case';
 import { GetSystemDeviceMessageRateUseCase } from './get-system-device-message-rate.use-case';
 import { GetSystemDeviceSummaryUseCase } from './get-system-device-summary.use-case';
 import { ListSystemDeviceCatalogUseCase } from '@auth/device-catalog/application/use-cases/list-system-device-catalog.use-case';
@@ -185,7 +185,8 @@ export class SystemDevicesController extends BaseAuthController {
     description: 'Returns how many devices each hardware manufacturer has, largest first.',
   })
   @ApiQuery({ name: 'period', required: false, enum: ['7d', '30d', '90d', 'all'], description: 'Only devices added in this window; default all' })
-  @ApiBadRequestResponse({ description: 'Invalid period' })
+  @ApiQuery({ name: 'scope', required: false, enum: MANUFACTURER_SCOPES, description: 'assigned = tenant-held, non-faulty devices only; default all' })
+  @ApiBadRequestResponse({ description: 'Invalid period or scope' })
   @ApiOkResponse({ type: SystemDeviceManufacturersResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({
@@ -194,14 +195,17 @@ export class SystemDevicesController extends BaseAuthController {
   async getSystemDeviceManufacturers(
     @Headers('authorization') authorization?: string,
     @Query('period') periodParam?: string,
+    @Query('scope') scopeParam?: string,
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     const period = parseSnapshotPeriod(periodParam);
     if (!period) throw new BadRequestException('period must be one of 7d, 30d, 90d, all');
+    const scope = (scopeParam ?? 'all') as ManufacturerScope;
+    if (!MANUFACTURER_SCOPES.includes(scope)) throw new BadRequestException('scope must be one of all, assigned');
 
     try {
-      return await this.getSystemDeviceManufacturersUseCase.execute(accessToken, period);
+      return await this.getSystemDeviceManufacturersUseCase.execute(accessToken, period, scope);
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError)

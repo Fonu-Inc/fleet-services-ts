@@ -1152,6 +1152,9 @@ export class SystemDeviceInventoryItemSchema {
   @ApiProperty({ enum: ['active', 'inactive', 'assigned', 'unassigned'] })
   bucket!: string;
 
+  @ApiProperty({ enum: ['active', 'inactive', 'suspended', 'failed'], description: 'Assigned Devices status: suspended, then failed registration, then active bucket, else inactive' })
+  assignedStatus!: string;
+
   @ApiProperty()
   lifecycleStatus!: string;
 
@@ -1205,8 +1208,11 @@ export class SystemDeviceInventorySummarySchema {
   @ApiProperty()
   unassigned!: number;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Fleet-wide failed registrations, whatever the scope' })
   failedProvision!: number;
+
+  @ApiProperty({ description: 'Devices in scope per assignedStatus: { active, inactive, suspended, failed }, adding up to all' })
+  byAssignedStatus!: Record<string, number>;
 }
 
 export class SystemAvailableModelCountSchema {

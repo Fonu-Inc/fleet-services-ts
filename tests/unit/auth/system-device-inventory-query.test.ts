@@ -91,3 +91,16 @@ describe('buildInventoryCte', () => {
     expect(FAILED_PROVISION_SQL).not.toMatch(/\?|base|flagged|matched|tenant_id/);
   });
 });
+
+describe('assignedStatus', () => {
+  it('filters on the same expression the cards count, ordered suspended, failed, active, inactive', () => {
+    const { filters } = parseDeviceInventoryQuery({ scope: 'assigned', assignedStatus: 'failed' });
+    const { sql, params } = buildInventoryCte(filters);
+    expect(placeholders(sql)).toBe(params.length);
+    expect(params).toContain('failed');
+    const expr = sql.slice(sql.indexOf('case\n  when status ='));
+    expect(expr.indexOf("'suspended'")).toBeLessThan(expr.indexOf("provision_status = 'failed'"));
+    expect(expr.indexOf("provision_status = 'failed'")).toBeLessThan(expr.indexOf("bucket = 'active'"));
+    expect(() => parseDeviceInventoryQuery({ assignedStatus: 'assigned' })).toThrow();
+  });
+});

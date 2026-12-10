@@ -11,6 +11,7 @@ import {
   FAILED_PROVISION_SQL,
   buildInventoryCte,
   type DeviceInventoryFilters,
+  type AssignedStatus,
   type DeviceInventoryQuery,
   type InventoryBucket,
 } from './system-device-inventory-query';
@@ -37,6 +38,7 @@ type DeviceInventoryRow = {
   provision_error?: string | null;
   tenant_name?: string | null;
   bucket?: string | null;
+  assigned_status?: string | null;
 };
 
 type ModelCount = { manufacturer: string; model: string; available: number };
@@ -49,6 +51,10 @@ type CountsRow = {
   assigned?: number | string;
   unassigned?: number | string;
   failed_provision?: number | string;
+  status_active?: number | string;
+  status_inactive?: number | string;
+  status_suspended?: number | string;
+  status_failed?: number | string;
 };
 
 export type SystemDeviceInventorySummary = {
@@ -57,7 +63,10 @@ export type SystemDeviceInventorySummary = {
   inactive: number;
   assigned: number;
   unassigned: number;
+  /** Fleet-wide, for the retry action; see FAILED_PROVISION_SQL. */
   failedProvision: number;
+  /** Devices in scope per assigned status; the four add up to `all`. */
+  byAssignedStatus: Record<AssignedStatus, number>;
 };
 
 const EMPTY_SUMMARY: SystemDeviceInventorySummary = {
@@ -67,6 +76,7 @@ const EMPTY_SUMMARY: SystemDeviceInventorySummary = {
   assigned: 0,
   unassigned: 0,
   failedProvision: 0,
+  byAssignedStatus: { active: 0, inactive: 0, suspended: 0, failed: 0 },
 };
 
 export type SystemDeviceInventoryListItem = {
@@ -80,6 +90,7 @@ export type SystemDeviceInventoryListItem = {
   tenantName: string;
   isPlatformStock: boolean;
   bucket: InventoryBucket;
+  assignedStatus: AssignedStatus;
   lifecycleStatus: string;
   operationalStatus: string;
   signalStrength: number | null;
@@ -152,7 +163,7 @@ export class ListSystemDeviceInventoryUseCase {
       },
     );
 
-    const empty = { items: [], total: 0, summary: { ...EMPTY_SUMMARY } };
+    const empty = { items: [], total: 0, summary: { ...EMPTY_SUMMARY, byAssignedStatus: { ...EMPTY_SUMMARY.byAssignedStatus } } };
     if (this.config.persistence.backend === 'in-memory') {
       return empty;
     }
@@ -173,7 +184,7 @@ export class ListSystemDeviceInventoryUseCase {
       connection.execute<DeviceInventoryRow[]>(
         `${cte.sql}
         select id, imei, manufacturer, model, firmware_version, protocol, tenant_id,
-          tenant_name, bucket, status, lifecycle_status, signal_strength, last_seen,
+          tenant_name, bucket, assigned_status, status, lifecycle_status, signal_strength, last_seen,
           vehicle_id, assigned_at, created_at, updated_at, provision_status,
           provision_attempts, provision_next_attempt_at, provision_error
         from flagged
@@ -192,7 +203,11 @@ export class ListSystemDeviceInventoryUseCase {
               (count(*) filter (where bucket = 'inactive'))::int as inactive,
               (count(*) filter (where bucket = 'assigned'))::int as assigned,
               (count(*) filter (where bucket = 'unassigned'))::int as unassigned,
-              ${FAILED_PROVISION_SQL} as failed_provision
+              ${FAILED_PROVISION_SQL} as failed_provision,
+              (count(*) filter (where assigned_status = 'active'))::int as status_active,
+              (count(*) filter (where assigned_status = 'inactive'))::int as status_inactive,
+              (count(*) filter (where assigned_status = 'suspended'))::int as status_suspended,
+              (count(*) filter (where assigned_status = 'failed'))::int as status_failed
             from flagged`,
             cte.params,
           )
@@ -222,6 +237,7 @@ export class ListSystemDeviceInventoryUseCase {
         tenantName: row.tenant_name?.toString() ?? 'Unknown tenant',
         isPlatformStock: tenantId === SYSTEM_TENANT_ID,
         bucket: (row.bucket?.toString() ?? 'unassigned') as InventoryBucket,
+        assignedStatus: (row.assigned_status?.toString() ?? 'inactive') as AssignedStatus,
         lifecycleStatus: row.lifecycle_status?.toString() ?? 'registered',
         operationalStatus: row.status?.toString() ?? 'registered',
         signalStrength:
@@ -253,6 +269,12 @@ export class ListSystemDeviceInventoryUseCase {
             assigned: Number(c.assigned ?? 0),
             unassigned: Number(c.unassigned ?? 0),
             failedProvision: Number(c.failed_provision ?? 0),
+            byAssignedStatus: {
+              active: Number(c.status_active ?? 0),
+              inactive: Number(c.status_inactive ?? 0),
+              suspended: Number(c.status_suspended ?? 0),
+              failed: Number(c.status_failed ?? 0),
+            },
           }
         : { ...EMPTY_SUMMARY },
     };

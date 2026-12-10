@@ -17,6 +17,7 @@ export const INVENTORY_BUCKETS = [
   'assigned',
   'unassigned',
 ] as const;
+export const ASSIGNED_STATUSES = ['active', 'inactive', 'suspended', 'failed'] as const;
 const LAST_SEEN_DAYS = [7, 30, 90] as const;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -26,12 +27,14 @@ const MAX_PAGE = 1_000_000;
 
 export type InventoryScope = (typeof INVENTORY_SCOPES)[number];
 export type InventoryBucket = (typeof INVENTORY_BUCKETS)[number];
+export type AssignedStatus = (typeof ASSIGNED_STATUSES)[number];
 
 export type DeviceInventoryFilters = {
   search?: string;
   scope: InventoryScope;
   tenantId?: string;
   bucket?: InventoryBucket;
+  assignedStatus?: AssignedStatus;
   manufacturer?: string;
   status?: string;
   lifecycleStatus?: string;
@@ -97,6 +100,7 @@ export function parseDeviceInventoryQuery(
       scope: oneOf('scope', raw.scope, INVENTORY_SCOPES) ?? 'all',
       tenantId: text(raw.tenantId),
       bucket: oneOf('bucket', raw.bucket, INVENTORY_BUCKETS),
+      assignedStatus: oneOf('assignedStatus', raw.assignedStatus, ASSIGNED_STATUSES),
       manufacturer: text(raw.manufacturer),
       status: oneOf('status', raw.status, DEVICE_STATUSES),
       lifecycleStatus: oneOf(
@@ -127,6 +131,14 @@ const BUCKET_SQL = `case
   when d.status = 'active' then 'active'
   when d.lifecycle_status = 'assigned' or d.status = 'assigned' or d.vehicle_id is not null then 'assigned'
   else 'unassigned' end`;
+
+// The one status the Assigned Devices badge, filter and cards share; each device lands in exactly one.
+// Reads base columns, so it is valid inside `flagged` and the queries over it.
+export const ASSIGNED_STATUS_SQL = `case
+  when status = 'suspended' or lifecycle_status = 'suspended' then 'suspended'
+  when provision_status = 'failed' and coalesce(lifecycle_status, '') <> 'decommissioned' then 'failed'
+  when bucket = 'active' then 'active'
+  else 'inactive' end`;
 
 const TENANT_NAME_SQL = `case when d.tenant_id = ? then '${PLATFORM_STOCK_LABEL}'
   else coalesce(nullif(trim(os.branding->>'organizationName'), ''), nullif(trim(ob.company->>'companyName'), ''), 'Unknown tenant') end`;
@@ -184,6 +196,10 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
     match.push('bucket = ?');
     matchParams.push(filters.bucket);
   }
+  if (filters.assignedStatus) {
+    match.push(`(${ASSIGNED_STATUS_SQL}) = ?`);
+    matchParams.push(filters.assignedStatus);
+  }
   if (filters.manufacturer) {
     // Mirrors the manufacturers endpoint: trimmed, blanks labelled 'Unknown'.
     match.push("lower(coalesce(nullif(trim(manufacturer), ''), 'Unknown')) = lower(?)");
@@ -224,7 +240,7 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
       left join system_tenant_onboardings ob on ob.tenant_id = d.tenant_id
       ${baseWhere.length ? `where ${baseWhere.join(' and ')}` : ''}
     ), flagged as (
-      select base.*, ${match.length ? match.join(' and ') : 'true'} as matched from base
+      select base.*, ${ASSIGNED_STATUS_SQL} as assigned_status, ${match.length ? match.join(' and ') : 'true'} as matched from base
     )`;
 
   return { sql, params: [SYSTEM_TENANT_ID, ...baseParams, ...matchParams] };
@@ -238,6 +254,7 @@ export function ApiInventoryFilters() {
     query('scope', { enum: [...INVENTORY_SCOPES], description: 'assigned = tenant-owned, stock = all platform stock, available = units eligible for allocation. Default all.' }),
     query('tenantId'),
     query('bucket', { enum: [...INVENTORY_BUCKETS] }),
+    query('assignedStatus', { enum: [...ASSIGNED_STATUSES], description: 'The Assigned Devices status: suspended, then failed registration, then active bucket, else inactive' }),
     query('manufacturer'),
     query('status', {
       enum: [...DEVICE_STATUSES],
