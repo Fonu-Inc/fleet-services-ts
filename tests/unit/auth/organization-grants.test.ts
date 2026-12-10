@@ -1,3 +1,5 @@
+import { GUEST_OWNER_OPERATOR_PERMISSIONS } from "@shared/access";
+import { Permission, Role, hasPermission } from "@shared/rbac";
 import { describe, expect, it } from "vitest";
 import { withOrganizationGrants } from "../../../apps/auth/src/access-resolver";
 
@@ -28,5 +30,12 @@ describe("Organisation grants", () => {
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, "owner_operator")).toEqual(all);
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, "fleet_provider")).toEqual(all);
     expect(withOrganizationGrants({ role: "OWNER_OPERATOR", customRoleId: null }, all, null)).toEqual(all);
+  });
+});
+
+describe("an owner operator's own user list", () => {
+  it("is readable by the head of the organisation, never by a guest", () => {
+    expect(hasPermission(Role.OWNER_OPERATOR, Permission.USER_READ)).toBe(true);
+    expect(GUEST_OWNER_OPERATOR_PERMISSIONS).not.toContain("tenant.organization.read");
   });
 });
