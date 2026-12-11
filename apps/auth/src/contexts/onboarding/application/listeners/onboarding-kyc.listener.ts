@@ -69,6 +69,13 @@ export class OnboardingKycListener implements KycResultListener {
         results.map((result) => asStoredResult(application.id, result)),
       );
 
+      // A person has already opened it (reviewing one document moves it to under_review): the results are
+      // their evidence and the decision is theirs, so nothing is approved or rejected under them.
+      if (application.status !== 'submitted') {
+        await this.recordDecision(application.id, 'left to the reviewer');
+        return;
+      }
+
       if (verification.state === 'passed') {
         await this.approve.executeAsSystem(application.id);
         await this.recordDecision(application.id, 'approve');
@@ -107,7 +114,7 @@ export class OnboardingKycListener implements KycResultListener {
   /** The timeline entry the submit response used to carry, now that deciding is asynchronous. */
   private async recordDecision(
     applicationId: string,
-    outcome: 'approve' | 'reject' | 'manual review',
+    outcome: 'approve' | 'reject' | 'manual review' | 'left to the reviewer',
   ): Promise<void> {
     try {
       await this.activityLog.record({
