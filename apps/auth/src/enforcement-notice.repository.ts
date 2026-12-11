@@ -3,13 +3,14 @@ import { AppConfigService } from '@shared/config';
 import { roleToId } from '@shared/rbac';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import type { NoticeKind } from '@auth/onboarding/domain/enforcement-stage';
+import type { SubscriptionNoticeKind } from '@auth/onboarding/domain/subscription-lifecycle';
 import { TENANT_ADMIN_ROLES } from './enforcement-queries.repository';
 
 export const MAX_NOTICE_ATTEMPTS = 3;
 
 export type NoticeClaimInput = {
   tenantId: string;
-  kind: NoticeKind;
+  kind: NoticeKind | SubscriptionNoticeKind;
   dedupKey: string;
   unpaidSince: string | null;
   recipients: string[];

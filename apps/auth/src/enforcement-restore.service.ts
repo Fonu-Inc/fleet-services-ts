@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -19,6 +20,10 @@ import {
   type StoredTenantSuspension,
   type TenantSuspensionRepository,
 } from './tenant-suspension.repository';
+import {
+  SUBSCRIPTION_LIFECYCLE_REPOSITORY,
+  type SubscriptionLifecycleRepository,
+} from './subscription-lifecycle.repository';
 
 const LAGOS_MIDNIGHT_OFFSET = '+01:00';
 
@@ -37,6 +42,9 @@ export class EnforcementRestoreService {
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
     @Inject(TENANT_TERMINATION_REPOSITORY) private readonly terminations: TenantTerminationRepository,
+    @Optional()
+    @Inject(SUBSCRIPTION_LIFECYCLE_REPOSITORY)
+    private readonly lifecycle?: SubscriptionLifecycleRepository,
   ) {}
 
   /** Never throws: a payment callback must not fail because of enforcement. */
@@ -78,6 +86,7 @@ export class EnforcementRestoreService {
     if (!stored || stored.cause !== 'non_payment') return false;
     if (await this.terminations.findByTenantId(tenantId)) return false;
     if ((await this.arrears.openItems(tenantId)).length > 0) return false;
+    if (await this.lifecycle?.hasOverduePriceChange(tenantId, lagosDate(new Date()))) return false;
 
     const result = await this.suspension.restore(tenantId, {
       cause: 'non_payment',

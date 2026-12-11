@@ -464,6 +464,18 @@ export class RecommendVehiclesQueryDto {
   @Min(1)
   @Max(500)
   limit?: number;
+
+  @ApiPropertyOptional({ description: "1-based page. When sent, the answer is one page of the full ranking with meta." })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ description: "Matches plate, make or model" })
+  @IsOptional()
+  @IsString()
+  query?: string;
 }
 
 export class DispatchSearchQueryDto {

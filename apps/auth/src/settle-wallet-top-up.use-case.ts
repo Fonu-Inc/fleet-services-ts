@@ -44,7 +44,8 @@ export class SettleWalletTopUpUseCase {
   async execute(reference: string, paid?: PaidAmount): Promise<SettleResult> {
     const topUp = await this.walletTopUpRepository.findByReference(reference);
     if (!topUp) return { outcome: 'not_found', tenantId: null };
-    if (topUp.status !== 'pending') {
+    // A declined card can be retried on the same reference, so a failed top-up still settles.
+    if (topUp.status !== 'pending' && topUp.status !== 'failed') {
       return { outcome: 'already_settled', tenantId: topUp.tenantId };
     }
     if (!this.matchesPaid(topUp.amountKobo, paid)) {
@@ -75,6 +76,14 @@ export class SettleWalletTopUpUseCase {
       `wallet_top_up_settled:${topUp.id}:tenant=${topUp.tenantId}:kobo=${topUp.amountKobo}`,
     );
     return { outcome: 'credited', tenantId: topUp.tenantId };
+  }
+
+  /** A declined or abandoned payment closes the top-up, so it stops showing as pending. */
+  async fail(reference: string): Promise<boolean> {
+    const topUp = await this.walletTopUpRepository.findByReference(reference);
+    if (!topUp || !(await this.walletTopUpRepository.markFailed(topUp.id))) return false;
+    this.logger.log(`wallet_top_up_failed:${topUp.id}:tenant=${topUp.tenantId}`);
+    return true;
   }
 
   private matchesPaid(expectedKobo: number, paid?: PaidAmount): boolean {

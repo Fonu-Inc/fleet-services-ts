@@ -140,6 +140,7 @@ import {
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { NotForGuestOwnerOperatorsGuard } from "./not-for-guest-owner-operators.guard";
+import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
 
 @ApiTags("Drivers")
 @Portals("tenant")
@@ -167,6 +168,7 @@ export class DriversController extends BaseFleetController {
     @Inject(DriverFatigueUseCase) private readonly driverFatigueUseCase: DriverFatigueUseCase,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
+    @Inject(InsightsHistoryUseCase) private readonly insights: InsightsHistoryUseCase,
   ) {
     super(auditLog, bus);
   }
@@ -189,6 +191,21 @@ export class DriversController extends BaseFleetController {
     const roster = await this.buildRoster(tenantId, query, req);
     const { items, meta } = paginate(ids ? roster.items.filter((driver) => ids.has(String((driver as { id?: unknown }).id))) : roster.items, query);
     return { status: true, message: "success", data: items, meta } as unknown as DriverListResponse;
+  }
+
+  @Get("insights")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @ApiOperation({ summary: "Driver Insights", description: "Per driver, per Lagos day: distance, driving and idle minutes, trips and night trips of the vehicle assigned to them, and their harsh-driving and speeding events." })
+  @ApiQuery({ name: "days", required: false, type: Number })
+  async getDriverInsights(@Query("days") days: string, @Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.insights.forDrivers(
+      tenantId,
+      Math.min(Math.max(parseInt(days ?? "30", 10) || 30, 1), 92),
+      await this.ownedDriverIds(tenantId, req),
+      await this.ownedVehicleIds(tenantId, req),
+    );
+    return { status: true, message: "success", data };
   }
 
   @Get("summary")

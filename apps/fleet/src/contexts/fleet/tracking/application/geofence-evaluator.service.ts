@@ -92,7 +92,11 @@ export class GeofenceEvaluatorService {
     const exited = await this.occupancy.exit(input.tenantId, input.vehicleId, diff.exited);
 
     const stillInside = held.filter((entry) => inside.has(entry.zoneId));
-    const breaches = dwellBreaches(stillInside, zonesById, at);
+    // Claimed only while the zone can alert, so an off-duty stay still alerts once it is armed.
+    const breaches = dwellBreaches(stillInside, zonesById, at).filter((dwell) => {
+      const zone = zonesById.get(dwell.zoneId);
+      return !!zone && zoneAlertsOn(zone, "dwelled") && zoneIsArmed(zone, at);
+    });
     const claimed = await Promise.all(
       breaches.map((dwell) => this.occupancy.claimDwellAlert(input.tenantId, input.vehicleId, dwell.zoneId, at)),
     );

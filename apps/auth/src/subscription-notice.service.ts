@@ -1,0 +1,266 @@
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { AppConfigService } from '@shared/config';
+import { MailerService } from '@shared/mailer';
+import {
+  M2M_LICENSE_PLAN_REPOSITORY,
+  type M2mLicensePlanRepository,
+} from '@auth/onboarding/domain/m2m-license-plan.repository';
+import {
+  ONBOARDING_PAYMENT_REPOSITORY,
+  type OnboardingPaymentRepository,
+} from '@auth/onboarding/domain/onboarding-payment.repository';
+import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
+import {
+  SMS_REMINDER_OFFSETS,
+  type SubscriptionNoticeKind,
+} from '@auth/onboarding/domain/subscription-lifecycle';
+import { ENFORCEMENT_PAGE_TEMPLATE } from '@auth/onboarding/infrastructure/notifications/enforcement-notice.templates';
+import { SUPPORT_EMAIL } from '@auth/onboarding/infrastructure/notifications/mailer-enforcement.notifier';
+import { UnifiedSmsService } from './contexts/otp/unified-sms.service';
+import {
+  ENFORCEMENT_NOTICE_REPOSITORY,
+  type EnforcementNoticeRepository,
+} from './enforcement-notice.repository';
+import type { NoticeOutcome } from './enforcement-notice.service';
+import {
+  SUBSCRIPTION_LIFECYCLE_REPOSITORY,
+  type StoredTenantPriceChange,
+  type SubscriptionLifecycleRepository,
+} from './subscription-lifecycle.repository';
+
+type Mail = {
+  tenantId: string;
+  kind: SubscriptionNoticeKind;
+  dedupKey: string;
+  subject: string;
+  headline: string;
+  paragraphs: string[];
+  details?: Array<[string, string]>;
+  action?: string;
+};
+
+export type LicenceReceipt = {
+  tenantId: string;
+  renewal: boolean;
+  amountKobo: number;
+  reference: string;
+  paidOn: string;
+  planName: string;
+  deviceCount: number;
+  periodStart: string;
+  periodEnd: string;
+};
+
+const naira = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
+const ngn = (value: number) => naira.format(value);
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const days = (count: number) => (count === 1 ? '1 day' : `${count} days`);
+
+@Injectable()
+export class SubscriptionNoticeService {
+  private readonly logger = new Logger(SubscriptionNoticeService.name);
+
+  constructor(
+    @Inject(ENFORCEMENT_NOTICE_REPOSITORY) private readonly notices: EnforcementNoticeRepository,
+    @Inject(SUBSCRIPTION_LIFECYCLE_REPOSITORY) private readonly lifecycle: SubscriptionLifecycleRepository,
+    @Inject(MailerService) private readonly mailer: MailerService,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments: OnboardingPaymentRepository,
+    @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
+    @Optional() @Inject(UnifiedSmsService) private readonly sms?: UnifiedSmsService,
+  ) {}
+
+  async reminder(input: { tenantId: string; periodEnd: string; offset: number; daysLeft: number; autoRenew: boolean }) {
+    const left = days(input.daysLeft);
+    const outcome = await this.deliver({
+      tenantId: input.tenantId,
+      kind: 'renew_reminder',
+      dedupKey: `renew_reminder:${input.tenantId}:${input.periodEnd}:${input.offset}`,
+      subject: `Your FleetPro subscription ends in ${left}`,
+      headline: 'Your subscription is ending soon',
+      paragraphs: [
+        `Your subscription ends on ${input.periodEnd} (${left} from today).`,
+        input.autoRenew
+          ? 'Auto-renew is on: on the end date we pay the renewal invoice from your wallet. Top up your wallet before then if the balance is low.'
+          : 'Auto-renew is off. Pay the renewal invoice from Billing in the app before the end date to keep your devices tracking.',
+      ],
+      action: 'Open billing',
+    });
+    if (SMS_REMINDER_OFFSETS.includes(input.offset)) {
+      await this.smsOnce(
+        input.tenantId,
+        `renew_sms:${input.tenantId}:${input.periodEnd}:${input.offset}`,
+        `FleetPro: your subscription ends on ${input.periodEnd} (${left}). Renew from Billing in the app to avoid interruption.`,
+      );
+    }
+    return outcome;
+  }
+
+  autoRenewFailed(input: { tenantId: string; invoiceId: string; invoiceNumber: string; owedKobo: number; balanceKobo: number }) {
+    const shortfall = Math.max(input.owedKobo - input.balanceKobo, 0);
+    return this.deliver({
+      tenantId: input.tenantId,
+      kind: 'auto_renew_fail',
+      dedupKey: `auto_renew_fail:${input.invoiceId}`,
+      subject: 'Auto-renew could not renew your subscription',
+      headline: 'Auto-renew failed',
+      paragraphs: [
+        `We tried to pay renewal invoice ${escapeHtml(input.invoiceNumber)} (${ngn(koboToNgn(input.owedKobo))}) from your wallet, but the balance of ${ngn(koboToNgn(input.balanceKobo))} is ${ngn(koboToNgn(shortfall))} short.`,
+        'To renew, top up your wallet and pay the invoice from Billing, or pay it by card there.',
+      ],
+      action: 'Pay now',
+    });
+  }
+
+  licenceReceipt(receipt: LicenceReceipt) {
+    return this.deliver({
+      tenantId: receipt.tenantId,
+      kind: 'licence_receipt',
+      dedupKey: `licence_receipt:${receipt.tenantId}:${receipt.periodEnd}`,
+      subject: receipt.renewal ? 'Payment received: your subscription is renewed' : 'Payment received: your subscription is active',
+      headline: receipt.renewal ? 'Your subscription is renewed' : 'Your subscription is active',
+      paragraphs: [
+        'Thank you for your payment. This email is your receipt.',
+        `Your subscription is valid from ${receipt.periodStart} to ${receipt.periodEnd}.`,
+      ],
+      details: [
+        ['Amount', ngn(koboToNgn(receipt.amountKobo))],
+        ['Reference', receipt.reference],
+        ['Date', receipt.paidOn],
+        ['Plan', receipt.planName],
+        ['Devices', String(receipt.deviceCount)],
+        ['Period', `${receipt.periodStart} to ${receipt.periodEnd}`],
+      ],
+    });
+  }
+
+  /** Never throws: activation must not fail because of the receipt. */
+  async licenceActivated(period: {
+    tenantId: string;
+    applicationId: string;
+    planCode: string;
+    deviceCount: number;
+    periodStart: string;
+    periodEnd: string;
+  }): Promise<void> {
+    try {
+      const [payment, plan] = await Promise.all([
+        this.payments.findPaidForApplication(period.applicationId),
+        this.plans.findByCode(period.planCode),
+      ]);
+      if (!payment) return;
+      await this.licenceReceipt({
+        tenantId: period.tenantId,
+        renewal: false,
+        amountKobo: payment.amountKobo,
+        reference: payment.reference,
+        paidOn: lagosDate(payment.paidAt ?? payment.updatedAt),
+        planName: plan?.name ?? period.planCode,
+        deviceCount: period.deviceCount,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+      });
+    } catch (error) {
+      this.logger.warn(`licence_receipt_failed:${period.tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
+    }
+  }
+
+  priceIncrease(change: StoredTenantPriceChange, planName: string) {
+    return this.deliver({
+      tenantId: change.tenantId,
+      kind: 'price_increase',
+      dedupKey: `price_increase:${change.id}:${change.newPerDeviceNgn}`,
+      subject: 'Please review and accept your new subscription price',
+      headline: 'Your subscription price is changing',
+      paragraphs: [
+        `The renewal price of ${escapeHtml(planName)} is going up from ${ngn(change.oldPerDeviceNgn)} to ${ngn(change.newPerDeviceNgn)} per device.`,
+        `You keep your current price until you accept. Please review and accept the new price from Billing by ${change.deadline}. If it is not accepted by then, your account is paused until you accept.`,
+      ],
+      action: 'Review and accept',
+    });
+  }
+
+  priceDemoted(change: StoredTenantPriceChange, planName: string) {
+    return this.deliver({
+      tenantId: change.tenantId,
+      kind: 'price_demoted',
+      dedupKey: `price_demoted:${change.id}`,
+      subject: 'Your account is paused until you accept the new price',
+      headline: 'Your account is paused',
+      paragraphs: [
+        `The new renewal price of ${escapeHtml(planName)} (${ngn(change.newPerDeviceNgn)} per device) was not accepted by ${change.deadline}, so your account is paused.`,
+        'Your users cannot sign in and your devices, vehicles and tracking links are on hold. Accept the new price from Billing to restore everything automatically.',
+      ],
+      action: 'Review and accept',
+    });
+  }
+
+  private async deliver(mail: Mail): Promise<NoticeOutcome> {
+    const contacts = await this.notices.contactsFor(mail.tenantId);
+    if (contacts.emails.length === 0) return 'no_contact';
+    const claim = await this.notices.claim({
+      tenantId: mail.tenantId,
+      kind: mail.kind,
+      dedupKey: mail.dedupKey,
+      unpaidSince: null,
+      recipients: contacts.emails,
+    });
+    if (!claim) return 'duplicate';
+
+    const billingUrl = new URL('/billing', this.config.app.tenantAppUrl).toString();
+    const details = mail.details
+      ? `<ul>${mail.details.map(([label, value]) => `<li><strong>${label}:</strong> ${escapeHtml(value)}</li>`).join('')}</ul>`
+      : '';
+    const greeting = `<p>Hello ${escapeHtml(contacts.customerName)},</p>`;
+    let sent = 0;
+    let error = '';
+    for (const to of contacts.emails) {
+      try {
+        await this.mailer.send({
+          to,
+          subject: mail.subject,
+          template: ENFORCEMENT_PAGE_TEMPLATE,
+          variables: {
+            headline: mail.headline,
+            paragraphs: greeting + mail.paragraphs.map((text) => `<p>${text}</p>`).join('\n'),
+            itemsBlock: details,
+            payBlock: mail.action ? `<p><a class="button" href="${billingUrl}">${mail.action}</a></p>` : '',
+            supportEmail: SUPPORT_EMAIL,
+            year: String(new Date().getFullYear()),
+          },
+        });
+        sent += 1;
+      } catch (failure) {
+        error = failure instanceof Error ? failure.message : 'unknown';
+      }
+    }
+    if (sent === 0) {
+      await this.notices.markFailed(claim.id, error);
+      this.logger.warn(`subscription_notice_failed:${mail.dedupKey}:${error}`);
+      return 'failed';
+    }
+    await this.notices.markSent(claim.id);
+    return 'sent';
+  }
+
+  private async smsOnce(tenantId: string, dedupKey: string, message: string): Promise<void> {
+    if (!this.sms) return;
+    const phones = await this.lifecycle.phonesFor(tenantId);
+    if (phones.length === 0) return;
+    const claim = await this.notices.claim({ tenantId, kind: 'renew_sms', dedupKey, unpaidSince: null, recipients: phones });
+    if (!claim) return;
+    let sent = 0;
+    let error = '';
+    for (const to of phones) {
+      try {
+        await this.sms.send({ channel: 'sms', to, message });
+        sent += 1;
+      } catch (failure) {
+        error = failure instanceof Error ? failure.message : 'unknown';
+      }
+    }
+    if (sent === 0) await this.notices.markFailed(claim.id, error);
+    else await this.notices.markSent(claim.id);
+  }
+}

@@ -4,6 +4,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
+  Optional,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
@@ -14,6 +15,7 @@ import {
 } from '@auth/onboarding/application/services/renewal-invoice.service';
 import { PayRenewalFromWalletUseCase } from '@auth/onboarding/application/use-cases/billing/pay-renewal.use-cases';
 import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/auth-orm';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
 
 export const RENEWAL_SWEEP_LOCK_ID = 8_246_113_070_004;
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -32,6 +34,9 @@ export class RenewalSweepService implements OnApplicationBootstrap, OnApplicatio
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(RenewalInvoiceService) private readonly renewals: RenewalInvoiceService,
     @Inject(PayRenewalFromWalletUseCase) private readonly walletRenewals: PayRenewalFromWalletUseCase,
+    @Optional()
+    @Inject(SubscriptionLifecycleService)
+    private readonly lifecycle?: SubscriptionLifecycleService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -55,6 +60,7 @@ export class RenewalSweepService implements OnApplicationBootstrap, OnApplicatio
       const summary = await this.exclusively(async () => {
         const result = await this.renewals.run(now);
         await this.walletRenewals.recoverStale(now);
+        if (this.lifecycle) this.logger.log(`subscription_lifecycle:${JSON.stringify(await this.lifecycle.run(now))}`);
         return result;
       });
       this.logger.log(`renewal_sweep:${JSON.stringify(summary)}`);

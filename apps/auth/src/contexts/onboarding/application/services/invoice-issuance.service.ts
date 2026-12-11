@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -38,6 +38,7 @@ import {
 } from '@auth/onboarding/domain/quotation.repository';
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import { loadInvoiceDueDays } from '../use-cases/support/billing-terms';
+import { SubscriptionNoticeService } from '../../../../subscription-notice.service';
 
 /** A paid row this young may still be mid-settlement on another delivery. */
 const REPAIR_GRACE_MS = 60_000;
@@ -65,6 +66,7 @@ export class InvoiceIssuanceService {
     @Inject(BILLING_AUDIT) private readonly audit: BillingAudit,
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(LICENCE_PERIOD_REPOSITORY) private readonly periods?: LicencePeriodRepository,
+    @Optional() @Inject(SubscriptionNoticeService) private readonly receipts?: SubscriptionNoticeService,
   ) {}
 
   /** Called once, by the delivery that moved the payment to paid. */
@@ -124,15 +126,15 @@ export class InvoiceIssuanceService {
       const periodEnd = addDaysToDate(periodStart, seed.validityDays);
       // Old settlements belong to the existing backfill policy, not a new purchase.
       if (periodEnd < today) continue;
-      await this.periods.insertSeeded({
+      const period = {
         tenantId: seed.tenantId,
         applicationId: seed.applicationId,
         planCode: seed.planCode,
         deviceCount: seed.quantity,
         periodStart,
         periodEnd,
-        origin: 'purchase',
-      });
+      };
+      if (await this.periods.insertSeeded({ ...period, origin: 'purchase' })) await this.receipts?.licenceActivated(period);
     }
   }
 

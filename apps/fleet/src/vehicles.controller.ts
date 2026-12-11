@@ -79,7 +79,6 @@ import {
   BulkImportVehiclesUseCase,
   SetVehicleStatusUseCase,
   UnassignDriverFromVehicleUseCase,
-  DeleteVehicleUseCase,
   ListVehiclesUseCase,
   RegisterVehicleGpsDeviceUseCase,
   AssignDriverToVehicleUseCase,
@@ -114,6 +113,7 @@ import {
   type VehiclePosition,
   type VehiclePositionRepository,
 } from "./contexts/fleet/tracking/domain/vehicle-position.repository";
+import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
 
 function isCoordinate({ lat, lng }: { lat: number; lng: number }): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -143,7 +143,6 @@ export class VehiclesController extends BaseFleetController {
     @Inject(CreateVehicleUseCase) private readonly createVehicleUseCase: CreateVehicleUseCase,
     @Inject(GetVehicleUseCase) private readonly getVehicleUseCase: GetVehicleUseCase,
     @Inject(UpdateVehicleUseCase) private readonly updateVehicleUseCase: UpdateVehicleUseCase,
-    @Inject(DeleteVehicleUseCase) private readonly deleteVehicleUseCase: DeleteVehicleUseCase,
     @Inject(AssignDriverToVehicleUseCase) private readonly assignDriverToVehicleUseCase: AssignDriverToVehicleUseCase,
     @Inject(UnassignDriverFromVehicleUseCase) private readonly unassignDriverFromVehicleUseCase: UnassignDriverFromVehicleUseCase,
     @Inject(SetVehicleStatusUseCase) private readonly setVehicleStatusUseCase: SetVehicleStatusUseCase,
@@ -158,6 +157,7 @@ export class VehiclesController extends BaseFleetController {
     @Inject(FleetAnalyticsUseCase) private readonly fleetAnalyticsUseCase: FleetAnalyticsUseCase,
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
     @Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository,
+    @Inject(InsightsHistoryUseCase) private readonly insights: InsightsHistoryUseCase,
   ) {
     super(auditLog, bus);
   }
@@ -391,6 +391,20 @@ export class VehiclesController extends BaseFleetController {
         return { summary };
       }
     }
+  }
+
+  @Get("insights")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @ApiOperation({ summary: "Vehicle Insights", description: "Per vehicle, per Lagos day: distance, driving and idle minutes, trips, night trips, harsh-driving and speeding events." })
+  @ApiQuery({ name: "days", required: false, type: Number })
+  async getVehicleInsights(@Query("days") days: string, @Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const data = await this.insights.forVehicles(
+      tenantId,
+      Math.min(Math.max(parseInt(days ?? "30", 10) || 30, 1), 92),
+      await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req),
+    );
+    return { status: true, message: "success", data };
   }
 
   @Get("summary")
@@ -859,29 +873,6 @@ export class VehiclesController extends BaseFleetController {
         model: payload.model,
         firmwareVersion: payload.firmwareVersion,
       },
-    });
-    return result;
-  }
-
-  /** Remove a vehicle from the fleet */
-
-  @Delete(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Delete vehicle" })
-  @ApiOkResponse({ type: VehicleResponse })
-  async deleteVehicle(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const result = await this.runFleetUseCase(() =>
-      this.deleteVehicleUseCase.execute(id, tenantId),
-    ) as unknown as VehicleResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: id,
-      action: "vehicle.deleted",
-      summary: "Vehicle deleted",
     });
     return result;
   }

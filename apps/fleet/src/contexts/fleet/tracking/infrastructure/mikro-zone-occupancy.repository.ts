@@ -158,7 +158,7 @@ export class MikroZoneOccupancyRepository implements ZoneOccupancyRepository {
          from fleet_zone_occupancy o
          join fleet_geofence_zones z on z.id::text = o.zone_id and z.tenant_id = o.tenant_id
         where o.dwell_notified_at is null and o.entered_at <= ?
-          and z.dwell_alerts_enabled and z.dwell_minutes is not null
+          and z.status = 'ACTIVE' and z.dwell_alerts_enabled and z.dwell_minutes is not null
           and o.entered_at <= now() - z.dwell_minutes * interval '1 minute'
         order by o.entered_at limit ?`,
       [olderThan, limit],

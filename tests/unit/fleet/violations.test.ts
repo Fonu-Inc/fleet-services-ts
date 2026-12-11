@@ -104,6 +104,18 @@ describe("Violation engine", () => {
     expect(repo.violations).toMatchObject([{ type: "harsh_braking", driverId: "d1", severity: "critical", recordedValue: "Reported by device" }]);
   });
 
+  it("feeds the driver score from device alarms and speeding even without rules", async () => {
+    await fix("2026-11-23T10:00:00", 60, "hardBraking,overspeed");
+    expect(behaviour).toMatchObject([{ type: "overspeeding" }, { type: "harsh_braking" }]);
+    expect(repo.violations).toHaveLength(0);
+
+    behaviour.length = 0;
+    await service.createRule("t1", { entity: "vehicles", name: "Speed", type: "overspeeding", trigger: { speedKph: 100, minDurationSeconds: 0 }, scope: "all_vehicles", severity: "high" });
+    await fix("2026-11-23T11:00:00", 120);
+    await fix("2026-11-23T11:00:10", 125);
+    expect(behaviour).toMatchObject([{ driverId: "d1", type: "overspeeding" }]);
+  });
+
   it("ignores paused rules and rules outside their schedule", async () => {
     await service.createRule("t1", { entity: "vehicles", name: "Off", type: "overspeeding", trigger: { speedKph: 100 }, scope: "all_vehicles", severity: "low", status: "inactive" });
     await service.createRule("t1", { entity: "vehicles", name: "Day only", type: "overspeeding", trigger: { speedKph: 100 }, scope: "all_vehicles", severity: "low", schedule: { mode: "scheduled", days: ["Mon"], start: "06:00", end: "18:00" } });

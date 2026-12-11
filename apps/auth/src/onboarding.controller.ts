@@ -329,6 +329,11 @@ export class OnboardingController extends BaseAuthController {
   private settleWalletTopUp(callback: PaymentCallback, paid: PaidAmount): Promise<boolean> {
     const { reference } = callback;
     if (callback.metadata['kind'] === 'renewal') return Promise.resolve(false);
+    if (callback.failed && reference?.startsWith('TOPUP-')) {
+      return this.settle(`failed wallet top-up ${reference}`, async () => {
+        await this.settleWalletTopUpUseCase.fail(reference);
+      });
+    }
     if (!callback.succeeded || !reference) return Promise.resolve(false);
     return this.settle(`wallet top-up ${reference}`, async () => {
       const settlement = await this.settleWalletTopUpUseCase.execute(reference, paid);

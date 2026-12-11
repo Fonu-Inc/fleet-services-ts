@@ -471,6 +471,8 @@ export class Device {
       ...this.toPrimitives(),
       lifecycleStatus: nextStatus,
       status: deviceStatusFromLifecycle(nextStatus),
+      // Back in stock means off the vehicle; a faulty device stays on the vehicle it is fitted to.
+      ...(nextStatus === "assignable" ? { vehicleId: null, assignedAt: null } : {}),
       updatedAt: new Date().toISOString(),
     });
   }
@@ -496,10 +498,8 @@ export class Device {
   }
 
   /**
-   * Takes the device out of service on the platform's instruction. The vehicle
-   * link is released because a suspended device must stop standing in as that
-   * vehicle's tracker, and where it was is kept so reinstating is not a
-   * reinstallation.
+   * Takes the device out of service on the platform's instruction. A fitted
+   * device stays on its vehicle; tracking drops its positions while suspended.
    */
   suspend(reason: string | null, by: SuspendedBy = "platform"): Device {
     if (this.isSuspended) throw new FleetRuleError("device is already suspended");
@@ -515,8 +515,6 @@ export class Device {
       suspendedAt: new Date().toISOString(),
       suspensionReason: reason?.trim() || null,
       suspendedBy: by,
-      vehicleId: null,
-      assignedAt: null,
       updatedAt: new Date().toISOString(),
     });
   }
@@ -531,11 +529,8 @@ export class Device {
       throw new FleetRuleError("this device was suspended by the platform and only the platform can reinstate it");
     }
 
-    // It was assigned when it was suspended, but the vehicle link was released
-    // and may since have been taken by another device, so it comes back ready
-    // to assign rather than assigned to something it no longer holds.
     const previous = this.preSuspensionLifecycleStatus ?? "assignable";
-    const restored: DeviceLifecycleStatus = previous === "assigned" ? "assignable" : previous;
+    const restored: DeviceLifecycleStatus = previous === "assigned" && !this.vehicleId ? "assignable" : previous;
 
     return Device.create({
       ...this.toPrimitives(),

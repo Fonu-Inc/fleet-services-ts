@@ -115,6 +115,11 @@ export class DispatchController extends BaseFleetController {
   async recommendVehicles(@Query() query: RecommendVehiclesQueryDto, @Req() req: FleetRequestContext): Promise<RecommendVehiclesResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
+    if (query.page) {
+      const limit = query.limit ?? 20;
+      const { items, total } = await this.recommendVehiclesUseCase.executePage(tenantId, query, owned);
+      return { status: true, message: "success", data: items, meta: { page: query.page, limit, total, totalPages: Math.ceil(total / limit) } } as RecommendVehiclesResponse;
+    }
     const data = await this.recommendVehiclesUseCase.execute(tenantId, query, owned);
     return { status: true, message: "success", data };
   }

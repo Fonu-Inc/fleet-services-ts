@@ -267,6 +267,11 @@ export function harshTypesFromAlarm(alarm: unknown): Array<"harsh_braking" | "ha
   return [...new Set(alarm.split(",").map((a) => ALARM_TYPES[a.trim().toLowerCase()]).filter((t) => t !== undefined))];
 }
 
+/** Traccar's `overspeed` alarm: the tracker's own speed limit, independent of any tenant rule. */
+export function deviceReportsOverspeed(alarm: unknown): boolean {
+  return typeof alarm === "string" && alarm.split(",").some((a) => a.trim().toLowerCase() === "overspeed");
+}
+
 export function thresholdLabel(rule: ViolationRule): string {
   const t = rule.trigger;
   switch (rule.type) {

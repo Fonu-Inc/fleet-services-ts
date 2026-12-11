@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PaidAmount } from '../../payments';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
@@ -25,6 +25,7 @@ import { PaymentEventService } from '../../../payment-event.service';
 import { RenewalAudit } from '../../../renewal-audit';
 import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository } from '../../../tenant-wallet.repository';
 import { paidInFull } from './use-cases/pay-for-application.use-cases';
+import { SubscriptionNoticeService } from '../../../subscription-notice.service';
 
 export type SettleRenewalInput = {
   reference: string;
@@ -54,6 +55,7 @@ export class SettleRenewalPaymentUseCase {
     @Inject(RenewalAudit) private readonly audit: RenewalAudit,
     @Inject(PaymentEventService) private readonly events: PaymentEventService,
     @Inject(EnforcementRestoreService) private readonly restore: EnforcementRestoreService,
+    @Optional() @Inject(SubscriptionNoticeService) private readonly receipts?: SubscriptionNoticeService,
   ) {}
 
   async execute(input: SettleRenewalInput, now: Date = new Date()): Promise<SettleRenewalResult> {
@@ -129,6 +131,33 @@ export class SettleRenewalPaymentUseCase {
       newPeriodEnd: settlement.newPeriodEnd,
     });
     this.events.emit(tenantId, { event: 'payment.confirmed', reference: payment.reference });
+    await this.sendReceipt(invoice, paid ?? payment, tenantId, settlement.newPeriodEnd);
+  }
+
+  private async sendReceipt(
+    invoice: InvoiceWithLines,
+    payment: StoredOnboardingPayment,
+    tenantId: string,
+    newPeriodEnd: string,
+  ): Promise<void> {
+    if (!this.receipts) return;
+    try {
+      const period = (await this.periods.listByTenant(tenantId)).find((row) => row.periodEnd === newPeriodEnd);
+      const line = invoice.lines.find((candidate) => candidate.kind === 'plan' && candidate.isRenewal);
+      await this.receipts.licenceReceipt({
+        tenantId,
+        renewal: true,
+        amountKobo: payment.amountKobo,
+        reference: payment.reference,
+        paidOn: lagosDate(payment.paidAt ?? new Date()),
+        planName: line?.name ?? invoice.number,
+        deviceCount: line?.quantity ?? payment.deviceCount,
+        periodStart: period?.periodStart ?? newPeriodEnd,
+        periodEnd: newPeriodEnd,
+      });
+    } catch (error) {
+      this.logger.warn(`renewal_receipt_failed:${invoice.number}:${error instanceof Error ? error.message : 'unknown'}`);
+    }
   }
 
   private async creditDuplicate(

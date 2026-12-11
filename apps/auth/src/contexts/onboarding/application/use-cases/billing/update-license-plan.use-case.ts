@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { BillingNotFoundError } from '@auth/onboarding/domain/billing-errors';
 import {
@@ -30,6 +30,7 @@ import {
   requireName,
   requireValidityDays,
 } from './plan-input';
+import { SubscriptionLifecycleService } from '../../../../../subscription-lifecycle.service';
 
 export type UpdateLicensePlanInput = {
   name?: unknown;
@@ -47,11 +48,16 @@ export type UpdateLicensePlanInput = {
 
 @Injectable()
 export class UpdateLicensePlanUseCase {
+  private readonly logger = new Logger(UpdateLicensePlanUseCase.name);
+
   constructor(
     @Inject(M2M_LICENSE_PLAN_REPOSITORY)
     private readonly plans: M2mLicensePlanRepository,
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
     @Inject(BILLING_AUDIT) private readonly audit: BillingAudit,
+    @Optional()
+    @Inject(SubscriptionLifecycleService)
+    private readonly lifecycle?: SubscriptionLifecycleService,
   ) {}
 
   async execute(actor: BillingActor, code: string, input: UpdateLicensePlanInput) {
@@ -87,6 +93,11 @@ export class UpdateLicensePlanUseCase {
     }
 
     await this.audit.record(actor, auditEntry(result.before, edited, priceChanges));
+    if (priceChanges.some((change) => change.field === 'renewal' || change.field === 'monthly')) {
+      await this.lifecycle?.onPlanRepriced(result.before, result.after, now).catch((error: unknown) => {
+        this.logger.error(`plan_reprice_tenants_failed:${code}:${error instanceof Error ? error.message : 'unknown'}`);
+      });
+    }
 
     return success({
       plan: toPlanView(result.after),

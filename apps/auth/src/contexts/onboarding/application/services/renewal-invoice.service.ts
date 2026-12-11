@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -50,6 +50,12 @@ import {
   type EnforcementSettingsRepository,
 } from '../../../../enforcement-settings.repository';
 import { RenewalAudit } from '../../../../renewal-audit';
+import {
+  SUBSCRIPTION_LIFECYCLE_REPOSITORY,
+  type SubscriptionLifecycleRepository,
+} from '../../../../subscription-lifecycle.repository';
+import { SubscriptionNoticeService } from '../../../../subscription-notice.service';
+import { LICENCE_GRACE_DAYS } from '@auth/onboarding/domain/subscription-lifecycle';
 import { loadTaxRateBp } from '../use-cases/support/billing-terms';
 
 export type RenewalRunSummary = {
@@ -83,6 +89,10 @@ export class RenewalInvoiceService {
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
     @Inject(EnforcementNoticeService) private readonly notices: EnforcementNoticeService,
     @Inject(RenewalAudit) private readonly audit: RenewalAudit,
+    @Optional()
+    @Inject(SUBSCRIPTION_LIFECYCLE_REPOSITORY)
+    private readonly lifecycle?: SubscriptionLifecycleRepository,
+    @Optional() @Inject(SubscriptionNoticeService) private readonly receipts?: SubscriptionNoticeService,
   ) {}
 
   async run(now: Date = new Date()): Promise<RenewalRunSummary> {
@@ -102,14 +112,17 @@ export class RenewalInvoiceService {
     for (const seed of await this.periods.purchaseSeeds()) {
       try {
         const dates = seedPeriodDates(seed, today);
-        const inserted = await this.periods.insertSeeded({
+        const period = {
           tenantId: seed.tenantId,
           applicationId: seed.applicationId,
           planCode: seed.planCode,
           deviceCount: seed.quantity,
           ...dates,
-        });
-        if (inserted) seeded += 1;
+        };
+        const inserted = await this.periods.insertSeeded(period);
+        if (!inserted) continue;
+        seeded += 1;
+        if (dates.origin === 'purchase') await this.receipts?.licenceActivated(period);
       } catch (error) {
         this.logger.error(`renewal_seed_failed:${seed.tenantId}:${errorText(error)}`);
       }
@@ -143,12 +156,11 @@ export class RenewalInvoiceService {
   }
 
   async resendNotices(today: string): Promise<void> {
-    const { graceDays } = await this.settings.get();
     for (const invoice of await this.invoices.listOpenRenewals()) {
       if (today > invoice.dueDate || !invoice.tenantId) continue;
       const period = await this.periods.findByRenewalInvoiceId(invoice.id);
       if (!period) continue;
-      await this.notify(invoice, period.periodEnd, graceDays);
+      await this.notify(invoice, period.periodEnd);
     }
   }
 
@@ -159,7 +171,7 @@ export class RenewalInvoiceService {
     let failed = 0;
     for (const period of due) {
       try {
-        if (await this.issueFor(period, now, settings.graceDays, today, settings.renewalLeadDays)) issued += 1;
+        if (await this.issueFor(period, now, today, settings.renewalLeadDays)) issued += 1;
       } catch (error) {
         failed += 1;
         this.logger.error(`renewal_issue_failed:${period.tenantId}:${errorText(error)}`);
@@ -226,7 +238,7 @@ export class RenewalInvoiceService {
     const taxRateBp = await loadTaxRateBp(this.billingSettings);
     const terms = standingTerms(plan, facts.billingCycle);
     const pricing = priceRenewal(
-      { perDeviceRenewalNgn: terms.renewalPerDeviceNgn },
+      { perDeviceRenewalNgn: await this.agreedPerDeviceNgn(period.tenantId, plan.code, terms.renewalPerDeviceNgn) },
       billableDeviceCount(period.deviceCount, facts.fleetDeviceCount),
       taxRateBp,
     );
@@ -263,7 +275,6 @@ export class RenewalInvoiceService {
   private async issueFor(
     period: StoredLicencePeriod,
     now: Date,
-    graceDays: number,
     today: string,
     leadDays: number,
   ): Promise<boolean> {
@@ -288,7 +299,8 @@ export class RenewalInvoiceService {
 
     const taxRateBp = await loadTaxRateBp(this.billingSettings);
     const terms = standingTerms(plan, facts.billingCycle);
-    const pricing = priceRenewal({ perDeviceRenewalNgn: terms.renewalPerDeviceNgn }, deviceCount, taxRateBp);
+    const perDeviceRenewalNgn = await this.agreedPerDeviceNgn(period.tenantId, planCode, terms.renewalPerDeviceNgn);
+    const pricing = priceRenewal({ perDeviceRenewalNgn }, deviceCount, taxRateBp);
     if (pricing.totals.totalKobo <= 0) {
       this.logger.warn(`renewal_zero_total:${period.tenantId}`);
       return false;
@@ -308,8 +320,14 @@ export class RenewalInvoiceService {
       deviceCount,
       totalNgn: koboToNgn(invoice.totalKobo),
     });
-    await this.notify(invoice, period.periodEnd, graceDays);
+    await this.notify(invoice, period.periodEnd);
     return true;
+  }
+
+  /** A tenant keeps the price it agreed to while a price increase waits for its acceptance. */
+  private async agreedPerDeviceNgn(tenantId: string, planCode: string, currentNgn: number): Promise<number> {
+    const pending = await this.lifecycle?.pendingPriceChange(tenantId, planCode);
+    return pending ? pending.oldPerDeviceNgn : currentNgn;
   }
 
   private async build(input: {
@@ -369,7 +387,7 @@ export class RenewalInvoiceService {
     };
   }
 
-  private async notify(invoice: InvoiceWithLines, periodEnd: string, graceDays: number): Promise<void> {
+  private async notify(invoice: InvoiceWithLines, periodEnd: string): Promise<void> {
     if (!invoice.tenantId) return;
     try {
       const outcome = await this.notices.sendRenewalIssued({
@@ -378,7 +396,7 @@ export class RenewalInvoiceService {
         periodEnd,
         dueDate: invoice.dueDate,
         totalKobo: invoice.totalKobo,
-        graceDays,
+        graceDays: LICENCE_GRACE_DAYS,
       });
       if (outcome === 'no_contact' || outcome === 'failed') {
         this.logger.warn(`renewal_notice_${outcome}:${invoice.number}`);

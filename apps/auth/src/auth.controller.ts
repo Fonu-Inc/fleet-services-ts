@@ -240,7 +240,7 @@ export class AuthController extends BaseAuthController {
       this.loginEvents.recordingFailure(origin, payload.email, () => this.twoFactorLogin.start('tenant', payload)),
     );
     if (started.kind !== 'session') return challengeBody(started);
-    await this.signedIn(started.session, origin);
+    this.recordSignInLater(started.session, origin);
     return started.session;
   }
 
@@ -271,8 +271,14 @@ export class AuthController extends BaseAuthController {
         this.twoFactorLogin.complete('tenant', payload.challengeToken, payload.code),
       ),
     );
-    await this.signedIn(session, origin, secondFactor);
+    this.recordSignInLater(session, origin, secondFactor);
     return session;
+  }
+
+  /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */
+  private recordSignInLater(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
+    void this.signedIn(session, origin, secondFactor).catch((error: unknown) =>
+      this.logger.warn(`sign_in_record_failed:${(error as Error).message}`));
   }
 
   private async signedIn(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {

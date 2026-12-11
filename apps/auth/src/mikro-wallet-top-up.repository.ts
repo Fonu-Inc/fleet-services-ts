@@ -62,11 +62,29 @@ export class MikroWalletTopUpRepository implements WalletTopUpRepository {
     const result = await orm.em.getConnection().execute<Array<{ id: string }>>(
       `update wallet_top_ups
          set status = 'success', settled_at = ?
-       where id = ? and status = 'pending'
+       where id = ? and status in ('pending', 'failed')
        returning id`,
       [settledAt, id],
     );
     return result.length === 1;
+  }
+
+  async markFailed(id: string): Promise<boolean> {
+    const orm = await getAuthOrm(this.config.db);
+    const result = await orm.em.getConnection().execute<Array<{ id: string }>>(
+      `update wallet_top_ups set status = 'failed' where id = ? and status = 'pending' returning id`,
+      [id],
+    );
+    return result.length === 1;
+  }
+
+  async findPendingBefore(before: Date, limit: number): Promise<StoredWalletTopUp[]> {
+    const orm = await getAuthOrm(this.config.db);
+    const rows = await orm.em.getConnection().execute<WalletTopUpRow[]>(
+      `select * from wallet_top_ups where status = 'pending' and reference is not null and created_at < ? order by created_at limit ?`,
+      [before, limit],
+    );
+    return rows.map((r) => toStored(r));
   }
 
   async sumSuccessfulByTenantId(tenantId: string): Promise<number> {

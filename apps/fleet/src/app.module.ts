@@ -82,7 +82,6 @@ import {
   AssignDriverToVehicleUseCase,
   BulkImportVehiclesUseCase,
   CreateVehicleUseCase,
-  DeleteVehicleUseCase,
   GetVehicleUseCase,
     InMemoryVehicleRepository,
     ListGpsDevicesUseCase,
@@ -374,6 +373,8 @@ import { AuthContextMiddleware } from "./auth-context.middleware";
 import { AccessClient, accessProviders } from "@shared/access";
 import { createServiceCaller } from "@shared/identity";
 import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./access-refusals";
+import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
+import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/http-daily-driving.reader";
 
 @Module({
   imports: [DiscoveryModule, ConfigModule, LoggerModule, EventBusModule, ObjectStorageModule, MetricsModule, MailerModule],
@@ -579,6 +580,8 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     },
     DriverPerformanceListener,
     HttpVehiclePositionsReader,
+    HttpDailyDrivingReader,
+    InsightsHistoryUseCase,
     HttpRecentChatsReader,
     { provide: VEHICLE_POSITIONS_READER, useExisting: HttpVehiclePositionsReader },
     { provide: RECENT_CHATS_READER, useExisting: HttpRecentChatsReader },
@@ -764,8 +767,7 @@ import { FleetCallerAudience, FleetPermissions, FleetRefusalReporter } from "./a
     ListGpsDevicesUseCase,
     GetVehicleUseCase,
     UpdateVehicleUseCase,
-    DeleteVehicleUseCase,
-    AssignDriverToVehicleUseCase,
+      AssignDriverToVehicleUseCase,
     UnassignDriverFromVehicleUseCase,
     SetVehicleStatusUseCase,
     RegisterVehicleGpsDeviceUseCase,

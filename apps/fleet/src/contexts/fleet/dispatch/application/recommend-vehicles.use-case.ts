@@ -21,6 +21,8 @@ export type RecommendVehiclesQuery = {
   pickupLat?: number;
   pickupLng?: number;
   limit?: number;
+  page?: number;
+  query?: string;
 };
 
 export type RecommendedVehicleRank = {
@@ -60,6 +62,8 @@ type Factor = { value: number; reason?: string };
 const WEIGHTS = { availability: 0.35, capacity: 0.25, type: 0.1, fuel: 0.05, proximity: 0.15, freshness: 0.1 };
 const PROXIMITY_MAX_KM = 50;
 const FRESH_WINDOW_MS = 3_600_000;
+// Busy vehicles come from paging every active job out of dispatch; a short cache keeps paging and search snappy.
+const BUSY_CACHE_MS = 15_000;
 
 /**
  * Ranks vehicles for a job the way recommend-drivers ranks drivers. A vehicle
@@ -75,31 +79,63 @@ export class RecommendVehiclesUseCase {
     @Optional() @Inject(MAINTENANCE_RECORD_REPOSITORY) private readonly maintenance?: MaintenanceRecordRepository,
   ) {}
 
+  private readonly busyCache = new Map<string, { at: number; ids: Set<string> }>();
+
   async execute(
     tenantId: string,
     query: RecommendVehiclesQuery,
     ownedVehicleIds: ReadonlySet<string> | null = null,
   ): Promise<RecommendedVehicleRank[]> {
-    const [allVehicles, jobs, workshop] = await Promise.all([
+    const limit = query.limit && query.limit > 0 ? query.limit : 10;
+    return (await this.rankAll(tenantId, query, ownedVehicleIds)).slice(0, limit);
+  }
+
+  /** One page of the full ranking, for a list that loads as the user scrolls. */
+  async executePage(
+    tenantId: string,
+    query: RecommendVehiclesQuery,
+    ownedVehicleIds: ReadonlySet<string> | null = null,
+  ): Promise<{ items: RecommendedVehicleRank[]; total: number }> {
+    const limit = query.limit && query.limit > 0 ? query.limit : 20;
+    const page = query.page && query.page > 0 ? query.page : 1;
+    const ranked = await this.rankAll(tenantId, query, ownedVehicleIds);
+    return { items: ranked.slice((page - 1) * limit, page * limit), total: ranked.length };
+  }
+
+  private async rankAll(
+    tenantId: string,
+    query: RecommendVehiclesQuery,
+    ownedVehicleIds: ReadonlySet<string> | null,
+  ): Promise<RecommendedVehicleRank[]> {
+    const [allVehicles, busy, workshop] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId }),
-      this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") }),
+      this.busyVehicleIds(tenantId),
       this.maintenance?.findAllByTenant(tenantId, { status: "in_progress" }) ?? [],
     ]);
     const inWorkshop = new Map(workshop.map((record) => [record.vehicleId, record.maintenanceType]));
-    const vehicles = ownedVehicleIds ? allVehicles.filter((v) => ownedVehicleIds.has(v.id)) : allVehicles;
-    const busy = new Set(
+    const needle = query.query?.trim().toLowerCase();
+    const vehicles = allVehicles.filter((v) =>
+      (!ownedVehicleIds || ownedVehicleIds.has(v.id))
+      && (!needle || [v.plateNumber, v.make, v.model].some((field) => field?.toLowerCase().includes(needle))));
+    const fixes = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id), pickupOf(query));
+
+    return vehicles
+      .map((vehicle) => this.rank(vehicle, fixes.get(vehicle.id), query, busy.has(vehicle.id), inWorkshop.get(vehicle.id)))
+      .sort((a, b) => Number(b.available) - Number(a.available) || b.score - a.score);
+  }
+
+  private async busyVehicleIds(tenantId: string): Promise<Set<string>> {
+    const hit = this.busyCache.get(tenantId);
+    if (hit && Date.now() - hit.at < BUSY_CACHE_MS) return hit.ids;
+    const jobs = await this.dispatchJobs.listJobs(tenantId, { status: [...ACTIVE_JOB_STATUSES].join(",") });
+    const ids = new Set(
       jobs
         .filter((job) => ACTIVE_JOB_STATUSES.has(job.status))
         .map((job) => job.assignedVehicleId)
         .filter((id): id is string => !!id),
     );
-    const limit = query.limit && query.limit > 0 ? query.limit : 10;
-    const fixes = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id), pickupOf(query));
-
-    return vehicles
-      .map((vehicle) => this.rank(vehicle, fixes.get(vehicle.id), query, busy.has(vehicle.id), inWorkshop.get(vehicle.id)))
-      .sort((a, b) => Number(b.available) - Number(a.available) || b.score - a.score)
-      .slice(0, limit);
+    this.busyCache.set(tenantId, { at: Date.now(), ids });
+    return ids;
   }
 
   private rank(

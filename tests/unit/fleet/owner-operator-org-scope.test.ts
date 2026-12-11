@@ -91,21 +91,17 @@ describe("the owner of an owner-operator organisation runs the whole fleet", () 
     expect(rows).toEqual([]);
   });
 
-  it("can open, edit and delete any vehicle in their organisation", async () => {
+  it("can open and edit any vehicle in their organisation", async () => {
     const update = vi.fn(async () => ({ id: "v1" }));
-    const remove = vi.fn(async () => ({ id: "v1" }));
     const controller = Object.assign(Object.create(VehiclesController.prototype), {
       listVehiclesUseCase: fleet,
       recordActivity: vi.fn(async () => undefined),
       updateVehicleUseCase: { execute: update },
-      deleteVehicleUseCase: { execute: remove },
     }) as VehiclesController;
 
     await controller.updateVehicle("v1", { model: "X" } as never, asOwnerOperator("owner_operator"));
-    await controller.deleteVehicle("v2", asOwnerOperator("owner_operator"));
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(remove).toHaveBeenCalledTimes(1);
   });
 
   it("creates vehicles with no owner, since the whole organisation owns them", async () => {

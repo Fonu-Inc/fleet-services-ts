@@ -16,7 +16,7 @@ import {
   ZONE_OCCUPANCY_REPOSITORY,
   type ZoneOccupancyRepository,
 } from "./contexts/fleet/tracking/domain/zone-occupancy.repository";
-import { zoneIsArmed } from "./contexts/fleet/tracking/domain/zone-transitions";
+import { zoneIsArmed, zoneWatchesVehicle } from "./contexts/fleet/tracking/domain/zone-transitions";
 
 const SWEEP_BATCH = 200;
 
@@ -65,14 +65,16 @@ export class GeofenceDwellSweepService implements OnApplicationBootstrap, OnAppl
       for (const stay of candidates) {
         const zone = await this.zones.findById(stay.zoneId, stay.tenantId);
         if (!zone?.dwellAlertsEnabled || zone.dwellMinutes === null) continue;
+        if (zone.status !== "ACTIVE" || !zoneWatchesVehicle(zone, stay.vehicleId)) continue;
 
         const minutesInside = Math.floor((now.getTime() - stay.enteredAt.getTime()) / 60_000);
         if (minutesInside < zone.dwellMinutes) continue;
 
         // Claimed before publishing. A publish that fails is one missed alert;
         // claiming afterwards would re-raise it on every sweep from then on.
-        if (!(await this.occupancy.claimDwellAlert(stay.tenantId, stay.vehicleId, stay.zoneId, now))) continue;
+        // Off duty: leave it unclaimed so the stay alerts once the zone is armed again.
         if (!zoneIsArmed(zone, now)) continue;
+        if (!(await this.occupancy.claimDwellAlert(stay.tenantId, stay.vehicleId, stay.zoneId, now))) continue;
 
         await this.publish(stay.tenantId, stay.vehicleId, zone.id, zone.name, zone.category, minutesInside);
         raised += 1;

@@ -112,6 +112,14 @@ import { InvoiceSeriesInvoiceNumbers } from './invoice-number.allocator';
 import { SystemBillingInvoicesController } from './system-billing-invoices.controller';
 import { SystemBillingEnforcementController } from './system-billing-enforcement.controller';
 import { TenantBillingController } from './tenant-billing.controller';
+import { TenantSubscriptionController } from './tenant-subscription.controller';
+import {
+  InMemorySubscriptionLifecycleRepository,
+  MikroSubscriptionLifecycleRepository,
+  SUBSCRIPTION_LIFECYCLE_REPOSITORY,
+} from './subscription-lifecycle.repository';
+import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
+import { SubscriptionNoticeService } from './subscription-notice.service';
 import { StorageUsageController } from './storage-usage.controller';
 import { FleetStorageClient } from './fleet-storage.client';
 import { TenantAuditLogController } from './tenant-audit-log.controller';
@@ -893,6 +901,7 @@ import { GetSystemBundleAdoptionUseCase } from './get-system-bundle-adoption.use
 import { GetBundleSummaryUseCase } from './get-bundle-summary.use-case';
 import { GetWalletBalanceUseCase } from './get-wallet-balance.use-case';
 import { TopupWalletUseCase } from './topup-wallet.use-case';
+import { WalletTopUpReconcileService } from './wallet-top-up-reconcile.service';
 import { SpendingLimitService } from './spending-limit.service';
 import { ListWalletLedgerUseCase } from './list-wallet-ledger.use-case';
 import { WALLET_LEDGER_REPOSITORY } from './wallet-ledger.repository';
@@ -1006,6 +1015,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemBillingInvoicesController,
     SystemBillingEnforcementController,
     TenantBillingController,
+    TenantSubscriptionController,
     StorageUsageController,
     SuspensionsController,
     SystemKycController,
@@ -2017,6 +2027,19 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     RenewalAudit,
     RenewalInvoiceService,
     RenewalSweepService,
+    InMemorySubscriptionLifecycleRepository,
+    MikroSubscriptionLifecycleRepository,
+    {
+      provide: SUBSCRIPTION_LIFECYCLE_REPOSITORY,
+      inject: [InMemorySubscriptionLifecycleRepository, MikroSubscriptionLifecycleRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemorySubscriptionLifecycleRepository,
+        mikro: MikroSubscriptionLifecycleRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
+    },
+    SubscriptionNoticeService,
+    SubscriptionLifecycleService,
     BundleExpirySweepService,
     RecordBundleUsageUseCase,
     CarrierUsageSyncService,
@@ -2532,6 +2555,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SpendingLimitService,
     TopupWalletUseCase,
     SettleWalletTopUpUseCase,
+    WalletTopUpReconcileService,
     GetSpendingLimitUseCase,
     SaveSpendingLimitUseCase,
     DisableSpendingLimitUseCase,

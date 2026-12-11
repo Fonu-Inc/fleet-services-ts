@@ -120,6 +120,8 @@ describe.skipIf(!dbEnabled)("wallet top-up on real repositories", () => {
       sumSuccessfulByTenantId: (t) => topUps.sumSuccessfulByTenantId(t),
       countSuccessfulByTenantId: (t) => topUps.countSuccessfulByTenantId(t),
       save: (t) => topUps.save(t),
+      markFailed: (id) => topUps.markFailed(id),
+      findPendingBefore: (b, l) => topUps.findPendingBefore(b, l),
       markSettled: async (id, at) => {
         if (!failed) {
           failed = true;

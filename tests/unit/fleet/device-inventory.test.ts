@@ -273,21 +273,20 @@ function device(lifecycleStatus: Parameters<typeof Device.create>[0]["lifecycleS
 describe("Device suspension", () => {
 
 
-  it("releases the vehicle and remembers where the device was", () => {
+  it("keeps the vehicle and remembers where the device was", () => {
     const suspended = device("assigned", "v1").suspend("Unpaid invoice");
 
     expect(suspended.lifecycleStatus).toBe("suspended");
-    expect(suspended.vehicleId).toBeNull();
+    expect(suspended.vehicleId).toBe("v1");
     expect(suspended.suspensionReason).toBe("Unpaid invoice");
     expect(suspended.preSuspensionLifecycleStatus).toBe("assigned");
   });
 
-  // The vehicle link was released on suspension and may since have been taken
-  // by another device, so a reinstated device comes back ready to assign.
-  it("reinstates an assigned device as assignable, not assigned", () => {
+  it("reinstates a fitted device onto its vehicle", () => {
     const reinstated = device("assigned", "v1").suspend(null).reinstate();
 
-    expect(reinstated.lifecycleStatus).toBe("assignable");
+    expect(reinstated.lifecycleStatus).toBe("assigned");
+    expect(reinstated.vehicleId).toBe("v1");
     expect(reinstated.suspendedAt).toBeNull();
     expect(reinstated.preSuspensionLifecycleStatus).toBeNull();
   });

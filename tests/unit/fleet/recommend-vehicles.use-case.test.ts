@@ -20,6 +20,20 @@ function build(vehicles: Vehicle[], jobs: Array<{ assignedVehicleId: string | nu
 }
 
 describe("RecommendVehiclesUseCase", () => {
+  it("pages the full ranking, searches by plate and reuses the busy list", async () => {
+    const { uc } = build([vehicle("a1"), vehicle("a2"), vehicle("b1")]);
+
+    const first = await uc.executePage("t1", { page: 1, limit: 2 });
+    const second = await uc.executePage("t1", { page: 2, limit: 2 });
+    const search = await uc.executePage("t1", { page: 1, limit: 2, query: "p-b" });
+
+    expect(first).toMatchObject({ total: 3 });
+    expect(first.items).toHaveLength(2);
+    expect(second.items).toHaveLength(1);
+    expect(search.items.map((r) => r.vehicleId)).toEqual(["b1"]);
+    expect((uc as any).dispatchJobs.listJobs).toHaveBeenCalledTimes(1);
+  });
+
   it("ranks a vehicle that carries the load above one that cannot", async () => {
     const { uc } = build([vehicle("small", { capacity: 2 }), vehicle("big", { capacity: 10 })]);
 

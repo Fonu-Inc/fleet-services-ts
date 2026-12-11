@@ -5,6 +5,7 @@ import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import {
   DRIVING_SPEED_KPH,
+  deviceReportsOverspeed,
   harshTypesFromAlarm,
   inWindow,
   lagosClock,
@@ -270,8 +271,8 @@ export class ViolationsService {
 
   /** One GPS fix: speeding and restricted-hours rules, plus any harsh-driving alarm the tracker sent. */
   async onFix(fix: Fix): Promise<void> {
+    // No early return without rules: device alarms still feed the driver score.
     const rules = await this.activeRules(fix.tenantId);
-    if (rules.length === 0) return;
     const driverId = await this.driverOf(fix.tenantId, fix.vehicleId);
     const subject = { vehicleId: fix.vehicleId, driverId };
 
@@ -285,7 +286,8 @@ export class ViolationsService {
       }
       const started = await this.repo.startStreak(fix.tenantId, rule.id, fix.vehicleId, fix.at);
       if (fix.at.getTime() - started.getTime() >= (rule.trigger.minDurationSeconds ?? 0) * 1000) {
-        await this.raise(rule, subject, `${Math.round(fix.speedKph!)} km/h`, fix, `streak:${fix.vehicleId}:${started.toISOString()}`);
+        const raised = await this.raise(rule, subject, `${Math.round(fix.speedKph!)} km/h`, fix, `streak:${fix.vehicleId}:${started.toISOString()}`);
+        if (raised && driverId) await this.recordBehavior(fix, driverId, "overspeeding");
       }
     }
     await this.repo.endStreaks(fix.tenantId, fix.vehicleId, ended);
@@ -300,6 +302,8 @@ export class ViolationsService {
         await this.raise(rule, subject, `Driving at ${local}`, fix, `day:${fix.vehicleId}:${date}`);
       }
     }
+
+    if (driverId && deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, driverId, "overspeeding");
 
     for (const type of harshTypesFromAlarm(fix.alarm)) {
       let sourceKey = `alarm:${fix.vehicleId}:${fix.at.toISOString()}:${type}`;
@@ -320,6 +324,19 @@ export class ViolationsService {
     }
   }
 
+  private async recordBehavior(fix: Fix, driverId: string, type: "overspeeding") {
+    await this.behavior.recordEvent(fix.tenantId, {
+      driverId,
+      vehicleId: fix.vehicleId,
+      type,
+      severity: "medium",
+      speedKph: fix.speedKph,
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      occurredAt: fix.at.toISOString(),
+    });
+  }
+
   /** A harsh-driving behaviour event, from a tracker alarm or recorded through the API. */
   async onHarshEvent(event: HarshEvent): Promise<void> {
     if (!event.type.startsWith("harsh_")) return;
@@ -337,7 +354,7 @@ export class ViolationsService {
     recordedValue: string,
     where: { latitude: number | null; longitude: number | null; at: Date },
     dedupeKey: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const violation: Violation = {
       id: randomUUID(),
       tenantId: rule.tenantId,
@@ -356,7 +373,8 @@ export class ViolationsService {
       status: "open",
       createdAt: new Date(),
     };
-    if (!(await this.repo.insertViolation(violation, dedupeKey)) || !rule.notify) return;
+    if (!(await this.repo.insertViolation(violation, dedupeKey))) return false;
+    if (!rule.notify) return true;
     try {
       await this.bus.publish(`tm.${rule.tenantId}.alert.triggered`, {
         id: randomUUID(),
@@ -379,6 +397,7 @@ export class ViolationsService {
     } catch (error) {
       this.logger.warn(`violation_alert_failed:${violation.id}:${(error as Error).message}`);
     }
+    return true;
   }
 
   private async activeRules(tenantId: string): Promise<ViolationRule[]> {

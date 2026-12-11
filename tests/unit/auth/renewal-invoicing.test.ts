@@ -146,7 +146,7 @@ describe("renewal invoice generation", () => {
     expect(h.mail).toHaveLength(1);
     expect(h.mail[0]).toMatchObject({
       kind: "renewal_issued", to: "admin@acme.test", invoiceNumber: invoice.number, amountOwedNgn: 30_000,
-      dueDate: "2026-10-08", graceDays: 3, graceEndsOn: "2026-10-11",
+      dueDate: "2026-10-08", graceDays: 7, graceEndsOn: "2026-10-15",
     });
     expect([...h.notices.notices.keys()]).toEqual([`renewal_issued:${TENANT}:2026-10-08`]);
   });

@@ -21,9 +21,23 @@ export class InMemoryWalletTopUpRepository implements WalletTopUpRepository {
 
   async markSettled(id: string, settledAt: Date): Promise<boolean> {
     const existing = this.store.get(id);
-    if (!existing || existing.status !== 'pending') return false;
+    if (!existing || !['pending', 'failed'].includes(existing.status)) return false;
     this.store.set(id, { ...existing, status: 'success', settledAt });
     return true;
+  }
+
+  async markFailed(id: string): Promise<boolean> {
+    const existing = this.store.get(id);
+    if (!existing || existing.status !== 'pending') return false;
+    this.store.set(id, { ...existing, status: 'failed' });
+    return true;
+  }
+
+  async findPendingBefore(before: Date, limit: number): Promise<StoredWalletTopUp[]> {
+    return [...this.store.values()]
+      .filter((t) => t.status === 'pending' && t.reference && t.createdAt < before)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit);
   }
 
   async sumSuccessfulByTenantId(tenantId: string): Promise<number> {
