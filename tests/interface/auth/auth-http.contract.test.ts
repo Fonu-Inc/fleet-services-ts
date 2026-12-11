@@ -160,6 +160,7 @@ describe('Auth HTTP contract', () => {
     const login = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: payload.email, password: payload.password });
+    if (!login.body?.accessToken) throw new Error(`seed login for ${payload.email} failed: ${login.status} ${JSON.stringify(login.body)}`);
 
     return { status: login.status, body: login.body };
   }
