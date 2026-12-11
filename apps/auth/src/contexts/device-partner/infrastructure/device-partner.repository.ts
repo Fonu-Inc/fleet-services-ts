@@ -11,7 +11,7 @@ import type {
   StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerStateError } from '../domain/device-partner';
-import type { KycDocument, KycStatus, KycSubject, StoredKyc } from '../domain/kyc';
+import type { KycDocument, KycStatus, KycSubject, KycVerdict, StoredKyc } from '../domain/kyc';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
 
@@ -210,6 +210,38 @@ export class DevicePartnerRepository {
         checks=excluded.checks, decided_by=excluded.decided_by, decided_at=excluded.decided_at, updated_at=excluded.updated_at`,
     [k.subjectType, k.subjectId, k.status, json(k.fields), json(k.documents), k.submittedAt, k.verifiedAt, k.decisionReason,
       json(k.checks ?? []), k.decidedBy ? json(k.decidedBy) : null, k.decidedAt ?? null, k.updatedAt]);
+  }
+
+  /** Fields only, never the status: a save after submission must not undo a verdict that landed since it read. */
+  async saveKycFields(subjectType: KycSubject, subjectId: string, fields: Record<string, unknown>, updatedAt: Date): Promise<void> {
+    await this.sql('update kyc_records set fields = ?::jsonb, updated_at = ? where subject_type = ? and subject_id = ?',
+      [json(fields), updatedAt, subjectType, subjectId]);
+  }
+
+  /** Records waiting on a verdict since before `before`, oldest first: the KYC sweep's work list. */
+  async kycAwaitingVerification(before: Date, limit: number): Promise<StoredKyc[]> {
+    const rows = await this.sql(
+      "select * from kyc_records where status = 'verifying' and updated_at <= ? order by updated_at limit ?",
+      [before, limit],
+    );
+    return rows.map(toKyc);
+  }
+
+  /**
+   * Applies the engine's verdict only while the record still waits for one, so an admin's decision is never
+   * overwritten. Writes the checks and the decider as an inline verdict does: the system decides a pass or a
+   * rejection, and a review is left undecided for a person.
+   */
+  async settleKyc(subjectType: KycSubject, subjectId: string, verdict: KycVerdict, now: Date): Promise<boolean> {
+    const decided = verdict.status === 'verified' || verdict.status === 'rejected';
+    const rows = await this.sql(
+      `update kyc_records set status = ?, decision_reason = ?, checks = ?::jsonb, decided_by = ?::jsonb, decided_at = ?,
+         verified_at = ?, updated_at = ?
+       where subject_type = ? and subject_id = ? and status = 'verifying' returning subject_id`,
+      [verdict.status, verdict.reason, json(verdict.checks ?? []), decided ? json({ kind: 'system' }) : null, decided ? now : null,
+        verdict.status === 'verified' ? now : null, now, subjectType, subjectId],
+    );
+    return rows.length === 1;
   }
 
   /**

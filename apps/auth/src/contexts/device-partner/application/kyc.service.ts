@@ -22,8 +22,11 @@ import {
 
 const MAX_KYC_BYTES = 5 * 1024 * 1024;
 const URL_TTL_SECONDS = 300;
-/** Changing these after verification sends the KYC back to be checked again. */
-const CHECKED_FIELDS = ['companyName', 'contactName', 'cacNumber', 'tin', 'firstName', 'middleName', 'lastName', 'idType', 'idNumber'];
+/**
+ * Fields a registry check reads: changing one after submission sends the KYC back to be checked.
+ * The partner's contact name is not checked, so editing it never re-asks.
+ */
+const CHECKED_FIELDS = ['companyName', 'cacNumber', 'tin', 'firstName', 'middleName', 'lastName', 'idType', 'idNumber'];
 
 /** Values held on the account row that count towards KYC (an installer's name and contact details). */
 export type KycOverlay = Record<string, unknown>;
@@ -89,14 +92,25 @@ export class KycService {
       const missing = missingKycItems(subject, { ...fields, ...overlay }, record.documents);
       if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
     }
-    const recheck = record.status === 'verified' && CHECKED_FIELDS.some((f) => f in changes && changes[f] !== record.fields[f]);
+    const checkedFieldChanged = CHECKED_FIELDS.some((f) => f in changes && changes[f] !== record.fields[f]);
+    // Also while a check runs: its answer would be about the old value.
+    const recheck = (record.status === 'verified' || record.status === 'verifying') && checkedFieldChanged;
     const next: StoredKyc = { ...record, fields, status: submitted ? record.status : 'in_progress', updatedAt: new Date() };
-    await this.repo.saveKyc(next);
-    return recheck ? this.verify({ ...next, status: 'verifying' }) : next;
+    if (!submitted) {
+      await this.repo.saveKyc(next);
+      return next;
+    }
+    // Fields only: the listener may have written a verdict since this record was read.
+    await this.repo.saveKycFields(subject, id, fields, next.updatedAt);
+    return recheck ? this.verify({ ...next, status: 'verifying' }) : this.repo.kyc(subject, id);
   }
 
   async uploadDocument(subject: KycSubject, id: string, type: string, file?: UploadedDocumentFile): Promise<StoredKyc> {
     if (!(type in documentTypesOf(subject))) throw new DevicePartnerNotFoundError();
+    // A verified KYC is settled: its documents are the ones that were checked and approved.
+    if ((await this.repo.kyc(subject, id)).status === 'verified') {
+      throw new OnboardingValidationError(type, 'Documents cannot be changed after verification');
+    }
     if (file && file.buffer?.byteLength > MAX_KYC_BYTES) throw new OnboardingValidationError(type, 'File must be 5MB or smaller');
     let inspected;
     try {
@@ -118,8 +132,7 @@ export class KycService {
     });
     const next = await this.repo.kyc(subject, id);
     if (previous) await this.storage.deleteObject(previous.key, 'private').catch(() => this.logger.warn(`kyc_document_orphaned:${previous.key}`));
-    const recheck = record.status === 'verified' && type !== 'tin_certificate';
-    return recheck ? this.verify({ ...next, status: 'verifying' }) : next;
+    return next;
   }
 
   async documentUrl(subject: KycSubject, id: string, type: string): Promise<string> {
@@ -149,11 +162,16 @@ export class KycService {
   }
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
-    await this.repo.saveKyc(record);
-    const verdict: KycVerdict = await this.verifier.verify(record).catch((error: unknown) => {
-      this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${String(error)}`);
+    // Saved as waiting before anything is asked, without the last verdict, its checks or who decided it.
+    const waiting: StoredKyc = { ...record, decisionReason: null, verifiedAt: null, checks: [], decidedBy: null, decidedAt: null };
+    await this.repo.saveKyc(waiting);
+    const verdict: KycVerdict = await this.verifier.verify(waiting).catch((error: unknown) => {
+      // The class only: a message can quote the request.
+      this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${error instanceof Error ? error.name : 'unknown'}`);
       return { status: 'manual_review' as const, reason: 'The verification provider could not be reached' };
     });
+    // The listener writes this verdict; a second save here could undo one it already wrote.
+    if (verdict.status === 'verifying') return waiting;
     const now = new Date();
     const settled = verdict.status === 'verified' || verdict.status === 'rejected';
     const next: StoredKyc = {

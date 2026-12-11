@@ -9,7 +9,9 @@ import { PartnerSupportUseCases } from './application/partner-support.use-cases'
 import { PartnerNotificationDigestSweep } from './application/partner-notification-digest.sweep';
 import { KYC_VERIFIER } from './domain/kyc';
 import { DevicePartnerRepository } from './infrastructure/device-partner.repository';
-import { RegistryKycVerifier } from './infrastructure/registry-kyc-verifier';
+import { EngineKycVerifier } from './infrastructure/engine-kyc-verifier';
+import { DevicePartnerKycSweep } from './infrastructure/device-partner-kyc.sweep';
+import { DevicePartnerKycListener } from './application/device-partner-kyc.listener';
 import { SqlInstallerPool } from './infrastructure/sql-installer-pool';
 import { SqlInstallerProfiles } from './infrastructure/sql-installer-profiles';
 import { SqlInstallerReports } from './infrastructure/sql-installer-reports';
@@ -20,7 +22,9 @@ import { INSTALLER_REPORTS } from '@auth/installation/domain/ports/installer-rep
 export const devicePartnerProviders: Provider[] = [
   DevicePartnerRepository,
   KycService,
-  { provide: KYC_VERIFIER, useClass: RegistryKycVerifier },
+  { provide: KYC_VERIFIER, useClass: EngineKycVerifier },
+  DevicePartnerKycListener,
+  DevicePartnerKycSweep,
   AdminDevicePartnersUseCases,
   PartnerPortalUseCases,
   PartnerAccountUseCases,
