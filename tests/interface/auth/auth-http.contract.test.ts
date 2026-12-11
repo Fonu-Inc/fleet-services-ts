@@ -697,6 +697,14 @@ describe('Auth HTTP contract', () => {
 
     expect(systemAdminGetRes.status).toBe(200);
     expect(systemAdminGetRes.body.data.platformName).toBe('Truckmoov Control');
+
+    // Maintenance mode is global: switch it back off, or every later login in this file is refused
+    // as soon as the session policy's cache expires.
+    await request(app.getHttpServer())
+      .patch('/auth/system/settings')
+      .set('Authorization', `Bearer ${superadminToken}`)
+      .send({ features: { maintenanceMode: false } })
+      .expect(200);
   });
 
   it('system admin invite endpoints create, list, resend, register, and cancel invites', async () => {
