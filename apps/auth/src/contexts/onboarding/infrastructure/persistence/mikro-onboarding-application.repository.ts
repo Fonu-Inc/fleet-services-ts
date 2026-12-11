@@ -11,6 +11,7 @@ import {
   OnboardingVerificationCodeRecord,
 } from './onboarding-orm';
 import type {
+  ApplicationCounts,
   OnboardingApplicationQueueFilters,
   OnboardingReviewCountFilters,
   OnboardingApplicationRepository,
@@ -520,6 +521,30 @@ export class MikroOnboardingApplicationRepository
       { orderBy: { createdAt: 'asc' } },
     );
     return records.map(toStoredDocument);
+  }
+
+  async countsByApplicationIds(ids: string[]): Promise<Map<string, ApplicationCounts>> {
+    const counts = new Map<string, ApplicationCounts>(ids.map((id) => [id, { documents: 0, vehicles: 0, devices: 0 }]));
+    if (ids.length === 0) return counts;
+    const inIds = ids.map(() => '?').join(', ');
+    const [documents, vehicles, devices] = await Promise.all([
+      this.run<{ id: string; n: string }>(
+        `select application_id as id, count(*) as n from onboarding_application_documents where application_id in (${inIds}) group by application_id`,
+        ids,
+      ),
+      this.run<{ id: string; n: string }>(
+        `select application_id as id, count(*) as n from onboarding_application_vehicles where application_id in (${inIds}) group by application_id`,
+        ids,
+      ),
+      this.run<{ id: string; n: string }>(
+        `select application_id as id, coalesce(sum(quantity), 0) as n from onboarding_device_requests where application_id in (${inIds}) group by application_id`,
+        ids,
+      ),
+    ]);
+    for (const row of documents) counts.get(row.id)!.documents = Number(row.n);
+    for (const row of vehicles) counts.get(row.id)!.vehicles = Number(row.n);
+    for (const row of devices) counts.get(row.id)!.devices = Number(row.n);
+    return counts;
   }
 
   async findDocumentsByTenantId(

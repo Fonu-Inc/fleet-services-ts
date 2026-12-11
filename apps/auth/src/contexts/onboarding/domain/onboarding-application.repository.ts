@@ -378,6 +378,8 @@ export interface OnboardingApplicationRepository {
   findDocumentsByTenantId(
     tenantId: string,
   ): Promise<StoredOnboardingApplicationDocument[]>;
+  /** Document, vehicle and requested-device counts per application, for a list page. */
+  countsByApplicationIds(ids: string[]): Promise<Map<string, ApplicationCounts>>;
   assignDocumentsToTenant(
     applicationId: string,
     tenantId: string,
@@ -406,6 +408,8 @@ export interface OnboardingApplicationRepository {
     channel: OnboardingVerificationChannel,
   ): Promise<void>;
 }
+
+export type ApplicationCounts = { documents: number; vehicles: number; devices: number };
 
 export const ONBOARDING_APPLICATION_REPOSITORY = Symbol(
   'ONBOARDING_APPLICATION_REPOSITORY',

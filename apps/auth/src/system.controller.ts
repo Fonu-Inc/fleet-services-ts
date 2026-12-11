@@ -656,6 +656,7 @@ export class SystemController extends BaseAuthController {
         accessToken,
         email: payload.email,
         role: payload.role,
+        fullName: payload.fullName,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',

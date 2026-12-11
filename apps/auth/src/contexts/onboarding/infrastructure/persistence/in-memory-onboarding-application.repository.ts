@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  ApplicationCounts,
   OnboardingApplicationQueueFilters,
   OnboardingReviewCountFilters,
   OnboardingApplicationRepository,
@@ -326,6 +327,14 @@ export class InMemoryOnboardingApplicationRepository
     id: string,
   ): Promise<StoredOnboardingApplicationDocument | null> {
     return this.documents.get(id) ?? null;
+  }
+
+  async countsByApplicationIds(ids: string[]): Promise<Map<string, ApplicationCounts>> {
+    return new Map(ids.map((id) => [id, {
+      documents: [...this.documents.values()].filter((d) => d.applicationId === id).length,
+      vehicles: [...this.vehicles.values()].filter((v) => v.applicationId === id).length,
+      devices: [...this.deviceRequests.values()].filter((r) => r.applicationId === id).reduce((n, r) => n + r.quantity, 0),
+    }]));
   }
 
   async findDocumentsByApplicationId(

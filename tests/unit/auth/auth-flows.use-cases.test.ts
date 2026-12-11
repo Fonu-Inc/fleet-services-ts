@@ -566,6 +566,19 @@ describe("RegisterInvitedUseCase", () => {
     expect(inviteRepo.getByToken("good-token")?.status).toBe("pending");
   });
 
+  it("keeps the name the inviter gave over one the invitee types", async () => {
+    await inviteRepo.save({
+      id: "inv-named", email: "named@co.com", role: Role.OWNER_OPERATOR,
+      tenantId: "t-1", token: "named-token", invitedBy: "admin-1",
+      status: "pending", expiresAt: new Date(Date.now() + 86400000), createdAt: new Date(),
+      fullName: "Ada Partner",
+    });
+
+    await uc.execute({ inviteToken: "named-token", fullName: "Someone Else", password: "Str0ngPass!" });
+
+    expect((await userRepo.findByEmail("named@co.com", "tenant"))?.profile?.fullName).toBe("Ada Partner");
+  });
+
   it("asks anyone but an installer for a name", async () => {
     await expect(
       uc.execute({ inviteToken: "good-token", password: "Str0ngPass!" }),

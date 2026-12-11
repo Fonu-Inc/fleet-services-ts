@@ -381,6 +381,7 @@ export class AuthController extends BaseAuthController {
         email: payload.email,
         role: payload.role,
         accessToken,
+        fullName: payload.fullName,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',

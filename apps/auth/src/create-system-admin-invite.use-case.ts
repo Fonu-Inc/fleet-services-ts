@@ -30,6 +30,7 @@ export type CreateSystemAdminInviteCommand = {
   email: string;
   /** A staff role; defaults to SYSTEM_ADMIN. Only a super admin invites, and they hold every role. */
   role?: string;
+  fullName?: string;
 };
 
 @Injectable()
@@ -81,6 +82,7 @@ export class CreateSystemAdminInviteUseCase {
       status: 'pending' as const,
       expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
       createdAt: now,
+      fullName: command.fullName,
     };
 
     await this.inviteRepository.save(invite);

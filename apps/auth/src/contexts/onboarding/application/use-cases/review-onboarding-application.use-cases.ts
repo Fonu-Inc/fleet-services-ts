@@ -153,25 +153,19 @@ export class ListOnboardingApplicationsUseCase {
     };
     const { items, total } = await this.applications.findForReview(queueFilters);
 
-    // The review screen groups by organisation and shows a document count on
-    // each header, so the count is fetched with the row rather than leaving
-    // the client to open every application to find out.
-    const withCounts = await Promise.all(
-      items.map(async (application) => {
-        const [documents, vehicles, deviceRequests] = await Promise.all([
-          this.applications.findDocumentsByApplicationId(application.id),
-          this.applications.findVehiclesByApplicationId(application.id),
-          this.applications.findDeviceRequestsByApplicationId(application.id),
-        ]);
-
-        return {
-          ...summarize(application),
-          documentCount: documents.length,
-          vehicleCount: vehicles.length,
-          deviceCount: requestedDeviceCount(deviceRequests),
-        };
-      }),
-    );
+    // Counted for the whole page in one go: per-row lookups made a 100-row page cost ~300 queries.
+    const counts = items.length > 0
+      ? await this.applications.countsByApplicationIds(items.map((application) => application.id))
+      : new Map();
+    const withCounts = items.map((application) => {
+      const count = counts.get(application.id);
+      return {
+        ...summarize(application),
+        documentCount: count?.documents ?? 0,
+        vehicleCount: count?.vehicles ?? 0,
+        deviceCount: count?.devices ?? 0,
+      };
+    });
 
     return {
       status: true,

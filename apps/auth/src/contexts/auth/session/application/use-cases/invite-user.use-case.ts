@@ -14,6 +14,7 @@ export type InviteUserCommand = {
   email: string;
   role: string;
   accessToken: string;
+  fullName?: string;
 };
 
 @Injectable()
@@ -80,6 +81,7 @@ export class InviteUserUseCase {
       status: "pending",
       expiresAt,
       createdAt: new Date(),
+      fullName: command.fullName,
     });
 
     await this.notifier.sendTenantInviteEmail({

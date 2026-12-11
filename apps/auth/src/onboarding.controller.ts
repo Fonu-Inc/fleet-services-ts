@@ -108,6 +108,7 @@ import { SaveKycDocumentUseCase } from './save-kyc-document.use-case';
 import { SubmitEnterpriseEnquiryUseCase } from './submit-enterprise-enquiry.use-case';
 import { SubmitSimProvisioningRequestUseCase } from '@auth/sims/application/use-cases/submit-sim-provisioning-request.use-case';
 import { SubscribePaymentEventsUseCase } from './subscribe-payment-events.use-case';
+import { SYSTEM_SETTINGS_REPOSITORY, buildDefaultSystemSettings, type SystemSettingsRepository } from './system-settings.repository';
 
 @ApiTags('Onboarding')
 @Portals('tenant')
@@ -146,6 +147,7 @@ export class OnboardingController extends BaseAuthController {
     @Inject(SubmitSimProvisioningRequestUseCase) private readonly submitSimProvisioningRequestUseCase: SubmitSimProvisioningRequestUseCase,
     @Inject(SaveFeatureTogglesUseCase) private readonly saveFeatureTogglesUseCase: SaveFeatureTogglesUseCase,
     @Inject(CompleteOnboardingUseCase) private readonly completeOnboardingUseCase: CompleteOnboardingUseCase,
+    @Inject(SYSTEM_SETTINGS_REPOSITORY) private readonly systemSettings: SystemSettingsRepository,
     @Inject(DeviceStockWaitlistService) private readonly stockWaitlist?: DeviceStockWaitlistService,
   ) {
     super(activityLogService);
@@ -157,6 +159,22 @@ export class OnboardingController extends BaseAuthController {
   @ApiOkResponse({ type: SystemSubscriptionPlansResponse })
   async getOnboardingPlans() {
     return this.getOnboardingPlansUseCase.execute();
+  }
+
+  @Portals('public')
+  @Get('support-contacts')
+  @ApiOperation({ summary: 'Platform support contacts', description: 'The support email, phone and first-response commitment set in admin Support Preferences, for the landing page.' })
+  async getSupportContacts() {
+    const settings = (await this.systemSettings.get()) ?? buildDefaultSystemSettings();
+    return {
+      status: true,
+      message: 'success',
+      data: {
+        email: settings.supportEmail,
+        phone: settings.support.phone || null,
+        responseTimeHours: settings.support.responseTimeHours,
+      },
+    };
   }
 
   @Post('payment/intent')

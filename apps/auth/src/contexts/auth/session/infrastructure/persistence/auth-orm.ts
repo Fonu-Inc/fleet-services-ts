@@ -1276,6 +1276,7 @@ export class InviteRecord {
   status!: string;
   expiresAt!: Date;
   createdAt!: Date;
+  fullName?: string | null;
 }
 
 export const InviteRecordSchema = new EntitySchema<InviteRecord>({
@@ -1291,6 +1292,7 @@ export const InviteRecordSchema = new EntitySchema<InviteRecord>({
     status: { type: 'string', length: 20, default: 'pending' },
     expiresAt: { type: 'datetime' },
     createdAt: { type: 'datetime', defaultRaw: 'now()' },
+    fullName: { type: 'string', length: 255, nullable: true },
   },
 });
 

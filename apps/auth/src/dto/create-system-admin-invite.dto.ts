@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { STAFF_ROLES } from '@shared/rbac';
-import { IsEmail, IsIn, IsOptional } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateSystemAdminInviteDto {
   @ApiProperty()
@@ -11,4 +11,10 @@ export class CreateSystemAdminInviteDto {
   @IsOptional()
   @IsIn([...STAFF_ROLES])
   role?: string;
+
+  @ApiPropertyOptional({ description: 'The invitee\'s full name; they cannot change it when they accept' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  fullName?: string;
 }

@@ -10,6 +10,8 @@ export type StoredInvite = {
   status: 'pending' | 'accepted' | 'expired';
   expiresAt: Date;
   createdAt: Date;
+  /** The name the inviter gave; the invitee cannot change it. */
+  fullName?: string | null;
 };
 
 export interface InviteRepository {

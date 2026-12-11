@@ -29,6 +29,7 @@ export class MikroInviteRepository implements InviteRepository {
       status: invite.status,
       expiresAt: invite.expiresAt,
       createdAt: invite.createdAt,
+      fullName: invite.fullName?.trim() || null,
     });
   }
 
