@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /** Lease, attempts and delivery live on the row so any pod can pick up a crashed run. */
-export class Migration20261213090000 extends Migration {
+export class Migration20261219090000 extends Migration {
   override async up(): Promise<void> {
     this.addSql(`create table if not exists kyc_verifications (
       id uuid primary key,
