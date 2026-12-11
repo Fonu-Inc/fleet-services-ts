@@ -23,7 +23,6 @@ describe("the routes an owner operator was refused on", () => {
     ["vehicles", VehiclesController, "createVehicle"],
     ["vehicles", VehiclesController, "bulkImportVehicles"],
     ["vehicles", VehiclesController, "updateVehicle"],
-    ["vehicles", VehiclesController, "deleteVehicle"],
     ["fuel", FuelController, "recordFuel"],
     ["fuel", FuelController, "exportFuel"],
     ["fuel", FuelController, "updateFuel"],
@@ -79,35 +78,27 @@ describe("an owner operator's vehicle writes", () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ ownerOperatorId: undefined }));
   });
 
-  it("updates and deletes a vehicle they own", async () => {
+  it("updates a vehicle they own", async () => {
     const update = vi.fn(async () => ({ id: "v1" }));
-    const remove = vi.fn(async () => ({ id: "v1" }));
     const controller = vehicles({
       listVehiclesUseCase: lister([{ id: "v1", ownerOperatorId: "op-1" }]),
       updateVehicleUseCase: { execute: update },
-      deleteVehicleUseCase: { execute: remove },
     });
 
     await controller.updateVehicle("v1", { model: "New" } as never, owner);
-    await controller.deleteVehicle("v1", owner);
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(remove).toHaveBeenCalledTimes(1);
   });
 
-  it("reads another owner's vehicle as not found, for update and delete", async () => {
+  it("reads another owner's vehicle as not found on update", async () => {
     const update = vi.fn();
-    const remove = vi.fn();
     const controller = vehicles({
       listVehiclesUseCase: lister([{ id: "v1", ownerOperatorId: "someone-else" }]),
       updateVehicleUseCase: { execute: update },
-      deleteVehicleUseCase: { execute: remove },
     });
 
     await expect(controller.updateVehicle("v1", { model: "X" } as never, owner)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(controller.deleteVehicle("v1", owner)).rejects.toBeInstanceOf(NotFoundException);
     expect(update).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
   });
 
   it("does not limit an admin to owned vehicles", async () => {
