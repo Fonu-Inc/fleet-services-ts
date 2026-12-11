@@ -147,7 +147,7 @@ export function toViolationListView(v: ViolationListRow) {
 export class ViolationsService {
   private readonly logger = new Logger(ViolationsService.name);
   private readonly rulesCache = new Map<string, { rules: ViolationRule[]; at: number }>();
-  private readonly driverCache = new Map<string, { driverId: string | null; at: number }>();
+  private readonly driverCache = new Map<string, { driverId: string | null; ownerId: string | null; at: number }>();
 
   constructor(
     @Inject(VIOLATIONS_REPOSITORY) private readonly repo: ViolationsRepository,
@@ -275,6 +275,7 @@ export class ViolationsService {
     const rules = await this.activeRules(fix.tenantId);
     const driverId = await this.driverOf(fix.tenantId, fix.vehicleId);
     const subject = { vehicleId: fix.vehicleId, driverId };
+    const behaviourDriverId = await this.behaviourDriverOf(fix.tenantId, fix.vehicleId);
 
     const speeding = rules.filter((r) => r.type === "overspeeding");
     const ended: string[] = [];
@@ -287,7 +288,7 @@ export class ViolationsService {
       const started = await this.repo.startStreak(fix.tenantId, rule.id, fix.vehicleId, fix.at);
       if (fix.at.getTime() - started.getTime() >= (rule.trigger.minDurationSeconds ?? 0) * 1000) {
         const raised = await this.raise(rule, subject, `${Math.round(fix.speedKph!)} km/h`, fix, `streak:${fix.vehicleId}:${started.toISOString()}`);
-        if (raised && driverId) await this.recordBehavior(fix, driverId, "overspeeding");
+        if (raised && behaviourDriverId) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
       }
     }
     await this.repo.endStreaks(fix.tenantId, fix.vehicleId, ended);
@@ -303,13 +304,13 @@ export class ViolationsService {
       }
     }
 
-    if (driverId && deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, driverId, "overspeeding");
+    if (behaviourDriverId && deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
 
     for (const type of harshTypesFromAlarm(fix.alarm)) {
       let sourceKey = `alarm:${fix.vehicleId}:${fix.at.toISOString()}:${type}`;
-      if (driverId) {
+      if (behaviourDriverId) {
         const recorded = await this.behavior.recordEvent(fix.tenantId, {
-          driverId,
+          driverId: behaviourDriverId,
           vehicleId: fix.vehicleId,
           type,
           severity: "medium",
@@ -414,8 +415,14 @@ export class ViolationsService {
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.driverId;
     const vehicle = await this.vehicles.findById(vehicleId, tenantId);
     const driverId = vehicle?.assignedDriverId ?? null;
-    this.driverCache.set(key, { driverId, at: Date.now() });
+    this.driverCache.set(key, { driverId, ownerId: vehicle?.ownerOperatorId ?? null, at: Date.now() });
     return driverId;
+  }
+
+  /** Who a behaviour event belongs to: the assigned driver, else the owner operator who drives their own vehicle. */
+  private async behaviourDriverOf(tenantId: string, vehicleId: string): Promise<string | null> {
+    const driverId = await this.driverOf(tenantId, vehicleId);
+    return driverId ?? this.driverCache.get(`${tenantId}:${vehicleId}`)?.ownerId ?? null;
   }
 }
 

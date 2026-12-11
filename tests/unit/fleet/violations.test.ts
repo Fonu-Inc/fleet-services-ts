@@ -57,7 +57,7 @@ describe("Violation engine", () => {
     repo = new InMemoryViolationsRepository();
     published = [];
     behaviour = [];
-    const vehicles = { findById: async (id: string) => ({ id, assignedDriverId: id === "v1" ? "d1" : null }) } as never;
+    const vehicles = { findById: async (id: string) => ({ id, assignedDriverId: id === "v1" ? "d1" : null, ownerOperatorId: id === "v2" ? "op-1" : null }) } as never;
     const behavior = { recordEvent: async (_t: string, e: unknown) => (behaviour.push(e), { id: `e${behaviour.length}`, occurredAt: new Date().toISOString() }) } as never;
     const bus = { publish: async (_s: string, e: unknown) => void published.push(e) } as never;
     service = new ViolationsService(repo, vehicles, behavior, bus);
@@ -114,6 +114,15 @@ describe("Violation engine", () => {
     await fix("2026-11-23T11:00:00", 120);
     await fix("2026-11-23T11:00:10", 125);
     expect(behaviour).toMatchObject([{ driverId: "d1", type: "overspeeding" }]);
+  });
+
+  it("credits an owner operator's own vehicle with no driver to the owner, keeping the violation driverless", async () => {
+    await service.createRule("t1", { entity: "vehicles", name: "Braking", type: "harsh_braking", scope: "all_vehicles", severity: "high" });
+
+    await service.onFix({ tenantId: "t1", vehicleId: "v2", speedKph: 60, latitude: 6.5, longitude: 3.4, at: lagos("2026-11-23T10:00:00"), alarm: "hardBraking,overspeed" });
+
+    expect(behaviour).toMatchObject([{ driverId: "op-1", vehicleId: "v2", type: "overspeeding" }, { driverId: "op-1", vehicleId: "v2", type: "harsh_braking" }]);
+    expect(repo.violations).toMatchObject([{ type: "harsh_braking", vehicleId: "v2", driverId: null }]);
   });
 
   it("ignores paused rules and rules outside their schedule", async () => {
