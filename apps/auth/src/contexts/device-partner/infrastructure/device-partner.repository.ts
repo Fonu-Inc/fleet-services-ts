@@ -228,18 +228,22 @@ export class DevicePartnerRepository {
   }
 
   /**
-   * Applies the engine's verdict only while the record still waits for one, so an admin's decision is never
-   * overwritten. Writes the checks and the decider as an inline verdict does: the system decides a pass or a
-   * rejection, and a review is left undecided for a person.
+   * Applies the engine's verdict only while the record still waits for one and is unchanged since `readAt`,
+   * so an admin's decision is never overwritten and an answer is never written over an edit it did not see.
+   * Writes the checks and the decider as an inline verdict does: the system decides a pass or a rejection,
+   * and a review is left undecided for a person. Compared to the millisecond: an upload writes now() in
+   * microseconds, and the Date the caller read holds milliseconds.
    */
-  async settleKyc(subjectType: KycSubject, subjectId: string, verdict: KycVerdict, now: Date): Promise<boolean> {
+  async settleKyc(subjectType: KycSubject, subjectId: string, verdict: KycVerdict, now: Date, readAt: Date): Promise<boolean> {
     const decided = verdict.status === 'verified' || verdict.status === 'rejected';
     const rows = await this.sql(
       `update kyc_records set status = ?, decision_reason = ?, checks = ?::jsonb, decided_by = ?::jsonb, decided_at = ?,
          verified_at = ?, updated_at = ?
-       where subject_type = ? and subject_id = ? and status = 'verifying' returning subject_id`,
+       where subject_type = ? and subject_id = ? and status = 'verifying'
+         and date_trunc('milliseconds', updated_at) = ?
+       returning subject_id`,
       [verdict.status, verdict.reason, json(verdict.checks ?? []), decided ? json({ kind: 'system' }) : null, decided ? now : null,
-        verdict.status === 'verified' ? now : null, now, subjectType, subjectId],
+        verdict.status === 'verified' ? now : null, now, subjectType, subjectId, readAt],
     );
     return rows.length === 1;
   }

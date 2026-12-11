@@ -215,9 +215,11 @@ describe("DevicePartnerKycListener", () => {
   let saveInstaller: ReturnType<typeof vi.fn>;
   let registered: KycResultListener[];
   let e: ReturnType<typeof engine>;
+  let afterRead: (() => void) | undefined;
 
   beforeEach(() => {
     settled = [];
+    afterRead = undefined;
     registered = [];
     saveInstaller = vi.fn();
     e = engine();
@@ -226,9 +228,13 @@ describe("DevicePartnerKycListener", () => {
   function listener() {
     const repo = {
       enabled: true,
-      kyc: async () => stored,
-      settleKyc: async (subject: string, _id: string, verdict: KycVerdict) => {
-        if (stored.status !== "verifying") return false;
+      kyc: async () => {
+        const read = stored;
+        afterRead?.();
+        return read;
+      },
+      settleKyc: async (subject: string, _id: string, verdict: KycVerdict, _now: Date, readAt: Date) => {
+        if (stored.status !== "verifying" || readAt.getTime() !== stored.updatedAt.getTime()) return false;
         settled.push({ subject, verdict });
         stored = { ...stored, status: verdict.status as StoredKyc["status"] };
         return true;
@@ -295,6 +301,44 @@ describe("DevicePartnerKycListener", () => {
 
     expect(settled).toHaveLength(1);
     expect(saveInstaller).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads again instead of verifying a number edited after the read", async () => {
+    stored = record("installer", INSTALLER);
+    const old = verification(requestOf(stored));
+    // The edit lands between the listener's read and its write.
+    afterRead = () => {
+      stored = { ...stored, fields: { ...stored.fields, idNumber: "B7654321" }, updatedAt: new Date(NOW.getTime() + 1000) };
+      afterRead = undefined;
+    };
+
+    await listener().onFinal("installer", old, [result("identity", "match")]);
+
+    expect(settled).toEqual([]);
+    expect(e.started).toEqual([expect.objectContaining({ identificationNumber: "B7654321" })]);
+  });
+
+  it("settles after an unrelated change once it has read the record again", async () => {
+    stored = record("partner", PARTNER);
+    const done = verification(requestOf(stored));
+    afterRead = () => {
+      stored = { ...stored, updatedAt: new Date(NOW.getTime() + 1000) };
+      afterRead = undefined;
+    };
+
+    await listener().onFinal("partner", done, []);
+
+    expect(settled).toHaveLength(1);
+    expect(e.start).not.toHaveBeenCalled();
+  });
+
+  it("fails the hand-back when the record keeps changing, so the engine retries it later", async () => {
+    stored = record("partner", PARTNER);
+    const done = verification(requestOf(stored));
+    afterRead = () => { stored = { ...stored, updatedAt: new Date(stored.updatedAt.getTime() + 1) }; };
+
+    await expect(listener().onFinal("partner", done, [])).rejects.toThrow(/kept changing/);
+    expect(settled).toEqual([]);
   });
 
   it("reaches the same place when the same result is handed over twice", async () => {

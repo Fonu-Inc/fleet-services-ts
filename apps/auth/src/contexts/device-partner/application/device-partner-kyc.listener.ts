@@ -45,6 +45,19 @@ export class DevicePartnerKycListener {
   ): Promise<void> {
     // No database means no partners, so there is nothing to update.
     if (!this.repo.enabled) return;
+    // Each pass reads the record again. Past three, the hand-back fails and the engine retries it later.
+    for (let pass = 0; pass < 3; pass += 1) {
+      if (await this.applyOnce(subject, verification, results)) return;
+    }
+    throw new Error('the KYC record kept changing while its verdict was applied');
+  }
+
+  /** True when done; false when the record changed after it was read, so it has to be read again. */
+  private async applyOnce(
+    subject: KycSubject,
+    verification: KycVerification,
+    results: readonly KycStoredCheckResult[],
+  ): Promise<boolean> {
     const record = await this.repo.kyc(subject, verification.subjectId);
     if (record.status !== 'verifying') {
       // A hand-back retried after the verdict landed: finish the installer's side, which may be what failed.
@@ -52,7 +65,7 @@ export class DevicePartnerKycListener {
       if (subject === 'installer' && record.status === 'verified') {
         await applyVerifiedInstallerKyc(this.installers, record);
       }
-      return;
+      return true;
     }
 
     const asked = kycVerificationRequestOf(record);
@@ -61,13 +74,14 @@ export class DevicePartnerKycListener {
       const fresh = await this.verifications.start(asked.request);
       this.verifications.kick(fresh.id);
       this.logger.log(`device_partner_kyc_rechecked:${subject}:${verification.subjectId}`);
-      return;
+      return true;
     }
 
     const verdict = 'review' in asked ? asked.review : kycVerdictOf(verification, results);
     const now = new Date();
-    const settled = await this.repo.settleKyc(subject, verification.subjectId, verdict, now);
-    if (!settled) return;
+    // Only over the record this answer was judged against: an edit or an upload since then sends it round again.
+    const settled = await this.repo.settleKyc(subject, verification.subjectId, verdict, now, record.updatedAt);
+    if (!settled) return false;
 
     this.logger.log(`device_partner_kyc_settled:${subject}:${verification.subjectId}:${verdict.status}`);
     if (subject === 'installer' && verdict.status === 'verified') {
@@ -79,5 +93,6 @@ export class DevicePartnerKycListener {
         updatedAt: now,
       });
     }
+    return true;
   }
 }

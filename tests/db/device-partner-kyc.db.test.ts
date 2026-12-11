@@ -28,8 +28,8 @@ describe.skipIf(!dbEnabled)('device partner KYC verdicts (PostgreSQL)', () => {
 
     const checks = [{ check: 'identity', label: 'ID', verdict: 'match' }];
 
-    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null, checks }, new Date())).toBe(true);
-    expect(await repo.settleKyc('installer', r.subjectId, { status: 'rejected', reason: 'late' }, new Date())).toBe(false);
+    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null, checks }, new Date(), r.updatedAt)).toBe(true);
+    expect(await repo.settleKyc('installer', r.subjectId, { status: 'rejected', reason: 'late' }, new Date(), r.updatedAt)).toBe(false);
     expect(await repo.kyc('installer', r.subjectId)).toMatchObject({
       status: 'verified', decisionReason: null, verifiedAt: expect.any(Date),
       checks, decidedBy: { kind: 'system' }, decidedAt: expect.any(Date),
@@ -40,7 +40,7 @@ describe.skipIf(!dbEnabled)('device partner KYC verdicts (PostgreSQL)', () => {
     const r = await saved('verifying');
     const checks = [{ check: 'identity', label: 'ID', verdict: 'unavailable' }];
 
-    await repo.settleKyc('installer', r.subjectId, { status: 'manual_review', reason: 'later', checks }, new Date());
+    await repo.settleKyc('installer', r.subjectId, { status: 'manual_review', reason: 'later', checks }, new Date(), r.updatedAt);
 
     expect(await repo.kyc('installer', r.subjectId)).toMatchObject({
       status: 'manual_review', checks, decidedBy: null, decidedAt: null, verifiedAt: null,
@@ -50,8 +50,27 @@ describe.skipIf(!dbEnabled)('device partner KYC verdicts (PostgreSQL)', () => {
   it("never overwrites an admin's decision", async () => {
     const r = await saved('rejected');
 
-    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null }, new Date())).toBe(false);
+    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null }, new Date(), r.updatedAt)).toBe(false);
     expect((await repo.kyc('installer', r.subjectId)).status).toBe('rejected');
+  });
+
+  it('refuses a verdict over a record edited after it was read', async () => {
+    const r = await saved('verifying', new Date(Date.now() - MINUTE));
+
+    await repo.saveKycFields('installer', r.subjectId, { idNumber: 'B7654321' }, new Date());
+
+    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null }, new Date(), r.updatedAt)).toBe(false);
+    expect((await repo.kyc('installer', r.subjectId)).status).toBe('verifying');
+  });
+
+  it('matches the time it read even when an upload wrote it with now()', async () => {
+    const r = await saved('verifying');
+    await repo.saveKycDocument('installer', r.subjectId, 'id_copy', {
+      key: 'k', fileName: 'id.jpg', mimeType: 'image/jpeg', size: 1, uploadedAt: new Date().toISOString(),
+    });
+    const read = await repo.kyc('installer', r.subjectId);
+
+    expect(await repo.settleKyc('installer', r.subjectId, { status: 'verified', reason: null }, new Date(), read.updatedAt)).toBe(true);
   });
 
   it('saves fields without touching the status', async () => {
