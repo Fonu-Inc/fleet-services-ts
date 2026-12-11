@@ -129,6 +129,18 @@ describe("HttpDispatchJobsReader paging", () => {
     expect(await buildReader().listJobs("t1")).toEqual([]);
   });
 
+  it("shares one read between concurrent callers and does not keep a failed one", async () => {
+    const reader = buildReader();
+    vi.mocked(axios.get).mockResolvedValueOnce({ status: 503, data: {} });
+    expect(await reader.listJobs("t1")).toEqual([]);
+
+    vi.mocked(axios.get).mockResolvedValue(page(["a"], 1, 1));
+    const [one, two] = await Promise.all([reader.listJobs("t1"), reader.listJobs("t1")]);
+    expect(one.map((j) => j.id)).toEqual(["a"]);
+    expect(two.map((j) => j.id)).toEqual(["a"]);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(2);
+  });
+
   it("passes the status list, driver and vehicle filters to dispatch", async () => {
     vi.mocked(axios.get).mockResolvedValueOnce(page([], 1, 1));
 

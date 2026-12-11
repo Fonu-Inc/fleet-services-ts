@@ -83,7 +83,7 @@ import {
 } from "./dto/vehicle.dto";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
-import { paginate } from "@shared/pagination";
+import { DEFAULT_PAGE_SIZE, paginate } from "@shared/pagination";
 import { OnboardingSettledGuard } from "./onboarding-settled.guard";
 import { NotForGuestOwnerOperatorsGuard } from "./not-for-guest-owner-operators.guard";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
@@ -144,7 +144,15 @@ export class DevicesController extends BaseFleetController {
   @ApiQuery({ name: "lastSeenBucket", required: false, type: String, description: "One of 5min, 1hr, 24hr, 7day, never, or several comma-separated." })
   @ApiOkResponse({ type: DeviceListResponse })
   async listDevices(@Query() query: DeviceListQueryDto, @Req() req: FleetRequestContext): Promise<DeviceListResponse> {
-    const devices = await this.listDevicesUseCase.execute(await this.listFilters(query, req));
+    const filters = await this.listFilters(query, req);
+    if (!filters.statusFilter && !filters.query?.trim()) {
+      const page = query.page ?? 1;
+      const limit = query.limit ?? DEFAULT_PAGE_SIZE;
+      const { items, total } = await this.listDevicesUseCase.executePage(filters, (page - 1) * limit, limit);
+      const meta = { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) };
+      return { status: true, message: "success", data: items, meta } as unknown as DeviceListResponse;
+    }
+    const devices = await this.listDevicesUseCase.execute(filters);
     const { items, meta } = paginate(devices, query);
     return { status: true, message: "success", data: items, meta } as unknown as DeviceListResponse;
   }

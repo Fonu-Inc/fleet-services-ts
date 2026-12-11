@@ -45,8 +45,21 @@ export class ListDevicesUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  async execute(filters: ListDevicesFilters) {
-    const { lastSeenBuckets = [], statusFilter, ...rest } = filters;
+  /** One page straight from the database; only for lists with no status filter and no search. */
+  async executePage(filters: Omit<ListDevicesFilters, "statusFilter" | "query">, offset: number, limit: number) {
+    const { items, total } = await this.deviceRepository.findPage(this.repositoryFilters(filters), offset, limit);
+    const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
+    return {
+      items: items.map((device) => {
+        const row = device.toPrimitives();
+        return { ...row, heartbeat: deviceHeartbeat(row.lastSeen, window) };
+      }),
+      total,
+    };
+  }
+
+  private repositoryFilters(filters: Omit<ListDevicesFilters, "statusFilter">): Parameters<DeviceRepository["findAll"]>[0] {
+    const { lastSeenBuckets = [], ...rest } = filters;
     const resolved: Parameters<DeviceRepository["findAll"]>[0] = { ...rest };
     if (lastSeenBuckets.includes("never")) {
       resolved.lastSeenIsNull = true;
@@ -57,6 +70,12 @@ export class ListDevicesUseCase {
     if (windows.length > 0) {
       resolved.lastSeenAfter = new Date(Date.now() - Math.max(...windows));
     }
+    return resolved;
+  }
+
+  async execute(filters: ListDevicesFilters) {
+    const { statusFilter, ...rest } = filters;
+    const resolved = this.repositoryFilters(rest);
     const devices = await this.deviceRepository.findAll(resolved);
     const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
     return applyDeviceStatusFilter(

@@ -179,6 +179,11 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     return device;
   }
 
+  async findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }> {
+    const all = await this.findAll({ ...filters, query: undefined });
+    return { items: all.slice(offset, offset + limit), total: all.length };
+  }
+
   async findAllAcrossTenants(): Promise<Device[]> {
     return Array.from(this.data.values());
   }

@@ -109,39 +109,7 @@ export class MikroDeviceRepository implements DeviceRepository {
 
   async findAll(filters: DeviceFilters): Promise<Device[]> {
     const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    const records = await em.find(
-      DeviceRecord,
-      {
-        tenantId: filters.tenantId,
-        ...(filters?.manufacturer ? { manufacturer: filters.manufacturer } : {}),
-        ...(filters?.manufacturerIn?.length ? { manufacturer: { $in: filters.manufacturerIn } } : {}),
-        ...(filters?.status ? { status: filters.status } : {}),
-        ...(filters?.lifecycleStatus ? { lifecycleStatus: filters.lifecycleStatus } : {}),
-        ...(filters?.lifecycleStatusIn
-          ? { lifecycleStatus: { $in: filters.lifecycleStatusIn } }
-          : {}),
-        ...(filters?.verificationStatus
-          ? { verificationStatus: filters.verificationStatus }
-          : {}),
-        ...(filters?.verifiedAfter ? { verifiedAt: { $gte: filters.verifiedAfter } } : {}),
-        ...(filters?.vehicleId ? { vehicleId: filters.vehicleId } : {}),
-        ...(filters?.vehicleIdIn ? { $and: [{ vehicleId: { $in: [...filters.vehicleIdIn] } }] } : {}),
-        ...(filters?.assigned === undefined
-          ? {}
-          : filters.assigned
-            ? { vehicleId: { $ne: null } }
-            : { vehicleId: null }),
-        ...(filters?.lastSeenIsNull && filters?.lastSeenAfter
-          ? { $or: [{ lastSeen: null }, { lastSeen: { $gte: filters.lastSeenAfter } }] }
-          : filters?.lastSeenIsNull
-            ? { lastSeen: null }
-            : filters?.lastSeenAfter
-              ? { lastSeen: { $gte: filters.lastSeenAfter } }
-              : {}),
-      },
-      { orderBy: { createdAt: "asc" } },
-    );
+    const records = await orm.em.fork().find(DeviceRecord, deviceWhere(filters), { orderBy: { createdAt: "asc" } });
 
     const query = filters?.query?.trim().toLowerCase();
     const filtered = !query
@@ -161,6 +129,16 @@ export class MikroDeviceRepository implements DeviceRepository {
         );
 
     return filtered.map((record) => this.toDomain(record));
+  }
+
+  async findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }> {
+    const orm = await getFleetOrm(this.config.db);
+    const [records, total] = await orm.em.fork().findAndCount(DeviceRecord, deviceWhere(filters), {
+      orderBy: { createdAt: "asc", id: "asc" },
+      offset,
+      limit,
+    });
+    return { items: records.map((record) => this.toDomain(record)), total };
   }
 
   async findById(id: string, tenantId: string): Promise<Device | null> {
@@ -395,5 +373,36 @@ function toRecord(device: Device) {
     provisionError: device.provisionError,
     createdAt: new Date(device.createdAt),
     updatedAt: new Date(device.updatedAt),
+  };
+}
+
+function deviceWhere(filters: DeviceFilters) {
+  return {
+    tenantId: filters.tenantId,
+    ...(filters?.manufacturer ? { manufacturer: filters.manufacturer } : {}),
+    ...(filters?.manufacturerIn?.length ? { manufacturer: { $in: filters.manufacturerIn } } : {}),
+    ...(filters?.status ? { status: filters.status } : {}),
+    ...(filters?.lifecycleStatus ? { lifecycleStatus: filters.lifecycleStatus } : {}),
+    ...(filters?.lifecycleStatusIn
+      ? { lifecycleStatus: { $in: filters.lifecycleStatusIn } }
+      : {}),
+    ...(filters?.verificationStatus
+      ? { verificationStatus: filters.verificationStatus }
+      : {}),
+    ...(filters?.verifiedAfter ? { verifiedAt: { $gte: filters.verifiedAfter } } : {}),
+    ...(filters?.vehicleId ? { vehicleId: filters.vehicleId } : {}),
+    ...(filters?.vehicleIdIn ? { $and: [{ vehicleId: { $in: [...filters.vehicleIdIn] } }] } : {}),
+    ...(filters?.assigned === undefined
+      ? {}
+      : filters.assigned
+        ? { vehicleId: { $ne: null } }
+        : { vehicleId: null }),
+    ...(filters?.lastSeenIsNull && filters?.lastSeenAfter
+      ? { $or: [{ lastSeen: null }, { lastSeen: { $gte: filters.lastSeenAfter } }] }
+      : filters?.lastSeenIsNull
+        ? { lastSeen: null }
+        : filters?.lastSeenAfter
+          ? { lastSeen: { $gte: filters.lastSeenAfter } }
+          : {}),
   };
 }

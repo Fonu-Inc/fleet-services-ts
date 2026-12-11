@@ -7,6 +7,7 @@ import {
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { type DailyDriving, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
+import { SharedRead } from "../../../../utils/shared-read";
 
 export type InsightDay = {
   date: string;
@@ -64,8 +65,20 @@ export function buildHistory(driving: DailyDriving[], events: StoredBehaviorEven
  * harsh-driving and speeding events. A driver's driving is that of the vehicle
  * assigned to them now.
  */
+// Insights move with recorded trips, not by the second: one tenant read serves every caller for a minute.
+const SNAPSHOT_TTL_MS = 60_000;
+
+type Snapshot = {
+  vehicles: Awaited<ReturnType<VehicleRepository["findAll"]>>;
+  drivers: Awaited<ReturnType<DriverRepository["findAll"]>>;
+  driving: DailyDriving[];
+  events: Awaited<ReturnType<BehaviorEventRepository["findAll"]>>;
+};
+
 @Injectable()
 export class InsightsHistoryUseCase {
+  private readonly snapshots = new SharedRead<Snapshot>(SNAPSHOT_TTL_MS);
+
   constructor(
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
@@ -74,15 +87,14 @@ export class InsightsHistoryUseCase {
   ) {}
 
   async forVehicles(tenantId: string, days: number, ownedVehicleIds: ReadonlySet<string> | null): Promise<InsightSubjectView[]> {
-    const vehicles = (await this.vehicles.findAll({ tenantId })).filter((v) => !ownedVehicleIds || ownedVehicleIds.has(v.id));
-    const [driving, events] = await Promise.all([
-      this.driving.read(tenantId, vehicles.map((v) => v.id), days),
-      this.events.findAll(tenantId, { since: this.since(days), limit: null }),
-    ]);
-    return vehicles.map((v) => ({
+    const { vehicles, driving, events } = await this.snapshot(tenantId, days);
+    const shown = vehicles.filter((v) => !ownedVehicleIds || ownedVehicleIds.has(v.id));
+    const drivingOf = groupBy(driving, (d) => d.vehicleId);
+    const eventsOf = groupBy(events, (e) => e.vehicleId);
+    return shown.map((v) => ({
       id: v.id,
       name: v.plateNumber,
-      history: buildHistory(driving.filter((d) => d.vehicleId === v.id), events.filter((e) => e.vehicleId === v.id)),
+      history: buildHistory(drivingOf.get(v.id) ?? [], eventsOf.get(v.id) ?? []),
     }));
   }
 
@@ -92,32 +104,48 @@ export class InsightsHistoryUseCase {
     ownedDriverIds: ReadonlySet<string> | null,
     ownedVehicleIds: ReadonlySet<string> | null,
   ): Promise<InsightSubjectView[]> {
-    const [drivers, vehicles] = await Promise.all([
-      this.drivers.findAll({ tenantId }),
-      this.vehicles.findAll({ tenantId }),
-    ]);
+    const { vehicles, drivers, driving, events } = await this.snapshot(tenantId, days);
     const shown = drivers.filter((d) => !ownedDriverIds || ownedDriverIds.has(d.id));
     const vehicleOf = new Map(vehicles
       .filter((v) => v.assignedDriverId && (!ownedVehicleIds || ownedVehicleIds.has(v.id)))
       .map((v) => [v.assignedDriverId!, v.id]));
-    const [driving, events] = await Promise.all([
-      this.driving.read(tenantId, [...new Set(shown.flatMap((d) => vehicleOf.get(d.id) ?? []))], days),
-      this.events.findAll(tenantId, { since: this.since(days), limit: null }),
-    ]);
+    const drivingOf = groupBy(driving, (d) => d.vehicleId);
+    const eventsOf = groupBy(events, (e) => e.driverId);
     return shown.map((d) => {
       const vehicleId = vehicleOf.get(d.id);
       return {
         id: d.id,
         name: d.name,
-        history: buildHistory(
-          vehicleId ? driving.filter((r) => r.vehicleId === vehicleId) : [],
-          events.filter((e) => e.driverId === d.id),
-        ),
+        history: buildHistory(vehicleId ? drivingOf.get(vehicleId) ?? [] : [], eventsOf.get(d.id) ?? []),
       };
+    });
+  }
+
+  private snapshot(tenantId: string, days: number): Promise<Snapshot> {
+    return this.snapshots.get(`${tenantId}:${days}`, async () => {
+      const [vehicles, drivers, events] = await Promise.all([
+        this.vehicles.findAll({ tenantId }),
+        this.drivers.findAll({ tenantId }),
+        this.events.findAll(tenantId, { since: this.since(days), limit: null }),
+      ]);
+      const driving = await this.driving.read(tenantId, vehicles.map((v) => v.id), days);
+      return { vehicles, drivers, driving, events };
     });
   }
 
   private since(days: number): Date {
     return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   }
+}
+
+function groupBy<T>(rows: readonly T[], key: (row: T) => string | null | undefined): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    if (k == null) continue;
+    const list = out.get(k);
+    if (list) list.push(row);
+    else out.set(k, [row]);
+  }
+  return out;
 }

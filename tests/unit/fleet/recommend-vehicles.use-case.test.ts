@@ -32,6 +32,7 @@ describe("RecommendVehiclesUseCase", () => {
     expect(second.items).toHaveLength(1);
     expect(search.items.map((r) => r.vehicleId)).toEqual(["b1"]);
     expect((uc as any).dispatchJobs.listJobs).toHaveBeenCalledTimes(1);
+    expect((uc as any).vehicleRepo.findAll).toHaveBeenCalledTimes(2);
   });
 
   it("ranks a vehicle that carries the load above one that cannot", async () => {

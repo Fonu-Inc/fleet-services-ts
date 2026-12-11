@@ -12,6 +12,7 @@ import {
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../domain/ports/dispatch-jobs-reader.port";
 import { ACTIVE_JOB_STATUSES } from "../domain/active-job-statuses";
 import { pickupOf } from "./pickup-point";
+import { SharedRead } from "../../../../utils/shared-read";
 
 export type RecommendVehiclesQuery = {
   requiredWeightKg?: number;
@@ -80,6 +81,8 @@ export class RecommendVehiclesUseCase {
   ) {}
 
   private readonly busyCache = new Map<string, { at: number; ids: Set<string> }>();
+  // The full ranking for one tenant and query; every page of the scrolling list reads the same one.
+  private readonly rankings = new SharedRead<RecommendedVehicleRank[]>(BUSY_CACHE_MS);
 
   async execute(
     tenantId: string,
@@ -102,7 +105,18 @@ export class RecommendVehiclesUseCase {
     return { items: ranked.slice((page - 1) * limit, page * limit), total: ranked.length };
   }
 
-  private async rankAll(
+  private rankAll(
+    tenantId: string,
+    query: RecommendVehiclesQuery,
+    ownedVehicleIds: ReadonlySet<string> | null,
+  ): Promise<RecommendedVehicleRank[]> {
+    const { limit: _limit, page: _page, ...rest } = query;
+    const owned = ownedVehicleIds ? [...ownedVehicleIds].sort().join(",") : "*";
+    const key = `${tenantId}|${owned}|${JSON.stringify(Object.entries(rest).sort())}`;
+    return this.rankings.get(key, () => this.rankFresh(tenantId, query, ownedVehicleIds));
+  }
+
+  private async rankFresh(
     tenantId: string,
     query: RecommendVehiclesQuery,
     ownedVehicleIds: ReadonlySet<string> | null,

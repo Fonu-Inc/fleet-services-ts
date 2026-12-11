@@ -48,6 +48,8 @@ export interface DeviceRepository {
   /** Advance telemetry only while the device is still in the reporting tenant. */
   saveTelemetry(device: Device): Promise<boolean>;
   findAll(filters: DeviceFilters): Promise<Device[]>;
+  /** One page of findAll in creation order, counted in the database. Ignores `query`. */
+  findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }>;
   findById(id: string, tenantId: string): Promise<Device | null>;
   /** One query for the exact (tenant, device) pairs given; a device held by another tenant is left out. */
   findScoped(scope: Array<{ tenantId: string; deviceId: string }>): Promise<Device[]>;

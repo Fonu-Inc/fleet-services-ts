@@ -10,6 +10,11 @@ import type {
   DispatchJobsReader,
 } from "../domain/ports/dispatch-jobs-reader.port";
 import { EMPTY_ACTIVE_JOBS_MAP } from "../domain/ports/dispatch-jobs-reader.port";
+import { SharedRead } from "../../../../utils/shared-read";
+
+// Reports, rosters and rankings each page every job out of dispatch; ten seconds of reuse keeps that one read per tenant.
+const JOB_LIST_TTL_MS = 10_000;
+const DEGRADED = Symbol("dispatch-read-degraded");
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const JOBS_PAGE_SIZE = 100;
@@ -88,6 +93,7 @@ type DispatchActiveJobsMapEnvelope = {
 @Injectable()
 export class HttpDispatchJobsReader implements DispatchJobsReader {
   private readonly logger = new Logger(HttpDispatchJobsReader.name);
+  private readonly jobLists = new SharedRead<DispatchJob[]>(JOB_LIST_TTL_MS);
 
   private readonly caller: ServiceCaller;
 
@@ -95,7 +101,21 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
     this.caller = createServiceCaller(config, "fleet");
   }
 
+  /** Every job, read once per tenant and filter for all concurrent callers and reused briefly. A degraded read is not kept. */
   async listJobs(tenantId: string, filters?: DispatchJobFilters): Promise<DispatchJob[]> {
+    try {
+      return [...await this.jobLists.get(`${tenantId}|${JSON.stringify(this.filterParams(filters))}`, async () => {
+        const jobs = await this.readAllJobs(tenantId, filters);
+        if (jobs === null) throw DEGRADED;
+        return jobs;
+      })];
+    } catch (error) {
+      if (error === DEGRADED) return [];
+      throw error;
+    }
+  }
+
+  private async readAllJobs(tenantId: string, filters?: DispatchJobFilters): Promise<DispatchJob[] | null> {
     const headers = this.caller.headers("dispatch", { tenantId, legacyRole: "DISPATCHER" });
     if (!headers) {
       this.logger.warn("dispatch read skipped: missing JWT secret or tenant");
@@ -127,7 +147,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
 
     try {
       const first = await fetchPage(1);
-      if (!first) return [];
+      if (!first) return null;
       const knownTotal = first.totalPages;
       if (knownTotal === undefined ? first.count < JOBS_PAGE_SIZE : knownTotal <= 1) return [...jobs.values()];
 
@@ -135,7 +155,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       for (let start = 2; start <= lastPage; start += JOBS_PAGE_CONCURRENCY) {
         const batch = Array.from({ length: Math.min(JOBS_PAGE_CONCURRENCY, lastPage - start + 1) }, (_, i) => start + i);
         const pages = await Promise.all(batch.map(fetchPage));
-        if (pages.some((page) => page === null)) return [];
+        if (pages.some((page) => page === null)) return null;
         if (knownTotal === undefined && pages.some((page) => page!.count < JOBS_PAGE_SIZE)) return [...jobs.values()];
       }
       if ((knownTotal ?? MAX_JOBS_PAGES + 1) > MAX_JOBS_PAGES) {
@@ -144,7 +164,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       return [...jobs.values()];
     } catch (err) {
       this.logger.warn(`dispatch read failed: ${(err as Error).message}; degrading to empty jobs`);
-      return [];
+      return null;
     }
   }
 
