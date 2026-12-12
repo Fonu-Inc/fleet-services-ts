@@ -84,8 +84,8 @@ export class AuthPermissions implements PermissionSource {
     return access?.active ? access.permissions : null;
   }
 
-  async alwaysEnforcedFor(req: RequestLike): Promise<boolean> {
-    return (await this.accessOf(req))?.guestOwnerOperator ?? false;
+  async refusedOutright(req: RequestLike): Promise<boolean> {
+    return (await this.accessOf(req))?.noAccess ?? false;
   }
 
   private async accessOf(req: RequestLike) {

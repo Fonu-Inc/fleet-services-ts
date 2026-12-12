@@ -110,17 +110,20 @@ export function isTenantRole(role: string): boolean {
 }
 
 /**
- * The organisation type whose first user is an OWNER_OPERATOR. There the role is
- * the organisation's own owner. In every other organisation type it is held by
- * an independent operator the organisation has invited in.
+ * The organisation type whose first user is an OWNER_OPERATOR, and the only one
+ * the role means anything in.
  */
 export const OWNER_OPERATOR_ORGANISATION_TYPE = "owner_operator";
 
-/** A fleet provider's own administrator is an OWNER_OPERATOR too, so neither type's holder is a guest. */
-const OWNER_OPERATOR_LED_ORGANISATION_TYPES: readonly string[] = [OWNER_OPERATOR_ORGANISATION_TYPE, "fleet_provider"];
+/** The only organisation types there are. Any other stored type grants nothing. */
+export const ORGANISATION_TYPES = [OWNER_OPERATOR_ORGANISATION_TYPE, "enterprise"] as const;
+
+export function isKnownOrganisationType(organizationType: string | null | undefined): boolean {
+  return !!organizationType && (ORGANISATION_TYPES as readonly string[]).includes(organizationType);
+}
 
 export function isOwnerOperatorLedOrganisation(organizationType: string | null | undefined): boolean {
-  return !!organizationType && OWNER_OPERATOR_LED_ORGANISATION_TYPES.includes(organizationType);
+  return organizationType === OWNER_OPERATOR_ORGANISATION_TYPE;
 }
 
 export const MULTI_STAKEHOLDER_ROLES = [

@@ -315,7 +315,7 @@ export async function assertNumberUsable(
   }
 }
 
-const TELECOM_MASTER_ORG_TYPES = new Set(['enterprise', 'aggregator']);
+const TELECOM_MASTER_ORG_TYPES = new Set(['enterprise']);
 
 @Injectable()
 export class TenantTelecomMasterUseCases {

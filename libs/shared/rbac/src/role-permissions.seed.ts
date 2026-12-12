@@ -20,13 +20,11 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     Permission.OFFER_READ,
   ],
 
+  // No jobs, offers or drivers: an owner operator only tracks their own vehicles.
   [Role.OWNER_OPERATOR]: [
     Permission.USER_READ,
-    Permission.OFFER_READ, Permission.OFFER_UPDATE,
     Permission.VEHICLE_CREATE, Permission.VEHICLE_READ, Permission.VEHICLE_UPDATE, Permission.VEHICLE_DELETE,
-    Permission.DRIVER_CREATE, Permission.DRIVER_READ, Permission.DRIVER_UPDATE, Permission.DRIVER_DELETE,
     Permission.DEVICE_CREATE, Permission.DEVICE_READ, Permission.DEVICE_UPDATE, Permission.DEVICE_DELETE,
-    Permission.JOB_READ, Permission.JOB_UPDATE,
   ],
 
   [Role.PLATFORM_ADMIN]: [
@@ -60,7 +58,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 
 const ROLE_INHERITANCE: Partial<Record<Role, Role[]>> = {
   [Role.OPERATIONS_MANAGER]: [Role.DISPATCHER],
-  [Role.OWNER_OPERATOR]: [Role.OPERATIONS_MANAGER, Role.DISPATCHER, Role.FINANCE_VIEWER],
+  [Role.OWNER_OPERATOR]: [Role.FINANCE_VIEWER],
   [Role.PLATFORM_ADMIN]: [Role.FINANCE_VIEWER],
 };
 

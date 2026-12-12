@@ -1,3 +1,4 @@
+import { ORGANISATION_TYPES } from '@shared/rbac';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
@@ -11,7 +12,6 @@ import {
   SIM_CARRIERS,
   SIM_DATA_PACKAGES,
   TENANT_BILLING_CYCLES,
-  TENANT_ORGANIZATION_TYPES,
 } from './tenant-onboarding.repository';
 import { getSupportedOnboardingDeviceCatalog } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { ensureSystemActor } from './system-authz';
@@ -46,7 +46,7 @@ export class GetSystemTenantOnboardingReferenceDataUseCase {
       status: true,
       message: 'success',
       data: {
-        organizationTypes: [...TENANT_ORGANIZATION_TYPES],
+        organizationTypes: [...ORGANISATION_TYPES],
         billingCycles: [...TENANT_BILLING_CYCLES],
         deviceManufacturers: deviceCatalog.manufacturers,
         deviceCatalog: deviceCatalog.catalog,

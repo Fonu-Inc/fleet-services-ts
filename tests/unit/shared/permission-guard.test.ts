@@ -74,13 +74,14 @@ describe("the permission rule", () => {
     await expect(guard([], false).g.canActivate(ctx(Vehicles, Vehicles.prototype.list, "POST"))).resolves.toBe(true);
   });
 
-  it("refuses a caller its source always enforces even while enforcement only records, but never for an undeclared route", async () => {
+  it("refuses a caller with no access on every user route, even while enforcement only records", async () => {
     const portals = { refuse: () => undefined } as never;
-    const source = { permissionsOf: async () => ["tenant.vehicles.read"] as PermissionKey[], alwaysEnforcedFor: async () => true };
+    const source = { permissionsOf: async () => ["tenant.vehicles.read"] as PermissionKey[], refusedOutright: async () => true };
     const g = new PermissionGuard(new Reflector(), source, portals, { resolve: async () => "tenant" }, false);
 
-    await expect(g.canActivate(ctx(Vehicles, Vehicles.prototype.list, "GET"))).resolves.toBe(true);
+    await expect(g.canActivate(ctx(Vehicles, Vehicles.prototype.list, "GET"))).rejects.toBeInstanceOf(NotFoundException);
     await expect(g.canActivate(ctx(Vehicles, Vehicles.prototype.list, "POST"))).rejects.toBeInstanceOf(NotFoundException);
-    await expect(g.canActivate(ctx(Undeclared, Undeclared.prototype.anything, "GET"))).resolves.toBe(true);
+    await expect(g.canActivate(ctx(Undeclared, Undeclared.prototype.anything, "GET"))).rejects.toBeInstanceOf(NotFoundException);
+    await expect(g.canActivate(ctx(ServiceOnly, ServiceOnly.prototype.count, "GET"))).resolves.toBe(true);
   });
 });

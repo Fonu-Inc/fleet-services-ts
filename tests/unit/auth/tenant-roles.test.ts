@@ -24,7 +24,8 @@ async function harness() {
   ];
   for (const u of seed) await inner.save({ ...u, email: `${u.id}@co.com`, passwordHash: 'x' });
   const tenantRoles = new InMemoryTenantRoleRepository();
-  const resolver = new AccessResolver(tenantRoles, new InMemoryPermissionRemovalRepository());
+  const onboarding = { findByTenantId: async () => ({ organizationType: 'owner_operator' }) };
+  const resolver = new AccessResolver(tenantRoles, new InMemoryPermissionRemovalRepository(), onboarding as never);
   const bus = { publish: vi.fn(async () => {}) };
   const users = new AccessNotifyingUserRepository(inner, new AccessChangeNotifier(resolver, bus as never));
   const activity = { record: vi.fn(async () => ({})) };
@@ -122,8 +123,8 @@ describe('giving predefined roles', () => {
     expect(await grants.mayGrantRole('ops', 'OWNER_OPERATOR')).toBe(false);
   });
 
-  it('gives OWNER_OPERATOR only inside an owner-operator or fleet-provider organisation', async () => {
-    const everything = predefinedRole('OWNER_OPERATOR')!.permissions;
+  it('gives OWNER_OPERATOR only inside an owner-operator organisation', async () => {
+    const everything = predefinedRole('ENTERPRISE_ADMIN')!.permissions;
     const grantsIn = (organizationType: string | null) =>
       new AccessGrantCheck({ resolve: async () => ({ active: true, permissions: everything, organizationType }) } as never, {} as never);
 
@@ -131,7 +132,7 @@ describe('giving predefined roles', () => {
     expect(await grantsIn('aggregator').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
     expect(await grantsIn(null).mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
     expect(await grantsIn('owner_operator').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(true);
-    expect(await grantsIn('fleet_provider').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(true);
+    expect(await grantsIn('fleet_provider').mayGrantRole('admin', 'OWNER_OPERATOR')).toBe(false);
     expect(await grantsIn('enterprise').mayGrantRole('admin', 'DISPATCHER')).toBe(true);
   });
 });

@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
-  GUEST_OWNER_OPERATOR_PERMISSIONS,
   VerifiedCallerAudience,
-  isGuestOwnerOperator,
+  hasNoTenantAccess,
   predefinedRole,
   type PermissionKey,
   type PermissionSource,
@@ -60,11 +59,12 @@ export class FleetPermissions implements PermissionSource {
   async permissionsOf(req: RequestLike & { user?: FleetRequestUser }): Promise<readonly PermissionKey[] | null> {
     if (!req.user) return null;
     if (req.user.permissions) return req.user.permissions;
-    if (isGuestOwnerOperator(req.user.role, req.user.organizationType)) return GUEST_OWNER_OPERATOR_PERMISSIONS;
+    if (await this.refusedOutright(req)) return [];
     return predefinedRole(req.user.role ?? "")?.permissions ?? null;
   }
 
-  async alwaysEnforcedFor(req: RequestLike & { user?: FleetRequestUser }): Promise<boolean> {
-    return !!req.user && !req.user.service && isGuestOwnerOperator(req.user.role, req.user.organizationType);
+  /** Absent organisation type (auth not asked) is unknown, which refuses an owner operator. */
+  async refusedOutright(req: RequestLike & { user?: FleetRequestUser }): Promise<boolean> {
+    return !!req.user && !req.user.service && hasNoTenantAccess(req.user.role, req.user.organizationType);
   }
 }

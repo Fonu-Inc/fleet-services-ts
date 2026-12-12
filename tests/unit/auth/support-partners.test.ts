@@ -11,7 +11,7 @@ const users: Record<string, { id: string; email: string; role: string; tenantId:
   ade: { id: 'ade', email: 'd@x.com', role: 'CUSTOMER_SUPPORT_PARTNER', tenantId: 'system', accountStatus: 'enabled' },
   platform: { id: 'platform', email: 'p@x.com', role: 'PLATFORM_ADMIN', tenantId: 'system', accountStatus: 'enabled' },
 };
-const types: Record<string, string> = { acme: 'enterprise', fleetco: 'fleet_provider', solo: 'owner_operator' };
+const types: Record<string, string> = { acme: 'enterprise', fleetco: 'enterprise', solo: 'owner_operator', legacy: 'fleet_provider' };
 
 function setup() {
   const assignments = new InMemorySupportPartnerAssignmentRepository();
@@ -36,6 +36,7 @@ describe('support partner assignment', () => {
     await partners.assignTenant('admin', 'acme', 'ade');
     expect((await assignments.findByTenant('acme'))?.partnerUserId).toBe('ade');
     await expect(partners.assignTenant('admin', 'solo', 'kemi')).rejects.toBeInstanceOf(NotEnterpriseCustomerError);
+    await expect(partners.assignTenant('admin', 'legacy', 'kemi')).rejects.toBeInstanceOf(NotEnterpriseCustomerError);
     await expect(partners.assignTenant('kemi', 'fleetco', 'kemi')).rejects.toThrow();
     await expect(partners.assignTenant('platform', 'fleetco', 'kemi')).rejects.toThrow();
   });
@@ -65,7 +66,7 @@ describe('back-office scope', () => {
     const fleetco = { id: 'fleetco', organizationTypes: ['fleet_provider'] };
     const solo = { id: 'solo', organizationTypes: ['owner_operator'] };
     const orders = (await scope.of(users.orders))!;
-    expect([acme, fleetco, solo].filter((t) => inScope(orders, t)).map((t) => t.id)).toEqual(['acme', 'fleetco']);
+    expect([acme, fleetco, solo].filter((t) => inScope(orders, t)).map((t) => t.id)).toEqual(['acme']);
     const kemi = (await scope.of(users.kemi))!;
     expect([acme, fleetco, solo].filter((t) => inScope(kemi, t)).map((t) => t.id)).toEqual(['acme']);
     expect(await scope.of(users.platform)).toBeNull();

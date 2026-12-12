@@ -138,7 +138,7 @@ export class UpdateSystemTenantUseCase {
     const currentOrganizationType =
       existingOnboarding?.company.organizationType ??
       currentTenant.organizationType ??
-      'fleet_provider';
+      'enterprise';
     const nextOrganizationType =
       command.company?.organizationType ?? currentOrganizationType;
 

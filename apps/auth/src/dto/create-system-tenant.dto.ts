@@ -14,11 +14,11 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { ORGANISATION_TYPES } from '@shared/rbac';
 import {
   SIM_CARRIERS,
   SIM_DATA_PACKAGES,
   TENANT_BILLING_CYCLES,
-  TENANT_ORGANIZATION_TYPES,
 } from '../tenant-onboarding.repository';
 
 export class TenantCompanyDetailsDto {
@@ -53,9 +53,9 @@ export class TenantCompanyDetailsDto {
   @MaxLength(255)
   businessAddress?: string;
 
-  @ApiProperty({ enum: TENANT_ORGANIZATION_TYPES })
-  @IsIn(TENANT_ORGANIZATION_TYPES)
-  organizationType!: (typeof TENANT_ORGANIZATION_TYPES)[number];
+  @ApiProperty({ enum: ORGANISATION_TYPES })
+  @IsIn(ORGANISATION_TYPES)
+  organizationType!: (typeof ORGANISATION_TYPES)[number];
 }
 
 export class TenantSubscriptionSelectionDto {

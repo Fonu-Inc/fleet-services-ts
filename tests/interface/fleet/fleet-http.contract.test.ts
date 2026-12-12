@@ -538,7 +538,7 @@ describe("Fleet HTTP contract", () => {
     ].join("\n");
     const importDrivers = await request(app.getHttpServer())
       .post("/fleet/drivers/import")
-      .set("Authorization", authToken("fleet_manager"))
+      .set("Authorization", authToken("admin"))
       .set("Idempotency-Key", randomUUID())
       .attach("file", Buffer.from(driversCsv), "drivers.csv");
     expect(importDrivers.status).toBe(201);

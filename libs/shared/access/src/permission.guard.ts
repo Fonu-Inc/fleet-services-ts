@@ -15,8 +15,8 @@ import { REQUIREMENT_KEY, neededPermissions, type Requirement } from "./requirem
 /** The permissions the caller holds right now, or null when none can be found. */
 export interface PermissionSource {
   permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null>;
-  /** Callers refused on a missing permission even while enforcement only records. */
-  alwaysEnforcedFor?(req: RequestLike): Promise<boolean>;
+  /** Callers who may use no route at all, refused whatever the enforcement mode. */
+  refusedOutright?(req: RequestLike): Promise<boolean>;
 }
 
 export const PERMISSION_SOURCE = Symbol("PERMISSION_SOURCE");
@@ -49,6 +49,10 @@ export class PermissionGuard implements CanActivate {
     if (!audiences || audiences.includes("public") || audiences.every((a) => a === "service")) return true;
 
     const req = context.switchToHttp().getRequest<RequestLike & { user?: { service?: string } }>();
+    if (await this.source.refusedOutright?.(req)) {
+      this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
+      throw routeNotFound(req);
+    }
     const requirement = this.reflector.getAllAndOverride<Requirement | undefined>(REQUIREMENT_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -58,7 +62,7 @@ export class PermissionGuard implements CanActivate {
     }
 
     this.portals.refuse(req, await this.callers.resolve(req), requirement ? "missing_permission" : "undeclared_permission");
-    if (this.enforce || (requirement && (await this.source.alwaysEnforcedFor?.(req)))) throw routeNotFound(req);
+    if (this.enforce) throw routeNotFound(req);
     return true;
   }
 

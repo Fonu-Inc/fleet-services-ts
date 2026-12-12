@@ -822,7 +822,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348012345678',
           billingEmail: 'billing@tenant-resend.com',
           businessAddress: '14 Admiralty Way, Lekki',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode,
@@ -980,7 +980,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348012345678',
           billingEmail: 'billing@swiftlogistics.com',
           businessAddress: '123 Business District, Lagos',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode,
@@ -1049,7 +1049,7 @@ describe('Auth HTTP contract', () => {
           companyName: 'Bad Plan Co',
           contactName: 'Bad Plan Contact',
           email: 'bad-plan@contract.com',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: { planCode: 'FLEET_STARTER', billingCycle: 'monthly' },
       });
@@ -1071,7 +1071,7 @@ describe('Auth HTTP contract', () => {
         company: {
           companyName: 'No Contact Co',
           email: 'no-contact@contract.com',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: { planCode, billingCycle: 'monthly' },
       });
@@ -1136,7 +1136,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348011112222',
           billingEmail: 'billing@deltalogistics.com',
           businessAddress: '14 Wharf Road, Lagos',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode: pendingPlanCode,
@@ -1203,7 +1203,7 @@ describe('Auth HTTP contract', () => {
     expect(pendingTenant).toBeTruthy();
     expect(pendingTenant.status).toBe('pending');
     expect(pendingTenant.plan).toBe('enterprise');
-    expect(pendingTenant.organizationType).toBe('fleet_provider');
+    expect(pendingTenant.organizationType).toBe('owner_operator');
     expect(pendingTenant.deviceCount).toBe(0);
     expect(pendingTenant.simCount).toBe(12);
     expect(pendingTenant.invitationStatus.hasPendingInvitation).toBe(true);
@@ -1274,7 +1274,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348011114444',
           billingEmail: 'billing@exporttenant.com',
           businessAddress: '14 Marina Road, Lagos',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode: exportPlanCode,
@@ -1414,7 +1414,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348010101010',
           billingEmail: 'billing-editable@contract.com',
           businessAddress: '10 Admiralty Way, Lekki',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode: starterPlanCode,
@@ -1511,7 +1511,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348011111111',
           billingEmail: 'billing@deletepending.com',
           businessAddress: '1 Pending Road, Lagos',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode: deletePlanCode,
@@ -1571,14 +1571,7 @@ describe('Auth HTTP contract', () => {
 
     expect(refDataRes.status).toBe(200);
     expect(refDataRes.body.status).toBe(true);
-    expect(refDataRes.body.data.organizationTypes).toEqual(
-      expect.arrayContaining([
-        'fleet_provider',
-        'enterprise',
-        'aggregator',
-        'owner_operator',
-      ]),
-    );
+    expect(refDataRes.body.data.organizationTypes).toEqual(['owner_operator', 'enterprise']);
     expect(refDataRes.body.data.deviceManufacturers).toContain('Teltonika');
     expect(refDataRes.body.data.simCarriers).toContain('MTN');
     expect(refDataRes.body.data.featureDefaults.liveTracking).toBe(true);
@@ -1664,7 +1657,7 @@ describe('Auth HTTP contract', () => {
           phoneNumber: '+2348099999999',
           billingEmail: 'billing@pendingreactivation.com',
           businessAddress: '12 Creek Road, Lagos',
-          organizationType: 'fleet_provider',
+          organizationType: 'owner_operator',
         },
         subscription: {
           planCode: reactivationPlanCode,

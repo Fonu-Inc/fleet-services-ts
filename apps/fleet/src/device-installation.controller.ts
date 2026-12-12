@@ -19,7 +19,6 @@ import {
   RecordVerificationFailureDto,
 } from "./dto/device-installation.dto";
 import { TenantScoped } from "./tenant-scoped.decorator";
-import { NotForGuestOwnerOperatorsGuard } from "./not-for-guest-owner-operators.guard";
 import { Portals, OnResource } from "@shared/access";
 /** Reading the queue is an operations view; acting on it changes a device. */
 const INSTALLER_READ_ROLES = [
@@ -55,7 +54,7 @@ const INSTALLER_WRITE_ROLES = [
 @OnResource("tenant.devices")
 @Controller("device-installation")
 @TenantScoped()
-@UseGuards(RolesGuard, NotForGuestOwnerOperatorsGuard)
+@UseGuards(RolesGuard)
 export class DeviceInstallationController extends BaseFleetController {
   constructor(
     @Inject(AuditLogService) protected readonly auditLog: AuditLogService,

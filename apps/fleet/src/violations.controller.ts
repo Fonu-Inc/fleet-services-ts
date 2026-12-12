@@ -90,7 +90,7 @@ export class ViolationRulesController extends BaseFleetController {
   }
 
   @Get()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List violation rules, newest first, with how many violations each has raised" })
   @ApiQuery({ name: "entity", required: false, enum: RULE_ENTITIES })
   @ApiOkResponse({ type: ViolationRuleListResponse })
@@ -104,7 +104,7 @@ export class ViolationRulesController extends BaseFleetController {
   }
 
   @Post()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Create a violation rule" })
   @ApiCreatedResponse({ type: ViolationRuleResponse })
   async create(@Body() body: CreateViolationRuleDto, @Req() req: FleetRequestContext) {
@@ -117,7 +117,7 @@ export class ViolationRulesController extends BaseFleetController {
   }
 
   @Patch(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Change a violation rule, including switching it on or off" })
   @ApiOkResponse({ type: ViolationRuleResponse })
   async update(@Param("id") id: string, @Body() body: UpdateViolationRuleDto, @Req() req: FleetRequestContext) {
@@ -130,7 +130,7 @@ export class ViolationRulesController extends BaseFleetController {
   }
 
   @Delete(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Delete a violation rule; the violations it raised stay" })
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("id") id: string, @Req() req: FleetRequestContext) {
@@ -170,7 +170,7 @@ export class ViolationsController extends BaseFleetController {
   }
 
   @Get()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Violations in a period, with per-driver (or per-vehicle) totals, quota use and repeat offenders" })
   @ApiOkResponse({ type: ViolationSummaryResponse })
   async summary(@Query() q: ViolationSummaryQueryDto, @Req() req: FleetRequestContext) {
@@ -218,7 +218,7 @@ export class ViolationsController extends BaseFleetController {
   }
 
   @Patch(":id/status")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Mark a violation open, under review or resolved" })
   @ApiOkResponse({ type: ViolationResponse })
   async setStatus(@Param("id") id: string, @Body() body: SetViolationStatusDto, @Req() req: FleetRequestContext) {

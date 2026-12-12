@@ -16,10 +16,10 @@ const DEFAULTS = {
   emailDigest: false,
 };
 
-function harness(users: unknown[], tenant: string | null = "tenant-a") {
+function harness(users: unknown[], tenant: string | null = "tenant-a", organizationType: string | null = "owner_operator") {
   const tenantFor = vi.fn().mockResolvedValue(tenant);
   const findAllByTenant = vi.fn().mockResolvedValue(users);
-  const findByTenantId = vi.fn().mockResolvedValue({ organizationType: "aggregator" });
+  const findByTenantId = vi.fn().mockResolvedValue(organizationType ? { organizationType } : null);
   const controller = new InternalNotificationRecipientsController(
     { tenantFor } as never,
     { findAllByTenant } as never,
@@ -47,7 +47,7 @@ describe("notification recipients route", () => {
     expect(response).toEqual({
       status: true,
       message: "success",
-      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "aggregator", preferences: DEFAULTS }],
+      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "owner_operator", preferences: DEFAULTS }],
     });
   });
 
@@ -55,6 +55,13 @@ describe("notification recipients route", () => {
     const { controller } = harness([user("on", "DISPATCHER"), user("off", "DISPATCHER", { accountStatus: "disabled" })]);
 
     expect((await controller.recipients({})).data.map((r) => r.id)).toEqual(["on"]);
+  });
+
+  it("leaves out everyone with no access: owner operators outside their own organisation, anyone in another type", async () => {
+    const people = [user("d1", "DISPATCHER"), user("o1", "OWNER_OPERATOR")];
+    expect((await harness(people, "tenant-a", "enterprise").controller.recipients({})).data.map((r) => r.id)).toEqual(["d1"]);
+    expect((await harness(people, "tenant-a", null).controller.recipients({})).data.map((r) => r.id)).toEqual(["d1"]);
+    expect((await harness(people, "tenant-a", "fleet_provider").controller.recipients({})).data).toEqual([]);
   });
 
   it("narrows by role and by user id, together or alone", async () => {

@@ -15,12 +15,11 @@ export type TenantScope =
 /** Staff who run support-partner assignments. */
 export const SUPPORT_PARTNER_MANAGER_ROLES = new Set<string>([Role.SUPER_ADMIN, Role.SYSTEM_ADMIN, Role.ORDER_MANAGER]);
 
-const ENTERPRISE_TYPES = ['enterprise', 'fleet_provider', 'aggregator'];
 
 /** Back-office scope is enterprise customers only: never an owner-operator organisation, never an untyped account. */
 export function isEnterpriseCustomer(organizationTypes: readonly (string | null | undefined)[]): boolean {
   const types = organizationTypes.filter(Boolean).map((t) => t!.toLowerCase());
-  return !types.includes('owner_operator') && types.some((t) => ENTERPRISE_TYPES.includes(t));
+  return !types.includes('owner_operator') && types.includes('enterprise');
 }
 
 export function inScope(scope: TenantScope, tenant: { id: string; organizationTypes: readonly string[] }): boolean {

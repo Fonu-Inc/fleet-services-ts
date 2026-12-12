@@ -62,7 +62,7 @@ export class DriverLicenceRemindersController extends BaseFleetController {
   }
 
   @Get()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List the licence-expiry reminders set for the account's drivers" })
   @ApiOkResponse({ type: DriverLicenceReminderListResponse })
   async list(@Req() req: FleetRequestContext) {
@@ -75,7 +75,7 @@ export class DriverLicenceRemindersController extends BaseFleetController {
   }
 
   @Put(":driverId")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Set or replace a driver's licence-expiry reminder" })
   @ApiOkResponse({ type: DriverLicenceReminderResponse })
   async set(@Param("driverId") driverId: string, @Body() body: SetDriverLicenceReminderDto, @Req() req: FleetRequestContext) {
@@ -92,7 +92,7 @@ export class DriverLicenceRemindersController extends BaseFleetController {
   }
 
   @Delete(":driverId")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Stop a driver's licence-expiry reminder" })
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("driverId") driverId: string, @Req() req: FleetRequestContext) {

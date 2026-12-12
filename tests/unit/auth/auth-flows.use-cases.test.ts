@@ -575,6 +575,38 @@ describe("RegisterInvitedUseCase", () => {
     expect(inviteRepo.getByToken("good-token")?.status).toBe("pending");
   });
 
+  it("refuses an owner-operator invite anywhere but an owner-operator organisation, an unknown one included", async () => {
+    const into = (organizationType: string | null) => new RegisterInvitedUseCase(
+      userRepo, inviteRepo, tokenService, sessionStore,
+      new FakePasswordHasher() as any, new FakeIdGenerator() as any,
+      { invited: async () => null, activate: async () => {} },
+      { of: async () => organizationType } as any,
+    );
+    for (const type of ["fleet_provider", "aggregator", null]) {
+      await expect(into(type).execute({ inviteToken: "good-token", fullName: "Invited", password: "Str0ngPass!" }))
+        .rejects.toBeInstanceOf(ForbiddenError);
+    }
+    expect(inviteRepo.getByToken("good-token")?.status).toBe("pending");
+    await expect(into("owner_operator").execute({ inviteToken: "good-token", fullName: "Invited", password: "Str0ngPass!" }))
+      .resolves.toMatchObject({ user: { role: Role.OWNER_OPERATOR } });
+  });
+
+  it("refuses any invite into an organisation of another type", async () => {
+    await inviteRepo.save({
+      id: "inv-disp", email: "disp@co.com", role: Role.DISPATCHER,
+      tenantId: "t-1", token: "disp-token", invitedBy: "admin-1",
+      status: "pending", expiresAt: new Date(Date.now() + 86400000), createdAt: new Date(),
+    });
+    const intoFleetProvider = new RegisterInvitedUseCase(
+      userRepo, inviteRepo, tokenService, sessionStore,
+      new FakePasswordHasher() as any, new FakeIdGenerator() as any,
+      { invited: async () => null, activate: async () => {} },
+      { of: async () => "fleet_provider" } as any,
+    );
+    await expect(intoFleetProvider.execute({ inviteToken: "disp-token", fullName: "Disp", password: "Str0ngPass!" }))
+      .rejects.toBeInstanceOf(ForbiddenError);
+  });
+
   it("keeps the name the inviter gave over one the invitee types", async () => {
     await inviteRepo.save({
       id: "inv-named", email: "named@co.com", role: Role.OWNER_OPERATOR,

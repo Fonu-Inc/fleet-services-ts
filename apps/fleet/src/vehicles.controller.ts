@@ -765,7 +765,7 @@ export class VehiclesController extends BaseFleetController {
 
   @Requires("tenant.dispatch.manage")
   @Patch(":id/assignment")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
   @RequireIdempotency()
   @UseGuards(IdempotencyGuard)
   @ApiOperation({
@@ -808,7 +808,7 @@ export class VehiclesController extends BaseFleetController {
 
   @Requires("tenant.dispatch.manage")
   @Delete(":id/assignment")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
   @RequireIdempotency()
   @UseGuards(IdempotencyGuard)
   @ApiOperation({ summary: "Unassign driver from vehicle" })

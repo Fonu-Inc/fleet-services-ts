@@ -22,11 +22,9 @@ const ownerIdFor = (req: never) =>
 describe("who an owner operator is limited to, by kind of organisation", () => {
   it("does not limit the owner of an owner-operator organisation", () => {
     expect(ownerIdFor(asOwnerOperator("owner_operator"))).toBeUndefined();
-    // A fleet provider's own administrator holds OWNER_OPERATOR since FLEET_ADMIN was retired.
-    expect(ownerIdFor(asOwnerOperator("fleet_provider"))).toBeUndefined();
   });
 
-  it.each(["enterprise", "aggregator"])(
+  it.each(["enterprise", "aggregator", "fleet_provider"])(
     "limits an independent owner operator in a %s organisation to their own vehicles",
     (organizationType) => {
       expect(ownerIdFor(asOwnerOperator(organizationType))).toBe("op-1");
@@ -166,6 +164,23 @@ describe("auth reports the kind of organisation", () => {
     const resolver = new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository());
 
     expect((await resolver.resolve(users, "u1"))?.organizationType).toBeNull();
+  });
+
+  it("gives an owner operator in no owner-operator organisation, an untyped one included, no access at all", async () => {
+    for (const type of [null, "enterprise", "fleet_provider"]) {
+      expect(await accessFor(type)).toMatchObject({ active: false, noAccess: true, permissions: [] });
+    }
+    const own = await accessFor("owner_operator");
+    expect(own).toMatchObject({ active: true, noAccess: false });
+    expect(own?.permissions).toContain("tenant.vehicles.manage");
+    expect(own?.permissions).not.toContain("tenant.drivers.read");
+    expect(own?.permissions).not.toContain("tenant.dispatch.read");
+  });
+
+  it("gives nobody in an organisation of another type any access", async () => {
+    expect(await accessFor("fleet_provider", "ENTERPRISE_ADMIN")).toMatchObject({ active: false, noAccess: true, permissions: [] });
+    expect(await accessFor("aggregator", "AGGREGATOR_ADMIN")).toMatchObject({ active: false, noAccess: true, permissions: [] });
+    expect(await accessFor("enterprise", "ENTERPRISE_ADMIN")).toMatchObject({ active: true, noAccess: false });
   });
 
   it("refuses rather than resolves when the lookup fails, so access is never granted unrestricted", async () => {

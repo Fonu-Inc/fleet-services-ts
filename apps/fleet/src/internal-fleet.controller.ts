@@ -155,10 +155,9 @@ export class InternalFleetController extends BaseFleetController {
   }
 
   /**
-   * Which vehicles an owner operator's live socket may carry: null for the
-   * whole tenant, or the ids they own when they hold a seat inside someone
-   * else's organisation. Same rule as ownerOperatorIdFromRequest; an unknown
-   * organisation narrows rather than widens.
+   * Which vehicles an owner operator's live socket may carry: null (the whole
+   * tenant) in their own organisation. Anyone else, or an unknown organisation,
+   * gets the vehicles they own, which auth's refusal should leave unasked.
    */
   @Portals("service")
   @Get("live-scope/:userId")

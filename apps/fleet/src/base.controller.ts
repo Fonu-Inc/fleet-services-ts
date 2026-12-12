@@ -16,7 +16,8 @@ import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/flee
 import { FleetQuotaExceededError } from "./quota.service";
 import { VehicleCapacityError } from "./contexts/fleet/vehicles/domain/vehicle-capacity";
 import { FleetRuleError } from "./contexts/fleet/shared/domain/errors/fleet-rule.error";
-import { isGuestOwnerOperatorUser } from "./not-for-guest-owner-operators.guard";
+import { hasNoTenantAccess } from "@shared/access";
+import { Role } from "@shared/rbac";
 
 export type FleetRequestContext = {
   user?: {
@@ -44,24 +45,13 @@ export abstract class BaseFleetController {
   ) {}
 
   /**
-   * The owner operator the caller is, when they are one. Tenant is the outer
-   * boundary; this is the inner one, because an owner operator can hold a seat
-   * inside an enterprise or aggregator tenant and must not see the rest of it.
-   */
-  /**
-   * The owner operator whose vehicles this caller is limited to, or undefined
-   * when they are not limited to any.
-   *
-   * The role means two things. In an owner-operator organisation it is the
-   * organisation's own owner, who runs the whole fleet along with whoever they
-   * invite. In any other organisation it is an independent operator the
-   * organisation has brought in, who sees only their own vehicles. An unknown
-   * organisation type is treated as the second case, so a failure to find out
-   * narrows access rather than widening it.
+   * Defence in depth only: an owner operator outside their own organisation
+   * is refused before any handler runs, but if one ever got here they would
+   * be limited to vehicles they own. Everyone else sees the whole tenant.
    */
   protected ownerOperatorIdFromRequest(req: FleetRequestContext): string | undefined {
-    // A service holds the role only to pass role checks; it acts for the whole tenant.
-    if (!isGuestOwnerOperatorUser(req.user)) return undefined;
+    if (req.user?.service || req.user?.role !== Role.OWNER_OPERATOR) return undefined;
+    if (!hasNoTenantAccess(req.user.role, req.user.organizationType)) return undefined;
     return req.user?.userId ?? "__no_owner_operator__";
   }
 

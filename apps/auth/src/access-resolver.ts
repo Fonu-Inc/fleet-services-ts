@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   ACCESS_CHANGED_SUBJECT,
-  GUEST_OWNER_OPERATOR_PERMISSIONS,
-  isGuestOwnerOperator,
+  JOBS_AND_DRIVERS_PERMISSIONS,
+  hasNoTenantAccess,
   portalOfPermission,
   predefinedRole,
   type PermissionKey,
@@ -20,18 +20,18 @@ export type ResolvedAccess = {
   userId: string;
   tenantId: string;
   portal: Portal;
-  /** False for a disabled or deleted account: refused on its next request, everywhere. */
+  /** False for a disabled or deleted account, or one with no access: refused on its next request, everywhere. */
   active: boolean;
   permissions: PermissionKey[];
   /**
-   * The kind of organisation the tenant is (fleet_provider, enterprise,
-   * aggregator or owner_operator), null for the system tenant or when unknown.
+   * The kind of organisation the tenant is (owner_operator or enterprise; any
+   * other stored type grants nothing), null for the system tenant or when unknown.
    * The same role means different things in different kinds of organisation, so
    * the services that limit a role to its own records need this.
    */
   organizationType: string | null;
-  /** An owner operator inside someone else's organisation: refused on a missing permission whatever the enforcement mode. */
-  guestOwnerOperator: boolean;
+  /** See hasNoTenantAccess: holds no permissions and is refused on every route whatever the enforcement mode. */
+  noAccess: boolean;
 };
 
 const CACHE_TTL_MS = 30_000;
@@ -144,28 +144,28 @@ const OWNER_OPERATOR_STAFF_GRANTS: Partial<Record<string, PermissionKey[]>> = {
   [Role.FINANCE_VIEWER]: ['tenant.support.read', 'tenant.support.manage'],
 };
 
+/** An owner operator's organisation has no jobs and no drivers, whoever in it is asking. */
 export function withOrganizationGrants(
   user: Pick<StoredUser, 'role' | 'customRoleId'>,
   permissions: PermissionKey[],
   organizationType: string | null,
 ): PermissionKey[] {
-  if (!user.customRoleId && isGuestOwnerOperator(user.role, organizationType)) {
-    return permissions.filter((p) => GUEST_OWNER_OPERATOR_PERMISSIONS.includes(p));
-  }
-  const extra = OWNER_OPERATOR_STAFF_GRANTS[user.role];
-  if (user.customRoleId || !extra || organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE) return permissions;
-  return [...new Set([...permissions, ...extra])];
+  if (hasNoTenantAccess(user.role, organizationType)) return [];
+  if (organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE) return permissions;
+  const extra = user.customRoleId ? [] : OWNER_OPERATOR_STAFF_GRANTS[user.role] ?? [];
+  return [...new Set([...permissions, ...extra])].filter((p) => !JOBS_AND_DRIVERS_PERMISSIONS.includes(p));
 }
 
 function toAccess(user: StoredUser, permissions: PermissionKey[], organizationType: string | null): ResolvedAccess {
+  const noAccess = hasNoTenantAccess(user.role, organizationType);
   return {
     organizationType,
     userId: user.id,
     tenantId: user.tenantId,
     portal: portalFor(user),
-    active: (user.accountStatus ?? 'enabled') === 'enabled',
-    permissions,
-    guestOwnerOperator: !user.customRoleId && isGuestOwnerOperator(user.role, organizationType),
+    active: (user.accountStatus ?? 'enabled') === 'enabled' && !noAccess,
+    permissions: noAccess ? [] : permissions,
+    noAccess,
   };
 }
 

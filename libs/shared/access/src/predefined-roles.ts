@@ -1,4 +1,4 @@
-import { isOwnerOperatorLedOrganisation, ROLE_IDS, Role } from "@shared/rbac";
+import { isKnownOrganisationType, OWNER_OPERATOR_ORGANISATION_TYPE, ROLE_IDS, Role } from "@shared/rbac";
 import { permissionsOf, type PermissionKey, type PermissionPortal, type TenantResource } from "./catalog";
 
 /**
@@ -14,6 +14,10 @@ const manage = (...resources: TenantResource[]) => resources.map((r) => `tenant.
 
 const ALL_TENANT = permissionsOf("tenant");
 const ALL_ADMIN = permissionsOf("admin");
+
+/** Jobs and drivers: owner operators have neither, only their own vehicles. */
+const JOBS_AND_DRIVERS: TenantResource[] = ["drivers", "dispatch", "aggregator", "waybills", "profile_dispatch"];
+export const JOBS_AND_DRIVERS_PERMISSIONS: readonly PermissionKey[] = [...read(...JOBS_AND_DRIVERS), ...manage(...JOBS_AND_DRIVERS)];
 
 const OPERATIONS: TenantResource[] = [
   "vehicles", "drivers", "devices", "tracking", "geofences", "alerts", "dispatch",
@@ -76,10 +80,12 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
     ],
   },
 
-  // Each organisation type's owner runs the whole organisation.
   [Role.ENTERPRISE_ADMIN]: { portal: "tenant", permissions: ALL_TENANT },
   [Role.AGGREGATOR_ADMIN]: { portal: "tenant", permissions: ALL_TENANT },
-  [Role.OWNER_OPERATOR]: { portal: "tenant", permissions: ALL_TENANT },
+  [Role.OWNER_OPERATOR]: {
+    portal: "tenant",
+    permissions: ALL_TENANT.filter((p) => !JOBS_AND_DRIVERS_PERMISSIONS.includes(p)),
+  },
 
   [Role.OPERATIONS_MANAGER]: {
     portal: "tenant",
@@ -105,17 +111,14 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
 };
 
 /**
- * An owner operator brought into someone else's organisation runs only their
- * own vehicles: never the organisation's billing, wallet, SIMs, roles or staff.
+ * A tenant account that gets nothing: anyone in an organisation of an unknown
+ * type, and an owner operator anywhere but their own owner-operator
+ * organisation (an unknown type included, so not knowing never widens access).
  */
-export const GUEST_OWNER_OPERATOR_PERMISSIONS: readonly PermissionKey[] = [...read(...OPERATIONS), ...manage(...OPERATIONS)];
-
-/**
- * Only a known other organisation type counts: older owner-operator tenants can
- * lack an onboarding record, and their owners must keep their own billing.
- */
-export function isGuestOwnerOperator(role: string | undefined, organizationType: string | null | undefined): boolean {
-  return role === Role.OWNER_OPERATOR && !!organizationType && !isOwnerOperatorLedOrganisation(organizationType);
+export function hasNoTenantAccess(role: string | undefined, organizationType: string | null | undefined): boolean {
+  if (portalOfRole(role ?? "") !== "tenant") return false;
+  if (role === Role.OWNER_OPERATOR) return organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE;
+  return !!organizationType && !isKnownOrganisationType(organizationType);
 }
 
 export function predefinedRole(role: string): PredefinedRole | null {

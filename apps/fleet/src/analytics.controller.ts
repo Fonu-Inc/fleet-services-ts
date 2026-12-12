@@ -42,7 +42,7 @@ import { FleetUtilizationUseCase } from "./fleet-utilization.use-case";
 import { FleetFuelReportUseCase } from "./fleet-fuel-report.use-case";
 import { FleetComplianceAuditUseCase } from "./fleet-compliance-audit.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
-import { Portals, OnResource } from "@shared/access";
+import { Portals, OnResource, Requires } from "@shared/access";
 
 const AUDIT_READER_ROLES: Role[] = [Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER];
 
@@ -100,8 +100,9 @@ export class AnalyticsController extends BaseFleetController {
     return { status: true, message: "success", data };
   }
 
+  @Requires("tenant.reports.read", "tenant.dispatch.read")
   @Get("job-pipeline")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Job pipeline", description: "Jobs grouped by status for the given period." })
   @ApiQuery({ name: "period_days", required: false, enum: [...ANALYTICS_PERIOD_DAYS], type: Number })
   @ApiOkResponse({ description: "Job pipeline breakdown", type: JobPipelineResponse })
@@ -130,8 +131,9 @@ export class AnalyticsController extends BaseFleetController {
     return { status: true, message: "success", data };
   }
 
+  @Requires("tenant.reports.read", "tenant.drivers.read")
   @Get("driver-scores")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Driver safety scores", description: "Safety scores per driver based on behavior events in the given period." })
   @ApiQuery({ name: "period_days", required: false, enum: [...ANALYTICS_PERIOD_DAYS], type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })

@@ -77,7 +77,7 @@ export class DriverGroupsController extends BaseFleetController {
   }
 
   @Get()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List driver groups, newest first, with their drivers" })
   @ApiOkResponse({ type: DriverGroupListResponse })
   async list(@Req() req: FleetRequestContext) {
@@ -88,7 +88,7 @@ export class DriverGroupsController extends BaseFleetController {
   }
 
   @Post()
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Create a driver group" })
   @ApiCreatedResponse({ type: DriverGroupResponse })
   async create(@Body() body: CreateDriverGroupDto, @Req() req: FleetRequestContext) {
@@ -102,7 +102,7 @@ export class DriverGroupsController extends BaseFleetController {
   }
 
   @Patch(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Change a driver group's name, description, drivers or violations setting" })
   @ApiOkResponse({ type: DriverGroupResponse })
   async update(@Param("id") id: string, @Body() body: UpdateDriverGroupDto, @Req() req: FleetRequestContext) {
@@ -116,7 +116,7 @@ export class DriverGroupsController extends BaseFleetController {
   }
 
   @Delete(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Delete a driver group; its drivers are not affected" })
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("id") id: string, @Req() req: FleetRequestContext) {

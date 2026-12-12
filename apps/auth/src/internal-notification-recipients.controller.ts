@@ -1,6 +1,6 @@
 import { Controller, Get, Headers, Inject, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { Portals } from '@shared/access';
+import { Portals, hasNoTenantAccess } from '@shared/access';
 import { USER_REPOSITORY } from './contexts/auth/session';
 import { normalizeStoredUser, type UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { InternalCallerService, type IncomingHeaders } from './internal-caller.service';
@@ -41,7 +41,7 @@ export class InternalNotificationRecipientsController {
 
     const data = users
       .map(normalizeStoredUser)
-      .filter((user) => user.accountStatus !== 'disabled')
+      .filter((user) => user.accountStatus !== 'disabled' && !hasNoTenantAccess(user.role, organizationType))
       .filter((user) => !ids || ids.has(user.id))
       .filter((user) => !wanted || wanted.has(user.role))
       .map((user) => ({
