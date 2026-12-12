@@ -34,6 +34,7 @@ import { OwnerOperatorIdChecksAdmin } from '@auth/onboarding/application/owner-o
 import { KycService } from './kyc.service';
 import { toModelView, toPartnerView } from './partner-views';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
+import { InviteGate } from '../../../invite-gate';
 
 const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const LOGO_URL_TTL_SECONDS = 300;
@@ -76,6 +77,7 @@ export class AdminDevicePartnersUseCases {
     @Inject(FLEET_STOCK_PORT) private readonly fleet: FleetStockPort,
     @Inject(DeviceStockWaitlistRepository) private readonly stock: DeviceStockWaitlistRepository,
     @Optional() @Inject(OwnerOperatorIdChecksAdmin) private readonly ownerOperators?: OwnerOperatorIdChecksAdmin,
+    @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
   ) {}
 
   async list(token: string, query: DevicePartnerListFilter & { page?: number; limit?: number }) {
@@ -107,6 +109,7 @@ export class AdminDevicePartnersUseCases {
 
   async invite(token: string, input: InviteDevicePartnerInput) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
+    await this.inviteGate?.assertOpen('partners');
     const email = installerEmail(input.email);
     const companyName = companyNameOf(input.companyName);
     const contactName = personName('fullName', input.fullName);
@@ -198,6 +201,7 @@ export class AdminDevicePartnersUseCases {
 
   async resendInvite(token: string, id: string) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
+    await this.inviteGate?.assertOpen('partners');
     const partner = await this.found(id);
     if (partner.status !== 'invited') throw new DevicePartnerStateError('Only an invited partner can be sent a new invite');
     await this.sendInvite(partner, staff.id);

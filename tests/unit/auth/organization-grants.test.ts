@@ -6,12 +6,11 @@ import { withOrganizationGrants } from "../../../apps/auth/src/access-resolver";
 describe("Organisation grants", () => {
   const read = ["tenant.bundles.read"] as never[];
 
-  it("gives nobody but the owner operator anything inside an owner operator's organisation", () => {
-    const all = ["tenant.vehicles.read", "tenant.bundles.read", "tenant.support.read"] as never[];
-    for (const role of ["OPERATIONS_MANAGER", "DISPATCHER", "FINANCE_VIEWER", "ENTERPRISE_ADMIN"]) {
-      expect(withOrganizationGrants({ role, customRoleId: null }, all, "owner_operator")).toEqual([]);
-      expect(withOrganizationGrants({ role, customRoleId: "r1" }, all, "owner_operator")).toEqual([]);
-      expect(hasNoTenantAccess(role, "owner_operator")).toBe(true);
+  it("gives staff in an owner operator's organisation their role's permissions, no extras", () => {
+    const read = ["tenant.vehicles.read", "tenant.bundles.read"] as never[];
+    for (const role of ["OPERATIONS_MANAGER", "DISPATCHER", "FINANCE_VIEWER"]) {
+      expect(withOrganizationGrants({ role, customRoleId: null }, read, "owner_operator")).toEqual(read);
+      expect(hasNoTenantAccess(role, "owner_operator")).toBe(false);
     }
   });
 

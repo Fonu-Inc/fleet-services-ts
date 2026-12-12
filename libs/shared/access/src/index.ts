@@ -34,6 +34,7 @@ export { ACCESS_CHANGED_SUBJECT, AccessClient, changedForEveryone, type RemoteAc
 export {
   FEATURE_CATALOG, ROOT_FEATURES, evaluateFeatures, featureGatedPermissions, isRootFeature, permissionsSwitchedOff, rolloutBucket,
   type FeatureDefinition, type FeatureFlagState, type FeatureSubject, type RootFeature,
+  requiredSwitches,
 } from "./features";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";
 export { FEATURE_KEY, Feature } from "./requirements";

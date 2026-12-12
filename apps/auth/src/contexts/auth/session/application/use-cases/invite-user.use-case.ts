@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { Role, INVITABLE_ROLES, hasPermission, Permission } from "@shared/rbac";
 import { AUTH_NOTIFIER, type AuthNotifier } from "@auth/session/domain/ports/auth-notifier.port";
 import { ID_GENERATOR, type IdGenerator } from "@auth/session/domain/ports/id-generator.port";
@@ -9,6 +9,8 @@ import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-servi
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
 import { GRANT_CHECK, type GrantCheck } from "../../domain/ports/grant-check.port";
 import { resolveActorUser } from "./support/resolve-actor-user";
+import { InviteGate } from "../../../../../invite-gate";
+import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 
 export type InviteUserCommand = {
   email: string;
@@ -32,15 +34,16 @@ export class InviteUserUseCase {
     private readonly userRepo: UserRepository,
     @Inject(GRANT_CHECK)
     private readonly grants: GrantCheck,
+    @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
+    @Optional() @Inject(TenantOrganizationTypeReader) private readonly organizationTypes?: TenantOrganizationTypeReader,
   ) {}
 
   async execute(command: InviteUserCommand) {
     const caller = await resolveActorUser(command.accessToken, this.tokenService, this.userRepo);
 
     const callerRole = caller.role as Role;
-    // An owner operator's organisation is one person.
-    if (callerRole === Role.OWNER_OPERATOR) throw new ForbiddenError("Owner operator accounts cannot add users");
-    if (!hasPermission(callerRole, Permission.USER_INVITE)) {
+    await this.inviteGate?.assertOpen(InviteGate.entityOf(await this.organizationTypes?.of(caller.tenantId)));
+    if (!InviteGate.mayInvite(callerRole)) {
       throw new ForbiddenError();
     }
 

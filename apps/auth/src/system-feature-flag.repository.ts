@@ -45,7 +45,7 @@ export function buildDefaultSystemFeatureFlags(): SystemFeatureFlag[] {
     featureDescription: feature.description,
     parentKeys: [...feature.parents],
     planCodes: null,
-    isEnabled: !SEEDED_OFF.has(feature.key),
+    isEnabled: !SEEDED_OFF.has(feature.key) && !feature.defaultOff,
     rolloutPercentage: 100,
     category: categoryOf(feature),
     phase: SEEDED_OFF.has(feature.key) ? 'phase_3' : null,

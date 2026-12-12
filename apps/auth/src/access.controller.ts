@@ -87,7 +87,9 @@ export class FeaturesController {
   }
 }
 
-/** Which account types are open, for the sign-up pages. */
+const PLATFORM_INVITES = ['invites_partners', 'invites_installers', 'invites_admins'] as const;
+
+/** Which account types are open, for the sign-up pages, and which platform invites. */
 @ApiTags('Auth')
 @Portals('public')
 @Controller('public/features')
@@ -95,9 +97,13 @@ export class PublicFeaturesController {
   constructor(@Inject(FeatureFlagsService) private readonly flags: FeatureFlagsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Whether owner operator and enterprise accounts are available' })
-  @ApiOkResponse({ description: '{ owner_operator, enterprise }' })
+  @ApiOperation({ summary: 'Whether owner operator and enterprise accounts, and platform invites, are available' })
+  @ApiOkResponse({ description: '{ owner_operator, enterprise, invites_partners, invites_installers, invites_admins }' })
   async roots() {
-    return { status: true, message: 'success', data: await this.flags.roots() };
+    const [roots, ...invites] = await Promise.all([
+      this.flags.roots(),
+      ...PLATFORM_INVITES.map((key) => this.flags.isOn(key)),
+    ]);
+    return { status: true, message: 'success', data: { ...roots, ...Object.fromEntries(PLATFORM_INVITES.map((key, i) => [key, invites[i]])) } };
   }
 }

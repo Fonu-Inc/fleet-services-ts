@@ -16,6 +16,7 @@ import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-servi
 import { INSTALLER_ACCOUNTS, type InstallerAccounts } from "../../domain/ports/installer-accounts.port";
 import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository } from "@auth/onboarding/domain/onboarding-application.repository";
 import { knownInviteeName } from "../services/known-invitee-name";
+import { InviteGate } from "../../../../../invite-gate";
 
 export type RegisterInvitedCommand = {
   inviteToken: string;
@@ -47,6 +48,9 @@ export class RegisterInvitedUseCase {
     @Optional()
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications?: OnboardingApplicationRepository,
+    @Optional()
+    @Inject(InviteGate)
+    private readonly inviteGate?: InviteGate,
   ) {}
 
   async execute(command: RegisterInvitedCommand) {
@@ -55,6 +59,9 @@ export class RegisterInvitedUseCase {
     if (!invite || invite.status !== "pending" || invite.expiresAt < new Date()) {
       throw new InviteNotFoundError();
     }
+
+    const entity = InviteGate.entityOfInvite(invite.role, invite.tenantId, await this.organizationTypes?.of(invite.tenantId));
+    if (entity) await this.inviteGate?.assertOpen(entity);
 
     // ENTERPRISE_ADMIN is not refused here: tenants cannot invite it (see
     // INVITABLE_ROLES), and the system's own setup link for a new enterprise

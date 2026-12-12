@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { INVITABLE_ROLES, Permission, Role, hasPermission } from "@shared/rbac";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
+import { InviteGate } from "../../../../../invite-gate";
 import { InviteNotFoundError } from "../../domain/errors/invite-not-found.error";
 import { GRANT_CHECK, type GrantCheck } from "../../domain/ports/grant-check.port";
 import {
@@ -20,7 +21,7 @@ async function pendingInviteOfActor(
   inviteId: string,
 ) {
   const actor = await resolveActorUser(accessToken, deps.tokenService, deps.userRepo);
-  if (!hasPermission(actor.role as Role, Permission.USER_INVITE)) {
+  if (!InviteGate.mayInvite(actor.role as Role)) {
     throw new ForbiddenError();
   }
   if (actor.tenantId === SYSTEM_TENANT_ID) {

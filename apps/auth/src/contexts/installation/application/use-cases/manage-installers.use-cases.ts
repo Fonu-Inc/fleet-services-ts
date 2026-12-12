@@ -60,6 +60,7 @@ import {
   type InstallerDetailsInput,
 } from './support/installer-admin.support';
 import { requireStaff, type Staff } from './support/platform-staff';
+import { InviteGate } from '../../../../invite-gate';
 
 const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const DEFAULT_PAGE_SIZE = 20;
@@ -95,6 +96,7 @@ export class ManageInstallersUseCases {
     @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(INSTALLER_PROFILES) private readonly profiles?: InstallerProfiles,
     @Optional() @Inject(INSTALLER_REPORTS) private readonly reports?: InstallerReports,
+    @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
   ) {}
 
   async list(accessToken: string, query: ListInstallersQuery) {
@@ -240,6 +242,7 @@ export class ManageInstallersUseCases {
   }
 
   private async inviteAs(staff: Staff, rawEmail: unknown, details: ReturnType<typeof newInstallerDetails>, partnerId: string | null) {
+    await this.inviteGate?.assertOpen('installers');
     const email = installerEmail(rawEmail);
     await this.assertEmailFree(email);
 
@@ -313,6 +316,7 @@ export class ManageInstallersUseCases {
   }
 
   private async resendAs(staff: Staff, installer: StoredInstaller) {
+    await this.inviteGate?.assertOpen('installers');
     if (installer.status !== 'invited') throw new InstallerStateError('Only an invited installer can be sent a new invite');
 
     await this.sendInvite(installer, staff.id);

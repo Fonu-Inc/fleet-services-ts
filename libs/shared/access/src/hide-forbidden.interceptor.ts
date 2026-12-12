@@ -10,6 +10,8 @@ import { catchError, type Observable } from "rxjs";
 import { CALLER_AUDIENCE, PORTAL_ENFORCEMENT, routeNotFound, type CallerAudienceResolver, type RequestLike } from "./portals";
 import { PortalGuard } from "./portal.guard";
 
+const SPOKEN_REFUSALS = new Set(["account_type_disabled", "invites_disabled"]);
+
 /**
  * A refusal decided deep inside a handler answers as a missing route too, so
  * no "you are not allowed" message tells a caller something is there. 401 is
@@ -28,9 +30,9 @@ export class HideForbiddenInterceptor implements NestInterceptor {
     return next.handle().pipe(
       catchError(async (error: unknown) => {
         if (!(error instanceof ForbiddenException)) throw error;
-        // Sign-in and sign-up must say the account type is closed; it reveals no route.
+        // These say what is switched off, never that a route exists.
         const body = error.getResponse();
-        if (typeof body === "object" && (body as { code?: unknown }).code === "account_type_disabled") throw error;
+        if (typeof body === "object" && SPOKEN_REFUSALS.has((body as { code?: unknown }).code as string)) throw error;
         this.guard.refuse(req, await this.callers.resolve(req), "forbidden");
         throw this.enforce ? routeNotFound(req) : error;
       }),

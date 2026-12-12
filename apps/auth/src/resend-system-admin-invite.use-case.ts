@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Role } from '@shared/rbac';
 import {
   AUTH_NOTIFIER,
@@ -15,6 +15,7 @@ import type { TokenService } from './contexts/auth/session/domain/ports/token-se
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { ensureSystemActor } from './system-authz';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { InviteGate } from './invite-gate';
 
 const SUPER_ADMIN_ONLY = new Set<string>([Role.SUPER_ADMIN]);
 const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
@@ -37,6 +38,7 @@ export class ResendSystemAdminInviteUseCase {
     private readonly notifier: AuthNotifier,
     @Inject(ID_GENERATOR)
     private readonly idGenerator: IdGenerator,
+    @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
   ) {}
 
   async execute(command: ResendSystemAdminInviteCommand) {
@@ -49,6 +51,7 @@ export class ResendSystemAdminInviteUseCase {
         forbiddenMessage: 'Only the super admin can resend system admin invites',
       },
     );
+    await this.inviteGate?.assertOpen('admins');
 
     const current = await this.inviteRepository.findById(command.inviteId);
     if (

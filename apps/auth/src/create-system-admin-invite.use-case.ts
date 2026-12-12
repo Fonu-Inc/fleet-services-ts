@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Role, STAFF_ROLES } from '@shared/rbac';
 import {
   AUTH_NOTIFIER,
@@ -15,6 +15,7 @@ import type { TokenService } from './contexts/auth/session/domain/ports/token-se
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { ensureSystemActor } from './system-authz';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { InviteGate } from './invite-gate';
 
 const SUPER_ADMIN_ONLY = new Set<string>([Role.SUPER_ADMIN]);
 
@@ -46,6 +47,7 @@ export class CreateSystemAdminInviteUseCase {
     private readonly notifier: AuthNotifier,
     @Inject(ID_GENERATOR)
     private readonly idGenerator: IdGenerator,
+    @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
   ) {}
 
   async execute(command: CreateSystemAdminInviteCommand) {
@@ -58,6 +60,7 @@ export class CreateSystemAdminInviteUseCase {
         forbiddenMessage: 'Only the super admin can invite system admins',
       },
     );
+    await this.inviteGate?.assertOpen('admins');
 
     const role = (command.role ?? Role.SYSTEM_ADMIN) as Role;
     if (!(STAFF_ROLES as readonly string[]).includes(role)) throw new InvalidStaffInviteRoleError();

@@ -14,6 +14,10 @@ export type FeatureDefinition = {
   readWhileOff?: boolean;
   /** Not a tenant feature: a switch for the whole platform, outside both account types. */
   platform?: boolean;
+  /** Platform switches that must also be on, whatever the tree says. */
+  requires?: readonly string[];
+  /** Seeded off. */
+  defaultOff?: boolean;
 };
 
 const BOTH = ["owner_operator", "enterprise"] as const;
@@ -52,6 +56,12 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
   { key: "kyc_owner_operator", name: "Owner operator KYC", description: "The ID card check when an owner operator applies.", parents: OO },
   { key: "kyc_enterprise", name: "Enterprise KYC", description: "Company registry checks when an enterprise applies.", parents: ENT },
   { key: "kyc_device_partners", name: "Partner and installer KYC", description: "KYC for device partners and installers in the installer portal.", parents: [], platform: true },
+  { key: "invites", name: "Invites", description: "Every invite on the platform. Off stops all of them.", parents: [], platform: true },
+  { key: "invites_enterprise", name: "Enterprise team invites", description: "Enterprise admins inviting their staff.", parents: ENT, requires: ["invites"] },
+  { key: "invites_owner_operator", name: "Owner operator invites", description: "Owner operators inviting other users. An owner operator organisation is one person today.", parents: OO, requires: ["invites"], defaultOff: true },
+  { key: "invites_partners", name: "Partner invites", description: "Platform admins inviting device partners.", parents: ["invites"] },
+  { key: "invites_installers", name: "Installer invites", description: "Device partners and platform admins inviting installers.", parents: ["invites"] },
+  { key: "invites_admins", name: "Admin invites", description: "Platform admins inviting other back-office admins.", parents: ["invites"] },
   { key: "enable_predictive_maintenance", name: "Predictive Maintenance", description: "Early maintenance signals and predictive maintenance workflows.", parents: ["maintenance"] },
   { key: "enable_maintenance_workflows", name: "Maintenance Workflows", description: "Maintenance scheduling, reminders and service workflow screens.", parents: ["maintenance"] },
   { key: "enable_fuel_efficiency_insights", name: "Fuel Efficiency Insights", description: "Fuel usage benchmarking and efficiency insights for fleets.", parents: ["fuel"] },
@@ -83,6 +93,13 @@ export function rolloutBucket(featureKey: string, tenantId: string): number {
   return hash % 100;
 }
 
+const REQUIRES = new Map(FEATURE_CATALOG.filter((f) => f.requires).map((f) => [f.key, f.requires!]));
+
+/** Platform switches a feature needs besides its parents. */
+export function requiredSwitches(featureKey: string): readonly string[] {
+  return REQUIRES.get(featureKey) ?? [];
+}
+
 /** The keys switched on for one tenant. A key not under the tenant's account type is never on. */
 export function evaluateFeatures(flags: readonly FeatureFlagState[], subject: FeatureSubject): Set<string> {
   const byKey = new Map(flags.map((flag) => [flag.featureKey, flag]));
@@ -91,6 +108,7 @@ export function evaluateFeatures(flags: readonly FeatureFlagState[], subject: Fe
 
   const own = (flag: FeatureFlagState) =>
     flag.isEnabled &&
+    (REQUIRES.get(flag.featureKey) ?? []).every((key) => byKey.get(key)?.isEnabled === true) &&
     (!flag.planCodes || flag.planCodes.length === 0 || (!!subject.planCode && flag.planCodes.includes(subject.planCode))) &&
     (flag.rolloutPercentage >= 100 || rolloutBucket(flag.featureKey, subject.tenantId) < flag.rolloutPercentage);
 

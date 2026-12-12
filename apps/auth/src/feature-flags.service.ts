@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
-import { ACCESS_CHANGED_SUBJECT, FEATURE_CATALOG, evaluateFeatures, isRootFeature, type FeatureFlagState } from '@shared/access';
+import { ACCESS_CHANGED_SUBJECT, FEATURE_CATALOG, evaluateFeatures, isRootFeature, requiredSwitches, type FeatureFlagState } from '@shared/access';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { SYSTEM_FEATURE_FLAG_REPOSITORY, type SystemFeatureFlag, type SystemFeatureFlagRepository } from './system-feature-flag.repository';
@@ -67,8 +67,9 @@ export class FeatureFlagsService implements OnModuleInit {
     const on = (key: string, trail: Set<string>): boolean => {
       const flag = byKey.get(key);
       if (!flag || !flag.isEnabled || trail.has(key)) return false;
-      if (flag.parentKeys.length === 0) return true;
       const next = new Set(trail).add(key);
+      if (!requiredSwitches(key).every((required) => on(required, next))) return false;
+      if (flag.parentKeys.length === 0) return true;
       return flag.parentKeys.some((parent) => on(parent, next));
     };
     return on(featureKey, new Set());
