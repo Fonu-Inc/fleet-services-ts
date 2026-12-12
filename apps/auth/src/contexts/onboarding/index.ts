@@ -58,6 +58,13 @@ export {
   identityClaimsOf,
 } from "./domain/identity-claims";
 export {
+  ORGANIZATION_NAME_REGISTRY,
+  OrganizationNameTakenError,
+  type OrganizationNameRegistry,
+} from "./domain/organization-name-registry";
+export { InMemoryOrganizationNameRegistry } from "./infrastructure/persistence/in-memory-organization-name-registry";
+export { MikroOrganizationNameRegistry } from "./infrastructure/persistence/mikro-organization-name-registry";
+export {
   INDEMNITY_AGREEMENT_REPOSITORY,
   INDEMNITY_SIGNATURE_METHODS,
   type IndemnityAgreementRepository,

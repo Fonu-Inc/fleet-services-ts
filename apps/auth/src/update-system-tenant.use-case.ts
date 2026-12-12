@@ -39,6 +39,11 @@ import {
 } from './subscription-plan.repository';
 import { validateTenantDeviceProvisioningSelection } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  sameOrganizationName,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 
 const SYSTEM_MUTATOR_ROLES = new Set<string>([
   Role.SUPER_ADMIN,
@@ -105,6 +110,8 @@ export class UpdateSystemTenantUseCase {
     private readonly getSystemTenantUseCase: GetSystemTenantUseCase,
     @Inject(SUBSCRIPTION_PLAN_REPOSITORY)
     private readonly planRepository: SubscriptionPlanRepository,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(command: UpdateSystemTenantCommand) {
@@ -251,14 +258,19 @@ export class UpdateSystemTenantUseCase {
       (await this.organizationSettingsRepository.findByTenantId(
         command.tenantId,
       )) ?? buildDefaultOrganizationSettings(command.tenantId);
+    const renamed =
+      !sameOrganizationName(onboarding.company.companyName, settings.branding.organizationName) ||
+      !sameOrganizationName(onboarding.company.companyName, existingOnboarding?.company.companyName);
     settings.branding.organizationName = onboarding.company.companyName;
     settings.branding.contactEmail =
       onboarding.company.billingEmail ?? onboarding.company.email;
     settings.branding.phoneNumber = onboarding.company.phoneNumber;
     settings.branding.address = onboarding.company.businessAddress;
 
+    if (renamed) await this.organizationNames?.claim({ kind: 'tenant', id: command.tenantId }, onboarding.company.companyName);
     await this.tenantOnboardingRepository.save(onboarding);
     await this.organizationSettingsRepository.save(settings);
+    if (renamed) await this.organizationNames?.syncTenant(command.tenantId);
 
     if (!hasAcceptedUsers) {
       const pendingInvite =

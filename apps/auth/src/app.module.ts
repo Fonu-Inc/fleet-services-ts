@@ -784,6 +784,9 @@ import {
   IDENTITY_CLAIM_REPOSITORY,
   InMemoryIdentityClaimRepository,
   MikroIdentityClaimRepository,
+  InMemoryOrganizationNameRegistry,
+  MikroOrganizationNameRegistry,
+  ORGANIZATION_NAME_REGISTRY,
   PdfSignedAgreementRenderer,
   ResumeOnboardingApplicationUseCase,
   SIGNED_AGREEMENT_RENDERER,
@@ -2270,6 +2273,13 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     InMemoryIdentityClaimRepository,
     MikroIdentityClaimRepository,
+    MikroOrganizationNameRegistry,
+    {
+      provide: ORGANIZATION_NAME_REGISTRY,
+      inject: [MikroOrganizationNameRegistry, AppConfigService],
+      useFactory: (mikro: MikroOrganizationNameRegistry, config: AppConfigService) =>
+        config.persistence.backend === 'in-memory' ? new InMemoryOrganizationNameRegistry() : mikro,
+    },
     {
       provide: IDENTITY_CLAIM_REPOSITORY,
       inject: [

@@ -41,6 +41,10 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { trialEndsAfter } from './tenant-trial';
 import { TrialDaysResolver } from './trial-days.resolver';
 import { TENANT_TRIAL_REPOSITORY, type TenantTrialRepository } from './tenant-trial.repository';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 
 const SYSTEM_CREATOR_ROLES = new Set<string>([
   Role.SUPER_ADMIN,
@@ -116,6 +120,8 @@ export class CreateSystemTenantUseCase {
     @Optional()
     @Inject(TENANT_TRIAL_REPOSITORY)
     private readonly trials?: TenantTrialRepository,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(command: CreateSystemTenantCommand) {
@@ -230,8 +236,15 @@ export class CreateSystemTenantUseCase {
     settings.branding.phoneNumber = onboarding.company.phoneNumber;
     settings.branding.address = onboarding.company.businessAddress;
 
-    await this.tenantOnboardingRepository.save(onboarding);
-    await this.organizationSettingsRepository.save(settings);
+    const holder = { kind: 'tenant' as const, id: tenantId };
+    await this.organizationNames?.claim(holder, onboarding.company.companyName);
+    try {
+      await this.tenantOnboardingRepository.save(onboarding);
+      await this.organizationSettingsRepository.save(settings);
+    } catch (error) {
+      await this.organizationNames?.release(holder);
+      throw error;
+    }
     const trialDays = await this.trialDaysResolver.resolve(plan);
     if (trialDays && trialDays > 0) {
       await this.trials?.startIfAbsent(tenantId, now, trialEndsAfter(now, trialDays));

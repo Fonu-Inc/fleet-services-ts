@@ -52,6 +52,11 @@ import {
   type OnboardingDecisionNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
 import { BusinessEmailInUseError } from '@auth/onboarding/domain/onboarding-application.support';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  applicationNameHolder,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
 import { sendWithRotatedToken } from '../services/send-with-rotated-token';
 import { ApplicationPaymentNoticeService } from '../services/application-payment-notice.service';
@@ -178,6 +183,7 @@ export class ApproveOnboardingApplicationUseCase {
     @Inject(ApplicationDeviceAllocationService)
     private readonly deviceAllocation: ApplicationDeviceAllocationService,
     @Inject(DeviceStockWaitlistService) private readonly stockWaitlist?: DeviceStockWaitlistService,
+    @Inject(ORGANIZATION_NAME_REGISTRY) private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(input: { accessToken: string; applicationId: string }) {
@@ -228,6 +234,7 @@ export class ApproveOnboardingApplicationUseCase {
     // claimed by another route while an application sits in the queue.
     const existingUser = await this.users.findByEmail(application.businessEmail, 'tenant');
     if (existingUser) throw new BusinessEmailInUseError();
+    await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
 
     const deviceRequests = await this.applications.findDeviceRequestsByApplicationId(application.id);
     const stock = await this.inventory.availability();
@@ -249,6 +256,10 @@ export class ApproveOnboardingApplicationUseCase {
         await this.applications.transitionStatus(application.id, ['approved'], fromStatus, new Date());
         throw error;
       },
+    );
+    await this.organizationNames?.transfer(
+      { kind: 'application', id: application.id },
+      { kind: 'tenant', id: approved.tenantId! },
     );
     await this.startTrial(approved.tenantId!, now);
     const reserved = await this.stockWaitlist?.onboardingApproval(approved, deviceRequests);
@@ -411,6 +422,8 @@ export class RejectOnboardingApplicationUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(ONBOARDING_DECISION_NOTIFIER)
     private readonly notifier: OnboardingDecisionNotifier,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(input: {
@@ -461,6 +474,7 @@ export class RejectOnboardingApplicationUseCase {
       updatedAt: now,
     };
     await this.applications.save(rejected);
+    await this.organizationNames?.release({ kind: 'application', id: application.id });
 
     await this.notifier.sendRejected({
       email: application.businessEmail,

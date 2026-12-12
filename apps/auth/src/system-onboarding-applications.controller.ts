@@ -1,3 +1,4 @@
+import { rethrowDuplicateIdentity } from './organization-name-conflict';
 import {
   BadGatewayException,
   BadRequestException,
@@ -744,6 +745,7 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
       ) {
         throw new ConflictException(error.message);
       }
+      rethrowDuplicateIdentity(error);
       if (error instanceof PaymentLinkResentTooSoonError || error instanceof ChangesLinkResentTooSoonError) throw new HttpException(error.message, HttpStatus.TOO_MANY_REQUESTS);
       if (error instanceof RefundRefusedError) throw new BadGatewayException(error.message);
       throw error;

@@ -24,6 +24,11 @@ import {
   type SessionPolicyReader,
 } from "../../domain/ports/session-policy.port";
 import { resolveActorUser } from "./support/resolve-actor-user";
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  sameOrganizationName,
+  type OrganizationNameRegistry,
+} from "@auth/onboarding/domain/organization-name-registry";
 
 /** Each organisation type's owner; a guest owner operator is refused by the route's permission. */
 const SETTINGS_OWNER_ROLES: readonly string[] = [Role.ENTERPRISE_ADMIN, Role.AGGREGATOR_ADMIN, Role.OWNER_OPERATOR];
@@ -47,6 +52,8 @@ export class UpdateOrganizationSettingsUseCase {
     private readonly organizationRepo: OrganizationSettingsRepository,
     @Inject(SESSION_POLICY_READER)
     private readonly sessionPolicy: SessionPolicyReader,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(command: UpdateOrganizationSettingsCommand) {
@@ -161,7 +168,10 @@ export class UpdateOrganizationSettingsUseCase {
     assertValidTimezone(merged.defaults.timezone);
     assertValidBrandingColors(merged.branding);
 
+    const renamed = !sameOrganizationName(merged.branding.organizationName, current.branding.organizationName);
+    if (renamed) await this.organizationNames?.claim({ kind: "tenant", id: actor.tenantId }, merged.branding.organizationName);
     await this.organizationRepo.save(merged);
+    if (renamed) await this.organizationNames?.syncTenant(actor.tenantId);
     return merged;
   }
 }

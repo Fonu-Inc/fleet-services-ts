@@ -19,6 +19,11 @@ import {
   type TenantBusinessInfoRepository,
   type StoredTenantBusinessInfo,
 } from './tenant-business-info.repository';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  sameOrganizationName,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 
 export type SaveBusinessInfoPayload = Omit<
   StoredTenantBusinessInfo,
@@ -48,6 +53,8 @@ export class SaveBusinessInfoUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(TENANT_BUSINESS_INFO_REPOSITORY)
     private readonly businessInfoRepository: TenantBusinessInfoRepository,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(accessToken: string, payload: SaveBusinessInfoPayload) {
@@ -65,12 +72,15 @@ export class SaveBusinessInfoUseCase {
     );
     const address = validAddress(payload, existing);
 
+    const renamed = !sameOrganizationName(payload.companyName, existing?.companyName);
+    if (renamed) await this.organizationNames?.claim({ kind: 'tenant', id: actor.tenantId }, payload.companyName);
     await this.businessInfoRepository.save({
       ...address,
       tenantId: actor.tenantId,
       verificationStatus: existing?.verificationStatus ?? 'pending',
       updatedAt: new Date(),
     });
+    if (renamed) await this.organizationNames?.syncTenant(actor.tenantId);
 
     return { status: true, message: 'success', data: null };
   }

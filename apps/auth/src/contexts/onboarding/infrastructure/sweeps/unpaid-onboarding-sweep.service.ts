@@ -1,4 +1,8 @@
 import {
+  ORGANIZATION_NAME_REGISTRY,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
+import {
   Inject,
   Injectable,
   Logger,
@@ -114,6 +118,7 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
     @Inject(IDENTITY_CLAIM_REPOSITORY) private readonly identityClaims: IdentityClaimRepository,
     @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
     @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
+    @Inject(ORGANIZATION_NAME_REGISTRY) private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -198,6 +203,7 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
         this.organizations.deleteByTenantId(tenantId),
         this.tenantOnboarding.deleteByTenantId(tenantId),
         this.identityClaims.deleteForApplication(applicationId),
+        this.organizationNames?.release({ kind: 'tenant', id: tenantId }),
       ]);
       const orm = await getAuthOrm(this.config.db);
       await orm.em.getConnection().execute('delete from tenant_trials where tenant_id = ?', [tenantId]);

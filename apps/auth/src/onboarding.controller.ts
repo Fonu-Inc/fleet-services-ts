@@ -1,3 +1,4 @@
+import { rethrowDuplicateIdentity } from './organization-name-conflict';
 import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
@@ -427,6 +428,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiOperation({ summary: 'Save/update business info', description: 'Upserts business registration details for the calling tenant. Verification status is managed by the system.' })
   @ApiOkResponse({ type: BusinessInfoResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  @ApiConflictResponse({ description: 'An organisation with this name already exists: { message, claimTypes }' })
   async saveBusinessInfo(
     @Body(BodyOrDataPipe) payload: SaveBusinessInfoDto,
     @Headers('authorization') authorization?: string,
@@ -456,6 +458,7 @@ export class OnboardingController extends BaseAuthController {
     } catch (error) {
       this.rethrowInvalidAccessToken(error);
       if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      rethrowDuplicateIdentity(error);
       throw error;
     }
   }

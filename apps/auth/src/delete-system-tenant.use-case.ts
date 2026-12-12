@@ -18,6 +18,10 @@ import {
 } from './tenant-onboarding.repository';
 import { GetSystemTenantUseCase } from './get-system-tenant.use-case';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 
 const SYSTEM_MUTATOR_ROLES = new Set<string>([
   Role.SUPER_ADMIN,
@@ -45,6 +49,8 @@ export class DeleteSystemTenantUseCase {
     private readonly tenantOnboardingRepository: TenantOnboardingRepository,
     @Inject(GetSystemTenantUseCase)
     private readonly getSystemTenantUseCase: GetSystemTenantUseCase,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(accessToken: string, tenantId: string) {
@@ -85,6 +91,7 @@ export class DeleteSystemTenantUseCase {
       this.organizationSettingsRepository.deleteByTenantId(tenantId),
       this.tenantOnboardingRepository.deleteByTenantId(tenantId),
     ]);
+    await this.organizationNames?.syncTenant(tenantId);
 
     return {
       status: true,

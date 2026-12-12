@@ -24,6 +24,11 @@ import {
   assertRegistrationOpen,
   type RegistrationPolicy,
 } from '@auth/onboarding/domain/ports/registration-policy.port';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  applicationNameHolder,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 import { KycVerifications } from '@auth/kyc';
 import { onboardingVerificationRequest } from '../kyc-request';
 import { loadApplicationView } from './support/load-application-view';
@@ -70,6 +75,8 @@ export class SubmitOnboardingApplicationUseCase {
     @Optional()
     @Inject(REGISTRATION_POLICY)
     private readonly registration?: RegistrationPolicy,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -107,6 +114,8 @@ export class SubmitOnboardingApplicationUseCase {
       inventoryTracked: stock.tracked,
       availableDevices: stock.availableQuantity,
     });
+
+    await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
 
     const now = new Date();
     // Only one submit wins the row; a double click or a decision taken meanwhile gets 409 before any side effect.

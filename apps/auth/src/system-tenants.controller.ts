@@ -36,6 +36,7 @@ import {
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
+import { rethrowDuplicateIdentity } from './organization-name-conflict';
 import { EmailTakenError, UserNotFoundError, ForbiddenError } from './contexts/auth/session';
 import { CreateSystemTenantUseCase, TenantContactNameRequiredError, InvalidSubscriptionPlanError } from './create-system-tenant.use-case';
 import { DeleteSystemTenantUseCase, SystemTenantDeleteConflictError } from './delete-system-tenant.use-case';
@@ -151,7 +152,7 @@ export class SystemTenantsController extends BaseAuthController {
     description: 'Caller is not permitted to create tenants',
   })
   @ApiConflictResponse({
-    description: 'A pending invite or account already exists for this email',
+    description: 'A pending invite or account already exists for this email, or an organisation with this name already exists: { message, claimTypes }',
   })
   async createSystemTenant(
     @Body(BodyOrDataPipe) payload: CreateSystemTenantDto,
@@ -194,6 +195,7 @@ export class SystemTenantsController extends BaseAuthController {
         throw new BadRequestException(error.message);
       if (error instanceof EmailTakenError)
         throw new ConflictException(error.message);
+      rethrowDuplicateIdentity(error);
       throw error;
     }
   }
@@ -563,7 +565,7 @@ export class SystemTenantsController extends BaseAuthController {
   @ApiNotFoundResponse({ description: 'Tenant not found' })
   @ApiConflictResponse({
     description:
-      'Requested changes are incompatible with the tenant current activation state',
+      'Requested changes are incompatible with the tenant current activation state, or an organisation with this name already exists: { message, claimTypes }',
   })
   async updateSystemTenant(
     @Param('tenantId') tenantId: string,
@@ -614,6 +616,7 @@ export class SystemTenantsController extends BaseAuthController {
       ) {
         throw new ConflictException(error.message);
       }
+      rethrowDuplicateIdentity(error);
       if (error instanceof UserNotFoundError)
         throw new NotFoundException(error.message);
       throw error;

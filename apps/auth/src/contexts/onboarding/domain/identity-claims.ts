@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   IdentityClaimInput,
   StoredIdentityClaim,
@@ -23,6 +22,16 @@ const BLOCKING_STATUSES: readonly OnboardingApplicationStatus[] = [
   'approved',
 ];
 
+export class DuplicateIdentityError extends Error {
+  constructor(
+    message: string,
+    readonly claimTypes: string[],
+  ) {
+    super(message);
+    this.name = 'DuplicateIdentityError';
+  }
+}
+
 export function blocksOtherApplications(
   status: OnboardingApplicationStatus,
 ): boolean {
@@ -30,7 +39,8 @@ export function blocksOtherApplications(
 }
 
 /**
- * Everything the application currently claims identifies it.
+ * Everything the application currently claims identifies it. The organisation
+ * name is held in the organisation name registry instead, shared with tenants.
  *
  * Recomputed from the application and its documents rather than accumulated,
  * so an edit that drops a value drops the claim with it.
@@ -40,11 +50,6 @@ export function identityClaimsOf(
   documents: StoredOnboardingApplicationDocument[],
 ): IdentityClaimInput[] {
   const claims: IdentityClaimInput[] = [];
-
-  if (application.applicantType === 'enterprise') {
-    const key = organizationNameKey(application.organizationName);
-    if (key) claims.push({ claimType: 'organization_name', claimValue: claimValueOf(key) });
-  }
 
   if (application.rcNumber) {
     claims.push({ claimType: 'rc_number', claimValue: application.rcNumber });
@@ -107,11 +112,6 @@ export function organizationNameKey(name: string): string {
     .filter(Boolean);
   while (words.length > 1 && LEGAL_SUFFIXES.has(words[words.length - 1])) words.pop();
   return words.join(' ');
-}
-
-/** claim_value holds 128 characters; a longer key is stored as its hash. */
-function claimValueOf(key: string): string {
-  return key.length <= 128 ? key : createHash('sha256').update(key).digest('hex');
 }
 
 function dedupe(claims: IdentityClaimInput[]): IdentityClaimInput[] {

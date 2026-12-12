@@ -1317,7 +1317,12 @@ export class OnboardingApplicationsController extends BaseAuthController {
     OnboardingIncompleteErrorBody,
   )
   @TokenErrors()
-  @ApiErrorResponse(409, NOT_EDITABLE)
+  @ApiErrorResponse(
+    409,
+    `${NOT_EDITABLE}, or "An organisation with this name already exists.": { message, claimTypes }`,
+    ApiErrorBody,
+    DuplicateIdentityErrorBody,
+  )
   @ApiErrorResponse(403, '{ message, code: "registration_closed" }: Platform Admin has turned off new tenant registration')
   @ApplicationTokenHeader()
   @RecordsApplicationActivity('submitted', 'Application submitted')

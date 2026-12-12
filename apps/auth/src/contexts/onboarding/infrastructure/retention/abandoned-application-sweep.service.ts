@@ -6,6 +6,10 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import {
+  ORGANIZATION_NAME_REGISTRY,
+  type OrganizationNameRegistry,
+} from '@auth/onboarding/domain/organization-name-registry';
 import { sweepSafely } from '@shared/observability';
 import { ObjectStorageService } from '@shared/object-storage';
 import {
@@ -80,6 +84,8 @@ export class AbandonedApplicationSweepService
     private readonly installationOrders: InstallationOrderRepository,
     @Inject(ObjectStorageService)
     private readonly storage: ObjectStorageService,
+    @Inject(ORGANIZATION_NAME_REGISTRY)
+    private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -168,6 +174,7 @@ export class AbandonedApplicationSweepService
     // Claims go with the application: an erased application must stop blocking
     // whoever legitimately holds those details next.
     await this.identityClaims.deleteForApplication(application.id);
+    await this.organizationNames?.release({ kind: 'application', id: application.id });
     await this.verificationResults.deleteForApplication(application.id);
     await this.payments.deleteForApplication(application.id);
     await this.installationOrders.deleteForApplication(application.id);

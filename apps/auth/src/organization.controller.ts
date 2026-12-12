@@ -1,3 +1,4 @@
+import { rethrowDuplicateIdentity } from './organization-name-conflict';
 import {
   ForbiddenException,
   Body,
@@ -22,6 +23,7 @@ import {
   ApiNotFoundResponse,
   ApiBearerAuth,
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiOperation,
   ApiQuery,
   ApiCreatedResponse,
@@ -429,6 +431,7 @@ export class OrganizationController extends BaseAuthController {
   @ApiNotFoundResponse({ description: 'User not found' })
   @ApiForbiddenResponse({ description: 'Caller is not an enterprise admin' })
   @ApiBadRequestResponse({ description: 'Invalid settings payload' })
+  @ApiConflictResponse({ description: 'An organisation with this name already exists: { message, claimTypes }' })
   async updateOrganizationSettings(
     @Body(BodyOrDataPipe) payload: UpdateOrganizationSettingsDto,
     @Headers('authorization') authorization?: string,
@@ -464,6 +467,7 @@ export class OrganizationController extends BaseAuthController {
         throw new NotFoundException(error.message);
       if (error instanceof InvalidSettingsError)
         throw new BadRequestException(error.message);
+      rethrowDuplicateIdentity(error);
       throw error;
     }
   }
