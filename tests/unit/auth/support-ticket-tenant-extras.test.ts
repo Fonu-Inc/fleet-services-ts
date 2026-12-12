@@ -141,7 +141,7 @@ describe("Support ticket notifier", () => {
     await notifier.notifyReplied(TENANT, "tkt-uuid-1");
 
     expect(published).toEqual([
-      { subject: `tm.${TENANT}.support_ticket.replied`, data: { ticket_id: "tkt-uuid-1", ticketId: "tkt-uuid-1" } },
+      { subject: `tm.${TENANT}.support_ticket.replied`, data: { ticket_id: "tkt-uuid-1", ticketId: "tkt-uuid-1", reporter_user_id: expect.any(String), ticket_ref: expect.stringContaining("tkt-1042") } },
     ]);
     expect(emails).toHaveLength(1);
     expect(emails[0].recipient).toBe("ada@x.com");

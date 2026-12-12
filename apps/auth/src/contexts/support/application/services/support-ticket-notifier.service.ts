@@ -46,13 +46,13 @@ export class SupportTicketNotifierService {
 
   /** Support answered: the tenant room refreshes and the reporter is emailed. */
   async notifyReplied(tenantId: string, ticketId: string): Promise<void> {
-    await this.publish(tenantId, SUPPORT_TICKET_EVENTS.replied, ids(ticketId));
+    await this.publish(tenantId, SUPPORT_TICKET_EVENTS.replied, { ...ids(ticketId), ...(await this.reporterOf(ticketId)) });
     await this.emailReporter(ticketId, (ref) => `Support replied to your ticket ${ref}.`);
   }
 
   /** Support moved the ticket: the tenant room refreshes and the reporter is emailed. */
   async notifyStatusChanged(tenantId: string, ticketId: string, status: string): Promise<void> {
-    await this.publish(tenantId, SUPPORT_TICKET_EVENTS.statusChanged, { ...ids(ticketId), status });
+    await this.publish(tenantId, SUPPORT_TICKET_EVENTS.statusChanged, { ...ids(ticketId), status, ...(await this.reporterOf(ticketId)) });
     await this.emailReporter(
       ticketId,
       (ref) => `Your ticket ${ref} is now ${STATUS_LABELS[status] ?? status}.`,
@@ -67,6 +67,18 @@ export class SupportTicketNotifierService {
   /** The tenant closed or reopened it themselves, so nobody is emailed about their own action. */
   async notifyCustomerStatusChanged(tenantId: string, ticketId: string, status: string): Promise<void> {
     await this.publish(tenantId, SUPPORT_TICKET_EVENTS.statusChanged, { ...ids(ticketId), status });
+  }
+
+  /** Lets the notification service push the tenant user who raised the ticket. */
+  private async reporterOf(ticketId: string): Promise<Record<string, string>> {
+    if (!this.tickets) return {};
+    try {
+      const ticket = await this.tickets.findById(ticketId);
+      if (!ticket || ticket.reporterType !== 'tenant_user') return {};
+      return { reporter_user_id: ticket.createdBy, ticket_ref: ticketDisplayId(ticket.ticketNumber) };
+    } catch {
+      return {};
+    }
   }
 
   private async emailReporter(ticketId: string, line: (ref: string) => string): Promise<void> {
