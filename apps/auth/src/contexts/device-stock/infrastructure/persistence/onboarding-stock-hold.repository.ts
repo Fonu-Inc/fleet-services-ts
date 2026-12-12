@@ -217,6 +217,29 @@ export class OnboardingStockHoldRepository {
     return row?.open === true;
   }
 
+  /** True when the payment bought no units and everything it paid for is being or has been refunded. */
+  async refundingEverything(reference: string): Promise<boolean> {
+    if (!this.enabled) return false;
+    const [row] = await (await this.em()).execute<{ all: boolean }[]>(`select
+      exists (select 1 from onboarding_stock_shortfalls s where s.payment_reference = ?)
+      and not exists (select 1 from device_stock_offers o where o.initial_payment_reference = ? and o.state = 'paid')
+      and not exists (select 1 from onboarding_stock_shortfalls s where s.payment_reference = ? and s.status not in ('refund_pending', 'refunded')) "all"`,
+    [reference, reference, reference]);
+    return row?.all === true;
+  }
+
+  /** Marks the payment refunded when it bought no units and every shortfall on it went back to the wallet. */
+  async voidFullyRefundedPayment(reference: string): Promise<boolean> {
+    const rows = await (await this.em()).execute<{ reference: string }[]>(`update onboarding_payments p set status = 'refunded',
+        refunded_at = now(), note = 'Refunded to wallet: devices ran out', updated_at = now()
+      where p.reference = ? and p.status = 'paid'
+        and not exists (select 1 from device_stock_offers o where o.initial_payment_reference = p.reference and o.state = 'paid')
+        and exists (select 1 from onboarding_stock_shortfalls s where s.payment_reference = p.reference)
+        and not exists (select 1 from onboarding_stock_shortfalls s where s.payment_reference = p.reference and s.status <> 'refunded')
+      returning p.reference`, [reference]);
+    return rows.length > 0;
+  }
+
   async markShortfallNotified(ids: string[]) {
     if (!ids.length) return;
     await (await this.em()).execute('update onboarding_stock_shortfalls set notified_at = now() where id in (select jsonb_array_elements_text(?::jsonb))', [JSON.stringify(ids)]);

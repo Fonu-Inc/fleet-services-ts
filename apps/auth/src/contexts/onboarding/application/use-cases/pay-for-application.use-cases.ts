@@ -452,7 +452,7 @@ export class ConfirmApplicationPaymentUseCase {
     if (payment.status === 'paid') {
       const now = new Date();
       const allocated = payment.reference.startsWith('DSO-') || await this.allocate(payment);
-      if (allocated && !(await this.holds?.hasOpenShortfall(payment.applicationId))) await this.advanceApplication(payment.applicationId, now);
+      if (allocated && (await this.holds?.readyToAdvance(payment.applicationId, payment.reference) ?? true)) await this.advanceApplication(payment.applicationId, now);
       await this.billing.repair(payment, now);
       return;
     }
@@ -509,7 +509,7 @@ export class ConfirmApplicationPaymentUseCase {
     });
     if (!settled) return;
     const allocated = payment.reference.startsWith('DSO-') || await this.allocate(payment);
-    if (allocated && !(await this.holds?.hasOpenShortfall(payment.applicationId))) await this.advanceApplication(payment.applicationId, now);
+    if (allocated && (await this.holds?.readyToAdvance(payment.applicationId, payment.reference) ?? true)) await this.advanceApplication(payment.applicationId, now);
     await this.billing.paymentReceived(payment, now);
     this.logger.log(`onboarding_payment_confirmed:${reference}`);
   }

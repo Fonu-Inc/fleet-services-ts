@@ -94,6 +94,11 @@ export class OnboardingStockHoldService {
     return this.repo.hasOpenShortfall(applicationId);
   }
 
+  /** Whether the stage may move on: no choice left open, and not a payment that is being refunded in full. */
+  async readyToAdvance(applicationId: string, reference: string) {
+    return !(await this.repo.hasOpenShortfall(applicationId)) && !(await this.repo.refundingEverything(reference));
+  }
+
   private async shortfallRequests(applicationId: string, tx?: HoldTx) {
     const open = (await this.repo.applicationShortfalls(applicationId, tx)).filter((s) => s.status === 'open' && s.short > 0);
     if (!open.length) return { open, requests: [] as OriginalStockRequest[] };
@@ -103,7 +108,8 @@ export class OnboardingStockHoldService {
   }
 
   async shortfallView(application: StoredOnboardingApplication) {
-    const all = await this.repo.applicationShortfalls(application.id);
+    const latest = await this.payments.findLatestForApplication(application.id);
+    const all = (await this.repo.applicationShortfalls(application.id)).filter((s) => s.paymentReference === latest?.reference);
     if (!all.length) return null;
     const { open, requests } = await this.shortfallRequests(application.id);
     const review = requests.length ? reviewOnboardingStock(requests, await this.repo.freeStock(), []) : null;
@@ -203,6 +209,10 @@ export class OnboardingStockHoldService {
       } catch (error) {
         this.warn(`refund:${row.id}`, error);
       }
+    }
+    for (const reference of new Set((await this.repo.applicationShortfalls(applicationId)).map((s) => s.paymentReference))) {
+      // Nothing allocated and all of it back in the wallet: the order is void, so the applicant can pick and pay again.
+      if (await this.repo.voidFullyRefundedPayment(reference)) this.logger.log(`onboarding_stock_payment_voided:${reference}`);
     }
   }
 

@@ -37,7 +37,7 @@ function payment(): StoredOnboardingPayment {
   } as unknown as StoredOnboardingPayment;
 }
 
-function holdService(repo: Record<string, unknown>, send = vi.fn(async () => {})) {
+function holdService(repo: Record<string, unknown>, send = vi.fn(async () => {}), wallet?: Record<string, unknown>) {
   const applications = { findById: vi.fn(async () => application()), replaceTokenHash: vi.fn(async () => {}) };
   const service = new OnboardingStockHoldService(
     { enabled: true, markShortfallNotified: vi.fn(), markDropNotified: vi.fn(), freeStock: vi.fn(async () => []), dropCandidates: vi.fn(async () => []), ...repo } as never,
@@ -45,6 +45,7 @@ function holdService(repo: Record<string, unknown>, send = vi.fn(async () => {})
     { send } as never,
     applications as never,
     {} as never,
+    wallet as never,
   );
   return { service, send, applications };
 }
@@ -109,7 +110,7 @@ describe('lost race after payment', () => {
       enabled: true,
       paidLines: () => lines,
       allocate: vi.fn(async () => ({ fresh: true, allocated: 1, shortfalls: [{ short: 2 }], modelIds: ['FMB920'] })),
-      hasOpenShortfall: vi.fn(async () => open),
+      readyToAdvance: vi.fn(async () => !open),
     };
     const billing = { paymentReceived: vi.fn(async () => {}), repair: vi.fn(async () => {}) };
     const confirm = new ConfirmApplicationPaymentUseCase(applications, payments, billing as never, { raise: vi.fn() } as never, undefined, holds as never);
@@ -123,6 +124,50 @@ describe('lost race after payment', () => {
     await confirm.execute('FPA-APP-2026-STCK-1', true);
     expect((await applications.findById('app-1'))?.stage).toBe('installation_scheduling');
     expect(holds.allocate).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a fully refunded payer at payment so they can pick devices and pay again', async () => {
+    const applications = new InMemoryOnboardingApplicationRepository();
+    const payments = new InMemoryOnboardingPaymentRepository();
+    await applications.save(application());
+    await payments.save(payment());
+    const holds = {
+      enabled: true,
+      paidLines: () => lines,
+      allocate: vi.fn(async () => ({ fresh: true, allocated: 0, shortfalls: [{ short: 3 }], modelIds: [] })),
+      readyToAdvance: vi.fn(async () => false),
+    };
+    const billing = { paymentReceived: vi.fn(async () => {}), repair: vi.fn(async () => {}) };
+    const confirm = new ConfirmApplicationPaymentUseCase(applications, payments, billing as never, { raise: vi.fn() } as never, undefined, holds as never);
+
+    await confirm.execute('FPA-APP-2026-STCK-1', true, { amountKobo: 300_000, currency: 'NGN' });
+    expect(holds.readyToAdvance).toHaveBeenCalledWith('app-1', 'FPA-APP-2026-STCK-1');
+    expect((await applications.findById('app-1'))?.stage).toBe('payment');
+
+    await payments.save({ ...(await payments.findByReference('FPA-APP-2026-STCK-1'))!, status: 'refunded' });
+    await confirm.execute('FPA-APP-2026-STCK-1', true);
+    expect((await applications.findById('app-1'))?.stage).toBe('payment');
+    expect(await payments.findPaidForApplication('app-1')).toBeNull();
+  });
+
+  it('credits a full refund to the wallet and voids the payment that bought nothing', async () => {
+    const row = { id: 's-9', applicationId: 'app-1', paymentReference: 'FPA-APP-2026-STCK-1', requestId: 'req-1', modelId: 'FMB920',
+      manufacturer: 'Teltonika', model: 'FMB920', paid: 3, short: 3, status: 'refund_pending', refundKobo: 300_000, notifiedAt: null, createdAt: new Date() };
+    const setShortfall = vi.fn(async () => {});
+    const voidFullyRefundedPayment = vi.fn(async () => true);
+    const credit = vi.fn(async () => ({ ok: true, replayed: false }));
+    const { service } = holdService({
+      waitingShortfalls: vi.fn(async () => [row]),
+      applicationShortfalls: vi.fn(async () => [row]),
+      transaction: vi.fn(async (_key: string, fn: (tx: unknown) => Promise<unknown>) => fn({})),
+      setShortfall,
+      voidFullyRefundedPayment,
+    }, vi.fn(async () => {}), { ensure: vi.fn(async () => ({})), credit });
+
+    await service.fillWaitlisted();
+    expect(credit).toHaveBeenCalledWith('tenant-1', 300_000, expect.objectContaining({ category: 'refund', idempotencyKey: 'onboarding-shortfall:s-9' }));
+    expect(setShortfall).toHaveBeenCalledWith({}, 's-9', 3, 'refunded');
+    expect(voidFullyRefundedPayment).toHaveBeenCalledWith('FPA-APP-2026-STCK-1');
   });
 
   it('refunds only the unallocated share, never more than was paid', () => {
