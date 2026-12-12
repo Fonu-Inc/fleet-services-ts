@@ -48,7 +48,7 @@ describe("Zone alerts fire once across replicas", () => {
     });
     const bus = { publish: vi.fn(async () => {}) };
     const zones = { findById: async () => depot };
-    const sweep = new GeofenceDwellSweepService(bus as never, occupancy, zones as never, {} as never);
+    const sweep = new GeofenceDwellSweepService(bus as never, occupancy, zones as never, {} as never, { isOn: async () => true } as never);
 
     await Promise.all([sweep.sweep(now), sweep.sweep(now)]);
 
@@ -69,7 +69,7 @@ describe("Vehicle location listener", () => {
     const liveCounts = { record: vi.fn() };
     const positions = { record: async () => true };
     const config = { eventSigningSecret: "bus-secret", eventAcceptUnsigned: false };
-    const listener = new VehicleLocationListener(bus as never, positions as never, liveCounts as never, evaluator as never, config as never, { onFix: async () => {} } as never);
+    const listener = new VehicleLocationListener(bus as never, positions as never, liveCounts as never, evaluator as never, { isOn: async () => true } as never, config as never, { onFix: async () => {} } as never);
     await listener.onApplicationBootstrap();
 
     const subject = "tm.tenant-a.vehicle.location.updated";

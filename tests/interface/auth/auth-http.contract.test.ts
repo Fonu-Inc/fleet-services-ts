@@ -886,7 +886,7 @@ describe('Auth HTTP contract', () => {
       expect.arrayContaining([
         expect.objectContaining({
           featureKey: 'enable_multi_stakeholder_model',
-          category: 'architecture',
+          category: 'upcoming',
         }),
       ]),
     );
