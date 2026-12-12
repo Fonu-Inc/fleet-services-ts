@@ -32,4 +32,4 @@ export {
 } from "./predefined-roles";
 export { ACCESS_CHANGED_SUBJECT, AccessClient, type RemoteAccess } from "./access-client";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";
-export { OnResource, REQUIREMENT_KEY, Requires, SignedIn, neededPermissions, type Requirement } from "./requirements";
+export { OnAnyResource, OnResource, REQUIREMENT_KEY, Requires, SignedIn, neededPermissions, requirementMet, type Requirement } from "./requirements";

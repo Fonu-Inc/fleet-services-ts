@@ -9,7 +9,9 @@ export type Requirement =
   /** A resource: reading needs its read permission, anything else its manage one. */
   | { kind: "resource"; resource: string }
   /** Any signed-in user of the route's portal, acting on their own account. */
-  | { kind: "signed-in" };
+  | { kind: "signed-in" }
+  /** Any one of these resources: reading needs one read permission, anything else one manage permission. */
+  | { kind: "any-resource"; resources: string[] };
 
 /** The route needs every one of these permissions. */
 export const Requires = (...permissions: PermissionKey[]) =>
@@ -22,6 +24,10 @@ export const Requires = (...permissions: PermissionKey[]) =>
 export const OnResource = (resource: `${PermissionPortal}.${string}`) =>
   SetMetadata(REQUIREMENT_KEY, { kind: "resource", resource } satisfies Requirement);
 
+/** Like OnResource, but holding any one of the resources is enough. */
+export const OnAnyResource = (...resources: `${PermissionPortal}.${string}`[]) =>
+  SetMetadata(REQUIREMENT_KEY, { kind: "any-resource", resources } satisfies Requirement);
+
 /** Self-service: the caller's own profile, session or settings. */
 export const SignedIn = () => SetMetadata(REQUIREMENT_KEY, { kind: "signed-in" } satisfies Requirement);
 
@@ -29,12 +35,25 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The permissions a request needs under a requirement. Empty means none. */
 export function neededPermissions(requirement: Requirement, method: string): PermissionKey[] {
+  const action = READ_METHODS.has(method.toUpperCase()) ? "read" : "manage";
   switch (requirement.kind) {
     case "permissions":
       return requirement.permissions;
     case "resource":
-      return [`${requirement.resource}.${READ_METHODS.has(method.toUpperCase()) ? "read" : "manage"}` as PermissionKey];
+      return [`${requirement.resource}.${action}` as PermissionKey];
+    case "any-resource":
     case "signed-in":
       return [];
   }
+}
+
+/** Whether held permissions meet a requirement for this method. Null held means none. */
+export function requirementMet(requirement: Requirement, method: string, held: readonly PermissionKey[] | null): boolean {
+  if (requirement.kind === "any-resource") {
+    const action = READ_METHODS.has(method.toUpperCase()) ? "read" : "manage";
+    return held !== null && requirement.resources.some((resource) => held.includes(`${resource}.${action}` as PermissionKey));
+  }
+  const needed = neededPermissions(requirement, method);
+  if (needed.length === 0) return true;
+  return held !== null && needed.every((permission) => held.includes(permission));
 }

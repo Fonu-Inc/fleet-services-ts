@@ -118,7 +118,9 @@ export const OWNER_OPERATOR_ORGANISATION_TYPE = "owner_operator";
 /** The only organisation types there are. Any other stored type grants nothing. */
 export const ORGANISATION_TYPES = [OWNER_OPERATOR_ORGANISATION_TYPE, "enterprise"] as const;
 
-export function isKnownOrganisationType(organizationType: string | null | undefined): boolean {
+export function isKnownOrganisationType(
+  organizationType: string | null | undefined,
+): organizationType is (typeof ORGANISATION_TYPES)[number] {
   return !!organizationType && (ORGANISATION_TYPES as readonly string[]).includes(organizationType);
 }
 

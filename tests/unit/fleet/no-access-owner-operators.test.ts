@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { METHOD_METADATA } from "@nestjs/common/constants";
 import { RequestMethod } from "@nestjs/common";
-import { PREDEFINED_ROLES, REQUIREMENT_KEY, neededPermissions, type Requirement } from "@shared/access";
+import { PREDEFINED_ROLES, REQUIREMENT_KEY, neededPermissions, requirementMet, type Requirement } from "@shared/access";
 import { Role, ROLES_KEY } from "@shared/rbac";
 import { FleetPermissions } from "../../../apps/fleet/src/access-refusals";
 import { AnalyticsController } from "../../../apps/fleet/src/analytics.controller";
@@ -10,6 +10,7 @@ import { DriverGroupsController } from "../../../apps/fleet/src/driver-groups.co
 import { DriverLicenceRemindersController } from "../../../apps/fleet/src/driver-licence-reminders.controller";
 import { DriversController } from "../../../apps/fleet/src/drivers.controller";
 import { WaybillsController } from "../../../apps/fleet/src/waybills.controller";
+import { ViolationRulesController, ViolationsController } from "../../../apps/fleet/src/violations.controller";
 import { InMemoryAuditLogRepository } from "../../../apps/fleet/src/in-memory-audit-log.repository";
 import { InMemoryViolationsRepository } from "../../../apps/fleet/src/violations.repository";
 import type { Violation } from "../../../apps/fleet/src/violations.domain";
@@ -61,6 +62,22 @@ describe("owner operators have no drivers and no jobs", () => {
       const requirement = Reflect.getMetadata(REQUIREMENT_KEY, handler) as Requirement;
       expect(neededPermissions(requirement, "GET").every((p) => owner.includes(p))).toBe(false);
       expect(Reflect.getMetadata(ROLES_KEY, handler)).not.toContain(Role.OWNER_OPERATOR);
+    }
+  });
+});
+
+describe("owner operators keep their vehicle violations", () => {
+  const owner = PREDEFINED_ROLES[Role.OWNER_OPERATOR].permissions;
+
+  it.each([ViolationsController, ViolationRulesController])("%o is open to an owner operator by role and by permission", (controller) => {
+    const requirement = Reflect.getMetadata(REQUIREMENT_KEY, controller) as Requirement;
+    expect(requirementMet(requirement, "GET", owner)).toBe(true);
+    expect(requirementMet(requirement, "PATCH", owner)).toBe(true);
+    expect(requirementMet(requirement, "GET", ["tenant.billing.read"] as never)).toBe(false);
+    for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+      const handler = (controller.prototype as unknown as Record<string, object>)[name]!;
+      if (typeof handler !== "function" || Reflect.getMetadata(METHOD_METADATA, handler) === undefined) continue;
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toContain(Role.OWNER_OPERATOR);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { optionalFullAddressLine } from '@shared/nigeria';
-import { Role } from '@shared/rbac';
+import { Role, isKnownOrganisationType } from '@shared/rbac';
 import {
   AUTH_NOTIFIER,
   ID_GENERATOR,
@@ -137,10 +137,14 @@ export class UpdateSystemTenantUseCase {
 
     const currentOrganizationType =
       existingOnboarding?.company.organizationType ??
-      currentTenant.organizationType ??
-      'enterprise';
+      currentTenant.organizationType;
     const nextOrganizationType =
       command.company?.organizationType ?? currentOrganizationType;
+    if (!isKnownOrganisationType(nextOrganizationType)) {
+      throw new SystemTenantUpdateConflictError(
+        'Tenant must be an owner operator or enterprise account',
+      );
+    }
 
     if (
       hasAcceptedUsers &&

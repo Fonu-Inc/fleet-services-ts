@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import "reflect-metadata";
 import { METHOD_METADATA, MODULE_METADATA } from "@nestjs/common/constants";
 import { RequestMethod } from "@nestjs/common";
-import { PREDEFINED_ROLES, PORTALS_KEY, REQUIREMENT_KEY, neededPermissions, type Requirement } from "@shared/access";
+import { PREDEFINED_ROLES, PORTALS_KEY, REQUIREMENT_KEY, requirementMet, type Requirement } from "@shared/access";
 import { ROLES_KEY, TENANT_ROLES, normalizeRole } from "@shared/rbac";
 import { AppModule as FleetModule } from "../../../apps/fleet/src/app.module";
 
@@ -29,14 +29,14 @@ function matrix(): Decision[] {
       if (!(meta<string[]>(PORTALS_KEY, handler, controller) ?? []).includes("tenant")) continue;
       const requirement = meta<Requirement>(REQUIREMENT_KEY, handler, controller);
       const roles = (meta<string[]>(ROLES_KEY, handler, controller) ?? []).map((r) => normalizeRole(r) ?? r);
-      const needed = requirement ? neededPermissions(requirement, RequestMethod[verb as number]) : [];
+      const method = RequestMethod[verb as number];
       for (const role of TENANT_ROLES) {
         const held = PREDEFINED_ROLES[role].permissions;
         decisions.push({
           route: `${controller.name}.${name}`,
           role,
           before: roles.length === 0 || roles.includes(role),
-          after: needed.every((p) => held.includes(p)),
+          after: requirement ? requirementMet(requirement, method, held) : true,
         });
       }
     }

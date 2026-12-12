@@ -10,7 +10,7 @@ import {
   type CallerAudienceResolver,
   type RequestLike,
 } from "./portals";
-import { REQUIREMENT_KEY, neededPermissions, type Requirement } from "./requirements";
+import { REQUIREMENT_KEY, requirementMet, type Requirement } from "./requirements";
 
 /** The permissions the caller holds right now, or null when none can be found. */
 export interface PermissionSource {
@@ -57,17 +57,12 @@ export class PermissionGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (requirement && this.satisfied(neededPermissions(requirement, req.method), await this.source.permissionsOf(req))) {
+    if (requirement && requirementMet(requirement, req.method, await this.source.permissionsOf(req))) {
       return true;
     }
 
     this.portals.refuse(req, await this.callers.resolve(req), requirement ? "missing_permission" : "undeclared_permission");
     if (this.enforce) throw routeNotFound(req);
     return true;
-  }
-
-  private satisfied(needed: PermissionKey[], held: readonly PermissionKey[] | null): boolean {
-    if (needed.length === 0) return true;
-    return held !== null && needed.every((permission) => held.includes(permission));
   }
 }
