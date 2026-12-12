@@ -1,4 +1,4 @@
-import { Inject, Injectable, type NestMiddleware, UnauthorizedException } from "@nestjs/common";
+import { Inject, Injectable, type NestMiddleware, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { toErrorBody } from "@shared/openapi";
 import { AppConfigService } from "@shared/config";
 import {
@@ -56,6 +56,8 @@ type MiddlewareResponse = {
 
 type MiddlewareNext = (error?: unknown) => void;
 
+const NO_ACCESS = Symbol("no-access");
+
 @Injectable()
 export class AuthContextMiddleware implements NestMiddleware {
   private readonly verifier: UserTokenVerifier;
@@ -78,6 +80,11 @@ export class AuthContextMiddleware implements NestMiddleware {
   // registered to catch it.
   async use(req: MutableFleetRequest, res: MiddlewareResponse, next: MiddlewareNext): Promise<void> {
     const user = (await this.serviceCaller(req.headers)) ?? (await this.currentUser(req.headers.authorization));
+    if (user === NO_ACCESS) {
+      // Same answer auth gives: an account with no access learns nothing about which routes exist.
+      res.status(404).json(toErrorBody(new NotFoundException()));
+      return;
+    }
     if (!user) {
       res.status(401).json(toErrorBody(new UnauthorizedException("missing or invalid authorization")));
       return;
@@ -96,10 +103,11 @@ export class AuthContextMiddleware implements NestMiddleware {
    * auth cannot be asked, the verified token stands, rather than refusing
    * everyone while auth is down.
    */
-  private async currentUser(authorization: string | string[] | undefined): Promise<FleetAuthUser | null> {
+  private async currentUser(authorization: string | string[] | undefined): Promise<FleetAuthUser | typeof NO_ACCESS | null> {
     const user = this.userFromToken(authorization);
     if (!user) return null;
     const access = await this.access.get(user.userId);
+    if (access?.noAccess) return NO_ACCESS;
     if (access === null || access?.active === false) return null;
     return access ? { ...user, permissions: access.permissions, organizationType: access.organizationType ?? null } : user;
   }

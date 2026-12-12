@@ -13,6 +13,8 @@ export type RemoteAccess = {
   permissions: PermissionKey[];
   /** The kind of organisation the user belongs to; null when auth knows none. */
   organizationType?: string | null;
+  /** The organisation gives this account nothing, unlike a suspended one. */
+  noAccess?: boolean;
 };
 
 const CACHE_TTL_MS = 30_000;

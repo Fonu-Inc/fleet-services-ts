@@ -34,6 +34,13 @@ export type NatsBusOptions = { signingSecret?: string; optional?: boolean };
 const MAX_DELIVERIES = 10;
 const REDELIVERY_DELAY_MS = 5_000;
 const NO_UNSUBSCRIBE = async () => Promise.resolve();
+/** Same list as mainStreamDomains in services-go pkg/eventbus/streams.go; keep them in step. */
+const MAIN_STREAM_DOMAINS = [
+  "access", "activity", "alert", "compliance", "device", "dlq", "driver",
+  "fleet", "job", "mailbox", "message", "messaging", "report", "settings",
+  "sim", "spending", "support_ticket", "tenant", "tracking", "vehicle",
+  "wallet", "waybill",
+];
 /** Waits before each retry when no stream answered, e.g. while a stream is being moved. */
 const NO_RESPONDERS_RETRY_MS = [250, 1_000, 3_000];
 
@@ -239,11 +246,16 @@ export class NatsJetStreamEventBus implements EventBus {
     const manager = await this.connection.jetstreamManager();
     try {
       await manager.streams.info(this.streamName);
+      return;
     } catch {
-      await manager.streams.add({
-        name: this.streamName,
-        subjects: ["tm.*.>"]
-      });
+      // Created below.
+    }
+    try {
+      await manager.streams.add({ name: this.streamName, subjects: ["tm.*.>"] });
+    } catch {
+      // The notification stream already owns tm.*.notification.>, so list the
+      // other domains, as services-go does, instead of overlapping it.
+      await manager.streams.add({ name: this.streamName, subjects: MAIN_STREAM_DOMAINS.map((domain) => `tm.*.${domain}.>`) });
     }
   }
 }

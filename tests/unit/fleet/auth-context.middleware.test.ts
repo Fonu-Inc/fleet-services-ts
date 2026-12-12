@@ -201,6 +201,11 @@ describe("AuthContextMiddleware", () => {
       expect(res.status).toHaveBeenCalledWith(401);
     });
 
+    it("answers not found to an account its organisation gives no access", async () => {
+      const { res } = await run({ active: false, permissions: [], noAccess: true });
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
+
     it("refuses a deleted account", async () => {
       const { res } = await run(null);
       expect(res.status).toHaveBeenCalledWith(401);
