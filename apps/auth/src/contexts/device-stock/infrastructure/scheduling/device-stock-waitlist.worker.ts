@@ -10,14 +10,14 @@ export class DeviceStockWaitlistWorker implements OnApplicationBootstrap,OnAppli
   constructor(@Inject(DeviceStockWaitlistService) private readonly stock:DeviceStockWaitlistService) {}
   onApplicationBootstrap(){
     if(!this.stock.enabled) return;
-    this.timer=setInterval(()=>void this.tick(),30_000);
+    this.timer=setInterval(()=>sweepSafely(this.logger,'device_stock_waitlist',()=>this.tick()),30_000);
     this.timer.unref();
   }
   onApplicationShutdown(){if(this.timer) clearInterval(this.timer);}
   async tick(){
     if(this.running) return;
     this.running=true;
-    try { await sweepSafely(this.logger,'device_stock_waitlist',()=>this.stock.sweep()); }
+    try { await this.stock.sweep(); }
     finally { this.running=false; }
   }
 }
