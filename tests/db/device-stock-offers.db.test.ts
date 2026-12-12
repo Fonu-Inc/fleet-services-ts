@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { OnboardingStockHoldRepository } from '@auth/device-stock/infrastructure/persistence/onboarding-stock-hold.repository';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 
@@ -30,7 +31,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
       {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()} as never,
-      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never);
+      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,undefined,new OnboardingStockHoldRepository(settings as never));
   });
   afterAll(async()=>{await orm?.close();});
   const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
@@ -161,22 +162,16 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,status:'Fulfilled'});
   });
 
-  it('prices only the initial held quantity and records a separate batch after stock arrives',async()=>{
+  it('holds nothing at approval and prices every picked unit until payment claims them',async()=>{
     const a=await models();
     const app={id:randomUUID(),tenantId:randomUUID(),status:'approved',reference:'APP-STOCK-PARTIAL',
       organizationName:'Onboarding review',businessEmail:'onboarding@example.test'} as never;
     const requestId=randomUUID();
     await stock(a.model,3);
     expect(await service.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:5} as never])).toBe(3);
-    expect(await repo.initialCount((app as {id:string}).id)).toBe(3);
-    expect(await repo.row(requestId)).toMatchObject({requested:5,offered:3,waiting:2,ready:0});
-    await expect(repo.markInitialPaid((app as {id:string}).id,5)).rejects.toThrow(/reserved/);
-    await repo.markInitialPaid((app as {id:string}).id,3);
-    await stock(a.model,2);
-    await repo.atomic(tx=>repo.allocate(tx));
-    expect(await repo.initialCount((app as {id:string}).id)).toBe(3);
-    expect(await repo.row(requestId)).toMatchObject({waiting:0,offered:2,paid:3,ready:3,assigned:0});
-    expect((await repo.offers(requestId)).map(o=>[o.quantity,o.initial_checkout,o.state])).toEqual([[3,true,'paid'],[2,false,'held']]);
+    expect(await repo.initialCount((app as {id:string}).id)).toBe(0);
+    expect(await repo.row(requestId)).toMatchObject({requested:5,offered:0,paid:0,waiting:5});
+    expect(await repo.offers(requestId)).toEqual([]);
   });
 
   it('does not join a zero-stock application until the customer chooses Join waitlist',async()=>{
