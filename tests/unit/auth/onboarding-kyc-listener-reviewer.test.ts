@@ -5,7 +5,7 @@ import { OnboardingKycListener } from "@auth/onboarding/application/listeners/on
 const NOW = new Date("2026-12-11T10:00:00Z");
 
 const verification = (state: KycVerification["state"]) =>
-  ({ id: "v-1", subjectType: "onboarding_application", subjectId: "app-1", state, contradiction: null }) as unknown as KycVerification;
+  ({ id: "v-1", subjectType: "onboarding_application", subjectId: "app-1", state, checks: ["identity"], contradiction: null }) as unknown as KycVerification;
 
 const RESULTS: KycStoredCheckResult[] = [{
   id: "r-1", verificationId: "v-1", check: "identity", verdict: "match", provider: "qoreid",
