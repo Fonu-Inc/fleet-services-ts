@@ -450,35 +450,6 @@ export class AppConfigService {
     return { secretEncryptionKey: key };
   }
 
-  get sms() {
-    return {
-      transport: this.config.get<string>("SMS_TRANSPORT", "null"),
-      dotgoApiUrl: this.config.get<string>("DOTGO_API_URL", ""),
-      dotgoApiKey: this.config.get<string>("DOTGO_API_KEY", ""),
-      dotgoSenderId: this.config.get<string>("DOTGO_SENDER_ID", "TruckMoov"),
-    };
-  }
-
-  /**
-   * The transactional Dotgo account used by the unified OTP/SMS endpoint.
-   *
-   * Separate from `sms` above on purpose: that adapter is the old
-   * `SMS_TRANSPORT=dotgo` path, while this is the account the Go notification
-   * service used for real OTP traffic. When SMS moves out of auth into its own
-   * service, this getter and `contexts/otp/` go with it.
-   */
-  get otpSms() {
-    return {
-      baseUrl: this.config.get<string>("DOTGO_BASE_URL", ""),
-      accountId: this.config.get<string>("DOTGO_TRANSACTIONAL_ACCOUNT_ID", ""),
-      apiToken: this.config.get<string>("DOTGO_TRANSACTIONAL_API_TOKEN", ""),
-      senderMask: this.config.get<string>("DOTGO_TRANSACTIONAL_SENDER_MASK", "FONU"),
-      callbackUrl: this.config.get<string>("DOTGO_CALLBACK_URL", ""),
-      webhookSecret: this.config.get<string>("DOTGO_WEBHOOK_SECRET", ""),
-      dedupWindowSeconds: this.config.get<number>("OTP_DEDUP_WINDOW_S", 45),
-    };
-  }
-
   /**
    * MTN's M2M product and customer APIs.
    *

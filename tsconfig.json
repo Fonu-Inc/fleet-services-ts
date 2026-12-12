@@ -25,7 +25,6 @@
       "@shared/eventbus": ["libs/shared/eventbus/src"],
       "@shared/mailer": ["libs/shared/mailer/src"],
       "@shared/object-storage": ["libs/shared/object-storage/src"],
-      "@shared/sms": ["libs/shared/sms/src"],
       "@shared/crypto": ["libs/shared/crypto/src"],
       "@shared/csv": ["libs/shared/csv/src"],
       "@shared/devices": ["libs/shared/devices/src"],

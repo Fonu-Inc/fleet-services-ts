@@ -306,9 +306,6 @@ import { InternalNotificationRecipientsController } from './internal-notificatio
 import { InternalTenantContactController } from './internal-tenant-contact.controller';
 import { InternalOnboardingGateController } from './internal-onboarding-gate.controller';
 import { OnboardingGate, OnboardingSettledGuard } from './onboarding-gate';
-import { InternalOtpController } from './contexts/otp/internal-otp.controller';
-import { DotgoTransactionalSmsProvider } from './contexts/otp/dotgo-transactional-sms.provider';
-import { UnifiedSmsService } from './contexts/otp/unified-sms.service';
 import { SystemInstallationOrdersController } from './system-installation-orders.controller';
 import { INSTALLER_ACCOUNTS } from './contexts/auth/session';
 import { ActivityLogService } from './activity-log.service';
@@ -965,7 +962,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InternalNotificationRecipientsController,
     InternalTenantContactController,
     InternalOnboardingGateController,
-    InternalOtpController,
     SystemInstallersController,
     SystemDevicePartnersController,
     PartnerPortalController,
@@ -1037,8 +1033,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     RequestContextMiddleware,
     // Unified OTP/SMS. In-process for auth; other services call the internal route.
-    DotgoTransactionalSmsProvider,
-    UnifiedSmsService,
     GetMySupportSummaryUseCase,
     GetSupportOptionsUseCase,
     PreviewTicketContextUseCase,

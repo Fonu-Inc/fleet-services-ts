@@ -25,7 +25,6 @@ export default defineConfig({
       "@shared/eventbus": path.resolve(__dirname, "libs/shared/eventbus/src"),
       "@shared/mailer": path.resolve(__dirname, "libs/shared/mailer/src"),
       "@shared/object-storage": path.resolve(__dirname, "libs/shared/object-storage/src"),
-      "@shared/sms": path.resolve(__dirname, "libs/shared/sms/src"),
       "@auth/session": path.resolve(__dirname, "apps/auth/src/contexts/auth/session"),
       "@auth/installation": path.resolve(__dirname, "apps/auth/src/contexts/installation"),
       "@auth/onboarding": path.resolve(__dirname, "apps/auth/src/contexts/onboarding"),
