@@ -38,10 +38,8 @@ export class InMemoryTenantOnboardingRepository implements TenantOnboardingRepos
   ): Promise<boolean> {
     const current = this.store.get(tenantId);
     if (!current) return false;
-    const done =
-      current.subscriptionActivatedAt && current.paymentReference === charge.reference;
     const plan = current.subscription.planCode;
-    if (done || (plan && plan !== charge.planCode)) return false;
+    if (current.subscriptionActivatedAt || (plan && plan !== charge.planCode)) return false;
     const others = (current.subscription.pendingCharges ?? []).filter(
       (pending) => pending.reference !== charge.reference,
     );

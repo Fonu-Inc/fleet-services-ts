@@ -32,6 +32,9 @@ export class ActivateSubscriptionUseCase {
     if (!onboarding) throw new OnboardingNotFoundError('Onboarding record not found');
 
     if (this.isAlreadyActivated(onboarding, reference)) return;
+    if (onboarding.subscriptionActivatedAt) {
+      return this.raiseUnapplied(tenantId, reference, `the subscription is already active under ${onboarding.paymentReference}`, paid);
+    }
 
     const charge = onboarding.subscription.pendingCharges?.find(
       (pending) => pending.reference === reference,
@@ -49,7 +52,11 @@ export class ActivateSubscriptionUseCase {
       return this.raiseUnapplied(tenantId, reference, `it targets plan ${charge.planCode}, not the tenant's current plan`, paid);
     }
 
-    await this.onboardingRepository.activateSubscription(tenantId, charge, new Date());
+    if (await this.onboardingRepository.activateSubscription(tenantId, charge, new Date())) return;
+    // Lost a race to another payment's webhook.
+    const latest = await this.onboardingRepository.findByTenantId(tenantId);
+    if (latest && this.isAlreadyActivated(latest, reference)) return;
+    return this.raiseUnapplied(tenantId, reference, `the subscription is already active under ${latest?.paymentReference}`, paid);
   }
 
   private raiseUnapplied(tenantId: string, reference: string, why: string, paid?: PaidAmount): Promise<void> {

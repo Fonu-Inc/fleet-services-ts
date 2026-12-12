@@ -58,7 +58,7 @@ const ACTIVATE_SUBSCRIPTION_SQL = `
       subscription_activated_at = ?,
       updated_at = ?
   where tenant_id = ?
-    and (subscription_activated_at is null or payment_reference is distinct from ?)
+    and subscription_activated_at is null
     and coalesce(subscription->>'planCode', '') in ('', ?)`;
 
 @Injectable()
@@ -105,7 +105,6 @@ export class MikroTenantOnboardingRepository implements TenantOnboardingReposito
         activatedAt,
         activatedAt,
         tenantId,
-        charge.reference,
         charge.planCode,
       ],
       'run',
