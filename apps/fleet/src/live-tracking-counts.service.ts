@@ -57,7 +57,8 @@ type TrackedVehicle = {
 @Injectable()
 export class LiveTrackingCountsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(LiveTrackingCountsService.name);
-  private readonly vehicles = new Map<string, TrackedVehicle>();
+  /** Tenant id, then vehicle id, so a fix rechecks only its own tenant. */
+  private readonly vehicles = new Map<string, Map<string, TrackedVehicle>>();
   private readonly published = new Map<string, LiveStatusCounts>();
   private readonly publishedForOwner = new Map<string, LiveStatusCounts>();
   private readonly jobsRefreshedAt = new Map<string, number>();
@@ -94,10 +95,10 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     fixedAt: string;
     speedKph: number | null;
   }): void {
-    const key = this.keyFor(input.tenantId, input.vehicleId);
-    const current = this.vehicles.get(key);
+    const tenantVehicles = this.vehiclesOf(input.tenantId);
+    const current = tenantVehicles.get(input.vehicleId);
 
-    this.vehicles.set(key, {
+    tenantVehicles.set(input.vehicleId, {
       tenantId: input.tenantId,
       lastFixAt: input.fixedAt,
       speedKph: input.speedKph,
@@ -145,11 +146,15 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     try {
       const registered = await this.vehicleList.listIdsAndOwnersByTenant(tenantId);
       const ids = new Set(registered.map((vehicle) => vehicle.id));
-      const unseen = [...ids].filter((id) => !this.vehicles.has(this.keyFor(tenantId, id)));
+      const tenantVehicles = this.vehiclesOf(tenantId);
+      const unseen = [...ids].filter((id) => !tenantVehicles.has(id));
       if (unseen.length > 0) await this.seedUnseen(tenantId, unseen);
-      this.dropRemovedVehicles(tenantId, ids);
+      for (const id of tenantVehicles.keys()) {
+        if (!ids.has(id)) tenantVehicles.delete(id);
+      }
+      if (tenantVehicles.size === 0) this.vehicles.delete(tenantId);
       for (const vehicle of registered) {
-        const tracked = this.vehicles.get(this.keyFor(tenantId, vehicle.id));
+        const tracked = tenantVehicles.get(vehicle.id);
         if (tracked) tracked.ownerOperatorId = vehicle.ownerOperatorId;
       }
       this.seeded.add(tenantId);
@@ -163,10 +168,11 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   private async seedUnseen(tenantId: string, ids: string[]): Promise<void> {
     const latest = await this.positions.listLatestPositions(tenantId);
     const byVehicle = new Map(latest.map((position) => [String(position.vehicleId), position]));
+    const tenantVehicles = this.vehiclesOf(tenantId);
     for (const id of ids) {
       const position = byVehicle.get(id);
       const fixedAt = position && Number.isNaN(Date.parse(position.recordedAt)) ? null : (position?.recordedAt ?? null);
-      this.vehicles.set(this.keyFor(tenantId, id), {
+      tenantVehicles.set(id, {
         tenantId,
         lastFixAt: fixedAt,
         speedKph: fixedAt && typeof position?.speedKph === "number" ? position.speedKph : null,
@@ -174,13 +180,6 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         status: "offline",
         ownerOperatorId: null,
       });
-    }
-  }
-
-  private dropRemovedVehicles(tenantId: string, registeredIds: Set<string>): void {
-    for (const [key, tracked] of this.vehicles) {
-      if (tracked.tenantId !== tenantId) continue;
-      if (!registeredIds.has(key.slice(tenantId.length + 1))) this.vehicles.delete(key);
     }
   }
 
@@ -223,9 +222,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
 
   /** Called when dispatch job assignments are refreshed for a tenant. */
   setActiveJobs(tenantId: string, vehicleIdsOnJobs: Set<string>): void {
-    for (const [key, tracked] of this.vehicles) {
-      if (tracked.tenantId !== tenantId) continue;
-      const vehicleId = key.slice(tenantId.length + 1);
+    for (const [vehicleId, tracked] of this.vehicles.get(tenantId) ?? []) {
       tracked.hasActiveJob = vehicleIdsOnJobs.has(vehicleId);
     }
     if (this.seeded.has(tenantId)) this.recheckTenant(tenantId);
@@ -236,8 +233,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   }
 
   private recheckAll(): void {
-    const tenants = new Set([...this.vehicles.values()].map((tracked) => tracked.tenantId));
-    for (const tenantId of tenants) {
+    for (const tenantId of this.vehicles.keys()) {
       if (this.seeded.has(tenantId)) this.recheckTenant(tenantId);
       void this.refreshActiveJobs(tenantId);
     }
@@ -256,8 +252,8 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   /** An owner operator limited to their own vehicles gets the status bar for those alone. */
   private recheckOwners(tenantId: string): void {
     const byOwner = new Map<string, LiveVehicleStatus[]>();
-    for (const tracked of this.vehicles.values()) {
-      if (tracked.tenantId !== tenantId || !tracked.ownerOperatorId) continue;
+    for (const tracked of this.vehicles.get(tenantId)?.values() ?? []) {
+      if (!tracked.ownerOperatorId) continue;
       byOwner.set(tracked.ownerOperatorId, [...(byOwner.get(tracked.ownerOperatorId) ?? []), tracked.status]);
     }
     for (const [ownerOperatorId, statuses] of byOwner) {
@@ -277,8 +273,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     const offlineAfterMs = this.config.liveTracking.offlineAfterMinutes * 60 * 1000;
     const now = Date.now();
 
-    return [...this.vehicles.values()]
-      .filter((tracked) => tracked.tenantId === tenantId)
+    return [...(this.vehicles.get(tenantId)?.values() ?? [])]
       .map((tracked) => {
         tracked.status = liveStatusFor(tracked, offlineAfterMs, now);
         return tracked.status;
@@ -306,6 +301,12 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         `tracking_counts_publish_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
       );
     }
+  }
+
+  private vehiclesOf(tenantId: string): Map<string, TrackedVehicle> {
+    let tenantVehicles = this.vehicles.get(tenantId);
+    if (!tenantVehicles) this.vehicles.set(tenantId, (tenantVehicles = new Map()));
+    return tenantVehicles;
   }
 
   private keyFor(tenantId: string, vehicleId: string): string {
