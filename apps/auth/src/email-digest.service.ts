@@ -8,7 +8,7 @@ import {
 import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { MailerService } from '@shared/mailer';
+import { emailLayout, emailParagraph, emailTable, emailTableRow, MailerService } from '@shared/mailer';
 import { sweepSafely } from '@shared/observability';
 import { AccessResolver } from './access-resolver';
 import { USER_REPOSITORY } from './contexts/auth/session';
@@ -93,7 +93,7 @@ export class EmailDigestService implements OnApplicationBootstrap, OnApplication
           variables: {
             day: window.day,
             total: String(activity.reduce((sum, line) => sum + line.count, 0)),
-            rows: activity.map((line) => `<tr><td>${escapeHtml(line.category)}</td><td style="text-align:right">${line.count}</td></tr>`).join(''),
+            rows: activity.map((line) => emailTableRow([escapeHtml(line.category), String(line.count)], true)).join(''),
           },
         });
         sent++;
@@ -122,22 +122,12 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-const DIGEST_TEMPLATE = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f5; margin:0; padding:24px;">
-  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;">
-    <div style="background:#1a1a2e;padding:24px;text-align:center;"><h1 style="color:#f5c518;margin:0;font-size:22px;">FleetPro</h1></div>
-    <div style="padding:28px;color:#333;">
-      <h2 style="margin:0 0 12px;font-size:18px;color:#1a1a2e;">Daily summary for {{day}}</h2>
-      <p style="color:#555;font-size:15px;">{{total}} activities were recorded in your organisation.</p>
-      <table style="width:100%;border-collapse:collapse;font-size:14px;">
-        <thead><tr style="text-align:left;color:#888;"><th>Area</th><th style="text-align:right">Activities</th></tr></thead>
-        <tbody>{{rows}}</tbody>
-      </table>
-      <p style="color:#888;font-size:12px;margin-top:24px;">Turn this email off under Settings, Notifications, Email Digest.</p>
-    </div>
-  </div>
-</body>
-</html>`;
+export const DIGEST_TEMPLATE = emailLayout({
+  title: 'Daily summary for {{day}}',
+  preheader: '{{total}} activities were recorded in your organisation.',
+  body: [
+    emailParagraph('{{total}} activities were recorded in your organisation.'),
+    emailTable(['Area', 'Activities'], '{{rows}}', true),
+  ].join('\n'),
+  note: 'Turn this email off under Settings, Notifications, Email Digest.',
+});

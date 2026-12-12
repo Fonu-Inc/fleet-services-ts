@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { runIfLockFree } from "@shared/db";
-import { MailerService } from "@shared/mailer";
+import { emailLayout, emailParagraph, emailTable, emailTableRow, MailerService } from "@shared/mailer";
 import { sweepSafely } from "@shared/observability";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
 import {
@@ -182,30 +182,18 @@ function renderRow(entry: MaintenanceReminderDue): string {
       : entry.daysUntilDue < 0
         ? `${Math.abs(entry.daysUntilDue)} day(s) overdue`
         : `due in ${entry.daysUntilDue} day(s)`;
-  return `<tr><td>${entry.vehicleId}</td><td>${entry.maintenanceType}</td><td>${entry.priority}</td><td>${when}</td></tr>`;
+  return emailTableRow([entry.vehicleId, entry.maintenanceType, entry.priority, when]);
 }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "unknown error";
 }
 
-const MAINTENANCE_REMINDER_TEMPLATE = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f5; margin:0; padding:24px;">
-  <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;">
-    <div style="background:#1a1a2e;padding:24px;text-align:center;"><h1 style="color:#f5c518;margin:0;font-size:22px;">FleetPro</h1></div>
-    <div style="padding:28px;color:#333;">
-      <h2 style="margin:0 0 12px;font-size:18px;color:#1a1a2e;">Maintenance due</h2>
-      <p style="color:#555;font-size:15px;">{{dueCount}} vehicle(s) have maintenance due within {{leadDays}} days, or already overdue.</p>
-      <table style="width:100%;border-collapse:collapse;font-size:14px;">
-        <thead><tr style="text-align:left;color:#888;"><th>Vehicle</th><th>Type</th><th>Priority</th><th>When</th></tr></thead>
-        <tbody>{{rows}}</tbody>
-      </table>
-    </div>
-    <div style="padding:18px;text-align:center;color:#aaa;font-size:12px;background:#fafafa;">© {{year}} FleetPro</div>
-  </div>
-</body>
-</html>
-`;
+export const MAINTENANCE_REMINDER_TEMPLATE = emailLayout({
+  title: 'Maintenance due',
+  preheader: '{{dueCount}} vehicle(s) have maintenance due within {{leadDays}} days, or already overdue.',
+  body: [
+    emailParagraph('{{dueCount}} vehicle(s) have maintenance due within {{leadDays}} days, or already overdue.'),
+    emailTable(['Vehicle', 'Type', 'Priority', 'When'], '{{rows}}'),
+  ].join('\n'),
+});

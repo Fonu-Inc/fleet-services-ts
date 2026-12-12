@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { runIfLockFree } from "@shared/db";
-import { MailerService } from "@shared/mailer";
+import { emailLayout, emailParagraph, MailerService } from "@shared/mailer";
 import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
 import { REMINDER_LEAD_DAY_OPTIONS } from "./contexts/fleet/maintenance/domain/maintenance-reminder-schedule.repository";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
@@ -153,19 +153,8 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-const LICENCE_REMINDER_TEMPLATE = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f5; margin:0; padding:24px;">
-  <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;">
-    <div style="background:#1a1a2e;padding:24px;text-align:center;"><h1 style="color:#f5c518;margin:0;font-size:22px;">FleetPro</h1></div>
-    <div style="padding:28px;color:#333;">
-      <h2 style="margin:0 0 12px;font-size:18px;color:#1a1a2e;">Driver licence renewal</h2>
-      <p style="color:#555;font-size:15px;">{{driverName}}'s driver licence ({{licenseNumber}}) {{when}}. Please arrange a renewal.</p>
-    </div>
-    <div style="padding:18px;text-align:center;color:#aaa;font-size:12px;background:#fafafa;">© {{year}} FleetPro</div>
-  </div>
-</body>
-</html>
-`;
+export const LICENCE_REMINDER_TEMPLATE = emailLayout({
+  title: 'Driver licence renewal',
+  preheader: "{{driverName}}'s driver licence {{when}}.",
+  body: emailParagraph("{{driverName}}'s driver licence ({{licenseNumber}}) {{when}}. Please arrange a renewal."),
+});

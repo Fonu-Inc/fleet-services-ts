@@ -13,7 +13,7 @@ import { ApiOkResponse, ApiOperation, ApiProperty, ApiTags, ApiTooManyRequestsRe
 import { IsEmail, IsString, Length } from 'class-validator';
 import { Portals } from '@shared/access';
 import { AppConfigService } from '@shared/config';
-import { MailerService } from '@shared/mailer';
+import { emailDetails, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingApplicationRateLimitGuard } from './contexts/onboarding/infrastructure/http/onboarding-application-rate-limit.guard';
 import { SYSTEM_SETTINGS_REPOSITORY, type SystemSettingsRepository } from './system-settings.repository';
@@ -26,9 +26,21 @@ export class ContactEnquiryDto {
 }
 
 const SUBJECT = 'New enquiry from the website';
-const TEMPLATE = `<p><strong>{{companyName}}</strong> sent a message from the FleetPro website.</p>
-<p>Name: {{contactName}}<br>Email: {{businessEmail}}</p>
-<p style="white-space:pre-wrap">{{message}}</p>`;
+export const CONTACT_ENQUIRY_TEMPLATE = emailLayout({
+  title: SUBJECT,
+  preheader: '{{companyName}} sent a message from the FleetPro website.',
+  body: [
+    emailParagraph('<strong>{{companyName}}</strong> sent a message from the FleetPro website.'),
+    emailDetails([
+      ['Name', '{{contactName}}'],
+      ['Email', '{{businessEmail}}'],
+    ]),
+    '<p style="margin:0 0 16px;white-space:pre-wrap;">{{message}}</p>',
+  ].join('\n'),
+  support: false,
+  thanks: false,
+  signOff: false,
+});
 
 /** The visitor's text goes into an HTML email, so it is escaped first. */
 function escapeHtml(value: string): string {
@@ -70,7 +82,7 @@ export class SubmitContactEnquiryUseCase {
         to,
         subject: SUBJECT,
         kind: 'contact_enquiry',
-        template: TEMPLATE,
+        template: CONTACT_ENQUIRY_TEMPLATE,
         variables: {
           companyName: escapeHtml(enquiry.companyName),
           contactName: escapeHtml(enquiry.contactName),

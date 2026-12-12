@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { MailerService } from "@shared/mailer";
+import { emailLayout, emailParagraph, emailTable, emailTableRow, MailerService } from "@shared/mailer";
 import { COMPLIANCE_DOCUMENT_REPOSITORY, type ComplianceDocumentRepository, type StoredComplianceDocument } from "./compliance-document.repository";
 import { VEHICLE_REPOSITORY } from "./contexts/fleet/vehicles";
 import type { VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
@@ -56,7 +56,7 @@ export class ComplianceReminderSendService {
     return docs.map((doc) => {
       const vehicle = doc.vehicleId ? (plates.get(doc.vehicleId) ?? doc.vehicleId) : "—";
       const when = doc.expiryDate! < today ? `expired ${doc.expiryDate}` : `expires ${doc.expiryDate}`;
-      return `<tr><td>${escapeHtml(vehicle)}</td><td>${escapeHtml(doc.documentName)}</td><td>${escapeHtml(doc.documentType)}</td><td>${when}</td></tr>`;
+      return emailTableRow([escapeHtml(vehicle), escapeHtml(doc.documentName), escapeHtml(doc.documentType), when]);
     });
   }
 }
@@ -69,23 +69,11 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-const COMPLIANCE_REMINDER_TEMPLATE = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f5; margin:0; padding:24px;">
-  <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;">
-    <div style="background:#1a1a2e;padding:24px;text-align:center;"><h1 style="color:#f5c518;margin:0;font-size:22px;">FleetPro</h1></div>
-    <div style="padding:28px;color:#333;">
-      <h2 style="margin:0 0 12px;font-size:18px;color:#1a1a2e;">Compliance documents expiring</h2>
-      <p style="color:#555;font-size:15px;">{{dueCount}} document(s) expire within {{leadDays}} days, or already have.</p>
-      <table style="width:100%;border-collapse:collapse;font-size:14px;">
-        <thead><tr style="text-align:left;color:#888;"><th>Vehicle</th><th>Document</th><th>Type</th><th>When</th></tr></thead>
-        <tbody>{{rows}}</tbody>
-      </table>
-    </div>
-    <div style="padding:18px;text-align:center;color:#aaa;font-size:12px;background:#fafafa;">© {{year}} FleetPro</div>
-  </div>
-</body>
-</html>
-`;
+export const COMPLIANCE_REMINDER_TEMPLATE = emailLayout({
+  title: 'Compliance documents expiring',
+  preheader: '{{dueCount}} document(s) expire within {{leadDays}} days, or already have.',
+  body: [
+    emailParagraph('{{dueCount}} document(s) expire within {{leadDays}} days, or already have.'),
+    emailTable(['Vehicle', 'Document', 'Type', 'When'], '{{rows}}'),
+  ].join('\n'),
+});

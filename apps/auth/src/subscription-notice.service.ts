@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
-import { MailerService } from '@shared/mailer';
+import { emailButton, emailDetails, emailParagraph, MailerService, SUPPORT_EMAIL } from '@shared/mailer';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -18,7 +18,6 @@ import {
   type SubscriptionNoticeKind,
 } from '@auth/onboarding/domain/subscription-lifecycle';
 import { ENFORCEMENT_PAGE_TEMPLATE } from '@auth/onboarding/infrastructure/notifications/enforcement-notice.templates';
-import { SUPPORT_EMAIL } from '@auth/onboarding/infrastructure/notifications/mailer-enforcement.notifier';
 import { TenantNotificationPublisher } from './tenant-notification.publisher';
 import {
   ENFORCEMENT_NOTICE_REPOSITORY,
@@ -212,9 +211,9 @@ export class SubscriptionNoticeService {
 
     const billingUrl = new URL('/billing', this.config.app.tenantAppUrl).toString();
     const details = mail.details
-      ? `<ul>${mail.details.map(([label, value]) => `<li><strong>${label}:</strong> ${escapeHtml(value)}</li>`).join('')}</ul>`
+      ? emailDetails(mail.details.map(([label, value]) => [label, escapeHtml(value)]))
       : '';
-    const greeting = `<p>Hello ${escapeHtml(contacts.customerName)},</p>`;
+    const greeting = emailParagraph(`Hello ${escapeHtml(contacts.customerName)},`);
     let sent = 0;
     let error = '';
     for (const to of contacts.emails) {
@@ -226,9 +225,9 @@ export class SubscriptionNoticeService {
           template: ENFORCEMENT_PAGE_TEMPLATE,
           variables: {
             headline: mail.headline,
-            paragraphs: greeting + mail.paragraphs.map((text) => `<p>${text}</p>`).join('\n'),
+            paragraphs: greeting + mail.paragraphs.map(emailParagraph).join('\n'),
             itemsBlock: details,
-            payBlock: mail.action ? `<p><a class="button" href="${billingUrl}">${mail.action}</a></p>` : '',
+            payBlock: mail.action ? emailButton(mail.action, billingUrl) : '',
             supportEmail: SUPPORT_EMAIL,
             year: String(new Date().getFullYear()),
           },

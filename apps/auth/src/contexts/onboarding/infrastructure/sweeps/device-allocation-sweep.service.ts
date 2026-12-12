@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { MailerService } from '@shared/mailer';
+import { emailLayout, emailMeta, emailParagraph, MailerService } from '@shared/mailer';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -98,9 +98,7 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
           to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
           subject: 'Devices are back in stock for your TruckMoov application',
           kind: 'device_stock_available',
-          template: '<p>Up to {{quantity}} of the devices you are waiting for are now in stock.</p>'
-            + '<p>No devices have been reserved, assigned, or charged. Contact TruckMoov support to check availability and arrange payment before assignment.</p>'
-            + '<p>Application reference: {{reference}}</p>',
+          template: STOCK_AVAILABLE_TEMPLATE,
           variables: { quantity: String(quantity), reference: application.reference },
         });
         await this.ledger.markStockNotified(row.applicationId, quantity);
@@ -112,3 +110,13 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
     return summary;
   }
 }
+
+export const STOCK_AVAILABLE_TEMPLATE = emailLayout({
+  title: 'Devices are back in stock',
+  preheader: 'Up to {{quantity}} of the devices you are waiting for are now in stock.',
+  body: [
+    emailParagraph('Up to {{quantity}} of the devices you are waiting for are now in stock.'),
+    emailParagraph('No devices have been reserved, assigned, or charged. Contact TruckMoov support to check availability and arrange payment before assignment.'),
+    emailMeta('Application reference: {{reference}}'),
+  ].join('\n'),
+});

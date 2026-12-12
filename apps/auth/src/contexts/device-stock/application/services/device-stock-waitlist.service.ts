@@ -4,7 +4,7 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
 import { AppConfigService } from '@shared/config';
 import { tableExists, runIfLockFree } from '@shared/db';
-import { MailerService } from '@shared/mailer';
+import { emailButton, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository, type StoredOnboardingApplication, type StoredOnboardingDeviceRequest } from '@auth/onboarding/domain/onboarding-application.repository';
 import { M2M_LICENSE_PLAN_REPOSITORY, type M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
@@ -562,7 +562,8 @@ export class DeviceStockWaitlistService {
         const url=o ? (r.application_id ? this.link(r.id)
           : new URL(this.tenantOfferPath(r.id,r.replaces_request_id??r.id),this.config.app.tenantAppUrl).toString()) : null;
         await this.mailer.send({to:r.email,subject,kind:o?'device_stock_offer':'device_stock_waitlist_joined',
-          template:`<p>${html(text)}</p>${url ? `<a href="${html(url)}">Review offer and pay</a>` : ''}`});
+          template:emailLayout({title:html(subject),preheader:html(text),
+            body:emailParagraph(html(text))+(url?emailButton('Review offer and pay',html(url)):'')})});
         await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
       } catch(err){
         const m=err instanceof Error?err.message:'Delivery failed';

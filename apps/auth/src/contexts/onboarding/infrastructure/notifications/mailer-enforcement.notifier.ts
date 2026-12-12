@@ -1,13 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { MailerService } from '@shared/mailer';
+import { emailButton, emailList, emailParagraph, MailerService, SUPPORT_EMAIL } from '@shared/mailer';
 import type {
   EnforcementEmail,
   EnforcementNotifier,
 } from '@auth/onboarding/domain/ports/enforcement-notifier.port';
 import { ENFORCEMENT_PAGE_TEMPLATE, NOTICE_COPY } from './enforcement-notice.templates';
 
-export const SUPPORT_EMAIL = 'support@truckmoov.com';
 
 const naira = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
 
@@ -48,9 +47,9 @@ export class MailerEnforcementNotifier implements EnforcementNotifier {
       template: ENFORCEMENT_PAGE_TEMPLATE,
       variables: {
         headline: fill(copy.headline, values),
-        paragraphs: copy.paragraphs.map((text) => `<p>${fill(text, values)}</p>`).join('\n'),
+        paragraphs: copy.paragraphs.map((text) => emailParagraph(fill(text, values))).join('\n'),
         itemsBlock: copy.showItems ? this.itemsBlock(email.items) : '',
-        payBlock: email.kind === 'restored' ? '' : `<p><a class="button" href="${values.payUrl}">Pay now</a></p>`,
+        payBlock: email.kind === 'restored' ? '' : emailButton('Pay now', values.payUrl),
         supportEmail: SUPPORT_EMAIL,
         year: String(new Date().getFullYear()),
       },
@@ -74,6 +73,6 @@ export class MailerEnforcementNotifier implements EnforcementNotifier {
 
   private itemsBlock(items: string[]): string {
     if (items.length === 0) return '';
-    return `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+    return emailList(items.map(escapeHtml));
   }
 }
