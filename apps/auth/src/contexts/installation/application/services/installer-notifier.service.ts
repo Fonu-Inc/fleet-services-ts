@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import {
@@ -24,7 +24,6 @@ import {
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
-import { UnifiedSmsService } from '../../../otp/unified-sms.service';
 import { ticketDisplayId, type StoredSupportTicket } from '@auth/support/domain/support-ticket.repository';
 
 export type InstallerNotice = {
@@ -41,6 +40,10 @@ export type InstallerNotice = {
 /** Keyed by installer too: a rejected offer handed on in the same instant still reaches the next one. */
 export function assignedNotice(order: StoredInstallationOrder, now: Date): InstallerNotice {
   return { type: 'job_assigned', order, stamp: `${order.installerId}:${(order.assignedAt ?? now).toISOString()}` };
+}
+
+export function installerSmsEventId(dedupeKey: string): string {
+  return createHash('sha256').update(`installer_sms:${dedupeKey}`).digest('hex');
 }
 
 type Message = { inboxOnly?: boolean; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string };
@@ -64,7 +67,6 @@ export class InstallerNotifier {
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
     @Inject(INSTALLER_NOTIFICATION_REPOSITORY) private readonly notifications: InstallerNotificationRepository,
     @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
-    @Inject(UnifiedSmsService) private readonly sms: UnifiedSmsService,
   ) {}
 
   /** Best effort: a failure is logged and never reaches the action that raised it. */
@@ -119,11 +121,13 @@ export class InstallerNotifier {
     // undo the inbox row or the email.
     if (message.type !== 'job_assigned' || !installer.phoneNumber) return;
     try {
-      await this.sms.send({
+      await this.publisher.publish({
+        tenantId: SYSTEM_TENANT_ID,
+        recipient: installer.phoneNumber,
         channel: 'sms',
-        to: installer.phoneNumber,
-        message: `${message.copy.title}. ${message.copy.body}`,
-      });
+        notificationType: message.type,
+        content: `${message.copy.title}. ${message.copy.body}`,
+      }, installerSmsEventId(message.dedupeKey));
     } catch (error) {
       this.logger.warn(
         `installer_sms_failed:${message.dedupeKey}:${

@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import {
@@ -18,7 +19,7 @@ import {
 } from "@auth/installation";
 import type { StoredInstallationOrder } from "@auth/installation/domain/installation-order.repository";
 import type { InstallerNotificationType } from "@auth/installation/domain/installer-notification";
-import type { InstallerNotice } from "@auth/installation/application/services/installer-notifier.service";
+import { installerSmsEventId, type InstallerNotice } from "@auth/installation/application/services/installer-notifier.service";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { installerTicket } from "@auth/installation/application/use-cases/support/installer-ticket";
 import { UpdateInstallerNotificationPreferencesDto } from "../../../apps/auth/src/dto/installer-portal.dto";
@@ -60,9 +61,8 @@ async function harness() {
   const installers = new InMemoryInstallerRepository();
   const orders = new InMemoryInstallationOrderRepository();
   const inbox = new InMemoryInstallerNotificationRepository(orders);
-  const publisher = { notify: vi.fn(async () => {}) };
-  const sms = { send: vi.fn(async () => ({ success: true, channel: "sms", message: "SMS accepted for delivery", reference: "sms-1" })) };
-  const notifier = new InstallerNotifier(installers, inbox, publisher as never, sms as never);
+  const publisher = { notify: vi.fn(async () => {}), publish: vi.fn(async (_notification: unknown, _eventId?: string) => {}) };
+  const notifier = new InstallerNotifier(installers, inbox, publisher as never);
   const tokens = { resolveAccessToken: (token: string) => ({ id: token, email: `${token}@co.com`, role: token === "platform" ? "PLATFORM_ADMIN" : "INSTALLER" }) };
   const notifications = new InstallerNotificationsUseCases(tokens as never, installers, inbox);
 
@@ -77,7 +77,7 @@ async function harness() {
 
   await installers.save(installer("ada"));
   await installers.save(installer("bola"));
-  return { installers, orders, inbox, publisher, sms, notifier, notifications, changes, assignment, sweep, verification };
+  return { installers, orders, inbox, publisher, notifier, notifications, changes, assignment, sweep, verification };
 }
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -131,11 +131,13 @@ describe("the notification preference matrix", () => {
       tenantId: "system", notificationType: "job_assigned", channel: "email", recipient: "ada@fieldops.ng",
       content: "New job assigned\n\nYou have been assigned a new installation job (FL-1024).",
     }]]);
-    expect(h.sms.send).toHaveBeenCalledWith({
-      channel: "sms",
-      to: "+2348031234567",
-      message: "New job assigned. You have been assigned a new installation job (FL-1024).",
-    });
+    expect(h.publisher.publish.mock.calls).toEqual([[{
+      tenantId: "system", notificationType: "job_assigned", channel: "sms", recipient: "+2348031234567",
+      content: "New job assigned. You have been assigned a new installation job (FL-1024).",
+    }, installerSmsEventId("job_assigned:1024:s1")]]);
+    expect(installerSmsEventId("job_assigned:1024:s1")).toBe(
+      createHash("sha256").update("installer_sms:job_assigned:1024:s1").digest("hex"),
+    );
   });
 
   const matrix = TYPE_TOGGLES.flatMap(([type, toggle]) =>
@@ -155,7 +157,7 @@ describe("the notification preference matrix", () => {
 
       expect((await rows(h)).map((row) => row.type)).toEqual(typeOn && inPlatformAlerts ? [type] : []);
       expect(channelsSent(h)).toEqual(typeOn && emailAlerts ? ["email"] : []);
-      expect(h.sms.send).toHaveBeenCalledTimes(type === "job_assigned" && typeOn && emailAlerts ? 1 : 0);
+      expect(h.publisher.publish).toHaveBeenCalledTimes(type === "job_assigned" && typeOn && emailAlerts ? 1 : 0);
     },
   );
 
@@ -173,7 +175,7 @@ describe("the notification preference matrix", () => {
     await h.notifier.notify(notice("job_updated"), NOW);
 
     expect(channelsSent(h)).toEqual(["email"]);
-    expect(h.sms.send).not.toHaveBeenCalled();
+    expect(h.publisher.publish).not.toHaveBeenCalled();
     expect(await h.notifications.preferences("user-ada")).not.toHaveProperty("smsAlerts");
   });
 
@@ -182,11 +184,11 @@ describe("the notification preference matrix", () => {
 
     await h.notifier.notify(notice("job_assigned"), NOW);
 
-    expect(h.sms.send).toHaveBeenCalledTimes(1);
+    expect(h.publisher.publish).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the email and inbox when the assignment SMS fails", async () => {
-    h.sms.send.mockRejectedValueOnce(new Error("dotgo down"));
+    h.publisher.publish.mockRejectedValueOnce(new Error("dotgo down"));
 
     await expect(h.notifier.notify(notice("job_assigned"), NOW)).resolves.toBeUndefined();
 
