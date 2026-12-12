@@ -1,4 +1,5 @@
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { Role } from '@shared/rbac';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MailerService } from '@shared/mailer';
 import {
@@ -7,6 +8,7 @@ import {
 } from '@auth/templates/onboarding-application-decision.template';
 import {
   USER_REPOSITORY,
+  type StoredUser,
   type UserRepository,
 } from '@auth/session/domain/ports/user-repository.port';
 import type {
@@ -15,7 +17,27 @@ import type {
 } from '@auth/onboarding/domain/ports/onboarding-admin-notifier.port';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 
-const PLATFORM_TENANT_ID = SYSTEM_TENANT_ID;
+/** Only platform admins hear about new applications; back-office, installer and partner accounts in the system tenant do not. */
+export const NEW_APPLICATION_ALERT_ROLES: ReadonlySet<string> = new Set([
+  Role.SUPER_ADMIN,
+  Role.SYSTEM_ADMIN,
+  Role.PLATFORM_ADMIN,
+]);
+
+/** One address per inbox: case variants of the same address collapse to the first. */
+export function newApplicationAlertRecipients(users: StoredUser[]): string[] {
+  const seen = new Set<string>();
+  const recipients: string[] = [];
+  for (const user of users) {
+    if (user.tenantId !== SYSTEM_TENANT_ID || user.accountStatus === 'disabled') continue;
+    if (!NEW_APPLICATION_ALERT_ROLES.has(user.role)) continue;
+    const email = user.email.trim();
+    if (!email || seen.has(email.toLowerCase())) continue;
+    seen.add(email.toLowerCase());
+    recipients.push(email);
+  }
+  return recipients;
+}
 
 @Injectable()
 export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
@@ -37,10 +59,9 @@ export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
       context: { reference: alert.reference, automatedOutcome: alert.automatedOutcome },
     });
 
-    const admins = await this.users.findAllByTenant(PLATFORM_TENANT_ID);
-    const recipients = admins
-      .filter((admin) => admin.accountStatus !== 'disabled')
-      .map((admin) => admin.email);
+    const recipients = newApplicationAlertRecipients(
+      await this.users.findAllByTenant(SYSTEM_TENANT_ID),
+    );
 
     if (recipients.length === 0) {
       this.logger.warn(
@@ -55,6 +76,7 @@ export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
           to,
           subject: NEW_APPLICATION_ALERT_SUBJECT,
           kind: 'onboarding_new_application_alert',
+          dedupeKey: `onboarding_new_application_alert:${alert.reference}:${to.toLowerCase()}`,
           template: NEW_APPLICATION_ALERT_TEMPLATE,
           variables: {
             organizationName: alert.organizationName,

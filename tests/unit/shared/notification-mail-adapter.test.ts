@@ -75,6 +75,18 @@ describe("NotificationMailAdapter", () => {
     expect(publish.mock.calls[0][1].data).not.toHaveProperty("attachments");
   });
 
+  it("signs a caller dedupe key into the event and leaves it out when absent", async () => {
+    const { publish, mailer } = harness();
+
+    await mailer.send({ to: "ada@acme.test", subject: "S", template: "B", dedupeKey: "kind:ref:ada@acme.test" });
+    await mailer.send({ to: "ada@acme.test", subject: "S", template: "B" });
+
+    const [withKey, without] = publish.mock.calls.map((call) => call[1]);
+    expect((withKey.data as { dedupe_key: string }).dedupe_key).toBe("kind:ref:ada@acme.test");
+    expect(withKey.sig).toBe(notificationSignature("test-secret", withKey));
+    expect(without.data).not.toHaveProperty("dedupe_key");
+  });
+
   it("refuses attachments over the notification limit before publishing", async () => {
     const { publish, mailer } = harness();
     const big = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString("base64");

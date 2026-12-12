@@ -55,4 +55,12 @@ describe('notificationSignature', () => {
       '793e7cd25989173d2a955cadb85ff544e39724bf9a12a34ebea8d12452d6b12f',
     );
   });
+
+  it('covers the dedupe key, matching the Go service', () => {
+    const event = vector();
+    const keyed = { ...event, data: { ...event.data, dedupe_key: 'invoice:INV-1' } };
+    expect(notificationSignature('test-signing-secret', keyed)).toBe(
+      'd374580b59fb4561101197ffa6aa0661e1d2d994568d4733a0e3b0be2364b995',
+    );
+  });
 });

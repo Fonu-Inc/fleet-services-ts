@@ -15,6 +15,7 @@ export type MailMessage = {
   body: string;
   kind?: string;
   attachments?: MailAttachment[];
+  dedupeKey?: string;
 };
 
 export interface MailTransport {

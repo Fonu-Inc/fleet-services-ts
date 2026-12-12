@@ -30,6 +30,7 @@ export class NotificationMailAdapter implements MailTransport {
         content_type: "html",
         withhold_body: true,
         notification_type: message.kind ?? "email",
+        ...(message.dedupeKey && { dedupe_key: message.dedupeKey }),
         ...(attachments.length > 0 && {
           attachments: attachments.map((a) => ({
             filename: a.filename,

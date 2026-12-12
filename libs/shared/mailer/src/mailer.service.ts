@@ -9,6 +9,8 @@ export type SendMailOptions = {
   /** The notification_type the notification transport logs it under. */
   kind?: string;
   attachments?: MailAttachment[];
+  /** The notification service sends one email per key; a repeat within its window is dropped. */
+  dedupeKey?: string;
 };
 
 @Injectable()
@@ -17,7 +19,7 @@ export class MailerService {
 
   async send(options: SendMailOptions): Promise<void> {
     const body = renderTemplate(options.template, options.variables ?? {});
-    await this.transport.send({ to: options.to, subject: options.subject, body, kind: options.kind, attachments: options.attachments });
+    await this.transport.send({ to: options.to, subject: options.subject, body, kind: options.kind, attachments: options.attachments, dedupeKey: options.dedupeKey });
   }
 }
 
