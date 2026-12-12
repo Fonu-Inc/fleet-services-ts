@@ -1,3 +1,4 @@
+import { TenantFeaturesReader } from "./tenant-features-reader.service";
 import {
   Inject,
   Injectable,
@@ -38,6 +39,7 @@ export class GeofenceDwellSweepService implements OnApplicationBootstrap, OnAppl
     @Inject(ZONE_OCCUPANCY_REPOSITORY) private readonly occupancy: ZoneOccupancyRepository,
     @Inject(GEOFENCE_ZONE_REPOSITORY) private readonly zones: GeofenceZoneRepository,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(TenantFeaturesReader) private readonly features: TenantFeaturesReader,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -75,6 +77,7 @@ export class GeofenceDwellSweepService implements OnApplicationBootstrap, OnAppl
         // Off duty: leave it unclaimed so the stay alerts once the zone is armed again.
         if (!zoneIsArmed(zone, now)) continue;
         if (!(await this.occupancy.claimDwellAlert(stay.tenantId, stay.vehicleId, stay.zoneId, now))) continue;
+        if (!(await this.features.isOn(stay.tenantId, "geofences"))) continue;
 
         await this.publish(stay.tenantId, stay.vehicleId, zone.id, zone.name, zone.category, minutesInside);
         raised += 1;

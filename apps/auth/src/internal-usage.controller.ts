@@ -44,6 +44,7 @@ import { ChargeUsageDto } from './dto/charge-usage.dto';
 import { RecordStorageDto } from './dto/record-storage.dto';
 import { ReconcileStorageDto } from './dto/reconcile-storage.dto';
 import { Portals } from '@shared/access';
+import { FeatureFlagsService } from './feature-flags.service';
 
 /**
  * Service-to-service only. Hidden from the public API documentation because no
@@ -64,6 +65,7 @@ export class InternalUsageController extends BaseAuthController {
     @Inject(StorageQuotaService) private readonly storage: StorageQuotaService,
     @Inject(PLATFORM_ALERT_SETTINGS_REPOSITORY)
     private readonly alertSettingsRepository: PlatformAlertSettingsRepository,
+    @Inject(FeatureFlagsService) private readonly flags: FeatureFlagsService,
   ) {
     super(activityLogService);
   }
@@ -76,6 +78,20 @@ export class InternalUsageController extends BaseAuthController {
    * second service querying those tables is how two services come to disagree
    * about what a plan allows.
    */
+  /** Feature keys on for the caller's tenant, for work no user request carries (background alerts). */
+  @Get('features')
+  async featuresForTenant(@Headers() headers: IncomingHeaders) {
+    const tenantId = await this.callers.tenantFor(headers, ['fleet', 'dispatch', 'tracking', 'notification']);
+    if (!tenantId) throw new UnauthorizedException('Invalid service token');
+    const onboarding = await this.onboarding.findByTenantId(tenantId);
+    const features = await this.flags.featuresFor(
+      tenantId,
+      onboarding?.organizationType ?? null,
+      onboarding?.subscription?.planCode || null,
+    );
+    return { status: true, message: 'success', data: { features } };
+  }
+
   @Get('entitlements')
   async entitlementsForTenant(@Headers() headers: IncomingHeaders) {
     const tenantId = await this.callers.tenantFor(headers, ['fleet', 'dispatch']);

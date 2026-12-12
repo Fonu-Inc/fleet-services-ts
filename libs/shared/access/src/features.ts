@@ -10,6 +10,8 @@ export type FeatureDefinition = {
   parents: readonly string[];
   /** Tenant permission resources that only work while this feature is on. */
   resources?: readonly TenantResource[];
+  /** Switching the feature off removes only the manage permissions: what exists stays visible, nothing can be changed. */
+  readWhileOff?: boolean;
 };
 
 const BOTH = ["owner_operator", "enterprise"] as const;
@@ -21,7 +23,7 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
   { key: "enterprise", name: "Enterprise", description: "Enterprise accounts on every portal and the mobile app.", parents: [] },
   { key: "vehicles", name: "Vehicles", description: "Vehicle list, insights, trips, violations and compliance.", parents: BOTH, resources: ["vehicles"] },
   { key: "live_tracking", name: "Live tracking", description: "Live map, trip playback and share links.", parents: BOTH, resources: ["tracking"] },
-  { key: "geofences", name: "Geofences", description: "Zones and zone alerts.", parents: BOTH, resources: ["geofences"] },
+  { key: "geofences", name: "Geofences", description: "Zones and zone alerts.", parents: BOTH, resources: ["geofences"], readWhileOff: true },
   { key: "alerts", name: "Alerts", description: "Alert feed and alert rules.", parents: BOTH, resources: ["alerts"] },
   { key: "devices", name: "Devices", description: "Devices, device requests and installation booking.", parents: BOTH, resources: ["devices"] },
   { key: "sims_bundles", name: "SIMs and bundles", description: "IoT SIMs and M2M data bundles.", parents: BOTH, resources: ["sims", "bundles"] },
@@ -128,9 +130,21 @@ export function permissionsSwitchedOff(
   for (const feature of FEATURE_CATALOG) {
     if (!feature.resources || enabled.has(feature.key) || !underRoot(feature.key)) continue;
     for (const resource of feature.resources) {
-      off.add(`tenant.${resource}.read` as PermissionKey);
+      if (!feature.readWhileOff) off.add(`tenant.${resource}.read` as PermissionKey);
       off.add(`tenant.${resource}.manage` as PermissionKey);
     }
   }
   return off;
+}
+
+/** Every tenant permission that belongs to a feature: none of them is usable while the caller's features are unknown. */
+export function featureGatedPermissions(): Set<PermissionKey> {
+  const gated = new Set<PermissionKey>();
+  for (const feature of FEATURE_CATALOG) {
+    for (const resource of feature.resources ?? []) {
+      gated.add(`tenant.${resource}.read` as PermissionKey);
+      gated.add(`tenant.${resource}.manage` as PermissionKey);
+    }
+  }
+  return gated;
 }

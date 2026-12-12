@@ -58,6 +58,13 @@ describe("permissionsSwitchedOff", () => {
     expect(permissionsSwitchedOff(allOn(), evaluateFeatures(allOn(), oo), "owner_operator").has("tenant.fuel.read")).toBe(false);
   });
 
+  it("keeps geofences readable but not changeable while geofencing is off", () => {
+    const flags = set(allOn(), "geofences", { isEnabled: false });
+    const off = permissionsSwitchedOff(flags, evaluateFeatures(flags, ent), "enterprise");
+    expect(off.has("tenant.geofences.read")).toBe(false);
+    expect(off.has("tenant.geofences.manage")).toBe(true);
+  });
+
   it("removes nothing when every flag is on", () => {
     expect(permissionsSwitchedOff(allOn(), evaluateFeatures(allOn(), ent), "enterprise").size).toBe(0);
   });

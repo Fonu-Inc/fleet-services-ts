@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   VerifiedCallerAudience,
+  featureGatedPermissions,
   hasNoTenantAccess,
   predefinedRole,
   type PermissionKey,
@@ -42,7 +43,10 @@ export class FleetRefusalReporter implements RefusalReporter {
   }
 }
 
+const FEATURE_GATED = featureGatedPermissions();
+
 type FleetRequestUser = {
+  portal?: string;
   role?: string;
   permissions?: readonly PermissionKey[];
   organizationType?: string | null;
@@ -61,12 +65,17 @@ export class FleetPermissions implements PermissionSource {
     if (!req.user) return null;
     if (req.user.permissions) return req.user.permissions;
     if (await this.refusedOutright(req)) return [];
-    return predefinedRole(req.user.role ?? "")?.permissions ?? null;
+    const bundle = predefinedRole(req.user.role ?? "")?.permissions;
+    if (!bundle) return null;
+    // Auth could not be asked, so the features are unknown: nothing behind a feature is usable.
+    if (!req.user.service && req.user.portal === "tenant") return bundle.filter((p) => !FEATURE_GATED.has(p));
+    return bundle;
   }
 
-  /** Unknown (auth not asked, or a service) is not refused: auth still strips a switched-off feature's permissions. */
+  /** A tenant user whose features auth did not report has none: a flag nobody could read is not on. */
   async featuresOf(req: RequestLike & { user?: FleetRequestUser }): Promise<readonly string[] | null> {
-    return req.user && !req.user.service ? req.user.features ?? null : null;
+    if (!req.user || req.user.service || req.user.portal !== "tenant") return null;
+    return req.user.features ?? [];
   }
 
   /** Absent organisation type (auth not asked) is unknown, which refuses an owner operator. */

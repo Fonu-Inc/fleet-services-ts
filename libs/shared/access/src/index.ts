@@ -32,7 +32,7 @@ export {
 } from "./predefined-roles";
 export { ACCESS_CHANGED_SUBJECT, AccessClient, changedForEveryone, type RemoteAccess } from "./access-client";
 export {
-  FEATURE_CATALOG, ROOT_FEATURES, evaluateFeatures, isRootFeature, permissionsSwitchedOff, rolloutBucket,
+  FEATURE_CATALOG, ROOT_FEATURES, evaluateFeatures, featureGatedPermissions, isRootFeature, permissionsSwitchedOff, rolloutBucket,
   type FeatureDefinition, type FeatureFlagState, type FeatureSubject, type RootFeature,
 } from "./features";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";

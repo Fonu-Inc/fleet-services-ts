@@ -1,4 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from "@nestjs/common";
+import { TenantFeaturesReader } from "./tenant-features-reader.service";
 import { APP_FILTER, APP_GUARD, DiscoveryModule, HttpAdapterHost } from "@nestjs/core";
 import { SentryExceptionFilter, systemErrorAlerts } from "@shared/observability";
 import { ConfigModule, AppConfigService } from "@shared/config";
@@ -424,6 +425,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     LiveTrackingUseCase,
     GeofenceEvaluatorService,
     GeofenceDwellSweepService,
+    TenantFeaturesReader,
     ShareVehicleLocationUseCase,
     ViewSharedLocationUseCase,
     ShareLinkLifecycleService,

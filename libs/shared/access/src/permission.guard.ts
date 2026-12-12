@@ -17,7 +17,7 @@ export interface PermissionSource {
   permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null>;
   /** Callers who may use no route at all, refused whatever the enforcement mode. */
   refusedOutright?(req: RequestLike): Promise<boolean>;
-  /** Feature keys on for the caller's organisation, or null when unknown (a service, or auth unreachable). */
+  /** Feature keys on for a tenant caller's organisation, empty when they cannot be read; null for callers features do not apply to (services, admin, installer). */
   featuresOf?(req: RequestLike): Promise<readonly string[] | null>;
 }
 

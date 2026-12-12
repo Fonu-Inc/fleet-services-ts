@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap } from "@nestjs/comm
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus, type EventEnvelope } from "@shared/eventbus";
 import { GeofenceEvaluatorService } from "./contexts/fleet/tracking/application/geofence-evaluator.service";
+import { TenantFeaturesReader } from "./tenant-features-reader.service";
 import { LiveTrackingCountsService } from "./live-tracking-counts.service";
 import { busVerifier } from "./verified-bus-handler";
 import { ViolationsService } from "./violations.service";
@@ -21,6 +22,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     @Inject(VEHICLE_POSITION_REPOSITORY) private readonly positions: VehiclePositionRepository,
     @Inject(LiveTrackingCountsService) private readonly liveCounts: LiveTrackingCountsService,
     @Inject(GeofenceEvaluatorService) private readonly geofenceEvaluator: GeofenceEvaluatorService,
+    @Inject(TenantFeaturesReader) private readonly features: TenantFeaturesReader,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(FuelMonitorService) private readonly fuel: FuelMonitorService,
@@ -146,6 +148,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     try {
       const at = Number.isFinite(timestamp) ? new Date(timestamp) : undefined;
       const alerts = await this.geofenceEvaluator.evaluate({ tenantId, vehicleId, point, speedKph, at });
+      // Occupancy is still tracked so zones stay accurate; only the alerts stop while geofencing is off.
+      if (alerts.length && !(await this.features.isOn(tenantId, "geofences"))) return;
 
       for (const alert of alerts) {
         await this.bus.publish(`tm.${tenantId}.alert.triggered`, {

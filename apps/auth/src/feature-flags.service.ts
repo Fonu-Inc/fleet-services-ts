@@ -14,7 +14,7 @@ type Snapshot = { flags: FeatureFlagState[]; version: number; expiresAt: number 
 /**
  * The flag tree as auth evaluates it. Cached per instance and dropped on every
  * instance when any flag changes. An unreadable table keeps the last copy, or
- * treats every flag as on, so a storage blip never locks tenants out.
+ * treats every flag as off: a flag nobody can read is not on.
  */
 @Injectable()
 export class FeatureFlagsService implements OnModuleInit {
@@ -41,7 +41,7 @@ export class FeatureFlagsService implements OnModuleInit {
   }
 
   invalidate(): void {
-    this.snapshot = null;
+    if (this.snapshot) this.snapshot = { ...this.snapshot, expiresAt: 0 };
     this.loading = null;
     for (const listener of this.listeners) listener();
   }
@@ -65,7 +65,7 @@ export class FeatureFlagsService implements OnModuleInit {
   async accountTypeOpen(organizationType: string | null | undefined): Promise<boolean> {
     if (!isRootFeature(organizationType)) return true;
     const root = (await this.read()).flags.find((flag) => flag.featureKey === organizationType);
-    return root?.isEnabled ?? true;
+    return root?.isEnabled ?? false;
   }
 
   async roots(): Promise<{ owner_operator: boolean; enterprise: boolean }> {
@@ -107,17 +107,20 @@ export class FeatureFlagsService implements OnModuleInit {
       this.snapshot = { flags: rows.map(toState), version: versionOf(rows), expiresAt: Date.now() + CACHE_TTL_MS };
     } catch (error) {
       this.logger.warn(`flags_load_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      this.snapshot = this.snapshot ?? {
-        flags: FEATURE_CATALOG.map((feature) => ({
-          featureKey: feature.key,
-          parentKeys: feature.parents,
-          planCodes: null,
-          isEnabled: true,
-          rolloutPercentage: 100,
-        })),
-        version: 0,
-        expiresAt: 0,
-      };
+      // Fails closed: the last copy if there is one, otherwise every flag off.
+      this.snapshot = this.snapshot
+        ? { ...this.snapshot, expiresAt: Date.now() + 5_000 }
+        : {
+            flags: FEATURE_CATALOG.map((feature) => ({
+              featureKey: feature.key,
+              parentKeys: feature.parents,
+              planCodes: null,
+              isEnabled: false,
+              rolloutPercentage: 100,
+            })),
+            version: 0,
+            expiresAt: Date.now() + 5_000,
+          };
     }
     return this.snapshot;
   }
