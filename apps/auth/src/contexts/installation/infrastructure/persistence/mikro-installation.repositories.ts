@@ -147,6 +147,7 @@ function toStoredOrder(r: InstallationOrderRecord): StoredInstallationOrder {
     scheduledDate: r.scheduledDate,
     timeSlot: r.timeSlot as StoredInstallationOrder['timeSlot'],
     addressLine: r.addressLine,
+    lga: r.lga ?? null,
     city: r.city,
     state: r.state,
     requiredCapabilities: (r.requiredCapabilities?.length ? r.requiredCapabilities : ['device_installation']) as StoredInstallationOrder['requiredCapabilities'],

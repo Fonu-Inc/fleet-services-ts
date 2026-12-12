@@ -36,6 +36,8 @@ export type StoredInstallationOrder = {
   scheduledDate: Date;
   timeSlot: InstallationTimeSlot;
   addressLine: string;
+  /** Null on bookings made before the LGA had its own field, when `city` held it. */
+  lga?: string | null;
   city: string;
   state: string;
   /** Closed capability catalogue required to carry out this booking. */

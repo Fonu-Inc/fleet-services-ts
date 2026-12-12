@@ -356,18 +356,24 @@ export function validateDeviceNotes(value: unknown): string | null {
   return notes;
 }
 
-type Location = { streetAddress: string; city: string; state: string };
+type Location = { streetAddress: string; lga?: string | null; city: string; state: string };
+
+/** Blank is no LGA; anything else must be an LGA of the state. */
+export function optionalLga(value: unknown, state: string, field = 'lga'): string | null {
+  return squash(value) === '' ? null : requireCity(value, state, true, field);
+}
 
 /** A stored street or city sent back unchanged is kept, so a legacy value never blocks saving other details. */
 export function validateLocation(
-  input: { streetAddress: unknown; city: unknown; state: unknown },
+  input: { streetAddress: unknown; lga?: unknown; city: unknown; state: unknown },
   stored?: Location,
 ): Location {
   const kept = (value: unknown, current?: string) => (current !== undefined && squash(value) === current ? current : null);
   const streetAddress = kept(input.streetAddress, stored?.streetAddress) ?? requireNigerianAddressLine(input.streetAddress, 'streetAddress');
   const state = requireState(input.state);
-  const city = (state === stored?.state && kept(input.city, stored?.city)) || requireCity(input.city, state, true);
-  return { streetAddress, city, state };
+  // A town or area, listed or typed; the LGA carries the checked part of the location.
+  const city = (state === stored?.state && kept(input.city, stored?.city)) || requireCity(input.city, state, false);
+  return { streetAddress, lga: optionalLga(input.lga, state), city, state };
 }
 
 export function validateVerificationCode(value: unknown): string {

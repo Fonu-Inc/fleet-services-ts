@@ -122,3 +122,13 @@ describe("owner-operator name on the application", () => {
     expect(details).toMatchObject({ organizationName: "Acme Logistics Ltd", contactFullName: "Adaeze Okonkwo", contactFirstName: null });
   });
 });
+
+describe("application location", () => {
+  it("keeps a typed town as the city and checks the LGA against the state", async () => {
+    const { validateLocation } = await import("@auth/onboarding/domain/onboarding-application.validation");
+    expect(validateLocation({ streetAddress: "12 Allen Avenue", lga: "Amuwo-Odofin", city: "Festac Town", state: "Lagos" }))
+      .toMatchObject({ lga: "Amuwo-Odofin", city: "Festac Town", state: "Lagos" });
+    expect(validateLocation({ streetAddress: "12 Allen Avenue", city: "Satellite Town", state: "Lagos" }).lga).toBeNull();
+    expect(() => validateLocation({ streetAddress: "12 Allen Avenue", lga: "Garki", city: "Festac Town", state: "Lagos" })).toThrow();
+  });
+});

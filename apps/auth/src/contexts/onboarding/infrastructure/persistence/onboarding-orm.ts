@@ -36,6 +36,7 @@ export class OnboardingApplicationRecord {
   contactLastName?: string | null;
   contactRole!: string | null;
   streetAddress!: string;
+  lga?: string | null;
   city!: string;
   state!: string;
   emailVerifiedAt!: Date | null;
@@ -80,6 +81,7 @@ export const OnboardingApplicationRecordSchema =
       contactMiddleName: { fieldName: 'contact_middle_name', type: 'string', length: 40, nullable: true },
       contactLastName: { fieldName: 'contact_last_name', type: 'string', length: 40, nullable: true },
       contactRole: { fieldName: 'contact_role', type: 'string', length: 80, nullable: true },
+      lga: { type: 'string', length: 80, nullable: true },
       rcNumber: { fieldName: 'rc_number', type: 'string', length: 20, nullable: true, index: true },
       taxIdentificationNumber: { fieldName: 'tax_identification_number', type: 'string', length: 24, nullable: true, index: true },
       identificationType: { fieldName: 'identification_type', type: 'string', length: 32, nullable: true },

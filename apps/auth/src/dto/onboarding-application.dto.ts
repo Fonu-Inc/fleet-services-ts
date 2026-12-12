@@ -63,7 +63,11 @@ export class OnboardingApplicationDto {
   streetAddress!: string;
 
   @Allow()
-  @ApiProperty({ example: 'Abuja Municipal Area Council', maxLength: 80, description: 'A local government area of the chosen state.' })
+  @ApiPropertyOptional({ example: 'Abuja Municipal Area Council', maxLength: 80, description: 'A local government area of the chosen state.' })
+  lga?: string;
+
+  @Allow()
+  @ApiProperty({ example: 'Garki', maxLength: 80, description: 'Town or area: any place name.' })
   city!: string;
 
   @Allow()

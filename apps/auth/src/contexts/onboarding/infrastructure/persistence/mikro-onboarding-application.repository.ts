@@ -59,6 +59,7 @@ function toStored(r: OnboardingApplicationRecord): StoredOnboardingApplication {
     billingEmail: r.billingEmail ?? null,
     billingEmailVerifiedAt: r.billingEmailVerifiedAt ?? null,
     streetAddress: r.streetAddress,
+    lga: r.lga ?? null,
     city: r.city,
     state: r.state,
     emailVerifiedAt: r.emailVerifiedAt ?? null,

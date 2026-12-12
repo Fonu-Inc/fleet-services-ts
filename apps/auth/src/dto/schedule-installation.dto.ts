@@ -28,7 +28,11 @@ export class ScheduleInstallationDto {
   addressLine!: string;
 
   @Allow()
-  @ApiProperty({ example: 'Lagos', maxLength: 80 })
+  @ApiPropertyOptional({ example: 'Eti Osa', maxLength: 80, description: 'An LGA of the state.' })
+  lga?: string;
+
+  @Allow()
+  @ApiProperty({ example: 'Lekki', maxLength: 80, description: 'Town or area: any place name.' })
   city!: string;
 
   @Allow()

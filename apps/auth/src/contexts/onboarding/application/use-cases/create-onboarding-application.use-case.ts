@@ -67,6 +67,7 @@ export type CreateOnboardingApplicationCommand = {
   contactLastName?: unknown;
   contactRole?: unknown;
   streetAddress: unknown;
+  lga?: unknown;
   city: unknown;
   state: unknown;
   rcNumber?: unknown;

@@ -124,6 +124,8 @@ export type StoredOnboardingApplication = {
   contactLastName?: string | null;
   contactRole: string | null;
   streetAddress: string;
+  /** Null on applications saved before the LGA had its own field, when `city` held it. */
+  lga?: string | null;
   city: string;
   state: string;
   /**

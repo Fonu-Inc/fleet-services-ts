@@ -22,6 +22,7 @@ export class OnboardingOrganizationSchema {
   @ApiProperty() businessEmail!: string;
   @ApiProperty({ description: 'E.164 form.' }) organizationPhone!: string;
   @ApiProperty() streetAddress!: string;
+  @ApiProperty(NULLABLE_STRING) lga!: string | null;
   @ApiProperty() city!: string;
   @ApiProperty() state!: string;
 }

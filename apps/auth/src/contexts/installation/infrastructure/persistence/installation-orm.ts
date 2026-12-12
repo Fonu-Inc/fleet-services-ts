@@ -74,6 +74,7 @@ export class InstallationOrderRecord {
   scheduledDate!: Date;
   timeSlot!: string;
   addressLine!: string;
+  lga?: string | null;
   city!: string;
   state!: string;
   requiredCapabilities!: string[];
@@ -111,6 +112,7 @@ export const InstallationOrderRecordSchema =
       scheduledDate: { fieldName: 'scheduled_date', type: 'datetime' },
       timeSlot: { fieldName: 'time_slot', type: 'string', length: 16 },
       addressLine: { fieldName: 'address_line', type: 'string', length: 200 },
+      lga: { type: 'string', length: 80, nullable: true },
       city: { type: 'string', length: 80 },
       state: { type: 'string', length: 64 },
       requiredCapabilities: { fieldName: 'required_capabilities', type: 'string[]', defaultRaw: "'{device_installation}'" },

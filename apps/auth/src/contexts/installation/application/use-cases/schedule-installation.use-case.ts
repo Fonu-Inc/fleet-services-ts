@@ -14,6 +14,7 @@ import {
   validateContactFullName,
   validateNigerianPhone,
   OnboardingValidationError,
+  optionalLga,
 } from '@auth/onboarding/domain/onboarding-application.validation';
 import { requireAddressLine, requireCity, requireCoordinates, requireState } from '@shared/nigeria';
 import { assertStageAdvance } from '@auth/onboarding/domain/onboarding-stage';
@@ -76,6 +77,7 @@ export class ScheduleInstallationUseCase {
     scheduledDate: unknown;
     timeSlot: unknown;
     addressLine: unknown;
+    lga?: unknown;
     city: unknown;
     state: unknown;
     addressLatitude?: unknown;
@@ -212,7 +214,9 @@ export class ScheduleInstallationUseCase {
       scheduledDate,
       timeSlot: validateTimeSlot(input.timeSlot),
       addressLine: requireAddressLine(input.addressLine),
-      city: requireCity(input.city, state, true),
+      lga: optionalLga(input.lga, state),
+      // A town or area, listed or typed; the LGA carries the checked part of the location.
+      city: requireCity(input.city, state, false),
       state,
       requiredCapabilities: validateRequiredCapabilities(input.requiredCapabilities),
       siteContactName: validateContactFullName(input.siteContactName, 'siteContactName'),

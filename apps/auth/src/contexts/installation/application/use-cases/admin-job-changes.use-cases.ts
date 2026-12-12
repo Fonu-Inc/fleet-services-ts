@@ -79,7 +79,7 @@ function changedLocation(change: JobDetailsChange, order: StoredInstallationOrde
   const stateChanged = state !== order.state;
   const cityChanged = change.city !== undefined && squash(change.city) !== order.city;
   if (!stateChanged && !cityChanged) return {};
-  const city = requireCity(change.city === undefined ? order.city : change.city, state, true);
+  const city = requireCity(change.city === undefined ? order.city : change.city, state, false);
   return { ...(stateChanged && { state }), ...(city !== order.city && { city }) };
 }
 

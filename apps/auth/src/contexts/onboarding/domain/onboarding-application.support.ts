@@ -259,6 +259,7 @@ export function toApplicationView(
       businessEmail: application.businessEmail,
       organizationPhone: application.organizationPhone,
       streetAddress: application.streetAddress,
+      lga: application.lga ?? null,
       city: application.city,
       state: application.state,
     },
