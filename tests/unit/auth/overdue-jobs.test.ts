@@ -3,8 +3,8 @@ import { OVERDUE_SOURCE_STATUSES } from "@auth/installation/domain/installation-
 import { notificationCopy, typeToggle } from "@auth/installation/domain/installer-notification";
 
 describe("overdue jobs", () => {
-  it("flags offers and accepted jobs that were never started", () => {
-    expect(OVERDUE_SOURCE_STATUSES).toEqual(["assigned", "scheduled"]);
+  it("flags unassigned, offered and accepted jobs that were never started", () => {
+    expect(OVERDUE_SOURCE_STATUSES).toEqual(["unassigned", "assigned", "scheduled"]);
   });
 
   it("tells the installer the job is overdue", () => {

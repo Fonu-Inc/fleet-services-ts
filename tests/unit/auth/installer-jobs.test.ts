@@ -356,7 +356,7 @@ describe("the installation sweep", () => {
   it("reads past a full page of orders nobody can take", async () => {
     await h.installers.save(installer("ada"));
     for (let i = 0; i < 150; i += 1) {
-      await h.orders.save(order(`kano-${i}`, { state: "Kano", scheduledDate: day("2026-09-20") }));
+      await h.orders.save(order(`kano-${i}`, { state: "Kano", scheduledDate: day("2026-09-30") }));
     }
     await h.orders.save(order("lagos", { scheduledDate: day("2026-09-30") }));
 
@@ -380,12 +380,13 @@ describe("the installation sweep", () => {
     expect((await h.orders.findById("offered"))?.status).toBe("overdue");
   });
 
-  it("does not offer an order whose date has passed", async () => {
+  it("marks an unassigned order whose date has passed overdue instead of offering it", async () => {
     await h.installers.save(installer("ada"));
     await h.orders.save(order("past", { scheduledDate: day("2026-09-23") }));
 
-    expect(await sweep.run(NOW)).toEqual({ assigned: 0, overdue: 0, reminded: 0 });
-    expect((await h.orders.findById("past"))?.status).toBe("unassigned");
+    expect(await sweep.run(NOW)).toEqual({ assigned: 0, overdue: 1, reminded: 0 });
+    expect((await h.orders.findById("past"))?.status).toBe("overdue");
+    expect((await h.orders.findById("past"))?.installerId ?? null).toBeNull();
   });
 
   it("does not assign over a date the admin changed after the sweep read the order", async () => {
