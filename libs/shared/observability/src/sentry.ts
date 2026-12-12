@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, HttpException } from "@nestjs/common";
+import { Inject, ArgumentsHost, Catch, HttpException } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { ApiExceptionFilter } from "@shared/openapi";
 import { NodeEnv, type AppConfigService } from "@shared/config";
@@ -47,7 +47,7 @@ export function registerSentryProcessHandlers() {
 @Catch()
 export class SentryExceptionFilter extends ApiExceptionFilter {
   constructor(
-    adapterHost: HttpAdapterHost,
+    @Inject(HttpAdapterHost) adapterHost: HttpAdapterHost,
     private readonly serviceName: string,
     private readonly onServerError?: (exception: unknown) => void,
   ) {

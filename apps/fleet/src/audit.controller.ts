@@ -28,7 +28,7 @@ import { Portals, OnResource } from "@shared/access";
 @UseGuards(RolesGuard)
 export class AuditController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
   ) {
     super(auditLog, bus);

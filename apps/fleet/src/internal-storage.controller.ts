@@ -19,7 +19,7 @@ import { StorageUsageService } from "./storage-usage.service";
 @UseGuards(RolesGuard)
 export class InternalStorageController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(StorageUsageService) private readonly storageUsage: StorageUsageService,
   ) {

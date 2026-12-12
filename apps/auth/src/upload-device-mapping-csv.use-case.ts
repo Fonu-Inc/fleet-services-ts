@@ -41,7 +41,7 @@ export class UploadDeviceMappingCsvUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_MAPPING_FILE_REPOSITORY)
     private readonly deviceMappingFileRepository: DeviceMappingFileRepository,
-    private readonly objectStorageService: ObjectStorageService,
+    @Inject(ObjectStorageService) private readonly objectStorageService: ObjectStorageService,
   ) {}
 
   async execute(accessToken: string, csvBuffer: Buffer) {

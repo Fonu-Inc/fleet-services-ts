@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
-import { DECORATORS } from '@nestjs/swagger/dist/constants';
+import { DECORATORS } from "@nestjs/swagger";
 import { AuthController } from '../../../apps/auth/src/auth.controller';
 import { InstallerAuthController } from '../../../apps/auth/src/installer-auth.controller';
 import { SystemController } from '../../../apps/auth/src/system.controller';

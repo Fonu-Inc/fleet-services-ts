@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import type { FilterQuery } from "@mikro-orm/core";
 import { ActivityLogRecord, getAuthOrm } from "./contexts/auth/session/infrastructure/persistence/auth-orm";
 import { AppConfigService } from "@shared/config";
@@ -18,7 +18,7 @@ const VERIFY_BATCH = 1000;
 
 @Injectable()
 export class MikroActivityLogRepository implements ActivityLogRepository {
-  constructor(private readonly config: AppConfigService) {}
+  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
   async save(entry: ActivityLogEntry): Promise<void> {
     const orm = await getAuthOrm({

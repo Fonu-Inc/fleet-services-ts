@@ -30,7 +30,7 @@ import { Portals, OnResource } from "@shared/access";
 @UseGuards(RolesGuard)
 export class TrackingController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(LiveTrackingUseCase) private readonly liveTrackingUseCase: LiveTrackingUseCase,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,

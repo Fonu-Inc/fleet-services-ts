@@ -19,8 +19,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(VEHICLE_POSITION_REPOSITORY) private readonly positions: VehiclePositionRepository,
-    private readonly liveCounts: LiveTrackingCountsService,
-    private readonly geofenceEvaluator: GeofenceEvaluatorService,
+    @Inject(LiveTrackingCountsService) private readonly liveCounts: LiveTrackingCountsService,
+    @Inject(GeofenceEvaluatorService) private readonly geofenceEvaluator: GeofenceEvaluatorService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(FuelMonitorService) private readonly fuel: FuelMonitorService,

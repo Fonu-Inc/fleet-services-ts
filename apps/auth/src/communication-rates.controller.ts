@@ -50,7 +50,7 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('system/communication-rates')
 export class CommunicationRatesController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(CommunicationRateService) private readonly rates: CommunicationRateService,
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,

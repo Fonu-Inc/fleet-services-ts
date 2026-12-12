@@ -29,7 +29,7 @@ import { Portals, OnResource } from "@shared/access";
 @UseGuards(RolesGuard)
 export class DataBundlesController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListDataBundlesUseCase) private readonly listDataBundlesUseCase: ListDataBundlesUseCase,
   ) {

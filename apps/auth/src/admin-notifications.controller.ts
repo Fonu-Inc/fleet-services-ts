@@ -43,7 +43,7 @@ function toHttpError(error: unknown): unknown {
 @Controller('system/notifications')
 export class AdminNotificationsController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(AdminNotificationsUseCases) private readonly useCases: AdminNotificationsUseCases,
   ) {
     super(activityLogService);

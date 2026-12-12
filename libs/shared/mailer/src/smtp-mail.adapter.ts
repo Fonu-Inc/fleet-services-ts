@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import * as nodemailer from "nodemailer";
 import { AppConfigService } from "@shared/config";
 import { formatMailFrom } from "./mail-from";
@@ -9,7 +9,7 @@ export class SmtpMailAdapter implements MailTransport {
   private readonly transporter: nodemailer.Transporter;
   private readonly from: string;
 
-  constructor(config: AppConfigService) {
+  constructor(@Inject(AppConfigService) config: AppConfigService) {
     const { host, port, username, password } = config.mail.smtp;
     this.from = formatMailFrom(config.mail.from, config.mail.fromName);
     const portNum = Number(port);

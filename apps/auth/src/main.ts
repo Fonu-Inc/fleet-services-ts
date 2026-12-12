@@ -1,3 +1,4 @@
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
@@ -65,9 +66,11 @@ import {
 import { PaystackWebhookDto } from "./dto/paystack-webhook.dto";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new JsonLogger("auth-service"),
   });
+  // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
+  app.set("query parser", "extended");
   app.enableShutdownHooks();
 
   const cfg = app.get(AppConfigService);

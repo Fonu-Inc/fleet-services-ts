@@ -55,7 +55,7 @@ import { Portals } from '@shared/access';
 @Controller('internal/usage')
 export class InternalUsageController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(ChargeUsageUseCase) private readonly chargeUsage: ChargeUsageUseCase,
     @Inject(InternalCallerService) private readonly callers: InternalCallerService,
     @Inject(EntitlementService) private readonly entitlements: EntitlementService,

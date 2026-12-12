@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import type { SmsMessage, SmsTransport } from "./sms.port";
@@ -9,7 +9,7 @@ export class DotgoSmsAdapter implements SmsTransport {
   private readonly apiKey: string;
   private readonly senderId: string;
 
-  constructor(config: AppConfigService) {
+  constructor(@Inject(AppConfigService) config: AppConfigService) {
     this.apiUrl = config.sms.dotgoApiUrl;
     this.apiKey = config.sms.dotgoApiKey;
     this.senderId = config.sms.dotgoSenderId;

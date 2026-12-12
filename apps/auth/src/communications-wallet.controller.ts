@@ -37,7 +37,7 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('communications-wallet')
 export class CommunicationsWalletController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(GetCommunicationsRatesUseCase) private readonly getRatesUseCase: GetCommunicationsRatesUseCase,
     @Inject(GetCommunicationsSpendBreakdownUseCase)
     private readonly getSpendBreakdownUseCase: GetCommunicationsSpendBreakdownUseCase,

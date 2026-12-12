@@ -34,7 +34,7 @@ import { Portals } from '@shared/access';
 @Controller('internal/device-catalog')
 export class InternalDeviceCatalogController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(InternalCallerService) private readonly callers: InternalCallerService,
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY)
     private readonly catalog: DeviceModelCatalogRepository,

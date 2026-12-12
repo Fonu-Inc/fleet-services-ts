@@ -53,7 +53,7 @@ export class UploadDocumentUseCase {
   constructor(
     @Inject(DOCUMENT_REPOSITORY) private readonly docRepo: DocumentRepository,
     @Inject(ACCESS_LOG_REPOSITORY) private readonly logRepo: AccessLogRepository,
-    private readonly storage: ObjectStorageService,
+    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
     @Inject(AppConfigService) config: AppConfigService,
     @Inject(FILE_SCANNER) private readonly scanner: FileScanner,
     @Inject(StorageReporterService) private readonly storageReporter: StorageReporterService,

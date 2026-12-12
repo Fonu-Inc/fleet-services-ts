@@ -97,7 +97,7 @@ import { DeviceNotFoundError } from "./contexts/fleet/devices/domain/errors/devi
 @UseGuards(RolesGuard)
 export class DevicesController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListDevicesUseCase) private readonly listDevicesUseCase: ListDevicesUseCase,
     @Inject(GetDeviceUseCase) private readonly getDeviceUseCase: GetDeviceUseCase,

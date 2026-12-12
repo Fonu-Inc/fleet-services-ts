@@ -48,7 +48,7 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('system/alert-settings')
 export class PlatformAlertsController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(PlatformAlertSettingsUseCase)
     private readonly useCase: PlatformAlertSettingsUseCase,
     @Inject(SendTestAlertUseCase)

@@ -58,7 +58,7 @@ const INSTALLER_WRITE_ROLES = [
 @UseGuards(RolesGuard, NotForGuestOwnerOperatorsGuard)
 export class DeviceInstallationController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(GetInstallationQueueUseCase) private readonly queue: GetInstallationQueueUseCase,
     @Inject(GetVerificationMonitorUseCase) private readonly monitor: GetVerificationMonitorUseCase,

@@ -11,7 +11,7 @@ export class AlertDetectionListener implements OnApplicationBootstrap {
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
-    private readonly triggerAlert: TriggerAlertUseCase,
+    @Inject(TriggerAlertUseCase) private readonly triggerAlert: TriggerAlertUseCase,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 

@@ -11,7 +11,7 @@ export class PlannedRouteListener implements OnApplicationBootstrap {
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
-    private readonly routeDeviation: RouteDeviationService,
+    @Inject(RouteDeviationService) private readonly routeDeviation: RouteDeviationService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 

@@ -17,7 +17,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 @UseGuards(RolesGuard)
 export class StorageUsageController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(StorageUsageService) private readonly storageUsage: StorageUsageService,
   ) {

@@ -12,7 +12,7 @@ export class AuditEventListener implements OnApplicationBootstrap, OnApplication
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
-    private readonly audit: AuditLogService,
+    @Inject(AuditLogService) private readonly audit: AuditLogService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 

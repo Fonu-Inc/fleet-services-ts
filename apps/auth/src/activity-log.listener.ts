@@ -10,7 +10,7 @@ export class ActivityLogListener implements OnApplicationBootstrap, OnApplicatio
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
-    private readonly activityLog: ActivityLogService,
+    @Inject(ActivityLogService) private readonly activityLog: ActivityLogService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 

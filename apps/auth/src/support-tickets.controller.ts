@@ -72,7 +72,7 @@ const MAX_ATTACHMENTS_PER_CALL = 5;
 @Controller('support-tickets')
 export class SupportTicketsController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(CreateSupportTicketUseCase) private readonly createTicket: CreateSupportTicketUseCase,
     @Inject(ListMySupportTicketsUseCase) private readonly listTickets: ListMySupportTicketsUseCase,
     @Inject(GetMySupportTicketUseCase) private readonly getTicket: GetMySupportTicketUseCase,

@@ -55,7 +55,7 @@ import { OnboardingSettledGuard } from './onboarding-gate';
 @Controller('organisation-upgrades')
 export class OrganisationUpgradesController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(RequestOrganisationUpgradeUseCase)
     private readonly requestUpgrade: RequestOrganisationUpgradeUseCase,
     @Inject(ReviewOrganisationUpgradeUseCase)

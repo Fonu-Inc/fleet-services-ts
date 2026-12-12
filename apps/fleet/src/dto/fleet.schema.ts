@@ -1054,7 +1054,7 @@ export class AlertSchema {
   @ApiProperty({ nullable: true })
   jobId!: string | null;
 
-  @ApiProperty({ type: "object" })
+  @ApiProperty({ type: "object", additionalProperties: true })
   details!: Record<string, unknown>;
 
   @ApiProperty()
@@ -1093,13 +1093,13 @@ export class AlertStatsSchema {
   @ApiProperty()
   total!: number;
 
-  @ApiProperty({ type: "object" })
+  @ApiProperty({ type: "object", additionalProperties: true })
   byStatus!: Record<string, number>;
 
-  @ApiProperty({ type: "object" })
+  @ApiProperty({ type: "object", additionalProperties: true })
   byType!: Record<string, number>;
 
-  @ApiProperty({ type: "object" })
+  @ApiProperty({ type: "object", additionalProperties: true })
   bySeverity!: Record<string, number>;
 
   @ApiProperty({ nullable: true })
@@ -1128,7 +1128,7 @@ export class DashboardDriversSchema {
 
 export class DashboardJobsSchema {
   @ApiProperty() total!: number;
-  @ApiProperty({ type: "object" }) byStatus!: Record<string, number>;
+  @ApiProperty({ type: "object", additionalProperties: true }) byStatus!: Record<string, number>;
 }
 
 export class DashboardAlertsSchema {
@@ -1416,7 +1416,7 @@ export class IntegrationHealthResponse extends StandardApiResponse<IntegrationHe
 /* ── Shared message-only response ─────────────────────────────────────── */
 
 export class MessageResponse extends StandardApiResponse<null> {
-  @ApiProperty({ nullable: true, type: "object" })
+  @ApiProperty({ nullable: true, type: "object", additionalProperties: true })
   data!: null;
 }
 
@@ -1475,7 +1475,7 @@ export class FleetStatusBreakdownSchema {
 
 export class FleetStatusSchema {
   @ApiProperty() total!: number;
-  @ApiProperty({ type: "object" }) byStatus!: Record<string, number>;
+  @ApiProperty({ type: "object", additionalProperties: true }) byStatus!: Record<string, number>;
   @ApiProperty({ type: FleetStatusBreakdownSchema, isArray: true }) breakdown!: FleetStatusBreakdownSchema[];
   @ApiProperty() periodDays!: number;
 }
@@ -1487,7 +1487,7 @@ export class FleetStatusResponse extends StandardApiResponse<FleetStatusSchema> 
 
 export class JobPipelineSchema {
   @ApiProperty() total!: number;
-  @ApiProperty({ type: "object" }) byStatus!: Record<string, number>;
+  @ApiProperty({ type: "object", additionalProperties: true }) byStatus!: Record<string, number>;
   @ApiProperty() periodDays!: number;
 }
 
@@ -1536,7 +1536,7 @@ export class AnalyticsEventSchema {
   @ApiProperty({ nullable: true }) vehicleId!: string | null;
   @ApiProperty({ nullable: true, type: String, description: "Driver currently assigned to the vehicle" }) driverName!: string | null;
   @ApiProperty({ nullable: true }) jobId!: string | null;
-  @ApiProperty({ type: "object" }) details!: Record<string, unknown>;
+  @ApiProperty({ type: "object", additionalProperties: true }) details!: Record<string, unknown>;
   @ApiProperty() triggeredAt!: string;
 }
 
@@ -1939,7 +1939,7 @@ export class AuditEntrySchema {
   @ApiProperty() entityId!: string;
   @ApiProperty() action!: string;
   @ApiProperty() actorId!: string;
-  @ApiProperty({ type: "object" }) metadata!: Record<string, unknown>;
+  @ApiProperty({ type: "object", additionalProperties: true }) metadata!: Record<string, unknown>;
   @ApiProperty() occurredAt!: string;
 }
 

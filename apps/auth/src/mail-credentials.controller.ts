@@ -46,7 +46,7 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('mailbox/credentials')
 export class MailCredentialsController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(SaveMailCredentialsUseCase)
     private readonly saveUseCase: SaveMailCredentialsUseCase,
     @Inject(GetMailCredentialsUseCase)

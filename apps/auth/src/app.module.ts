@@ -2584,6 +2584,6 @@ export class AppModule implements NestModule {
     // Everything, including the unauthenticated routes: an audit entry written
     // during a login attempt wants the caller's address as much as one written
     // afterwards.
-    consumer.apply(RequestContextMiddleware).forRoutes('*');
+    consumer.apply(RequestContextMiddleware).forRoutes('{*splat}');
   }
 }

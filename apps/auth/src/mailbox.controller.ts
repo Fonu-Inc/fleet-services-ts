@@ -52,7 +52,7 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('mailbox')
 export class MailboxController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(ListMailboxUseCase) private readonly listUseCase: ListMailboxUseCase,
     @Inject(SendMailUseCase) private readonly sendUseCase: SendMailUseCase,
     @Inject(DownloadAttachmentUseCase)

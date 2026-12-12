@@ -1,3 +1,4 @@
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { NestFactory } from "@nestjs/core";
 import { AppConfigService } from "@shared/config";
 import { JsonLogger } from "@shared/logger";
@@ -10,7 +11,9 @@ async function bootstrap(): Promise<void> {
   // AppLogger, and JsonLogger is a plain class the other services instantiate
   // the same way. app.get(JsonLogger) has no provider to find.
   const logger = new JsonLogger("realtime-service");
-  const app = await NestFactory.create(AppModule, { logger });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger });
+  // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
+  app.set("query parser", "extended");
 
   const config = app.get(AppConfigService);
 

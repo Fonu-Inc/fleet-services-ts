@@ -32,7 +32,7 @@ export class FuelMetricsUseCase {
   constructor(
     @Inject(FUEL_RECORD_REPOSITORY) private readonly repo: FuelRecordRepository,
     @Inject(FLEET_RUNTIME) private readonly runtime: FleetRuntime,
-    private readonly thresholds: FuelThresholdService,
+    @Inject(FuelThresholdService) private readonly thresholds: FuelThresholdService,
   ) {}
 
   async consumption(

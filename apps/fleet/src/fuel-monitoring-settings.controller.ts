@@ -23,7 +23,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 @UseGuards(RolesGuard)
 export class FuelMonitoringSettingsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(FUEL_MONITORING_REPOSITORY) private readonly repository: FuelMonitoringRepository,
     @Inject(FuelMonitorService) private readonly monitor: FuelMonitorService,

@@ -43,7 +43,7 @@ function toKobo(naira: number): number {
 @Controller('system/wallets')
 export class PlatformWalletsController extends BaseAuthController {
   constructor(
-    protected readonly activityLogService: ActivityLogService,
+    @Inject(ActivityLogService) protected readonly activityLogService: ActivityLogService,
     @Inject(ListTenantWalletsUseCase) private readonly listWallets: ListTenantWalletsUseCase,
     @Inject(ListCrossTenantLedgerUseCase) private readonly listLedger: ListCrossTenantLedgerUseCase,
     @Inject(PlatformTopUpWalletUseCase) private readonly topUp: PlatformTopUpWalletUseCase,

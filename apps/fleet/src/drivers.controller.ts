@@ -150,7 +150,7 @@ import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/ins
 @UseGuards(RolesGuard)
 export class DriversController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListDriversUseCase) private readonly listDriversUseCase: ListDriversUseCase,
     @Inject(CreateDriverUseCase) private readonly createDriverUseCase: CreateDriverUseCase,

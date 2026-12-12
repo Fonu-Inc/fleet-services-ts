@@ -14,7 +14,7 @@ export class SubscribePaymentEventsUseCase {
   constructor(
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
-    private readonly paymentEventService: PaymentEventService,
+    @Inject(PaymentEventService) private readonly paymentEventService: PaymentEventService,
   ) {}
 
   execute(accessToken: string): Observable<{ data: unknown }> {

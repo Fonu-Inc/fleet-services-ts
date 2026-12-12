@@ -137,7 +137,7 @@ const LIVE_SCOPE_CALLERS = new Set(["realtime", "notification", "tracking"]);
 @UseGuards(RolesGuard)
 export class InternalFleetController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,

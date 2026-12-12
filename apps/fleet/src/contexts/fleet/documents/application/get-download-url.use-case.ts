@@ -8,7 +8,7 @@ export class GetDownloadUrlUseCase {
   constructor(
     @Inject(DOCUMENT_REPOSITORY) private readonly docRepo: DocumentRepository,
     @Inject(ACCESS_LOG_REPOSITORY) private readonly logRepo: AccessLogRepository,
-    private readonly storage: ObjectStorageService,
+    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
   ) {}
 
   async execute(tenantId: string, docId: string, userId: string, ip: string): Promise<{ url: string; expiresIn: number }> {

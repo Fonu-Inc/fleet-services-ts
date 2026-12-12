@@ -18,8 +18,8 @@ export class RoadMatchListener implements OnApplicationBootstrap {
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
-    private readonly roadSpeed: RoadSpeedEvaluatorService,
-    private readonly routeDeviation: RouteDeviationService,
+    @Inject(RoadSpeedEvaluatorService) private readonly roadSpeed: RoadSpeedEvaluatorService,
+    @Inject(RouteDeviationService) private readonly routeDeviation: RouteDeviationService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 

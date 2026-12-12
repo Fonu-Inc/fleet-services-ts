@@ -43,7 +43,7 @@ const MAX_ALERTS = 200;
 @UseGuards(RolesGuard)
 export class AlertsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListAlertsUseCase) private readonly listAlertsUseCase: ListAlertsUseCase,
     @Inject(AcknowledgeAlertUseCase) private readonly acknowledgeAlertUseCase: AcknowledgeAlertUseCase,

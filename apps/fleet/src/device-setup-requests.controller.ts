@@ -47,7 +47,7 @@ import { OnboardingSettledGuard } from "./onboarding-settled.guard";
 @UseGuards(RolesGuard)
 export class DeviceSetupRequestsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(CreateDeviceSetupRequestUseCase) private readonly createDeviceSetupRequestUseCase: CreateDeviceSetupRequestUseCase,
     @Inject(ListDeviceSetupRequestsUseCase) private readonly listDeviceSetupRequestsUseCase: ListDeviceSetupRequestsUseCase,

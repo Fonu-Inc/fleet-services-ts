@@ -96,7 +96,7 @@ const FUEL_EXPORT_HEADERS = [
 @UseGuards(RolesGuard)
 export class FuelController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(RecordFuelUseCase) private readonly recordFuelUseCase: RecordFuelUseCase,
     @Inject(ListFuelRecordsUseCase) private readonly listFuelRecordsUseCase: ListFuelRecordsUseCase,

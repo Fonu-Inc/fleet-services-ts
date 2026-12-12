@@ -63,7 +63,7 @@ function forCaller(group: DriverGroup, owned: Set<string> | null) {
 @UseGuards(RolesGuard)
 export class DriverGroupsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(DriverGroupsUseCase) private readonly groups: DriverGroupsUseCase,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,

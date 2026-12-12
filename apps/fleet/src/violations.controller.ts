@@ -76,7 +76,7 @@ function entityParam(value: unknown, required: boolean): RuleEntity | undefined 
 @UseGuards(RolesGuard)
 export class ViolationRulesController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,
@@ -153,7 +153,7 @@ export class ViolationRulesController extends BaseFleetController {
 @UseGuards(RolesGuard)
 export class ViolationsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,

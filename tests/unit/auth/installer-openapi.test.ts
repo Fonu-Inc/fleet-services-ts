@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { describe, expect, it } from "vitest";
 import { RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA } from "@nestjs/common/constants";
-import { DECORATORS } from "@nestjs/swagger/dist/constants";
+import { DECORATORS } from "@nestjs/swagger";
 import { InstallerPortalController } from "../../../apps/auth/src/installer-portal.controller";
 import { InstallerJobWorkController } from "../../../apps/auth/src/installer-job-work.controller";
 import { InstallerSettingsController } from "../../../apps/auth/src/installer-settings.controller";

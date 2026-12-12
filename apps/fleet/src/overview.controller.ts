@@ -34,7 +34,7 @@ function isoParam(value: string | undefined, field: string): Date | undefined {
 @UseGuards(RolesGuard)
 export class OverviewController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(OverviewUseCase) private readonly overviewUseCase: OverviewUseCase,
   ) {

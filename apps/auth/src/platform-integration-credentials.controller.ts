@@ -1,4 +1,4 @@
-import {
+import { Inject,
   BadRequestException,
   Body,
   Controller,
@@ -31,8 +31,8 @@ import { Portals, OnResource } from '@shared/access';
 @Controller('system/integrations')
 export class PlatformIntegrationCredentialsController extends BaseAuthController {
   constructor(
-    activityLogService: ActivityLogService,
-    private readonly credentials: UpdatePlatformIntegrationCredentialsUseCase,
+    @Inject(ActivityLogService) activityLogService: ActivityLogService,
+    @Inject(UpdatePlatformIntegrationCredentialsUseCase) private readonly credentials: UpdatePlatformIntegrationCredentialsUseCase,
   ) {
     super(activityLogService);
   }

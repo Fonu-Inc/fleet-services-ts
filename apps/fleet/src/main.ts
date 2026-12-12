@@ -117,6 +117,8 @@ async function bootstrap() {
     logger: new JsonLogger("fleet-service"),
   });
   app.useBodyParser("json", { limit: JSON_BODY_LIMIT });
+  // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
+  app.set("query parser", "extended");
   app.enableShutdownHooks();
 
   // Fail closed: abort boot if any controller lacks @TenantScoped()/@Public().

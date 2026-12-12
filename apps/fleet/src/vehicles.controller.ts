@@ -135,7 +135,7 @@ type HealthVehicle = {
 @UseGuards(RolesGuard)
 export class VehiclesController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListVehiclesUseCase) private readonly listVehiclesUseCase: ListVehiclesUseCase,
     @Inject(ListDevicesUseCase) private readonly listDevicesUseCase: ListDevicesUseCase,

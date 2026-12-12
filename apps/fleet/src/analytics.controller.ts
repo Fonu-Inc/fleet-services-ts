@@ -54,7 +54,7 @@ const AUDIT_READER_ROLES: Role[] = [Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, 
 @UseGuards(RolesGuard)
 export class AnalyticsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(FleetAnalyticsUseCase) private readonly fleetAnalyticsUseCase: FleetAnalyticsUseCase,
     @Inject(ListVehiclesUseCase) private readonly listVehiclesUseCase: ListVehiclesUseCase,

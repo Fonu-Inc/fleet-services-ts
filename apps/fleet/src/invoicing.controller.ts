@@ -79,7 +79,7 @@ function toKobo(naira: number | null | undefined): number | null {
 @UseGuards(RolesGuard)
 export class InvoicingController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(ListPricingRulesUseCase) private readonly listRules: ListPricingRulesUseCase,
     @Inject(SavePricingRuleUseCase) private readonly saveRule: SavePricingRuleUseCase,

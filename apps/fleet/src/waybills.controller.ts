@@ -85,7 +85,7 @@ const WAYBILL_WRITE_ROLES = [
 @UseGuards(RolesGuard)
 export class WaybillsController extends BaseFleetController {
   constructor(
-    protected readonly auditLog: AuditLogService,
+    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
     @Inject(EVENT_BUS) protected readonly bus: EventBus,
     @Inject(CaptureWaybillUseCase) private readonly capture: CaptureWaybillUseCase,
     @Inject(ListWaybillsUseCase) private readonly list: ListWaybillsUseCase,
