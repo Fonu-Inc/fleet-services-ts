@@ -1,4 +1,4 @@
-import { Inject, Injectable, type CanActivate, type ExecutionContext } from "@nestjs/common";
+import { Inject, Injectable, UnauthorizedException, type CanActivate, type ExecutionContext } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { PermissionKey } from "./catalog";
 import { PortalGuard } from "./portal.guard";
@@ -17,6 +17,8 @@ export interface PermissionSource {
   permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null>;
   /** Callers who may use no route at all, refused whatever the enforcement mode. */
   refusedOutright?(req: RequestLike): Promise<boolean>;
+  /** Callers whose account type is switched off: answered 401 so the portal's refresh fails and signs them out. */
+  sessionEnded?(req: RequestLike): Promise<boolean>;
   /** Feature keys on for a tenant caller's organisation, empty when they cannot be read; null for callers features do not apply to (services, admin, installer). */
   featuresOf?(req: RequestLike): Promise<readonly string[] | null>;
 }
@@ -51,6 +53,9 @@ export class PermissionGuard implements CanActivate {
     if (!audiences || audiences.includes("public") || audiences.every((a) => a === "service")) return true;
 
     const req = context.switchToHttp().getRequest<RequestLike & { user?: { service?: string } }>();
+    if (await this.source.sessionEnded?.(req)) {
+      throw new UnauthorizedException({ message: "This account type is not available right now.", code: "account_type_disabled" });
+    }
     if (await this.source.refusedOutright?.(req)) {
       this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
       throw routeNotFound(req);

@@ -34,6 +34,8 @@ export type ResolvedAccess = {
   organizationType: string | null;
   /** See hasNoTenantAccess, or the account type switched off: holds no permissions and is refused on every route whatever the enforcement mode. */
   noAccess: boolean;
+  /** The user's account type is switched off: their session is over, so routes answer 401 and the portal signs out. */
+  accountTypeClosed: boolean;
   /** Feature keys on for the organisation. */
   features: string[];
 };
@@ -202,6 +204,7 @@ function toAccess(
     active: (user.accountStatus ?? 'enabled') === 'enabled' && !noAccess,
     permissions: noAccess ? [] : permissions,
     noAccess,
+    accountTypeClosed: accountTypeOff && portalFor(user) === 'tenant',
   };
 }
 

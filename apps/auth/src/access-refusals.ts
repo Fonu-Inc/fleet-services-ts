@@ -88,6 +88,10 @@ export class AuthPermissions implements PermissionSource {
     return (await this.accessOf(req))?.noAccess ?? false;
   }
 
+  async sessionEnded(req: RequestLike): Promise<boolean> {
+    return (await this.accessOf(req))?.accountTypeClosed ?? false;
+  }
+
   async featuresOf(req: RequestLike): Promise<readonly string[] | null> {
     const access = await this.accessOf(req);
     return access?.active && access.portal === 'tenant' ? access.features : null;

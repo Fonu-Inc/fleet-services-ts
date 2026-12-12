@@ -28,6 +28,9 @@ export class HideForbiddenInterceptor implements NestInterceptor {
     return next.handle().pipe(
       catchError(async (error: unknown) => {
         if (!(error instanceof ForbiddenException)) throw error;
+        // Sign-in and sign-up must say the account type is closed; it reveals no route.
+        const body = error.getResponse();
+        if (typeof body === "object" && (body as { code?: unknown }).code === "account_type_disabled") throw error;
         this.guard.refuse(req, await this.callers.resolve(req), "forbidden");
         throw this.enforce ? routeNotFound(req) : error;
       }),
