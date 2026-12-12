@@ -13,7 +13,7 @@ const approved = { status: 'approved', stage: 'payment' } as StoredOnboardingApp
 
 function application(overrides: Partial<StoredOnboardingApplication>): StoredOnboardingApplication {
   return {
-    id: 'a1', reference: 'APP-1', applicantType: 'fleet_provider', status: 'approved', stage: 'payment', tenantId: 't1',
+    id: 'a1', reference: 'APP-1', applicantType: 'enterprise', status: 'approved', stage: 'payment', tenantId: 't1',
     organizationName: 'Arne Logistics', submittedAt: new Date(), createdAt: new Date(), updatedAt: new Date(), ...overrides,
   } as StoredOnboardingApplication;
 }
