@@ -15,7 +15,7 @@ import { NullMailAdapter } from "./null-mail.adapter";
       provide: MAIL_TRANSPORT,
       inject: [NullMailAdapter, AppConfigService, EVENT_BUS],
       useFactory: (nullAdapter: NullMailAdapter, config: AppConfigService, bus: EventBus) =>
-        process.env.NODE_ENV === "test" ? nullAdapter : new NotificationMailAdapter(bus, config.eventSigningSecret),
+        process.env.VITEST ? nullAdapter : new NotificationMailAdapter(bus, config.eventSigningSecret),
     },
     MailerService,
   ],
