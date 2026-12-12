@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ObjectStorageService } from "@shared/object-storage";
 import type { AppConfigService } from "@shared/config";
 import type { DocumentExtraction, KybCheckResult } from "@auth/kyc";
-import { personNamesMatch } from "@auth/kyc";
+import { NO_REGISTRY_FOR_CHECK, personNamesMatch } from "@auth/kyc";
 import { InMemoryIdentityClaimRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-identity-claim.repository";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import { InMemoryOwnerOperatorIdCheckRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-owner-operator-id-check.repository";
@@ -15,7 +15,7 @@ import { AdminDevicePartnersUseCases } from "@auth/device-partner/application/ad
 import { onboardingVerificationRequest } from "@auth/onboarding/application/kyc-request";
 import { hashApplicationToken } from "@auth/onboarding/domain/onboarding-application.support";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
-import { ID_CHECK_MESSAGES, identityCleared } from "@auth/onboarding/domain/owner-operator-id-check";
+import { ID_CHECK_MESSAGES, IdCheckRefusedError, identityCleared } from "@auth/onboarding/domain/owner-operator-id-check";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
 
 const TOKEN = "applicant-token";
@@ -96,6 +96,7 @@ describe("Owner-operator ID card check at upload", () => {
   let extract: ReturnType<typeof vi.fn>;
   let verifyIdentity: ReturnType<typeof vi.fn>;
   let serviceUrl: string;
+  let deleteObject: ReturnType<typeof vi.fn>;
   let upload: UploadOnboardingApplicationDocumentUseCase;
 
   beforeEach(async () => {
@@ -104,7 +105,8 @@ describe("Owner-operator ID card check at upload", () => {
     extract = vi.fn(async () => readable());
     verifyIdentity = vi.fn(async () => registryAnswer("match"));
     serviceUrl = "http://doc-extractor";
-    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject: async () => undefined } as unknown as ObjectStorageService;
+    deleteObject = vi.fn(async () => undefined);
+    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject } as unknown as ObjectStorageService;
     let ids = 0;
     const idGenerator = { generate: () => `id-${++ids}` };
     const service = new OwnerOperatorIdCheckService(
@@ -259,6 +261,107 @@ describe("Owner-operator ID card check at upload", () => {
     expect(identityCleared(check, application({ contactFullName: "Jane Doe" }))).toBe(false);
   });
 
+  it("sends the step verdicts and the message with a refusal", async () => {
+    extract.mockResolvedValue(extraction({ full_name: ["Jane Doe", 0.95], identification_number: ["12345678901", 0.9] }));
+
+    const error = await refusal();
+
+    expect(error).toBeInstanceOf(IdCheckRefusedError);
+    expect((error as IdCheckRefusedError).unavailable).toBe(false);
+    expect((error as IdCheckRefusedError).idCheck).toEqual({
+      outcome: "failed",
+      reason: "name_mismatch",
+      message: ID_CHECK_MESSAGES.name_mismatch,
+      steps: { read: "passed", name: "failed", registry: "not_run" },
+    });
+  });
+
+  it("marks a refusal for a registry outage as unavailable", async () => {
+    verifyIdentity.mockResolvedValue(registryAnswer("unavailable"));
+
+    const error = await refusal();
+
+    expect(error).toBeInstanceOf(IdCheckRefusedError);
+    expect((error as IdCheckRefusedError).unavailable).toBe(true);
+    expect((error as IdCheckRefusedError).idCheck.steps).toEqual({ read: "passed", name: "passed", registry: "unavailable" });
+  });
+
+  it("sends the step verdicts with a pass", async () => {
+    const result = await send();
+
+    expect(result.idCheck).toEqual({
+      outcome: "passed",
+      reason: null,
+      message: "Identity confirmed.",
+      steps: { read: "passed", name: "passed", registry: "passed" },
+    });
+  });
+
+  it("checks an international passport at the registry", async () => {
+    await applications.save(application({ identificationType: "passport" }));
+
+    await send();
+
+    expect(verifyIdentity).toHaveBeenCalledWith(
+      expect.objectContaining({ identificationType: "passport" }),
+      expect.anything(),
+    );
+    expect(await checks.latestForApplication("app-1")).toMatchObject({ outcome: "passed", identificationType: "passport" });
+  });
+
+  it("sends a voter's card to an admin after the read and name check, without asking a registry", async () => {
+    await applications.save(application({ identificationType: "voters_card" }));
+
+    const result = await send();
+
+    expect(verifyIdentity).not.toHaveBeenCalled();
+    expect(result.idCheck).toEqual({
+      outcome: "review",
+      reason: "registry_unsupported",
+      message: ID_CHECK_MESSAGES.registry_unsupported,
+      steps: { read: "passed", name: "passed", registry: "review" },
+    });
+    const card = await storedCard();
+    expect(card).toMatchObject({ status: "pending", rejectionReason: ID_CHECK_MESSAGES.registry_unsupported });
+    const check = await checks.latestForApplication("app-1");
+    expect(check).toMatchObject({ outcome: "review", reason: "registry_unsupported", identificationType: "voters_card" });
+    expect(identityCleared(check, (await applications.findById("app-1"))!)).toBe(false);
+  });
+
+  it("still refuses a voter's card whose name does not match", async () => {
+    await applications.save(application({ identificationType: "voters_card" }));
+    extract.mockResolvedValue(extraction({ full_name: ["Jane Doe", 0.95], identification_number: ["90F5B1234567890172", 0.9] }));
+
+    const error = await refusal();
+
+    expect(error.message).toBe(ID_CHECK_MESSAGES.name_mismatch);
+    expect(await checks.latestForApplication("app-1")).toMatchObject({ outcome: "failed", reason: "name_mismatch" });
+  });
+
+  it("sends the card to an admin when no registry is configured for its type", async () => {
+    verifyIdentity.mockResolvedValue({ ...registryAnswer("unavailable"), summary: NO_REGISTRY_FOR_CHECK });
+
+    const result = await send();
+
+    expect(result.idCheck?.outcome).toBe("review");
+    expect(await checks.latestForApplication("app-1")).toMatchObject({ outcome: "review", reason: "registry_unsupported" });
+  });
+
+  it("keeps each attempt's file when the ID card is replaced", async () => {
+    extract.mockResolvedValue(extraction({ full_name: ["Jane Doe", 0.95], identification_number: ["12345678901", 0.9] }));
+    await refusal();
+    const first = await checks.latestForApplication("app-1");
+    extract.mockResolvedValue(readable());
+
+    await send();
+
+    const second = await checks.latestForApplication("app-1");
+    expect(first?.fileKey).toBeTruthy();
+    expect(second?.fileKey).toBeTruthy();
+    expect(second?.fileKey).not.toBe(first?.fileKey);
+    expect(deleteObject).not.toHaveBeenCalled();
+  });
+
   it("does not check documents other than an owner operator's ID card", async () => {
     await applications.save(application({ applicantType: "enterprise" }));
 
@@ -277,13 +380,18 @@ describe("Person name comparison", () => {
   });
 });
 
-describe("Owner-operator failures on the admin KYC review", () => {
+describe("Owner operators on the admin KYC review", () => {
+  const storage = {
+    createPresignedDownloadUrl: vi.fn(async ({ key }: { key: string }) => `https://files.test/${key}`),
+  } as unknown as ObjectStorageService;
+
   async function seeded() {
     const checks = new InMemoryOwnerOperatorIdCheckRepository();
     const applications = new InMemoryOnboardingApplicationRepository();
     const base = {
       applicationId: "app-1", documentId: "doc-1", applicationReference: "APP-2026-AAAA", identificationType: "nin",
       identificationNumber: "*******8901", applicantName: "Jane Ada Doe", registryName: null, provider: null,
+      fileKey: null, fileName: null, mimeType: null,
       email: "jane@example.com", phone: "+2348000000000", verifiedBy: null, verifiedAt: null,
     };
     await checks.save({
@@ -293,6 +401,7 @@ describe("Owner-operator failures on the admin KYC review", () => {
         { step: "ocr", verdict: "passed", summary: "read", provider: "paddleocr" },
         { step: "name_match", verdict: "failed", summary: "mismatch", provider: null },
       ],
+      fileKey: "auth/onboarding-applications/app-1/identification_card-old.png", fileName: "old.png", mimeType: "image/png",
       createdAt: new Date("2026-12-01T10:00:00Z"),
     });
     await checks.save({
@@ -301,49 +410,114 @@ describe("Owner-operator failures on the admin KYC review", () => {
       createdAt: new Date("2026-12-02T10:00:00Z"),
     });
     await checks.save({ ...base, id: "chk-pass", applicationId: "app-2", outcome: "passed", reason: null, cardName: "x", summary: "ok", steps: [], createdAt: new Date("2026-12-03T10:00:00Z") });
-    return { checks, applications, admin: new OwnerOperatorIdChecksAdmin(checks, applications) };
+    await checks.save({
+      ...base, id: "chk-review", applicationId: "app-3", applicationReference: "APP-2026-CCCC", applicantName: "Musa Bello",
+      email: "musa@example.com", identificationType: "voters_card", outcome: "review", reason: "registry_unsupported",
+      cardName: "Musa Bello", summary: "No registry checks this ID type.", steps: [],
+      createdAt: new Date("2026-12-04T10:00:00Z"),
+    });
+    return { checks, applications, admin: new OwnerOperatorIdChecksAdmin(checks, applications, storage) };
   }
 
-  it("lists failures only, newest first, as Failed rows with the reasons and both names", async () => {
+  it("lists one row per applicant with the latest attempt, the attempt count and every attempt newest first", async () => {
     const { admin } = await seeded();
 
     const found = await admin.list({}, 10);
 
-    expect(found.items.map((i) => i.subjectId)).toEqual(["chk-new", "chk-old"]);
-    expect(found.items[1]).toMatchObject({
+    expect(found.items.map((i) => i.subjectId)).toEqual(["app-3", "app-1"]);
+    const jane = found.items[1];
+    expect(jane).toMatchObject({
       subjectType: "owner_operator",
       name: "Jane Ada Doe",
       email: "jane@example.com",
       status: "rejected",
       failed: true,
+      submittedAt: "2026-12-02T10:00:00.000Z",
       decidedBy: { kind: "system" },
-      decisionReason: 'Name on the ID card does not match the application. The card reads "Jane Doe", the application says "Jane Ada Doe".',
-      checks: [
-        { check: "ocr", label: "ID card read", verdict: "passed" },
-        { check: "name_match", label: "Name on the ID card", verdict: "failed" },
-      ],
-      ownerOperator: { applicationId: "app-1", documentId: "doc-1", cardName: "Jane Doe", applicantName: "Jane Ada Doe", reason: "name_mismatch" },
+      decisionReason: "ID number not found at the registry. No record is held for this identification number.",
+      ownerOperator: { applicationId: "app-1", latestCheckId: "chk-new", attemptCount: 2, reason: "registry_not_found" },
     });
-    expect(found.failed).toBe(2);
+    expect(jane.ownerOperator.attempts.map((a) => [a.id, a.reason, a.hasFile])).toEqual([
+      ["chk-new", "registry_not_found", false],
+      ["chk-old", "name_mismatch", true],
+    ]);
+    expect(jane.ownerOperator.attempts[1]).toMatchObject({ cardName: "Jane Doe", reasonLabel: "Name on the ID card does not match the application" });
+    expect(found.total).toBe(2);
+    expect(found.counts).toEqual({ failed: 1, manual_review: 1, verified: 0 });
   });
 
-  it("lets an admin verify the newest failure only, and records who", async () => {
+  it("shows a card no registry checks as Under Review, decided by nobody yet", async () => {
+    const { admin } = await seeded();
+
+    const found = await admin.list({ statuses: ["manual_review"] }, 10);
+
+    expect(found.items).toHaveLength(1);
+    expect(found.items[0]).toMatchObject({
+      subjectId: "app-3",
+      status: "manual_review",
+      failed: false,
+      decidedBy: null,
+      decidedAt: null,
+      ownerOperator: { identificationType: "voters_card", attemptCount: 1, reasonLabel: "No registry checks this ID type" },
+    });
+  });
+
+  it("filters on the latest attempt and counts applicants, not attempts", async () => {
+    const { admin } = await seeded();
+
+    expect((await admin.list({ statuses: ["failed"] }, 10)).items.map((i) => i.subjectId)).toEqual(["app-1"]);
+    expect((await admin.list({ statuses: ["rejected"] }, 10)).items.map((i) => i.subjectId)).toEqual(["app-1"]);
+    expect((await admin.list({ q: "musa" }, 10)).items.map((i) => i.subjectId)).toEqual(["app-3"]);
+    expect((await admin.list({ to: new Date("2026-12-01T23:00:00Z") }, 10)).items).toHaveLength(0);
+  });
+
+  it("lists an applicant whose latest attempt passed after a failure as Approved by the system", async () => {
+    const { admin, checks } = await seeded();
+    const old = await checks.findById("chk-new");
+    await checks.save({ ...old!, id: "chk-later", outcome: "passed", reason: null, summary: "ok", createdAt: new Date("2026-12-05T10:00:00Z") });
+
+    const found = await admin.list({ statuses: ["verified"] }, 10);
+
+    expect(found.items.map((i) => [i.subjectId, i.status, i.decidedBy, i.ownerOperator.attemptCount])).toEqual([
+      ["app-1", "verified", { kind: "system" }, 3],
+    ]);
+    expect(found.counts).toEqual({ failed: 0, manual_review: 1, verified: 1 });
+  });
+
+  it("lets an admin verify the latest attempt only, and records who", async () => {
     const { admin, checks } = await seeded();
 
     expect((await admin.verify("chk-old", { id: "a1", email: "admin@fonu.ng" })).kind).toBe("superseded");
     const result = await admin.verify("chk-new", { id: "a1", email: "admin@fonu.ng" });
 
     expect(result.kind).toBe("verified");
+    if (result.kind === "verified") expect(result.item).toMatchObject({ subjectId: "app-1", status: "verified", ownerOperator: { attemptCount: 2 } });
     const stored = await checks.findById("chk-new");
     expect(stored?.verifiedBy).toEqual({ id: "a1", email: "admin@fonu.ng" });
     expect(identityCleared(stored, application())).toBe(true);
     const listed = await admin.list({ statuses: ["verified"] }, 10);
     expect(listed.items.map((i) => [i.subjectId, i.status, i.decidedBy])).toEqual([
-      ["chk-new", "verified", { kind: "admin", id: "a1", email: "admin@fonu.ng" }],
+      ["app-1", "verified", { kind: "admin", id: "a1", email: "admin@fonu.ng" }],
     ]);
   });
 
-  it("merges owner-operator failures into the partner and installer list by date", async () => {
+  it("lets an admin verify a card that waits for review", async () => {
+    const { admin, checks } = await seeded();
+
+    const result = await admin.verify("chk-review", { id: "a1", email: "admin@fonu.ng" });
+
+    expect(result.kind).toBe("verified");
+    expect(identityCleared(await checks.findById("chk-review"), application({ id: "app-3", contactFullName: "Musa Bello", identificationType: "voters_card" }))).toBe(true);
+  });
+
+  it("links each attempt to its own file", async () => {
+    const { admin } = await seeded();
+
+    expect(await admin.fileLink("chk-old")).toEqual({ url: "https://files.test/auth/onboarding-applications/app-1/identification_card-old.png" });
+    expect(await admin.fileLink("missing")).toBeNull();
+  });
+
+  it("merges owner operators into the partner and installer list by date, one row each", async () => {
     const { admin } = await seeded();
     const repo = {
       kycSubmissions: vi.fn(async () => ({
@@ -352,26 +526,26 @@ describe("Owner-operator failures on the admin KYC review", () => {
         items: [{
           kyc: {
             subjectType: "installer", subjectId: "inst-1", status: "manual_review", fields: {}, documents: {},
-            submittedAt: new Date("2026-12-01T12:00:00Z"), verifiedAt: null, decisionReason: null, checks: [],
+            submittedAt: new Date("2026-12-03T12:00:00Z"), verifiedAt: null, decisionReason: null, checks: [],
             decidedBy: null, decidedAt: null, updatedAt: new Date(),
           },
           name: "Ike Installer", email: "ike@example.com", phone: null, partner: null,
         }],
       })),
     };
-    const uc = new AdminDevicePartnersUseCases(...(Array(20).fill(null) as []));
+    const uc = new AdminDevicePartnersUseCases(...(Array(16).fill(null) as ConstructorParameters<typeof AdminDevicePartnersUseCases>));
     Object.assign(uc, { repo, ownerOperators: admin });
     vi.spyOn(uc as never, "staff").mockResolvedValue({ id: "a1" } as never);
 
     const page = await uc.kycSubmissions("token", { page: 1, limit: 20 });
 
     expect(page.items.map((i) => `${i.subjectType}:${i.subjectId}`)).toEqual([
-      "owner_operator:chk-new",
+      "owner_operator:app-3",
       "installer:inst-1",
-      "owner_operator:chk-old",
+      "owner_operator:app-1",
     ]);
     expect(page.total).toBe(3);
-    expect(page.summary).toMatchObject({ total: 3, failed: 2, rejected: 2, manual_review: 1 });
+    expect(page.summary).toMatchObject({ total: 3, failed: 1, rejected: 1, manual_review: 2, verified: 0 });
 
     const owners = await uc.kycSubmissions("token", { subjectType: "owner_operator", page: 1, limit: 20 });
     expect(owners.items).toHaveLength(2);

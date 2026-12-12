@@ -3,6 +3,7 @@ export {
   KYB_VERIFICATION,
   KYB_VERDICTS,
   KYB_VERIFICATION_CHECKS,
+  NO_REGISTRY_FOR_CHECK,
   referenceOf,
   unavailable,
   type CacRegistrationQuery,

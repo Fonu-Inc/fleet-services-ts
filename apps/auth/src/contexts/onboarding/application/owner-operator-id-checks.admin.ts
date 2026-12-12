@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ObjectStorageService } from '@shared/object-storage';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -6,6 +7,8 @@ import {
 import {
   ID_CHECK_REASON_LABEL,
   OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  applicantState,
+  type IdCheckApplicant,
   type IdCheckListFilter,
   type IdCheckStepName,
   type IdCheckVerifier,
@@ -19,39 +22,59 @@ const STEP_LABEL: Record<IdCheckStepName, string> = {
   registry: 'Identity registry',
 };
 
-/** One failed owner-operator ID card upload, shaped as a row of the admin KYC review list. */
-export function toIdCheckSubmission(check: StoredOwnerOperatorIdCheck) {
-  const reasonLabel = check.reason ? ID_CHECK_REASON_LABEL[check.reason] : null;
+const FILE_LINK_TTL_SECONDS = 300;
+
+const STATUS = { failed: 'rejected', manual_review: 'manual_review', verified: 'verified' } as const;
+
+function toAttempt(check: StoredOwnerOperatorIdCheck) {
+  return {
+    id: check.id,
+    documentId: check.documentId,
+    outcome: check.outcome,
+    reason: check.reason,
+    reasonLabel: check.reason ? ID_CHECK_REASON_LABEL[check.reason] : null,
+    summary: check.summary,
+    identificationType: check.identificationType,
+    identificationNumber: check.identificationNumber,
+    applicantName: check.applicantName,
+    cardName: check.cardName,
+    registryName: check.registryName,
+    provider: check.provider,
+    steps: check.steps,
+    hasFile: check.fileKey !== null,
+    verifiedBy: check.verifiedBy,
+    verifiedAt: check.verifiedAt?.toISOString() ?? null,
+    createdAt: check.createdAt.toISOString(),
+  };
+}
+
+/** One owner operator on the admin KYC review list: their latest ID card attempt, with every attempt behind it. */
+export function toIdCheckSubmission({ latest, attempts }: IdCheckApplicant) {
+  const state = applicantState(latest);
+  const reasonLabel = latest.reason ? ID_CHECK_REASON_LABEL[latest.reason] : null;
   return {
     subjectType: 'owner_operator' as const,
-    subjectId: check.id,
-    name: check.applicantName,
-    email: check.email as string | null,
-    phone: check.phone as string | null,
+    subjectId: latest.applicationId,
+    name: latest.applicantName,
+    email: latest.email as string | null,
+    phone: latest.phone as string | null,
     partner: null,
-    status: check.verifiedAt ? ('verified' as const) : ('rejected' as const),
-    failed: !check.verifiedAt,
-    submittedAt: check.createdAt.toISOString(),
-    decidedAt: (check.verifiedAt ?? check.createdAt).toISOString(),
-    decidedBy: check.verifiedBy
-      ? { kind: 'admin' as const, id: check.verifiedBy.id, email: check.verifiedBy.email }
-      : { kind: 'system' as const },
-    decisionReason: reasonLabel ? `${reasonLabel}. ${check.summary}` : check.summary,
-    checks: check.steps.map((step) => ({ check: step.step, label: STEP_LABEL[step.step], verdict: step.verdict })),
+    status: STATUS[state],
+    failed: state === 'failed',
+    submittedAt: latest.createdAt.toISOString(),
+    decidedAt: state === 'manual_review' ? null : (latest.verifiedAt ?? latest.createdAt).toISOString(),
+    decidedBy: latest.verifiedBy
+      ? { kind: 'admin' as const, id: latest.verifiedBy.id, email: latest.verifiedBy.email }
+      : state === 'manual_review' ? null : { kind: 'system' as const },
+    decisionReason: reasonLabel ? `${reasonLabel}. ${latest.summary}` : latest.summary,
+    checks: latest.steps.map((step) => ({ check: step.step, label: STEP_LABEL[step.step], verdict: step.verdict })),
     ownerOperator: {
-      applicationId: check.applicationId,
-      applicationReference: check.applicationReference,
-      documentId: check.documentId,
-      reason: check.reason,
-      reasonLabel,
-      summary: check.summary,
-      identificationType: check.identificationType,
-      identificationNumber: check.identificationNumber,
-      applicantName: check.applicantName,
-      cardName: check.cardName,
-      registryName: check.registryName,
-      provider: check.provider,
-      steps: check.steps,
+      applicationId: latest.applicationId,
+      applicationReference: latest.applicationReference,
+      latestCheckId: latest.id,
+      attemptCount: attempts.length,
+      ...toAttempt(latest),
+      attempts: attempts.map(toAttempt),
     },
   };
 }
@@ -63,24 +86,25 @@ export type IdCheckVerifyResult =
   | { kind: 'superseded' }
   | { kind: 'verified'; item: IdCheckSubmission; check: StoredOwnerOperatorIdCheck };
 
-/** Owner-operator ID card failures for the platform admin KYC review. */
+/** Owner-operator ID card checks for the platform admin KYC review. */
 @Injectable()
 export class OwnerOperatorIdChecksAdmin {
   constructor(
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY) private readonly checks: OwnerOperatorIdCheckRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
+    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
   ) {}
 
   async list(filter: IdCheckListFilter, window: number) {
-    const found = await this.checks.listFailures(filter, window);
+    const found = await this.checks.listApplicants(filter, window);
     return { ...found, items: found.items.map(toIdCheckSubmission) };
   }
 
   /** Lets the applicant continue with the card they uploaded; only the newest attempt can be let through. */
   async verify(id: string, verifier: IdCheckVerifier): Promise<IdCheckVerifyResult> {
     const check = await this.checks.findById(id);
-    if (!check || check.outcome !== 'failed') return { kind: 'not_found' };
-    if (check.verifiedAt) return { kind: 'verified', item: toIdCheckSubmission(check), check };
+    if (!check || check.outcome === 'passed') return { kind: 'not_found' };
+    if (check.verifiedAt) return { kind: 'verified', item: await this.applicant(check), check };
     const latest = await this.checks.latestForApplication(check.applicationId);
     if (latest?.id !== check.id) return { kind: 'superseded' };
 
@@ -90,7 +114,7 @@ export class OwnerOperatorIdChecksAdmin {
 
     const documents = await this.applications.findDocumentsByApplicationId(check.applicationId);
     const document = documents.find((entry) => entry.id === check.documentId);
-    if (document && document.status === 'rejected') {
+    if (document && (document.status === 'rejected' || (document.status === 'pending' && document.rejectionReason))) {
       await this.applications.saveDocument({
         ...document,
         status: 'approved',
@@ -100,6 +124,32 @@ export class OwnerOperatorIdChecksAdmin {
         updatedAt: now,
       });
     }
-    return { kind: 'verified', item: toIdCheckSubmission(verified), check: verified };
+    return { kind: 'verified', item: await this.applicant(verified), check: verified };
+  }
+
+  /** A short-lived link to the file one attempt uploaded. */
+  async fileLink(id: string): Promise<{ url: string } | null> {
+    const check = await this.checks.findById(id);
+    if (!check) return null;
+    let file = check.fileKey ? { key: check.fileKey, name: check.fileName, mimeType: check.mimeType } : null;
+    if (!file && (await this.checks.latestForApplication(check.applicationId))?.id === check.id) {
+      // Rows from before files were kept: the latest attempt's file is still the application's document.
+      const document = await this.applications.findDocumentById(check.documentId);
+      if (document) file = { key: document.fileKey, name: document.documentName, mimeType: document.mimeType };
+    }
+    if (!file) return null;
+    const filename = (file.name ?? 'identification-card').replace(/["\\]/g, '');
+    const url = await this.storage.createPresignedDownloadUrl({
+      key: file.key,
+      expiresIn: FILE_LINK_TTL_SECONDS,
+      responseContentType: file.mimeType ?? undefined,
+      responseContentDisposition: `inline; filename="${filename}"`,
+    });
+    return { url };
+  }
+
+  private async applicant(latest: StoredOwnerOperatorIdCheck): Promise<IdCheckSubmission> {
+    const attempts = await this.checks.attemptsForApplication(latest.applicationId);
+    return toIdCheckSubmission({ latest: attempts[0] ?? latest, attempts: attempts.length ? attempts : [latest] });
   }
 }

@@ -55,7 +55,7 @@ export class SystemDevicePartnersController {
   @Get('kyc')
   @Requires('admin.device_partners.read')
   @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status' })
-  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator: ID card uploads that failed the onboarding checks' })
+  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator: one row per applicant whose ID card upload failed or needs a manual review, latest attempt first' })
   @ApiQuery({ name: 'status', required: false, description: `Comma-separated, any of: ${[...KYC_STATUSES, 'failed'].join(', ')}. failed: rejected by the registry checks` })
   @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })
   @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time, on the submission date' })
@@ -82,9 +82,16 @@ export class SystemDevicePartnersController {
     return ok(await mapped(() => this.partners.kycSubmissions(bearer(authorization), query)));
   }
 
+  @Get('kyc/owner-operators/checks/:id/file')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'A short-lived link to the ID card one owner-operator upload attempt sent' })
+  async ownerOperatorIdCheckFile(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.ownerOperatorIdCheckFile(bearer(authorization), id)));
+  }
+
   @Post('kyc/owner-operators/:id/verify')
   @Requires('admin.device_partners.manage')
-  @ApiOperation({ summary: 'Let an owner operator whose ID card failed the upload checks continue with it' })
+  @ApiOperation({ summary: 'Let an owner operator whose latest ID card attempt failed or awaits review continue with it; :id is that attempt (ownerOperator.latestCheckId)' })
   async verifyOwnerOperatorIdCheck(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.partners.verifyOwnerOperatorIdCheck(bearer(authorization), id)), 'ID card verified');
   }

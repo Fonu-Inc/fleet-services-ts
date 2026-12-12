@@ -70,6 +70,7 @@ export const ONBOARDING_IDENTIFICATION_TYPES = [
   'nin',
   'drivers_licence',
   'passport',
+  'voters_card',
 ] as const;
 export type OnboardingIdentificationType =
   (typeof ONBOARDING_IDENTIFICATION_TYPES)[number];

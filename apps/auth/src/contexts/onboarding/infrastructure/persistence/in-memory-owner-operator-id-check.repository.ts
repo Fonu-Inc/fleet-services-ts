@@ -1,16 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  IdCheckListFilter,
-  OwnerOperatorIdCheckRepository,
-  StoredOwnerOperatorIdCheck,
+import {
+  applicantMatchesStatuses,
+  applicantState,
+  type IdCheckApplicant,
+  type IdCheckApplicantCounts,
+  type IdCheckListFilter,
+  type OwnerOperatorIdCheckRepository,
+  type StoredOwnerOperatorIdCheck,
 } from '@auth/onboarding/domain/owner-operator-id-check';
-
-export function idCheckMatchesStatuses(check: StoredOwnerOperatorIdCheck, statuses: string[] = []): boolean {
-  if (statuses.length === 0) return true;
-  return check.verifiedAt
-    ? statuses.includes('verified')
-    : statuses.includes('failed') || statuses.includes('rejected');
-}
 
 @Injectable()
 export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRepository {
@@ -30,25 +27,38 @@ export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCh
     return latest ? structuredClone(latest) : null;
   }
 
-  async listFailures(filter: IdCheckListFilter, window: number) {
+  async attemptsForApplication(applicationId: string): Promise<StoredOwnerOperatorIdCheck[]> {
+    return this.newestFirst()
+      .filter((check) => check.applicationId === applicationId)
+      .map((check) => structuredClone(check));
+  }
+
+  async listApplicants(filter: IdCheckListFilter, window: number) {
     const q = filter.q?.trim().toLowerCase();
-    const failures = this.newestFirst().filter(
-      (check) =>
-        check.outcome === 'failed' &&
-        (!q || [check.applicantName, check.email].some((v) => v.toLowerCase().includes(q))) &&
-        (!filter.from || check.createdAt >= filter.from) &&
-        (!filter.to || check.createdAt <= filter.to),
-    );
-    const matching = failures.filter((check) => idCheckMatchesStatuses(check, filter.statuses));
-    return {
-      items: matching.slice(0, window).map((check) => structuredClone(check)),
-      total: matching.length,
-      failed: failures.filter((check) => !check.verifiedAt).length,
-      verified: failures.filter((check) => check.verifiedAt).length,
-    };
+    const byApplication = new Map<string, StoredOwnerOperatorIdCheck[]>();
+    for (const check of this.newestFirst()) {
+      const attempts = byApplication.get(check.applicationId) ?? [];
+      attempts.push(structuredClone(check));
+      byApplication.set(check.applicationId, attempts);
+    }
+    const applicants: IdCheckApplicant[] = [...byApplication.values()]
+      .filter((attempts) => attempts.some((check) => check.outcome !== 'passed'))
+      .map((attempts) => ({ latest: attempts[0], attempts }))
+      .filter(
+        ({ latest }) =>
+          (!q || [latest.applicantName, latest.email].some((v) => v.toLowerCase().includes(q))) &&
+          (!filter.from || latest.createdAt >= filter.from) &&
+          (!filter.to || latest.createdAt <= filter.to),
+      );
+    const counts: IdCheckApplicantCounts = { failed: 0, manual_review: 0, verified: 0 };
+    for (const { latest } of applicants) counts[applicantState(latest)] += 1;
+    const matching = applicants.filter(({ latest }) => applicantMatchesStatuses(applicantState(latest), filter.statuses));
+    return { items: matching.slice(0, window), total: matching.length, counts };
   }
 
   private newestFirst(): StoredOwnerOperatorIdCheck[] {
-    return [...this.checks.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return [...this.checks.values()].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
+    );
   }
 }

@@ -128,7 +128,10 @@ export class SubmitOnboardingApplicationUseCase {
     await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
     const idCheck = await identityCheckAtUpload(this.idChecks, application);
     if (idCheck.state === 'not_cleared' && documents.some((document) => document.id === idCheck.check.documentId)) {
-      throw new OnboardingValidationError('identification_card', ID_CHECK_MESSAGES.not_verified);
+      throw new OnboardingValidationError(
+        'identification_card',
+        ID_CHECK_MESSAGES[idCheck.check.outcome === 'review' ? 'under_review' : 'not_verified'],
+      );
     }
 
     const now = new Date();

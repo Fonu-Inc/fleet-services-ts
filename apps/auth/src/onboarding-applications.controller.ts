@@ -85,6 +85,7 @@ import {
   ONBOARDING_VEHICLE_CSV_COLUMNS,
   OnboardingApplicationRateLimitGuard,
   OnboardingValidationError,
+  IdCheckRefusedError,
   RemoveApplicationDeviceRequestUseCase,
   RemoveApplicationVehicleUseCase,
   RequestApplicationDevicesUseCase,
@@ -1110,10 +1111,13 @@ export class OnboardingApplicationsController extends BaseAuthController {
       },
     },
   })
-  @ApiCreatedResponse({ description: 'Document stored', type: OnboardingApplicationResponse })
+  @ApiCreatedResponse({
+    description: 'Document stored. An owner operator\'s ID card also carries idCheck: { outcome: passed | review, reason, message, steps: { read, name, registry } }; review waits for an admin.',
+    type: OnboardingApplicationResponse,
+  })
   @ApiErrorResponse(
     400,
-    'The file or type: "Invalid or missing document_type", "Missing upload file", or an unsupported format: { statusCode, message, error }. A type this applicant does not file, or a bad vehicle_id: { message, field }. Or a multipart error such as "Unexpected field".',
+    'The file or type: "Invalid or missing document_type", "Missing upload file", or an unsupported format: { statusCode, message, error }. A type this applicant does not file, or a bad vehicle_id: { message, field }. An owner operator\'s ID card that failed the identity check: { message, field, idCheck }. Or a multipart error such as "Unexpected field".',
     ApiErrorBody,
     OnboardingFieldErrorBody,
   )
@@ -1125,7 +1129,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
     DuplicateIdentityErrorBody,
   )
   @TooLarge('10MB')
-  @ApiErrorResponse(503, '"File upload failed"')
+  @ApiErrorResponse(503, '"File upload failed", or the ID card reader or registry is down: { message, field, idCheck }')
   @UseInterceptors(FileInterceptor('file', uploadLimits(MAX_DOCUMENT_UPLOAD_BYTES)))
   @ApplicationTokenHeader()
   @RecordsApplicationActivity('document_uploaded', 'Document uploaded')
@@ -1370,6 +1374,10 @@ export class OnboardingApplicationsController extends BaseAuthController {
     try {
       return await fn();
     } catch (error) {
+      if (error instanceof IdCheckRefusedError) {
+        const body = { message: error.message, field: error.field, idCheck: error.idCheck };
+        throw error.unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
+      }
       if (error instanceof OnboardingValidationError) {
         throw new BadRequestException({
           message: error.message,

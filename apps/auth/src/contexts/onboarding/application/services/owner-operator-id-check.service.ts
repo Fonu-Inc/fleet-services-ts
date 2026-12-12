@@ -3,6 +3,8 @@ import { AppConfigService } from '@shared/config';
 import {
   DOCUMENT_EXTRACTOR,
   KYB_VERIFICATION,
+  KYC_IDENTIFICATION_TYPES,
+  NO_REGISTRY_FOR_CHECK,
   maskIdentifier,
   personNamesMatch,
   type DocumentExtraction,
@@ -10,7 +12,6 @@ import {
   type ExtractionField,
   type KybCheckResult,
   type KybVerification,
-  type KycIdentificationType,
 } from '@auth/kyc';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import type {
@@ -19,6 +20,7 @@ import type {
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  type IdCheckOutcome,
   type IdCheckReason,
   type IdCheckStep,
   type OwnerOperatorIdCheckRepository,
@@ -28,6 +30,7 @@ import {
 export const OCR_CONFIDENCE_FLOOR = 0.6;
 
 type Draft = {
+  outcome: IdCheckOutcome;
   reason: IdCheckReason | null;
   summary: string;
   steps: IdCheckStep[];
@@ -65,7 +68,7 @@ export class OwnerOperatorIdCheckService {
       applicationId: application.id,
       documentId: document.id,
       applicationReference: application.reference,
-      outcome: draft.reason ? 'failed' : 'passed',
+      outcome: draft.outcome,
       reason: draft.reason,
       summary: draft.summary,
       identificationType: application.identificationType,
@@ -75,6 +78,9 @@ export class OwnerOperatorIdCheckService {
       registryName: draft.registryName,
       provider: draft.provider,
       steps: draft.steps,
+      fileKey: document.fileKey,
+      fileName: document.documentName,
+      mimeType: document.mimeType,
       email: application.businessEmail,
       phone: application.organizationPhone,
       verifiedBy: null,
@@ -82,8 +88,8 @@ export class OwnerOperatorIdCheckService {
       createdAt: new Date(),
     };
     await this.checks.save(check);
-    if (check.reason) this.logger.warn(`owner_operator_id_check_failed:${application.reference}:${check.reason}`);
-    return { check, identificationNumber: draft.reason ? null : draft.identificationNumber };
+    if (check.reason) this.logger.warn(`owner_operator_id_check_${check.outcome}:${application.reference}:${check.reason}`);
+    return { check, identificationNumber: check.outcome === 'failed' ? null : draft.identificationNumber };
   }
 
   private async evaluate(
@@ -92,9 +98,14 @@ export class OwnerOperatorIdCheckService {
     bytes: Buffer,
   ): Promise<Draft> {
     const draft: Draft = {
+      outcome: 'passed',
       reason: null, summary: '', steps: [], identificationNumber: null, cardName: null, registryName: null, provider: null,
     };
-    const fail = (reason: IdCheckReason, summary: string): Draft => ({ ...draft, reason, summary });
+    const fail = (reason: IdCheckReason, summary: string): Draft => ({ ...draft, outcome: 'failed', reason, summary });
+    const review = (summary: string): Draft => {
+      draft.steps.push({ step: 'registry', verdict: 'unavailable', summary, provider: draft.provider });
+      return { ...draft, outcome: 'review', reason: 'registry_unsupported', summary };
+    };
 
     if (!this.config.documentExtraction.serviceUrl) {
       draft.steps.push({ step: 'ocr', verdict: 'unavailable', summary: 'Document reader not configured.', provider: null });
@@ -133,14 +144,19 @@ export class OwnerOperatorIdCheckService {
     }
     draft.steps.push({ step: 'name_match', verdict: 'passed', summary: 'The name on the card matches the application.', provider: null });
 
+    const type = KYC_IDENTIFICATION_TYPES.find((candidate) => candidate === application.identificationType);
+    if (!type) return review('No registry checks this ID type. An admin compares the card with the application.');
     const result = await this.registry.verifyIdentity(
       {
-        identificationType: application.identificationType as KycIdentificationType,
+        identificationType: type,
         identificationNumber: number,
         contactFullName: application.contactFullName,
       },
       { subjectType: 'application', subjectId: application.id },
     );
+    if (result.verdict === 'unavailable' && result.provider === 'none' && result.summary === NO_REGISTRY_FOR_CHECK) {
+      return review('No registry is configured for this ID type. An admin compares the card with the application.');
+    }
     draft.provider = result.provider === 'none' ? null : result.provider;
     draft.registryName = registryNameOf(result);
     const reason = REGISTRY_REASON[result.verdict];

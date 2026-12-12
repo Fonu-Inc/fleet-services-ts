@@ -34,7 +34,7 @@ import {
   type UploadedDocumentFile,
 } from '@auth/onboarding/domain/onboarding-document-file';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
-import { ID_CHECK_MESSAGES, type IdCheckReason } from '@auth/onboarding/domain/owner-operator-id-check';
+import { ID_CHECK_MESSAGES, IdCheckRefusedError, applicantIdCheck } from '@auth/onboarding/domain/owner-operator-id-check';
 import { OwnerOperatorIdCheckService } from '../services/owner-operator-id-check.service';
 
 @Injectable()
@@ -125,23 +125,33 @@ export class UploadOnboardingApplicationDocumentUseCase {
     };
 
     const idCheck = checksId ? await this.idCheck.run(application, document, file.buffer) : null;
-    const refusal = idCheck?.check.reason ?? null;
+    const outcome = idCheck?.check.outcome ?? null;
+    const refusal = outcome === 'failed' ? idCheck?.check.reason ?? null : null;
     if (refusal) {
       // Kept for the admin to look at, but not counted as filed.
       document.status = 'rejected';
       document.rejectionReason = ID_CHECK_MESSAGES[refusal];
     }
+    if (outcome === 'review' && idCheck?.check.reason) {
+      // Pending with a note: filed, but the applicant waits for an admin to verify it.
+      document.rejectionReason = ID_CHECK_MESSAGES[idCheck.check.reason];
+    }
 
     await this.applications.saveDocument(document);
 
-    if (existing && existing.fileKey !== key) {
+    // Earlier ID cards stay: each check attempt links to its own file for the admin.
+    if (existing && existing.fileKey !== key && !checksId) {
       // Already swallows and logs its own failure, so nothing is gained by waiting.
       void this.removeReplacedObject(existing.fileKey);
     }
 
-    if (refusal) {
+    if (refusal && idCheck) {
       await touchApplication(this.applications, application);
-      throw idCheckRefusal(refusal);
+      throw new IdCheckRefusedError(
+        ID_CHECK_MESSAGES[refusal],
+        applicantIdCheck(idCheck.check),
+        refusal === 'provider_unavailable' || refusal === 'reader_unavailable',
+      );
     }
     if (idCheck?.identificationNumber) {
       application.identificationNumber = idCheck.identificationNumber;
@@ -161,6 +171,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
       status: true,
       message: 'Document uploaded',
       data: view,
+      ...(idCheck ? { idCheck: applicantIdCheck(idCheck.check) } : {}),
     };
   }
 
@@ -264,11 +275,4 @@ function assertRequiredForApplicant(
 
 function needsIdCheck(applicantType: OnboardingApplicantType, documentType: OnboardingDocumentType): boolean {
   return applicantType === 'owner_operator' && documentType === 'identification_card';
-}
-
-function idCheckRefusal(reason: IdCheckReason): Error {
-  const message = ID_CHECK_MESSAGES[reason];
-  return reason === 'provider_unavailable' || reason === 'reader_unavailable'
-    ? new ServiceUnavailableException(message)
-    : new OnboardingValidationError('identification_card', message);
 }

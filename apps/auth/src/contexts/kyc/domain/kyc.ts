@@ -107,6 +107,8 @@ export interface KybVerification {
 
 export const KYB_VERIFICATION = Symbol('KYB_VERIFICATION');
 
+export const NO_REGISTRY_FOR_CHECK = 'No registry is configured for this check.';
+
 /** Silence is never consent: anything unanswered routes to a person. */
 export function unavailable(
   check: KybVerificationCheck,

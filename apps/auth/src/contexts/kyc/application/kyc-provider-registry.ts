@@ -10,7 +10,7 @@ import type {
   TaxIdentificationQuery,
   VehicleRegistrationQuery,
 } from '../domain/kyc';
-import { referenceOf, unavailable } from '../domain/kyc';
+import { NO_REGISTRY_FOR_CHECK, referenceOf, unavailable } from '../domain/kyc';
 import type { KycAuditLog, KycAuditRepository, KycCallContext } from '../domain/kyc-audit';
 import type { KycProvider, KycProviderOutcome } from '../domain/provider';
 import { isFailoverReason } from '../domain/provider';
@@ -88,7 +88,7 @@ export class KycProviderRegistry implements KybVerification {
         reason: 'no_provider_supports_check',
         event: 'call',
       });
-      return unavailable(check, reference, 'none', 'No registry is configured for this check.');
+      return unavailable(check, reference, 'none', NO_REGISTRY_FOR_CHECK);
     }
 
     const auditCall = (

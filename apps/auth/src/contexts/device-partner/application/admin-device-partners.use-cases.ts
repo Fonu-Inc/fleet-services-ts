@@ -235,12 +235,23 @@ export class AdminDevicePartnersUseCases {
     const items = [...partners.items.map(toKycSubmission), ...failures.items]
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
       .slice((page - 1) * limit, window);
+    // Owner operators count once each, however many ID cards they uploaded.
     const summary = { ...emptyKycSummary(), ...partners.summary };
-    summary.total += failures.failed + failures.verified;
-    summary.failed += failures.failed;
-    summary.rejected += failures.failed;
-    summary.verified += failures.verified;
+    const { counts } = failures;
+    summary.total += counts.failed + counts.manual_review + counts.verified;
+    summary.failed += counts.failed;
+    summary.rejected += counts.failed;
+    summary.manual_review += counts.manual_review;
+    summary.verified += counts.verified;
     return { summary, items, page, limit, total: partners.total + failures.total };
+  }
+
+  /** A short-lived link to the ID card one owner-operator attempt uploaded. */
+  async ownerOperatorIdCheckFile(token: string, id: string) {
+    await this.staff(token, 'admin.device_partners.read');
+    const link = await this.ownerOperators?.fileLink(id);
+    if (!link) throw new DevicePartnerNotFoundError();
+    return link;
   }
 
   /** Lets an owner operator whose ID card failed the upload checks continue with it. */
