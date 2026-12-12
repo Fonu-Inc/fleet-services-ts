@@ -3,7 +3,7 @@ import { signNotification, type EventBus } from "@shared/eventbus";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import type { MailMessage, MailTransport } from "./mailer.port";
 
-/** Hands the rendered email to the notification service; an unacked publish throws like a failed SMTP send. */
+/** Hands the rendered email to the notification service; an unacked publish throws like a failed SMTP send. Bodies may carry reset or invite links, so notification stores only the subject. */
 export class NotificationMailAdapter implements MailTransport {
   constructor(
     private readonly bus: EventBus,
@@ -23,6 +23,7 @@ export class NotificationMailAdapter implements MailTransport {
         channel: "email",
         content: `${message.subject}\n\n${message.body}`,
         content_type: "html",
+        withhold_body: true,
         notification_type: message.kind ?? "email",
       },
     };

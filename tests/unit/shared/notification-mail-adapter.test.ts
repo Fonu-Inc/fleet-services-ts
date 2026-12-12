@@ -27,6 +27,7 @@ describe("NotificationMailAdapter", () => {
         channel: "email",
         content: "Reset your password\n\n<p>Hi Ada</p>",
         content_type: "html",
+        withhold_body: true,
         notification_type: "password_reset",
       },
     });
