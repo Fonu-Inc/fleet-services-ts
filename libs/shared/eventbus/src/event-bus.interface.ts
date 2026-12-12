@@ -29,6 +29,11 @@ export interface EventBus {
     subject: string,
     handler: BusHandler,
   ): Promise<() => Promise<void>>;
+  /** Sends to every instance's subscribeEveryInstance, outside the stream; nothing is kept. */
+  publishEveryInstance?<TData extends Record<string, unknown>>(
+    subject: string,
+    envelope: EventEnvelope<TData>,
+  ): Promise<void>;
   isReady(): Promise<boolean>;
 }
 

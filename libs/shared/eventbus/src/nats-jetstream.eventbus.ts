@@ -189,6 +189,16 @@ export class NatsJetStreamEventBus implements EventBus {
     return async () => sub.unsubscribe();
   }
 
+  async publishEveryInstance<TData extends Record<string, unknown>>(
+    subject: string,
+    envelope: EventEnvelope<TData>,
+  ): Promise<void> {
+    await this.getJetStream();
+    if (!this.connection) throw new Error("NATS is not reachable");
+    this.connection.publish(subject, this.jsonCodec.encode(this.sign(subject, envelope)));
+    await this.connection.flush();
+  }
+
   async isReady(): Promise<boolean> {
     try {
       const js = await this.getJetStream();

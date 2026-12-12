@@ -41,7 +41,7 @@ export class PaymentEventService implements OnApplicationBootstrap, OnApplicatio
   }
 
   emit(tenantId: string, event: unknown): void {
-    if (!this.bus.subscribeEveryInstance) return this.deliver(tenantId, event);
+    if (!this.bus.subscribeEveryInstance || !this.bus.publishEveryInstance) return this.deliver(tenantId, event);
     const envelope = {
       id: randomUUID(),
       type: SUBJECT_TYPE,
@@ -51,7 +51,7 @@ export class PaymentEventService implements OnApplicationBootstrap, OnApplicatio
       data: { event },
     };
     // Without the bus, this pod's own streams still get the event.
-    this.bus.publish(`tm.${tenantId}.${SUBJECT_TYPE}`, envelope, { requireAck: true }).catch((error: Error) => {
+    this.bus.publishEveryInstance(`tm.${tenantId}.${SUBJECT_TYPE}`, envelope).catch((error: Error) => {
       this.logger.warn(`payment_event_publish_failed:tenant=${tenantId}:${error.message}`);
       this.deliver(tenantId, event);
     });
