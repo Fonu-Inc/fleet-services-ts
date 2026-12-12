@@ -55,6 +55,7 @@ export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCh
     const applicants = [...byApplication.values()]
       .filter((a) => [...a.identity, ...a.vehicles].some((check) => check.outcome !== 'passed'))
       .filter((a) => !filter.applicantType || a.applicantType === filter.applicantType)
+      .filter((a) => !filter.applicationId || a.applicationId === filter.applicationId)
       .filter((a) => {
         const { check } = newestAttempt(a);
         return (

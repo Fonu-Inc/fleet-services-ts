@@ -58,6 +58,7 @@ export class SystemDevicePartnersController {
   @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator / enterprise: one row per applicant whose ID card or vehicle licence upload failed or needs a manual review, latest attempt first' })
   @ApiQuery({ name: 'status', required: false, description: `Comma-separated, any of: ${[...KYC_STATUSES, 'failed'].join(', ')}. failed: rejected by the registry checks` })
   @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })
+  @ApiQuery({ name: 'subjectId', required: false, description: "One applicant's row by application id, e.g. to open it from the application page" })
   @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time, on the submission date' })
   @ApiQuery({ name: 'dateTo', required: false, description: 'ISO date or time, inclusive' })
   @ApiQuery({ name: 'page', required: false })
@@ -67,11 +68,13 @@ export class SystemDevicePartnersController {
     @Query('page') page?: string, @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
     @Query('dateFrom') dateFrom?: string, @Query('dateTo') dateTo?: string,
+    @Query('subjectId') subjectId?: string,
   ) {
     const statuses = (status ?? '').split(',').map((s) => s.trim()).filter(Boolean)
       .map((s) => oneOf('status', s, [...KYC_STATUSES, 'failed' as const])!);
     const query = {
       subjectType: oneOf('subjectType', subjectType, KYC_REVIEW_SUBJECTS),
+      subjectId: subjectId?.trim() || undefined,
       statuses,
       from: isoDate('dateFrom', dateFrom),
       to: isoDate('dateTo', dateTo),

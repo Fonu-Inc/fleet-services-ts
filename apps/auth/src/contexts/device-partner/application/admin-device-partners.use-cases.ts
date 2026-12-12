@@ -216,8 +216,9 @@ export class AdminDevicePartnersUseCases {
     await this.staff(token, 'admin.device_partners.read');
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
-    const { subjectType, ...filter } = query;
+    const { subjectType, subjectId, ...filter } = query;
     const applicantType = subjectType === 'owner_operator' || subjectType === 'enterprise' ? subjectType : undefined;
+    const applicantsOnly = applicantType !== undefined || subjectId !== undefined;
     const owners = subjectType === undefined || applicantType ? this.ownerOperators : undefined;
     if (!owners) {
       if (applicantType || subjectType === 'owner_operator' || subjectType === 'enterprise') {
@@ -230,10 +231,10 @@ export class AdminDevicePartnersUseCases {
     // Both sources are sorted newest first, so the first page * limit of each holds the whole page.
     const window = page * limit;
     const [partners, failures] = await Promise.all([
-      applicantType
+      applicantsOnly
         ? { summary: emptyKycSummary(), items: [], total: 0 }
         : this.repo.kycSubmissions(filter, { page: 1, limit: window }),
-      owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to, applicantType }, window),
+      owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to, applicantType, applicationId: subjectId }, window),
     ]);
     const items = [...partners.items.map(toKycSubmission), ...failures.items]
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
@@ -516,7 +517,11 @@ export class AdminDevicePartnersUseCases {
   }
 }
 
-export type KycReviewFilter = Omit<KycSubmissionFilter, 'subjectType'> & { subjectType?: KycSubject | 'owner_operator' | 'enterprise' };
+export type KycReviewFilter = Omit<KycSubmissionFilter, 'subjectType'> & {
+  subjectType?: KycSubject | 'owner_operator' | 'enterprise';
+  /** One applicant's row, by application id; only applicant rows are listed. */
+  subjectId?: string;
+};
 
 const emptyKycSummary = (): Record<string, number> => ({
   total: 0, verifying: 0, manual_review: 0, verified: 0, rejected: 0, failed: 0,

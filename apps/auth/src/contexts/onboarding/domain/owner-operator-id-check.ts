@@ -129,6 +129,7 @@ export type IdCheckListFilter = {
   from?: Date;
   to?: Date;
   applicantType?: 'owner_operator' | 'enterprise';
+  applicationId?: string;
 };
 
 export interface OwnerOperatorIdCheckRepository {

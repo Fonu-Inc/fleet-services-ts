@@ -104,6 +104,10 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
       where.push('applicant_type = ?');
       params.push(filter.applicantType);
     }
+    if (filter.applicationId) {
+      where.push('application_id = ?');
+      params.push(filter.applicationId);
+    }
     const statuses = filter.statuses ?? [];
     const wanted = [
       ...(statuses.includes('failed') || statuses.includes('rejected') ? ['failed'] : []),
