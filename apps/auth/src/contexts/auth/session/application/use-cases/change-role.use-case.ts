@@ -5,9 +5,9 @@ import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-servi
 import { SESSION_STORE, type SessionStore } from "../../domain/ports/session-store.port";
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
 import { GRANT_CHECK, type GrantCheck } from "../../domain/ports/grant-check.port";
-import { InvalidAccessTokenError } from "../../domain/errors/invalid-access-token.error";
 import { UserNotFoundError } from "../../domain/errors/user-not-found.error";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
+import { resolveActorUser } from "./support/resolve-actor-user";
 
 
 export type ChangeRoleCommand = {
@@ -30,8 +30,7 @@ export class ChangeRoleUseCase {
   ) {}
 
   async execute(command: ChangeRoleCommand) {
-    const caller = this.tokenService.resolveAccessToken(command.accessToken);
-    if (!caller) throw new InvalidAccessTokenError();
+    const caller = await resolveActorUser(command.accessToken, this.tokenService, this.userRepo);
 
     const callerRole = caller.role as Role;
     if (!hasPermission(callerRole, Permission.USER_ROLE_CHANGE)) {
@@ -44,9 +43,7 @@ export class ChangeRoleUseCase {
     const target = await this.userRepo.findById(command.targetUserId);
     if (!target) throw new UserNotFoundError();
 
-    if (target.tenantId !== caller.tenantId) {
-      throw new ForbiddenError("Cannot change roles for users outside your tenant");
-    }
+    if (target.tenantId !== caller.tenantId) throw new UserNotFoundError();
     if (target.tenantId === SYSTEM_TENANT_ID) {
       throw new ForbiddenError("System accounts cannot be managed through tenant organization endpoints");
     }

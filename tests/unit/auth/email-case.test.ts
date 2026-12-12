@@ -25,6 +25,7 @@ describe("email case", () => {
     const tenantUsers = await users();
     await tenantUsers.save({ id: "u-2", email: "taken@x.com", passwordHash: "h", role: Role.OWNER_OPERATOR, tenantId: "t2" } as never);
     const caller = { id: "u-caller", role: Role.ENTERPRISE_ADMIN, tenantId: "t1" };
+    await tenantUsers.save({ ...caller, email: "caller@x.com", passwordHash: "h" } as never);
     const uc = new InviteUserUseCase(
       inviteRepo,
       { resolveAccessToken: () => caller } as never,

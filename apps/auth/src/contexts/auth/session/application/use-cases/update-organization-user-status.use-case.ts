@@ -49,9 +49,7 @@ export class UpdateOrganizationUserStatusUseCase {
       throw new UserNotFoundError();
     }
 
-    if (target.tenantId !== actor.tenantId) {
-      throw new ForbiddenError("Cannot update users outside your tenant");
-    }
+    if (target.tenantId !== actor.tenantId) throw new UserNotFoundError();
 
     if (target.id === actor.id) {
       throw new ForbiddenError("You cannot change your own account status");

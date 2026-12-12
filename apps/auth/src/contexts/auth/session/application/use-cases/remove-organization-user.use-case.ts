@@ -50,9 +50,7 @@ export class RemoveOrganizationUserUseCase {
       throw new UserNotFoundError();
     }
 
-    if (target.tenantId !== actor.tenantId) {
-      throw new ForbiddenError("Cannot remove users outside your tenant");
-    }
+    if (target.tenantId !== actor.tenantId) throw new UserNotFoundError();
     if (target.tenantId === SYSTEM_TENANT_ID) {
       throw new ForbiddenError("System accounts cannot be managed through tenant organization endpoints");
     }

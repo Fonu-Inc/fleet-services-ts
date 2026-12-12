@@ -8,7 +8,7 @@ import { EmailTakenError } from "../../domain/errors/email-taken.error";
 import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-service.port";
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
 import { GRANT_CHECK, type GrantCheck } from "../../domain/ports/grant-check.port";
-import { InvalidAccessTokenError } from "../../domain/errors/invalid-access-token.error";
+import { resolveActorUser } from "./support/resolve-actor-user";
 
 export type InviteUserCommand = {
   email: string;
@@ -35,8 +35,7 @@ export class InviteUserUseCase {
   ) {}
 
   async execute(command: InviteUserCommand) {
-    const caller = this.tokenService.resolveAccessToken(command.accessToken);
-    if (!caller) throw new InvalidAccessTokenError();
+    const caller = await resolveActorUser(command.accessToken, this.tokenService, this.userRepo);
 
     const callerRole = caller.role as Role;
     if (!hasPermission(callerRole, Permission.USER_INVITE)) {

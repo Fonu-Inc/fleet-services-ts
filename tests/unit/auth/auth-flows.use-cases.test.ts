@@ -417,8 +417,17 @@ describe("InviteUserUseCase", () => {
       tokenService,
       notifier as any,
       new FakeIdGenerator() as any,
-      // no existing account for the invited address
-      { findByEmail: async () => null } as any,
+      {
+        // no existing account for the invited address
+        findByEmail: async () => null,
+        findById: async (id: string) => ({
+          id,
+          email: `${id}@test.com`,
+          passwordHash: "hash",
+          role: id === "admin-1" ? Role.ENTERPRISE_ADMIN : Role.FINANCE_VIEWER,
+          tenantId: "tenant-1",
+        }),
+      } as any,
       { mayGrantRole: async () => true } as any,
     );
   });
@@ -798,6 +807,14 @@ describe("ChangeRoleUseCase", () => {
       id: "target-1", email: "target@co.com", passwordHash: "hash",
       role: Role.DISPATCHER, tenantId: "tenant-1",
     });
+    await userRepo.save({
+      id: "admin-1", email: "admin@test.com", passwordHash: "hash",
+      role: Role.ENTERPRISE_ADMIN, tenantId: "tenant-1",
+    });
+    await userRepo.save({
+      id: "viewer-1", email: "viewer@test.com", passwordHash: "hash",
+      role: Role.FINANCE_VIEWER, tenantId: "tenant-1",
+    });
   });
 
   it("enterprise admin can change a user role within the same tenant", async () => {
@@ -840,11 +857,22 @@ describe("ChangeRoleUseCase", () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it("rejects role change for user in different tenant", async () => {
-    const accessToken = makeAdmin(tokenService, "other-tenant");
+  it("answers not found for a user in a different tenant", async () => {
+    const other = { id: "admin-2", email: "admin2@test.com", role: Role.ENTERPRISE_ADMIN, tenantId: "other-tenant" };
+    await userRepo.save({ ...other, passwordHash: "hash" });
+    const accessToken = tokenService.issueAccessToken(AuthUser.create(other));
 
     await expect(
-      uc.execute({ targetUserId: "target-1", newRole: Role.OWNER_OPERATOR, accessToken }),
+      uc.execute({ targetUserId: "target-1", newRole: Role.DISPATCHER, accessToken }),
+    ).rejects.toBeInstanceOf(UserNotFoundError);
+  });
+
+  it("acts on the stored role, not the one in the token", async () => {
+    await userRepo.updateRole("admin-1", Role.DISPATCHER);
+    const accessToken = makeAdmin(tokenService, "tenant-1");
+
+    await expect(
+      uc.execute({ targetUserId: "target-1", newRole: Role.OPERATIONS_MANAGER, accessToken }),
     ).rejects.toBeInstanceOf(ForbiddenError);
   });
 

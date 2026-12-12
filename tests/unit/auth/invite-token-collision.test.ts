@@ -103,7 +103,10 @@ describe('InviteUserUseCase duplicate-account guard', () => {
       { resolveAccessToken: () => ({ id: 'admin-1', role: 'ENTERPRISE_ADMIN', tenantId: 'tenant-a' }) } as never,
       { sendTenantInviteEmail: vi.fn(async () => {}) } as never,
       { generate: () => INVITE_TOKEN } as never,
-      { findByEmail: vi.fn(async () => existingUser) } as never,
+      {
+        findByEmail: vi.fn(async () => existingUser),
+        findById: async () => ({ id: 'admin-1', role: 'ENTERPRISE_ADMIN', tenantId: 'tenant-a' }),
+      } as never,
       { mayGrantRole: async () => true } as any,
     );
   }
