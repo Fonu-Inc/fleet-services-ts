@@ -69,6 +69,35 @@ export class OnboardingStockHoldRepository {
     await (await this.em()).execute('delete from onboarding_stock_holds where request_id = ?', [requestId]);
   }
 
+  /** Offers already made against a request; editing it would orphan them. */
+  async hasLiveOffers(requestId: string): Promise<boolean> {
+    if (!this.enabled) return false;
+    const [row] = await (await this.em()).execute<{ live: boolean }[]>(`select exists (select 1 from device_stock_offers o
+      join device_stock_waitlist r on r.id = o.request_id where (r.id = ? or r.replaces_request_id = ?) and o.state <> 'cancelled') live`,
+    [requestId, requestId]);
+    return row?.live === true;
+  }
+
+  /** Keeps the approval-time waitlist row in step with an edited request, which the payment gate reads. */
+  async syncWaitlistRow(requestId: string) {
+    if (!this.enabled) return;
+    await (await this.em()).execute(`insert into device_stock_waitlist (id, tenant_id, application_id, reference, organisation, email, catalog_id, requested)
+      select r.id, a.tenant_id, a.id, a.reference, a.organization_name,
+        case when a.billing_email_verified_at is not null and a.billing_email is not null then a.billing_email else a.business_email end,
+        r.device_model_id, r.quantity
+      from onboarding_device_requests r join onboarding_applications a on a.id = r.application_id
+      where r.id = ? and a.tenant_id is not null and r.device_model_id is not null
+      on conflict (id) do update set catalog_id = excluded.catalog_id, requested = excluded.requested`, [requestId]);
+  }
+
+  async removeWaitlistRow(requestId: string) {
+    if (!this.enabled) return;
+    await (await this.em()).transactional(async (tx) => {
+      await tx.execute('delete from device_stock_email where request_id = ? and offer_id is null', [requestId]);
+      await tx.execute('delete from device_stock_waitlist w where w.id = ? and not exists (select 1 from device_stock_offers o where o.request_id = w.id)', [requestId]);
+    });
+  }
+
   async freeStock(tx?: HoldTx): Promise<OnboardingStockModel[]> {
     return (tx ?? await this.em()).execute<OnboardingStockModel[]>(activeStockModelsSql, [SYSTEM_TENANT_ID]);
   }

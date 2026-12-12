@@ -113,6 +113,20 @@ export function assertApplicationEditable(
 type LatestPayment = Pick<StoredOnboardingPayment, 'status'> | null;
 
 /**
+ * Device requests stay open after approval until the order is paid, so an
+ * applicant can pick another model or quantity at the payment gate. A refunded
+ * order counts as unpaid. Everything else on the application stays locked.
+ */
+export function canEditDeviceRequests(application: StoredOnboardingApplication, latestPayment: LatestPayment): boolean {
+  if (isApplicationEditable(application)) return true;
+  return application.status === 'approved' && application.stage === 'payment' && latestPayment?.status !== 'paid';
+}
+
+export function assertDeviceRequestsEditable(application: StoredOnboardingApplication, latestPayment: LatestPayment): void {
+  if (!canEditDeviceRequests(application, latestPayment)) throw new ApplicationNotEditableError(application.status);
+}
+
+/**
  * The billing email is set and verified on the Payment step, after approval,
  * so it stays open until the stage moves past payment. A paid payment closes
  * it too: the stage advance is a separate write and can lag behind.

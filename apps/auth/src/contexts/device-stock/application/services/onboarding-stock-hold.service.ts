@@ -56,6 +56,16 @@ export class OnboardingStockHoldService {
     return this.repo.upsertHold(requestId, applicationId, modelId, quantity);
   }
 
+  /** Before an approved applicant changes a request: lines with stock offers are managed from the offer link instead. */
+  async assertRequestEditable(requestId: string) {
+    if (await this.repo.hasLiveOffers(requestId)) throw new ConflictException('These devices already have a stock offer. Manage them from the link in your offer email.');
+  }
+
+  /** After an approved applicant changes a request: the payment gate reads the waitlist row, so it follows the request. */
+  async requestChanged(requestId: string, removed: boolean) {
+    return removed ? this.repo.removeWaitlistRow(requestId) : this.repo.syncWaitlistRow(requestId);
+  }
+
   async applicantView(applicationId: string) {
     const rows = await this.repo.applicationHolds(applicationId);
     const need = new Map<string, number>();

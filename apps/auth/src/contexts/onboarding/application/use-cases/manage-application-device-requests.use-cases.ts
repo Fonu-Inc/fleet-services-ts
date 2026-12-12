@@ -7,9 +7,16 @@ import {
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
-  assertApplicationEditable,
+  assertDeviceRequestsEditable,
+  isApplicationEditable,
   requestedDeviceCount,
 } from '@auth/onboarding/domain/onboarding-application.support';
+import {
+  ONBOARDING_PAYMENT_REPOSITORY,
+  type OnboardingPaymentRepository,
+  type StoredOnboardingPayment,
+} from '@auth/onboarding/domain/onboarding-payment.repository';
+import type { StoredOnboardingApplication } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   OnboardingValidationError,
   validateDeviceNotes,
@@ -20,6 +27,23 @@ import { loadApplicationView } from './support/load-application-view';
 import { touchApplication } from './support/touch-application';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
 import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
+
+/** Approved and unpaid: the applicant may change devices only. Returns the latest payment so the caller can void a stale checkout. */
+async function deviceEditGate(
+  application: StoredOnboardingApplication,
+  payments: OnboardingPaymentRepository | undefined,
+): Promise<{ afterApproval: boolean; latest: StoredOnboardingPayment | null }> {
+  const latest = payments ? await payments.findLatestForApplication(application.id) : null;
+  assertDeviceRequestsEditable(application, latest);
+  return { afterApproval: !isApplicationEditable(application), latest };
+}
+
+/** A checkout started for the old order must not be payable at its stale amount. */
+async function voidStaleCheckout(payments: OnboardingPaymentRepository | undefined, latest: StoredOnboardingPayment | null) {
+  if (payments && latest?.status === 'pending') {
+    await payments.settlePending(latest.id, 'failed', null, { method: null, autoReconciled: true });
+  }
+}
 
 export class DeviceRequestNotFoundError extends Error {
   constructor() {
@@ -40,6 +64,7 @@ export class RequestApplicationDevicesUseCase {
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog?: DeviceModelCatalogRepository,
     @Optional() @Inject(OnboardingStockHoldService) private readonly holds?: OnboardingStockHoldService,
+    @Optional() @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments?: OnboardingPaymentRepository,
   ) {}
 
   async execute(input: {
@@ -57,7 +82,7 @@ export class RequestApplicationDevicesUseCase {
       input.applicationId,
       input.applicationToken,
     );
-    assertApplicationEditable(application);
+    const gate = await deviceEditGate(application, this.payments);
 
     // The body is checked before stock is looked at: a malformed request must be
     // a 400, not a stock answer that reads as though the request was well formed.
@@ -72,6 +97,7 @@ export class RequestApplicationDevicesUseCase {
       ? allRequests.find((request) => request.id === input.requestId)
       : undefined;
     if (input.requestId && !editing) throw new DeviceRequestNotFoundError();
+    if (gate.afterApproval && editing) await this.holds?.assertRequestEditable(editing.id);
     // The edited request's own devices are freed for its new quantity.
     const requests = editing ? allRequests.filter((request) => request.id !== editing.id) : allRequests;
 
@@ -130,6 +156,7 @@ export class RequestApplicationDevicesUseCase {
       );
     }
 
+    if (gate.afterApproval) await voidStaleCheckout(this.payments, gate.latest);
     const now = new Date();
     const requestId = editing?.id ?? this.idGenerator.generate();
     await this.applications.saveDeviceRequest({
@@ -145,6 +172,7 @@ export class RequestApplicationDevicesUseCase {
     });
 
     await this.holds?.recordPick(application.id, requestId, model?.id ?? null, quantity, stock.tracked && !stockShort);
+    if (gate.afterApproval) await this.holds?.requestChanged(requestId, false);
     await touchApplication(this.applications, application);
 
     return {
@@ -170,6 +198,8 @@ export class RemoveApplicationDeviceRequestUseCase {
     private readonly applications: OnboardingApplicationRepository,
     @Inject(GetOnboardingApplicationUseCase)
     private readonly getApplication: GetOnboardingApplicationUseCase,
+    @Optional() @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments?: OnboardingPaymentRepository,
+    @Optional() @Inject(OnboardingStockHoldService) private readonly holds?: OnboardingStockHoldService,
   ) {}
 
   async execute(input: {
@@ -181,7 +211,7 @@ export class RemoveApplicationDeviceRequestUseCase {
       input.applicationId,
       input.applicationToken,
     );
-    assertApplicationEditable(application);
+    const gate = await deviceEditGate(application, this.payments);
 
     const request = await this.applications.findDeviceRequestById(
       input.requestId,
@@ -190,7 +220,12 @@ export class RemoveApplicationDeviceRequestUseCase {
       throw new DeviceRequestNotFoundError();
     }
 
+    if (gate.afterApproval) {
+      await this.holds?.assertRequestEditable(request.id);
+      await voidStaleCheckout(this.payments, gate.latest);
+    }
     await this.applications.deleteDeviceRequest(request.id);
+    if (gate.afterApproval) await this.holds?.requestChanged(request.id, true);
 
     await touchApplication(this.applications, application);
 
