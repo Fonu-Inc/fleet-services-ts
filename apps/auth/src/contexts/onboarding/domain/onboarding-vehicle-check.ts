@@ -5,7 +5,7 @@ import type {
   StoredOnboardingApplicationVehicle,
 } from './onboarding-application.repository';
 import { OnboardingValidationError } from './onboarding-application.validation';
-import { companyNameMatches } from './company-name-match';
+import { normalizeCompanyName } from './company-name-match';
 import type { IdCheckVerifier } from './owner-operator-id-check';
 
 export const VEHICLE_CHECK_REASONS = [
@@ -184,7 +184,16 @@ export function expectedVehicleOwner(
 
 export function vehicleOwnerMatches(applicantType: OnboardingApplicantType, expected: string, actual: string | null): boolean {
   if (actual === null) return false;
-  return applicantType === 'owner_operator' ? personNamesMatch(expected, actual) : companyNameMatches(expected, actual);
+  return applicantType === 'owner_operator' ? personNamesMatch(expected, actual) : registeredCompanyMatches(expected, actual);
+}
+
+const LEGAL_WORD: Record<string, string> = { ltd: 'limited', co: 'company', nig: 'nigeria', intl: 'international', ent: 'enterprises' };
+
+/** Word for word like the indemnity check, except licences and registries abbreviate legal words (LTD, CO, NIG). */
+function registeredCompanyMatches(expected: string, actual: string): boolean {
+  const canon = (name: string) => normalizeCompanyName(name).split(' ').map((w) => LEGAL_WORD[w] ?? w).join(' ');
+  const a = canon(expected);
+  return a !== '' && a === canon(actual);
 }
 
 /** Passed, or let through by an admin, for the plate and owner the application still has. */

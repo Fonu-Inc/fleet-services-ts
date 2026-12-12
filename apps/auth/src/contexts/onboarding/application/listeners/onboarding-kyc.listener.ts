@@ -149,8 +149,9 @@ export class OnboardingKycListener implements KycResultListener {
     application: StoredOnboardingApplication,
     verification: KycVerification,
   ): Promise<StoredVerificationResult[]> {
+    if (!this.vehicleChecks) return [];
     const vehicles = await this.applications.findVehiclesByApplicationId(application.id);
-    const asked = new Set(verification.vehicles.map((vehicle) => normalizePlate(vehicle.registrationNumber)));
+    const asked = new Set((verification.vehicles ?? []).map((vehicle) => normalizePlate(vehicle.registrationNumber)));
     const found = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
     return found
       .filter((entry) => entry.state === 'cleared' && !asked.has(normalizePlate(entry.check.registrationNumber)))
