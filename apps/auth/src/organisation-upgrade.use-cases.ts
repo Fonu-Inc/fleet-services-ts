@@ -39,6 +39,12 @@ export class NotUpgradeableError extends Error {
   }
 }
 
+export class UpgradeTargetInvalidError extends Error {
+  constructor(organisationType: string) {
+    super(`An organisation cannot be promoted to ${organisationType}`);
+  }
+}
+
 export class TargetPlanRequiredError extends Error {
   constructor() {
     super('A target plan is required to approve a promotion');
@@ -159,6 +165,9 @@ export class ReviewOrganisationUpgradeUseCase {
   ) {
     const actor = await this.requireReviewer(accessToken);
     const request = await this.loadOpen(requestId);
+    if (request.toOrganisationType !== 'enterprise') {
+      throw new UpgradeTargetInvalidError(request.toOrganisationType);
+    }
 
     // Read at the moment of decision, and refused outright if unavailable.
     // Approving on an unknown count would approve a promotion nothing justifies.
@@ -186,8 +195,6 @@ export class ReviewOrganisationUpgradeUseCase {
       updatedAt: new Date(),
     });
 
-    // Read from the request, not fixed: a request raised before the target
-    // moved to enterprise still promotes to what it asked for, consistently.
     const promotedRole = ORG_TYPE_TO_BOOTSTRAP_ROLE[request.toOrganisationType];
     const members = await this.userRepository.findAllByTenant(request.tenantId);
     for (const member of members) {

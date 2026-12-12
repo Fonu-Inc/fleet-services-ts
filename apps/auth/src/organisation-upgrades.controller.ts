@@ -38,6 +38,7 @@ import {
   ReviewOrganisationUpgradeUseCase,
   TargetPlanNotFoundError,
   TargetPlanRequiredError,
+  UpgradeTargetInvalidError,
 } from './organisation-upgrade.use-cases';
 import { Portals, OnResource, Requires } from '@shared/access';
 import { OnboardingSettledGuard } from './onboarding-gate';
@@ -194,6 +195,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
     if (error instanceof NotUpgradeableError) return new BadRequestException(error.message);
     if (error instanceof TargetPlanRequiredError) return new BadRequestException(error.message);
     if (error instanceof TargetPlanNotFoundError) return new BadRequestException(error.message);
+    if (error instanceof UpgradeTargetInvalidError) return new ConflictException(error.message);
     // 503 rather than 500: nothing is wrong with the request, the decision
     // simply cannot be made until fleet answers.
     if (error instanceof FleetSizeUnknownError) {

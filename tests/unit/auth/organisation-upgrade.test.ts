@@ -173,14 +173,13 @@ describe('reviewing', () => {
     expect(h.saved[0]).toMatchObject({ id: 'u1', role: 'ENTERPRISE_ADMIN' });
   });
 
-  it('promotes a request raised for fleet provider to fleet provider', async () => {
+  it('refuses an old request raised for a type that no longer exists, changing nothing', async () => {
     const legacy = await h.requests.findById(requestId);
-    await h.requests.save({ ...legacy!, toOrganisationType: 'fleet_provider' });
+    await h.requests.save({ ...legacy!, toOrganisationType: 'fleet_provider' as never });
 
-    await h.review.approve('token', requestId, null, 'plan_pro');
-
-    expect(h.onboardingSaves[0]).toMatchObject({ organizationType: 'fleet_provider' });
-    expect(h.saved[0]).toMatchObject({ id: 'u1', role: 'OWNER_OPERATOR' });
+    await expect(h.review.approve('token', requestId, null, 'plan_pro')).rejects.toThrow('cannot be promoted to fleet_provider');
+    expect(h.onboardingSaves).toHaveLength(0);
+    expect(h.saved).toHaveLength(0);
   });
 
   it('leaves other roles in the organisation alone', async () => {
