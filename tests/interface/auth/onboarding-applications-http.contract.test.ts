@@ -670,6 +670,29 @@ describe('Onboarding applications HTTP contract', () => {
     expect(res.body.phoneVerified).toBe(false);
   });
 
+  it('refuses an indemnity signed with a company name one letter short', async () => {
+    const { id, token } = await startApplication('shortname@arne.com');
+    const agreement = await request(app.getHttpServer()).get(
+      '/auth/onboarding/applications/indemnity-agreement',
+    );
+    const current = await request(app.getHttpServer())
+      .get(`/auth/onboarding/applications/${id}`)
+      .set('x-application-token', token);
+    const organizationName: string = current.body.data.organization.organizationName;
+
+    const res = await request(app.getHttpServer())
+      .post(`/auth/onboarding/applications/${id}/indemnity-signature`)
+      .set('x-application-token', token)
+      .field('signer_name', organizationName.slice(0, -1))
+      .field('template_version', agreement.body.data.version)
+      .field('method', 'drawn')
+      .attach('file', REAL_PNG, 'signature.png');
+
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe('signer_name');
+    expect(res.body.message).toContain(`"${organizationName}"`);
+  });
+
   it('submits a complete application and reports the review timeline', async () => {
     const { id, token } = await startApplication('complete@arne.com');
     await uploadAll(id, token);
