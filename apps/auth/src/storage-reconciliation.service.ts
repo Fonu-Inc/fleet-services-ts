@@ -70,16 +70,26 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
     try {
       const kyc = await this.sumKycBytes();
       const mailbox = await this.sumMailboxBytes();
+      const tickets = await this.sumTicketAttachmentBytes();
+      const counted = await this.sumByTenant(
+        `select "tenant_id", 0 as bytes from "tenant_storage_usage" group by "tenant_id"`,
+      );
 
-      const tenantIds = new Set<string>([...kyc.keys(), ...mailbox.keys()]);
+      // Tenants already holding a counter are visited too, so one whose last file is gone drops to zero.
+      const tenantIds = new Set<string>(
+        [kyc, mailbox, tickets, counted].flatMap((totals) => (totals ? [...totals.keys()] : [])),
+      );
       let sources = 0;
 
       for (const tenantId of tenantIds) {
         // setBytes, not addBytes: this replaces the counter rather than moving
         // it, which is the only way a drifted total comes back to the truth.
-        await this.usage.setBytes(tenantId, 'kyc', kyc.get(tenantId) ?? 0);
-        await this.usage.setBytes(tenantId, 'mailbox', mailbox.get(tenantId) ?? 0);
-        sources += 2;
+        // A source whose query failed keeps its previous value this run.
+        for (const [source, totals] of [['kyc', kyc], ['mailbox', mailbox], ['support_tickets', tickets]] as const) {
+          if (!totals) continue;
+          await this.usage.setBytes(tenantId, source, totals.get(tenantId) ?? 0);
+          sources += 1;
+        }
 
         try {
           const mediaBytes = await this.storage.totalBytesUnder(`auth/media/${tenantId}/`);
@@ -95,12 +105,6 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
         }
       }
 
-      const ticketBytes = await this.sumTicketAttachmentBytes();
-      for (const [tenantId, bytes] of ticketBytes) {
-        await this.usage.setBytes(tenantId, 'support_tickets', bytes);
-        sources += 1;
-      }
-
       this.logger.log(`storage_reconciled:tenants=${tenantIds.size}:sources=${sources}`);
       return { tenants: tenantIds.size, sources };
     } catch (error) {
@@ -113,7 +117,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
     }
   }
 
-  private async sumTicketAttachmentBytes(): Promise<Map<string, number>> {
+  private async sumTicketAttachmentBytes(): Promise<Map<string, number> | null> {
     return this.sumByTenant(
       `select "tenant_id", coalesce(sum("size_bytes"), 0) as bytes
          from "support_ticket_attachments" group by "tenant_id"`,
@@ -121,7 +125,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
   }
 
   /** Summed in the database rather than in memory: the row count is unbounded. */
-  private async sumKycBytes(): Promise<Map<string, number>> {
+  private async sumKycBytes(): Promise<Map<string, number> | null> {
     return this.sumByTenant(
       `select "tenant_id", coalesce(sum("file_size"), 0) as bytes
          from "tenant_kyc_documents" group by "tenant_id"`,
@@ -133,7 +137,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
    * Metadata for an attachment still sitting on the mail server occupies
    * nothing here.
    */
-  private async sumMailboxBytes(): Promise<Map<string, number>> {
+  private async sumMailboxBytes(): Promise<Map<string, number> | null> {
     return this.sumByTenant(
       `select m."tenant_id",
               coalesce(sum((a->>'sizeBytes')::bigint), 0) as bytes
@@ -144,7 +148,8 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
     );
   }
 
-  private async sumByTenant(sql: string): Promise<Map<string, number>> {
+  /** null when the query failed, so the caller skips that source instead of writing zero. */
+  private async sumByTenant(sql: string): Promise<Map<string, number> | null> {
     const orm = await getAuthOrm(this.config.db);
     try {
       const rows = await orm.em
@@ -152,11 +157,10 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
         .execute<Array<{ tenant_id: string; bytes: string }>>(sql);
       return new Map(rows.map((row) => [row.tenant_id, Number(row.bytes)]));
     } catch (error) {
-      // A table that does not exist yet on a fresh deployment is not a failure.
       this.logger.warn(
         `storage_sum_failed:${error instanceof Error ? error.message : 'unknown'}`,
       );
-      return new Map();
+      return null;
     }
   }
 }
