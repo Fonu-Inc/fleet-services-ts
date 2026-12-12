@@ -53,13 +53,6 @@ export {
   type SetupRequestChargesInput,
 } from "./device-setup-request-charges";
 
-export {
-  TEST_TELEMETRY_DISABLED_MESSAGE,
-  TEST_TELEMETRY_IMEI,
-  testTelemetryEnabled,
-  testTelemetryNote,
-} from "./test-telemetry";
-
 export * from "./stock-alternatives";
 export * from "./device-request-stock";
 

@@ -51,7 +51,6 @@ import { SuspendSystemDeviceDto } from './dto/device-setup.dto';
 import {
   AssignSystemDevicesDto,
   RetryDeviceProvisioningDto,
-  SendTestTelemetryDto,
   UpdateSystemDeviceDto,
 } from './dto/system-device.dto';
 import {
@@ -59,7 +58,6 @@ import {
   ImportSystemDeviceStockUseCase,
   type PartialStockImportError,
   RetryDeviceProvisioningUseCase,
-  SendTestTelemetryUseCase,
   SystemDeviceWriteRefusedError,
   UpdateSystemDeviceUseCase,
 } from './update-system-device.use-cases';
@@ -140,8 +138,6 @@ export class SystemDevicesController extends BaseAuthController {
     private readonly assignSystemDevicesUseCase: AssignSystemDevicesUseCase,
     @Inject(ImportSystemDeviceStockUseCase)
     private readonly importSystemDeviceStockUseCase: ImportSystemDeviceStockUseCase,
-    @Inject(SendTestTelemetryUseCase)
-    private readonly sendTestTelemetryUseCase: SendTestTelemetryUseCase,
     @Inject(RetryDeviceProvisioningUseCase)
     private readonly retryDeviceProvisioningUseCase: RetryDeviceProvisioningUseCase,
   ) {
@@ -774,45 +770,6 @@ export class SystemDevicesController extends BaseAuthController {
       const partialTotals = (error as PartialStockImportError).partialTotals;
       if (partialTotals && partialTotals.created > 0) await recordImport(partialTotals, true);
       if (error instanceof StockCsvError) throw new BadRequestException(error.message);
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
-  }
-
-  @Post('test-telemetry')
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Send test telemetry for a device',
-    description:
-      'Dev-only. Publishes the location fix a tracker would send, so a device waiting for verification is verified by the real telemetry path. Refused unless the environment enables it.',
-  })
-  @ApiCreatedResponse({
-    description:
-      'Fix published. data holds imei, verificationStatusBefore, verificationStatusAfter, lifecycleStatusAfter and a plain-language note.',
-  })
-  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
-  @ApiForbiddenResponse({ description: 'Caller is not permitted, or test telemetry is disabled on this environment' })
-  @ApiBadRequestResponse({ description: 'The IMEI is not 15 digits, or a coordinate is out of range' })
-  @ApiNotFoundResponse({ description: 'No device with that IMEI' })
-  async sendTestTelemetry(
-    @Body(BodyOrDataPipe) payload: SendTestTelemetryDto,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      const result = await this.sendTestTelemetryUseCase.execute(accessToken, payload);
-      await this.tryRecordActivityFromAccessToken(accessToken, {
-        service: 'auth',
-        action: 'system.device.test_telemetry_sent',
-        entityType: 'device',
-        entityId: payload.imei,
-        summary: 'Test telemetry sent for a device',
-        metadata: { ...result.data },
-      });
-      return result;
-    } catch (error) {
       this.rethrowDeviceActionError(error);
       throw error;
     }

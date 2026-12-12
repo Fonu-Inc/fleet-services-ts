@@ -4,8 +4,6 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { FleetFactsService } from './fleet-facts.service';
-import { ForbiddenError } from './contexts/auth/session';
-import { TEST_TELEMETRY_DISABLED_MESSAGE, testTelemetryEnabled } from '@shared/devices';
 import { ensureSystemActor, SYSTEM_MUTATOR_ROLES } from './system-authz';
 import {
   mergeStockChunk,
@@ -157,29 +155,6 @@ export class ImportSystemDeviceStockUseCase {
       message: `${totals.created} device(s) added to platform stock, ${totals.skippedExisting} already existed, ${totals.rejectedTotal} rejected`,
       data: totals,
     };
-  }
-}
-
-/** Dev-only: has fleet publish a location fix for a device so the real verification path runs. */
-@Injectable()
-export class SendTestTelemetryUseCase {
-  constructor(
-    @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
-    @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
-    @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
-  ) {}
-
-  async execute(accessToken: string, input: { imei: string; latitude?: number; longitude?: number }) {
-    await ensureSystemActor(accessToken, this.tokenService, this.userRepository, {
-      allowedRoles: SYSTEM_MUTATOR_ROLES,
-      forbiddenMessage: 'You are not permitted to send test telemetry',
-    });
-    if (!testTelemetryEnabled()) throw new ForbiddenError(TEST_TELEMETRY_DISABLED_MESSAGE);
-
-    const result = await this.fleet.sendTestTelemetry(input);
-    if (!result.ok) throw new SystemDeviceWriteRefusedError(result.status, result.message);
-
-    return { status: true, message: 'Test telemetry published', data: result.result };
   }
 }
 

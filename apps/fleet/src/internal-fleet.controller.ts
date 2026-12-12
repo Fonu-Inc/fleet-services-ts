@@ -3,7 +3,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Inject,
   NotFoundException,
@@ -45,7 +44,6 @@ import {
   heartbeatWindow,
 } from "./contexts/fleet/devices";
 import { RequeueTraccarRegistrationsUseCase } from "./contexts/fleet/devices/application/use-cases/requeue-traccar-registrations.use-case";
-import { RecordDeviceTelemetryUseCase } from "./contexts/fleet/devices/application/use-cases/record-device-telemetry.use-case";
 import type { DeviceRepository } from "./contexts/fleet/devices/domain/repositories/device.repository";
 import { Device } from "./contexts/fleet/devices/domain/entities/device.entity";
 import type {
@@ -82,13 +80,9 @@ import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/flee
 import { AccessClient, Portals, OnResource } from "@shared/access";
 import {
   DEVICE_LIFECYCLE_LABELS,
-  TEST_TELEMETRY_DISABLED_MESSAGE,
   readSetupRequestCharges,
-  testTelemetryEnabled,
-  testTelemetryNote,
   deviceStatusFromLifecycle,
 } from "@shared/devices";
-import { TestTelemetryDto } from "./dto/test-telemetry.dto";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { claimFromStock, devicesStillNeeded, isHealthyStock, orderPlatformStock } from "./contexts/fleet/devices/domain/platform-stock";
 import { AppConfigService } from "@shared/config";
@@ -152,7 +146,6 @@ export class InternalFleetController extends BaseFleetController {
     @Inject(DeviceIdentityDirectory) private readonly identities: DeviceIdentityDirectory,
     @Optional() @Inject(AccessClient) private readonly access?: AccessClient,
     @Optional() @Inject(ImportPlatformStockUseCase) private readonly importPlatformStock?: ImportPlatformStockUseCase,
-    @Optional() @Inject(RecordDeviceTelemetryUseCase) private readonly recordTelemetry?: RecordDeviceTelemetryUseCase,
     @Optional() @Inject(RequeueTraccarRegistrationsUseCase) private readonly requeueRegistrations?: RequeueTraccarRegistrationsUseCase,
     @Optional() @Inject(StockOfferHoldUseCases) private readonly stockOffers?: StockOfferHoldUseCases,
     @Optional() @Inject(DeviceCountsUseCases) private readonly deviceCounts?: DeviceCountsUseCases,
@@ -509,46 +502,6 @@ export class InternalFleetController extends BaseFleetController {
     if (!this.requeueRegistrations) throw new ServiceUnavailableException("Registration retry is not available");
     const data = await this.requeueRegistrations.execute(payload.deviceIds);
     return { status: true, message: `${data.requeued} registrations re-queued`, data };
-  }
-
-  /**
-   * Dev-only: publishes the fix the gateway would, so the real telemetry
-   * listener verifies the device. Nothing here touches device state.
-   */
-  @Post("devices/test-telemetry")
-  @UseGuards(PlatformActorGuard)
-  async sendTestTelemetry(@Body() payload: TestTelemetryDto) {
-    if (!testTelemetryEnabled()) throw new ForbiddenException(TEST_TELEMETRY_DISABLED_MESSAGE);
-
-    const device = await this.devices.findLiveByImei(payload.imei);
-    if (!device) throw new NotFoundException("No device with that IMEI");
-
-    if (!this.recordTelemetry) throw new ServiceUnavailableException("Telemetry recording is not available");
-
-    const before = device.verificationStatus;
-    // Fleet may not publish tracking's location event on the bus, so this runs the use case the listener runs.
-    await this.recordTelemetry.execute({
-      tenantId: device.tenantId,
-      deviceId: device.id,
-      imei: device.imei,
-      reportedAt: new Date().toISOString(),
-      reportedProtocol: device.reportedProtocol ?? undefined,
-    });
-
-    const after = (await this.devices.findById(device.id, device.tenantId)) ?? device;
-
-    return {
-      status: true,
-      message: "Test telemetry published",
-      data: {
-        published: true,
-        imei: device.imei,
-        verificationStatusBefore: before,
-        verificationStatusAfter: after.verificationStatus,
-        lifecycleStatusAfter: after.lifecycleStatus,
-        note: testTelemetryNote(before, after.verificationStatus, after.lifecycleStatus),
-      },
-    };
   }
 
   private async runDeviceAction<T>(action: () => Promise<T>): Promise<T> {

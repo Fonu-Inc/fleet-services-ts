@@ -46,7 +46,7 @@ function isSafePathId(value: string): boolean {
 
 export type TenantExportTable = { columns: string[]; rows: Array<Array<string | number | boolean | null>> };
 
-export type PlatformDeviceAction = 'suspend' | 'reinstate' | 'decommission' | 'update' | 'assign' | 'stock_import' | 'test_telemetry' | 'retry_provisioning';
+export type PlatformDeviceAction = 'suspend' | 'reinstate' | 'decommission' | 'update' | 'assign' | 'stock_import' | 'retry_provisioning';
 export type TenantHoldCounts = { devices: number; vehicles: number; shareLinks: number };
 export type TenantHoldResult = ({ ok: true } & TenantHoldCounts) | { ok: false; message: string };
 
@@ -344,34 +344,6 @@ export class FleetFactsService {
       };
     } catch (error) {
       this.logger.warn(`fleet_stock_import_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
-  }
-
-  /** Asks fleet to publish a test fix for a device, so the real telemetry listener runs on it. */
-  async sendTestTelemetry(body: {
-    imei: string;
-    latitude?: number;
-    longitude?: number;
-  }): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; status: number; message: string }> {
-    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
-    if (!headers) {
-      return { ok: false, status: 503, message: 'Device service is not configured' };
-    }
-
-    try {
-      const response = await axios.post<{ data?: Record<string, unknown>; message?: string }>(
-        `${this.config.auth.fleetServiceUrl}/fleet/internal/devices/test-telemetry`,
-        body,
-        { headers, timeout: 10000, validateStatus: () => true },
-      );
-
-      if (response.status < 200 || response.status >= 300) {
-        return this.deviceActionRefusal('test-telemetry', 'test_telemetry', response.status, response.data?.message);
-      }
-      return { ok: true, result: response.data?.data ?? {} };
-    } catch (error) {
-      this.logger.warn(`fleet_test_telemetry_failed:${error instanceof Error ? error.message : 'unknown'}`);
       return { ok: false, status: 503, message: 'The device service could not be reached' };
     }
   }

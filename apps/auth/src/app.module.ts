@@ -682,7 +682,6 @@ import {
 import {
   AssignSystemDevicesUseCase,
   ImportSystemDeviceStockUseCase,
-  SendTestTelemetryUseCase,
   RetryDeviceProvisioningUseCase,
   UpdateSystemDeviceUseCase,
 } from './update-system-device.use-cases';
@@ -1879,7 +1878,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     UpdateSystemDeviceUseCase,
     AssignSystemDevicesUseCase,
     ImportSystemDeviceStockUseCase,
-    SendTestTelemetryUseCase,
     RetryDeviceProvisioningUseCase,
     GetSystemDeviceSetupSummaryUseCase,
     SuperAdminBootstrapService,
