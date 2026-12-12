@@ -13,7 +13,7 @@ import { isoDate, mapped, oneOf } from './device-partner-http';
 
 type Decision = { approve?: unknown; reason?: unknown };
 
-const KYC_REVIEW_SUBJECTS = [...KYC_SUBJECTS, 'owner_operator' as const];
+const KYC_REVIEW_SUBJECTS = [...KYC_SUBJECTS, 'owner_operator' as const, 'enterprise' as const];
 
 /** Platform Admin > Device partners: accounts, KYC review, and the model and restock approval queues. */
 @ApiTags('System device partners')
@@ -55,7 +55,7 @@ export class SystemDevicePartnersController {
   @Get('kyc')
   @Requires('admin.device_partners.read')
   @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status' })
-  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator: one row per applicant whose ID card upload failed or needs a manual review, latest attempt first' })
+  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator / enterprise: one row per applicant whose ID card or vehicle licence upload failed or needs a manual review, latest attempt first' })
   @ApiQuery({ name: 'status', required: false, description: `Comma-separated, any of: ${[...KYC_STATUSES, 'failed'].join(', ')}. failed: rejected by the registry checks` })
   @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })
   @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time, on the submission date' })
@@ -94,6 +94,20 @@ export class SystemDevicePartnersController {
   @ApiOperation({ summary: 'Let an owner operator whose latest ID card attempt failed or awaits review continue with it; :id is that attempt (ownerOperator.latestCheckId)' })
   async verifyOwnerOperatorIdCheck(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.partners.verifyOwnerOperatorIdCheck(bearer(authorization), id)), 'ID card verified');
+  }
+
+  @Get('kyc/applicants/vehicle-checks/:id/file')
+  @Requires('admin.device_partners.read')
+  @ApiOperation({ summary: 'A short-lived link to the vehicle licence one upload attempt sent' })
+  async vehicleCheckFile(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.vehicleCheckFile(bearer(authorization), id)));
+  }
+
+  @Post('kyc/applicants/vehicle-checks/:id/verify')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: "Let an applicant whose vehicle's latest licence attempt failed or awaits review continue with it; :id is that attempt (vehicles[].latestCheckId)" })
+  async verifyVehicleCheck(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.verifyVehicleCheck(bearer(authorization), id)), 'Vehicle licence verified');
   }
 
   @Get('models')

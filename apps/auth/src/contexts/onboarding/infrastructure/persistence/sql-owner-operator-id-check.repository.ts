@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
+import type { KycReviewApplicant, KycReviewCounts } from '@auth/onboarding/domain/kyc-review-applicant';
+import type { StoredVehicleCheck } from '@auth/onboarding/domain/onboarding-vehicle-check';
+import { toVehicleCheck } from './sql-onboarding-vehicle-check.repository';
 import type {
-  IdCheckApplicantCounts,
   IdCheckListFilter,
   OwnerOperatorIdCheckRepository,
   StoredOwnerOperatorIdCheck,
@@ -82,6 +84,7 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
     return rows.map(toCheck);
   }
 
+  /** Both check tables, grouped per application: the ID card is one check, each vehicle another. */
   async listApplicants(filter: IdCheckListFilter, window: number) {
     const where: string[] = [];
     const params: unknown[] = [];
@@ -97,17 +100,36 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
       where.push('created_at <= ?');
       params.push(filter.to);
     }
+    if (filter.applicantType) {
+      where.push('applicant_type = ?');
+      params.push(filter.applicantType);
+    }
     const statuses = filter.statuses ?? [];
     const wanted = [
       ...(statuses.includes('failed') || statuses.includes('rejected') ? ['failed'] : []),
       ...statuses.filter((s) => s === 'manual_review' || s === 'verified'),
     ];
-    const latest = `with latest as (
-        select distinct on (c.application_id) c.*, ${STATE} as state
-        from onboarding_id_checks c
-        where exists (select 1 from onboarding_id_checks f where f.application_id = c.application_id and f.outcome <> 'passed')
-        order by c.application_id, c.created_at desc, c.id desc
-      ), applicants as (select * from latest${where.length ? ` where ${where.join(' and ')}` : ''})`;
+    const latest = `with attempts as (
+        select id, application_id, '' as group_key, outcome, verified_at, created_at, applicant_name, email,
+          'owner_operator'::varchar as applicant_type
+        from onboarding_id_checks
+        union all
+        select id, application_id, vehicle_id, outcome, verified_at, created_at, applicant_name, email, applicant_type
+        from onboarding_vehicle_checks
+      ), heads as (
+        select distinct on (application_id, group_key) application_id, ${STATE} as state
+        from attempts order by application_id, group_key, created_at desc, id desc
+      ), newest as (
+        select distinct on (application_id) application_id, id, applicant_name, email, applicant_type, created_at
+        from attempts order by application_id, created_at desc, id desc
+      ), grouped as (
+        select n.application_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at,
+          case when bool_or(h.state = 'failed') then 'failed'
+            when bool_or(h.state = 'manual_review') then 'manual_review' else 'verified' end as state
+        from newest n join heads h on h.application_id = n.application_id
+        where exists (select 1 from attempts f where f.application_id = n.application_id and f.outcome <> 'passed')
+        group by n.application_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at
+      ), applicants as (select * from grouped${where.length ? ` where ${where.join(' and ')}` : ''})`;
     const statusWhere = statuses.length
       ? wanted.length ? ` where state in (${wanted.map(() => '?').join(',')})` : ' where false'
       : '';
@@ -119,25 +141,32 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
       this.sql<{ state: string; count: string }>(`${latest} select state, count(*) as count from applicants group by state`, params),
     ]);
     const ids = rows.map((r) => r.application_id as string);
-    const attemptRows = ids.length
-      ? await this.sql(
-          `select * from onboarding_id_checks where application_id in (${ids.map(() => '?').join(',')})
-            order by created_at desc, id desc`,
-          ids,
-        )
-      : [];
-    const attempts = new Map<string, StoredOwnerOperatorIdCheck[]>();
-    for (const row of attemptRows) {
+    const marks = ids.map(() => '?').join(',');
+    const [identityRows, vehicleRows] = ids.length
+      ? await Promise.all([
+          this.sql(`select * from onboarding_id_checks where application_id in (${marks}) order by created_at desc, id desc`, ids),
+          this.sql(`select * from onboarding_vehicle_checks where application_id in (${marks}) order by created_at desc, id desc`, ids),
+        ])
+      : [[], []];
+    const identity = new Map<string, StoredOwnerOperatorIdCheck[]>();
+    for (const row of identityRows) {
       const check = toCheck(row);
-      attempts.set(check.applicationId, [...(attempts.get(check.applicationId) ?? []), check]);
+      identity.set(check.applicationId, [...(identity.get(check.applicationId) ?? []), check]);
     }
-    const counts: IdCheckApplicantCounts = { failed: 0, manual_review: 0, verified: 0 };
-    for (const c of countRows) counts[c.state as keyof IdCheckApplicantCounts] = Number(c.count);
+    const vehicles = new Map<string, StoredVehicleCheck[]>();
+    for (const row of vehicleRows) {
+      const check = toVehicleCheck(row);
+      vehicles.set(check.applicationId, [...(vehicles.get(check.applicationId) ?? []), check]);
+    }
+    const counts: KycReviewCounts = { failed: 0, manual_review: 0, verified: 0 };
+    for (const c of countRows) counts[c.state as keyof KycReviewCounts] = Number(c.count);
     return {
-      items: rows.map((row) => {
-        const head = toCheck(row);
-        return { latest: head, attempts: attempts.get(head.applicationId) ?? [head] };
-      }),
+      items: rows.map((row): KycReviewApplicant => ({
+        applicationId: row.application_id,
+        applicantType: row.applicant_type,
+        identity: identity.get(row.application_id) ?? [],
+        vehicles: vehicles.get(row.application_id) ?? [],
+      })),
       total: rows.length ? Number(rows[0].total) : 0,
       counts,
     };

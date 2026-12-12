@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ObjectStorageService } from '@shared/object-storage';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -43,7 +43,16 @@ import {
   type VerificationResultRepository,
 } from '@auth/onboarding/domain/verification-result.repository';
 
+import {
+  OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  type OwnerOperatorIdCheckRepository,
+} from '@auth/onboarding/domain/owner-operator-id-check';
+import { VEHICLE_CHECK_REPOSITORY, type VehicleCheckRepository } from '@auth/onboarding/domain/onboarding-vehicle-check';
+import { checkState, type KycReviewState } from '@auth/onboarding/domain/kyc-review-applicant';
+
 const DOWNLOAD_URL_TTL_SECONDS = 300;
+
+type DocumentKycCheck = { kind: 'identity' | 'vehicle'; checkId: string; state: KycReviewState };
 
 export class ApplicationNotUnderReviewError extends Error {
   constructor(status: string) {
@@ -195,7 +204,25 @@ export class GetOnboardingApplicationForReviewUseCase {
     private readonly payments: OnboardingPaymentRepository,
     @Inject(ApplicationDeviceAllocationService)
     private readonly deviceAllocation: ApplicationDeviceAllocationService,
+    @Optional()
+    @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
+    private readonly idChecks?: OwnerOperatorIdCheckRepository,
+    @Optional()
+    @Inject(VEHICLE_CHECK_REPOSITORY)
+    private readonly vehicleChecks?: VehicleCheckRepository,
   ) {}
+
+  /** The upload-time KYC check that stands for each document it checked, keyed by document id. */
+  private async documentChecks(application: StoredOnboardingApplication): Promise<Map<string, DocumentKycCheck>> {
+    const [identity, vehicles] = await Promise.all([
+      application.applicantType === 'owner_operator' ? this.idChecks?.latestForApplication(application.id) ?? null : null,
+      this.vehicleChecks?.latestPerVehicle(application.id) ?? new Map(),
+    ]);
+    const out = new Map<string, DocumentKycCheck>();
+    if (identity) out.set(identity.documentId, { kind: 'identity', checkId: identity.id, state: checkState(identity) });
+    for (const check of vehicles.values()) out.set(check.documentId, { kind: 'vehicle', checkId: check.id, state: checkState(check) });
+    return out;
+  }
 
   async execute(accessToken: string, applicationId: string) {
     const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
@@ -205,13 +232,14 @@ export class GetOnboardingApplicationForReviewUseCase {
     const application = await this.applications.findById(applicationId);
     if (!application || !seesApplication(actor, application)) throw new ApplicationNotFoundError();
 
-    const [documents, vehicles, deviceRequests, verifications, reviewablePayments] =
+    const [documents, vehicles, deviceRequests, verifications, reviewablePayments, kycChecks] =
       await Promise.all([
         this.applications.findDocumentsByApplicationId(application.id),
         this.applications.findVehiclesByApplicationId(application.id),
         this.applications.findDeviceRequestsByApplicationId(application.id),
         this.verificationResults.findByApplicationId(application.id),
         this.payments.listMismatchedForApplication(application.id, true),
+        this.documentChecks(application),
       ]);
 
     const paymentReviews = toPaymentReviewViews(reviewablePayments);
@@ -261,6 +289,9 @@ export class GetOnboardingApplicationForReviewUseCase {
             reviewedBy: document.reviewedBy,
             reviewedAt: document.reviewedAt?.toISOString() ?? null,
             uploadedAt: document.createdAt.toISOString(),
+            vehicleId: document.vehicleId,
+            // Set when an upload-time KYC check decides this document; the reviewer verifies it on KYC Review instead.
+            kycCheck: kycChecks.get(document.id) ?? null,
             // Short-lived and generated per request: these are identity
             // documents, so no durable link to them is ever handed out.
             downloadUrl: await this.presign(document),

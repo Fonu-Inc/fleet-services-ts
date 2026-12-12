@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   applicantMatchesStatuses,
-  applicantState,
-  type IdCheckApplicant,
-  type IdCheckApplicantCounts,
+  newestAttempt,
+  reviewApplicantState,
+  type KycReviewApplicant,
+  type KycReviewCounts,
+} from '@auth/onboarding/domain/kyc-review-applicant';
+import { InMemoryOnboardingVehicleCheckRepository } from './in-memory-onboarding-vehicle-check.repository';
+import {
   type IdCheckListFilter,
   type OwnerOperatorIdCheckRepository,
   type StoredOwnerOperatorIdCheck,
@@ -12,6 +16,11 @@ import {
 @Injectable()
 export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRepository {
   private readonly checks = new Map<string, StoredOwnerOperatorIdCheck>();
+
+  constructor(
+    @Optional() @Inject(InMemoryOnboardingVehicleCheckRepository)
+    private readonly vehicleChecks?: InMemoryOnboardingVehicleCheckRepository,
+  ) {}
 
   async save(check: StoredOwnerOperatorIdCheck): Promise<void> {
     this.checks.set(check.id, structuredClone(check));
@@ -35,24 +44,29 @@ export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCh
 
   async listApplicants(filter: IdCheckListFilter, window: number) {
     const q = filter.q?.trim().toLowerCase();
-    const byApplication = new Map<string, StoredOwnerOperatorIdCheck[]>();
-    for (const check of this.newestFirst()) {
-      const attempts = byApplication.get(check.applicationId) ?? [];
-      attempts.push(structuredClone(check));
-      byApplication.set(check.applicationId, attempts);
-    }
-    const applicants: IdCheckApplicant[] = [...byApplication.values()]
-      .filter((attempts) => attempts.some((check) => check.outcome !== 'passed'))
-      .map((attempts) => ({ latest: attempts[0], attempts }))
-      .filter(
-        ({ latest }) =>
-          (!q || [latest.applicantName, latest.email].some((v) => v.toLowerCase().includes(q))) &&
-          (!filter.from || latest.createdAt >= filter.from) &&
-          (!filter.to || latest.createdAt <= filter.to),
-      );
-    const counts: IdCheckApplicantCounts = { failed: 0, manual_review: 0, verified: 0 };
-    for (const { latest } of applicants) counts[applicantState(latest)] += 1;
-    const matching = applicants.filter(({ latest }) => applicantMatchesStatuses(applicantState(latest), filter.statuses));
+    const byApplication = new Map<string, KycReviewApplicant>();
+    const entry = (applicationId: string, applicantType: KycReviewApplicant['applicantType']) => {
+      const found = byApplication.get(applicationId) ?? { applicationId, applicantType, identity: [], vehicles: [] };
+      byApplication.set(applicationId, found);
+      return found;
+    };
+    for (const check of this.newestFirst()) entry(check.applicationId, 'owner_operator').identity.push(structuredClone(check));
+    for (const check of this.vehicleChecks?.all() ?? []) entry(check.applicationId, check.applicantType).vehicles.push(check);
+    const applicants = [...byApplication.values()]
+      .filter((a) => [...a.identity, ...a.vehicles].some((check) => check.outcome !== 'passed'))
+      .filter((a) => !filter.applicantType || a.applicantType === filter.applicantType)
+      .filter((a) => {
+        const { check } = newestAttempt(a);
+        return (
+          (!q || [check.applicantName, check.email].some((v) => v.toLowerCase().includes(q))) &&
+          (!filter.from || check.createdAt >= filter.from) &&
+          (!filter.to || check.createdAt <= filter.to)
+        );
+      })
+      .sort((a, b) => newestAttempt(b).check.createdAt.getTime() - newestAttempt(a).check.createdAt.getTime());
+    const counts: KycReviewCounts = { failed: 0, manual_review: 0, verified: 0 };
+    for (const applicant of applicants) counts[reviewApplicantState(applicant)] += 1;
+    const matching = applicants.filter((a) => applicantMatchesStatuses(reviewApplicantState(a), filter.statuses));
     return { items: matching.slice(0, window), total: matching.length, counts };
   }
 

@@ -1,6 +1,7 @@
 import { personNamesMatch, type KybCheckResult } from '@auth/kyc';
 import type { StoredOnboardingApplication } from './onboarding-application.repository';
 import { OnboardingValidationError } from './onboarding-application.validation';
+import type { KycReviewApplicant, KycReviewCounts } from './kyc-review-applicant';
 
 export const ID_CHECK_REASONS = [
   'reader_not_configured',
@@ -127,27 +128,8 @@ export type IdCheckListFilter = {
   q?: string;
   from?: Date;
   to?: Date;
+  applicantType?: 'owner_operator' | 'enterprise';
 };
-
-/** Where an applicant stands on the KYC review list, from their latest attempt. */
-export type IdCheckApplicantState = 'failed' | 'manual_review' | 'verified';
-
-export function applicantState(latest: StoredOwnerOperatorIdCheck): IdCheckApplicantState {
-  if (latest.verifiedAt || latest.outcome === 'passed') return 'verified';
-  return latest.outcome === 'review' ? 'manual_review' : 'failed';
-}
-
-/** `rejected` is how the list spells a failed attempt, as it does for partners the registry refused. */
-export function applicantMatchesStatuses(state: IdCheckApplicantState, statuses: string[] = []): boolean {
-  if (statuses.length === 0) return true;
-  if (state === 'failed') return statuses.includes('failed') || statuses.includes('rejected');
-  return statuses.includes(state);
-}
-
-/** One applicant on the KYC review list: every attempt, newest first. */
-export type IdCheckApplicant = { latest: StoredOwnerOperatorIdCheck; attempts: StoredOwnerOperatorIdCheck[] };
-
-export type IdCheckApplicantCounts = Record<IdCheckApplicantState, number>;
 
 export interface OwnerOperatorIdCheckRepository {
   save(check: StoredOwnerOperatorIdCheck): Promise<void>;
@@ -156,13 +138,13 @@ export interface OwnerOperatorIdCheckRepository {
   /** Newest first. */
   attemptsForApplication(applicationId: string): Promise<StoredOwnerOperatorIdCheck[]>;
   /**
-   * Applicants with at least one attempt that did not pass, newest latest attempt first.
-   * The filter applies to the latest attempt; counts ignore the status filter.
+   * Applicants with at least one ID card or vehicle licence attempt that did not pass, newest attempt first.
+   * Counts ignore the status filter.
    */
   listApplicants(
     filter: IdCheckListFilter,
     window: number,
-  ): Promise<{ items: IdCheckApplicant[]; total: number; counts: IdCheckApplicantCounts }>;
+  ): Promise<{ items: KycReviewApplicant[]; total: number; counts: KycReviewCounts }>;
 }
 
 export const OWNER_OPERATOR_ID_CHECK_REPOSITORY = Symbol('OWNER_OPERATOR_ID_CHECK_REPOSITORY');

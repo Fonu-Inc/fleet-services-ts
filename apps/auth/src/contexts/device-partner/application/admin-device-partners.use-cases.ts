@@ -217,9 +217,12 @@ export class AdminDevicePartnersUseCases {
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
     const { subjectType, ...filter } = query;
-    const owners = subjectType === undefined || subjectType === 'owner_operator' ? this.ownerOperators : undefined;
+    const applicantType = subjectType === 'owner_operator' || subjectType === 'enterprise' ? subjectType : undefined;
+    const owners = subjectType === undefined || applicantType ? this.ownerOperators : undefined;
     if (!owners) {
-      if (subjectType === 'owner_operator') return { summary: emptyKycSummary(), items: [], page, limit, total: 0 };
+      if (applicantType || subjectType === 'owner_operator' || subjectType === 'enterprise') {
+        return { summary: emptyKycSummary(), items: [], page, limit, total: 0 };
+      }
       const found = await this.repo.kycSubmissions({ ...filter, subjectType }, { page, limit });
       return { summary: found.summary, items: found.items.map(toKycSubmission), page, limit, total: found.total };
     }
@@ -227,15 +230,15 @@ export class AdminDevicePartnersUseCases {
     // Both sources are sorted newest first, so the first page * limit of each holds the whole page.
     const window = page * limit;
     const [partners, failures] = await Promise.all([
-      subjectType === 'owner_operator'
+      applicantType
         ? { summary: emptyKycSummary(), items: [], total: 0 }
         : this.repo.kycSubmissions(filter, { page: 1, limit: window }),
-      owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to }, window),
+      owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to, applicantType }, window),
     ]);
     const items = [...partners.items.map(toKycSubmission), ...failures.items]
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
       .slice((page - 1) * limit, window);
-    // Owner operators count once each, however many ID cards they uploaded.
+    // Applicants count once each, however many ID cards and licences they uploaded.
     const summary = { ...emptyKycSummary(), ...partners.summary };
     const { counts } = failures;
     summary.total += counts.failed + counts.manual_review + counts.verified;
@@ -265,6 +268,29 @@ export class AdminDevicePartnersUseCases {
       tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.kyc.owner_operator_verified', entityType: 'onboarding_application',
       entityId: result.check.applicationId, summary: 'Owner operator ID card verified', actorId: staff.id, actorRole: staff.role,
       actorEmail: staff.email, metadata: { checkId: id, reason: result.check.reason },
+    });
+    return result.item;
+  }
+
+  /** A short-lived link to the vehicle licence one applicant attempt uploaded. */
+  async vehicleCheckFile(token: string, id: string) {
+    await this.staff(token, 'admin.device_partners.read');
+    const link = await this.ownerOperators?.vehicleFileLink(id);
+    if (!link) throw new DevicePartnerNotFoundError();
+    return link;
+  }
+
+  /** Lets an applicant whose vehicle licence failed the upload checks continue with it. */
+  async verifyVehicleCheck(token: string, id: string) {
+    const staff = await this.staff(token, 'admin.device_partners.manage');
+    if (!this.ownerOperators) throw new DevicePartnerNotFoundError();
+    const result = await this.ownerOperators.verifyVehicle(id, { id: staff.id, email: staff.email });
+    if (result.kind === 'not_found') throw new DevicePartnerNotFoundError();
+    if (result.kind === 'superseded') throw new DevicePartnerStateError('A newer vehicle licence upload replaced this one');
+    await this.activity.record({
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.kyc.vehicle_verified', entityType: 'onboarding_application',
+      entityId: result.check.applicationId, summary: `Vehicle licence for ${result.check.registrationNumber} verified`, actorId: staff.id,
+      actorRole: staff.role, actorEmail: staff.email, metadata: { checkId: id, vehicleId: result.check.vehicleId, reason: result.check.reason },
     });
     return result.item;
   }
@@ -490,7 +516,7 @@ export class AdminDevicePartnersUseCases {
   }
 }
 
-export type KycReviewFilter = Omit<KycSubmissionFilter, 'subjectType'> & { subjectType?: KycSubject | 'owner_operator' };
+export type KycReviewFilter = Omit<KycSubmissionFilter, 'subjectType'> & { subjectType?: KycSubject | 'owner_operator' | 'enterprise' };
 
 const emptyKycSummary = (): Record<string, number> => ({
   total: 0, verifying: 0, manual_review: 0, verified: 0, rejected: 0, failed: 0,
