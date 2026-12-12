@@ -96,6 +96,7 @@ describe("Onboarding document upload", () => {
       { generate: () => `doc-${++ids}` },
       getApplication,
       claims,
+      { run: async () => ({ check: { reason: null }, identificationNumber: null }) } as never,
     );
     remove = new DeleteOnboardingApplicationDocumentUseCase(
       applications,

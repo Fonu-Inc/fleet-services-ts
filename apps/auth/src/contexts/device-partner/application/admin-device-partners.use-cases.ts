@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
@@ -29,7 +29,8 @@ import {
   type DevicePartnerStatus, type PartnerModelStatus, type RestockStatus, type StoredDevicePartner, type StoredPartnerModel,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type DevicePartnerListFilter, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
-import { isKycFailed } from '../domain/kyc';
+import { isKycFailed, type KycSubject } from '../domain/kyc';
+import { OwnerOperatorIdChecksAdmin } from '@auth/onboarding/application/owner-operator-id-checks.admin';
 import { KycService } from './kyc.service';
 import { toModelView, toPartnerView } from './partner-views';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
@@ -74,6 +75,7 @@ export class AdminDevicePartnersUseCases {
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog: DeviceModelCatalogRepository,
     @Inject(FLEET_STOCK_PORT) private readonly fleet: FleetStockPort,
     @Inject(DeviceStockWaitlistRepository) private readonly stock: DeviceStockWaitlistRepository,
+    @Optional() @Inject(OwnerOperatorIdChecksAdmin) private readonly ownerOperators?: OwnerOperatorIdChecksAdmin,
   ) {}
 
   async list(token: string, query: DevicePartnerListFilter & { page?: number; limit?: number }) {
@@ -210,30 +212,50 @@ export class AdminDevicePartnersUseCases {
     return { url: await this.kyc.documentUrl(subject, id, type) };
   }
 
-  async kycSubmissions(token: string, query: KycSubmissionFilter & { page?: number; limit?: number }) {
+  async kycSubmissions(token: string, query: KycReviewFilter & { page?: number; limit?: number }) {
     await this.staff(token, 'admin.device_partners.read');
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
-    const found = await this.repo.kycSubmissions(query, { page, limit });
-    return {
-      summary: found.summary,
-      items: found.items.map(({ kyc, name, email, phone, partner }) => ({
-        subjectType: kyc.subjectType,
-        subjectId: kyc.subjectId,
-        name,
-        email,
-        phone,
-        partner,
-        status: kyc.status,
-        failed: isKycFailed(kyc),
-        submittedAt: kyc.submittedAt?.toISOString() ?? null,
-        decidedAt: kyc.decidedAt?.toISOString() ?? null,
-        decidedBy: kyc.decidedBy,
-        decisionReason: kyc.decisionReason,
-        checks: kyc.checks,
-      })),
-      page, limit, total: found.total,
-    };
+    const { subjectType, ...filter } = query;
+    const owners = subjectType === undefined || subjectType === 'owner_operator' ? this.ownerOperators : undefined;
+    if (!owners) {
+      if (subjectType === 'owner_operator') return { summary: emptyKycSummary(), items: [], page, limit, total: 0 };
+      const found = await this.repo.kycSubmissions({ ...filter, subjectType }, { page, limit });
+      return { summary: found.summary, items: found.items.map(toKycSubmission), page, limit, total: found.total };
+    }
+
+    // Both sources are sorted newest first, so the first page * limit of each holds the whole page.
+    const window = page * limit;
+    const [partners, failures] = await Promise.all([
+      subjectType === 'owner_operator'
+        ? { summary: emptyKycSummary(), items: [], total: 0 }
+        : this.repo.kycSubmissions(filter, { page: 1, limit: window }),
+      owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to }, window),
+    ]);
+    const items = [...partners.items.map(toKycSubmission), ...failures.items]
+      .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
+      .slice((page - 1) * limit, window);
+    const summary = { ...emptyKycSummary(), ...partners.summary };
+    summary.total += failures.failed + failures.verified;
+    summary.failed += failures.failed;
+    summary.rejected += failures.failed;
+    summary.verified += failures.verified;
+    return { summary, items, page, limit, total: partners.total + failures.total };
+  }
+
+  /** Lets an owner operator whose ID card failed the upload checks continue with it. */
+  async verifyOwnerOperatorIdCheck(token: string, id: string) {
+    const staff = await this.staff(token, 'admin.device_partners.manage');
+    if (!this.ownerOperators) throw new DevicePartnerNotFoundError();
+    const result = await this.ownerOperators.verify(id, { id: staff.id, email: staff.email });
+    if (result.kind === 'not_found') throw new DevicePartnerNotFoundError();
+    if (result.kind === 'superseded') throw new DevicePartnerStateError('A newer ID card upload replaced this one');
+    await this.activity.record({
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.kyc.owner_operator_verified', entityType: 'onboarding_application',
+      entityId: result.check.applicationId, summary: 'Owner operator ID card verified', actorId: staff.id, actorRole: staff.role,
+      actorEmail: staff.email, metadata: { checkId: id, reason: result.check.reason },
+    });
+    return result.item;
   }
 
   async installerKyc(token: string, id: string) {
@@ -455,4 +477,30 @@ export class AdminDevicePartnersUseCases {
       actorEmail: staff.email, metadata: { ids },
     });
   }
+}
+
+export type KycReviewFilter = Omit<KycSubmissionFilter, 'subjectType'> & { subjectType?: KycSubject | 'owner_operator' };
+
+const emptyKycSummary = (): Record<string, number> => ({
+  total: 0, verifying: 0, manual_review: 0, verified: 0, rejected: 0, failed: 0,
+});
+
+type FoundKycSubmission = Awaited<ReturnType<DevicePartnerRepository['kycSubmissions']>>['items'][number];
+
+function toKycSubmission({ kyc, name, email, phone, partner }: FoundKycSubmission) {
+  return {
+    subjectType: kyc.subjectType,
+    subjectId: kyc.subjectId,
+    name,
+    email,
+    phone,
+    partner,
+    status: kyc.status,
+    failed: isKycFailed(kyc),
+    submittedAt: kyc.submittedAt?.toISOString() ?? null,
+    decidedAt: kyc.decidedAt?.toISOString() ?? null,
+    decidedBy: kyc.decidedBy,
+    decisionReason: kyc.decisionReason,
+    checks: kyc.checks,
+  };
 }

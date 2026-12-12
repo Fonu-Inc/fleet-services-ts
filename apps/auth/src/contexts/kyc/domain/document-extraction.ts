@@ -5,6 +5,8 @@ export const EXTRACTION_FIELDS = [
   'identification_number',
   'address',
   'issued_on',
+  /** "First Middle Last" as printed on an identification card. */
+  'full_name',
 ] as const;
 export type ExtractionField = (typeof EXTRACTION_FIELDS)[number];
 

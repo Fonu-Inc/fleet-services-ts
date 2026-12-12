@@ -34,6 +34,8 @@ import {
   type UploadedDocumentFile,
 } from '@auth/onboarding/domain/onboarding-document-file';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
+import { ID_CHECK_MESSAGES, type IdCheckReason } from '@auth/onboarding/domain/owner-operator-id-check';
+import { OwnerOperatorIdCheckService } from '../services/owner-operator-id-check.service';
 
 @Injectable()
 export class UploadOnboardingApplicationDocumentUseCase {
@@ -52,6 +54,8 @@ export class UploadOnboardingApplicationDocumentUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(IDENTITY_CLAIM_REPOSITORY)
     private readonly identityClaims: IdentityClaimRepository,
+    @Inject(OwnerOperatorIdCheckService)
+    private readonly idCheck: OwnerOperatorIdCheckService,
   ) {}
 
   async execute(input: {
@@ -74,6 +78,10 @@ export class UploadOnboardingApplicationDocumentUseCase {
       documentType,
       input.vehicleId,
     );
+    const checksId = needsIdCheck(application.applicantType, documentType);
+    if (checksId && !application.identificationType) {
+      throw new OnboardingValidationError('identificationType', ID_CHECK_MESSAGES.type_missing);
+    }
     const inspected = inspectDocumentFile(documentType, input.file);
     const file = input.file as UploadedDocumentFile;
 
@@ -116,11 +124,28 @@ export class UploadOnboardingApplicationDocumentUseCase {
       updatedAt: now,
     };
 
+    const idCheck = checksId ? await this.idCheck.run(application, document, file.buffer) : null;
+    const refusal = idCheck?.check.reason ?? null;
+    if (refusal) {
+      // Kept for the admin to look at, but not counted as filed.
+      document.status = 'rejected';
+      document.rejectionReason = ID_CHECK_MESSAGES[refusal];
+    }
+
     await this.applications.saveDocument(document);
 
     if (existing && existing.fileKey !== key) {
       // Already swallows and logs its own failure, so nothing is gained by waiting.
       void this.removeReplacedObject(existing.fileKey);
+    }
+
+    if (refusal) {
+      await touchApplication(this.applications, application);
+      throw idCheckRefusal(refusal);
+    }
+    if (idCheck?.identificationNumber) {
+      application.identificationNumber = idCheck.identificationNumber;
+      await this.applications.save({ ...application, updatedAt: new Date() });
     }
 
     // The conflict check must see the row just saved; a conflict throws and the
@@ -235,4 +260,15 @@ function assertRequiredForApplicant(
     'document_type',
     `${documentType} is not accepted for ${applicantType}`,
   );
+}
+
+function needsIdCheck(applicantType: OnboardingApplicantType, documentType: OnboardingDocumentType): boolean {
+  return applicantType === 'owner_operator' && documentType === 'identification_card';
+}
+
+function idCheckRefusal(reason: IdCheckReason): Error {
+  const message = ID_CHECK_MESSAGES[reason];
+  return reason === 'provider_unavailable' || reason === 'reader_unavailable'
+    ? new ServiceUnavailableException(message)
+    : new OnboardingValidationError('identification_card', message);
 }

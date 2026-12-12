@@ -19,6 +19,7 @@ import {
   answered,
   compareExact,
   compareName,
+  comparePersonName,
   type HttpOutcome,
   notFound,
   readString,
@@ -152,7 +153,7 @@ export class QoreIdKybAdapter implements KycProvider {
     }
 
     const fields = [
-      compareName(
+      comparePersonName(
         'Name on the identification',
         query.contactFullName,
         [

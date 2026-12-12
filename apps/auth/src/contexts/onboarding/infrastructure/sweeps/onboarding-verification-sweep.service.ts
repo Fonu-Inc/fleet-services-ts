@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
@@ -15,6 +16,11 @@ import {
   type StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { KycVerifications } from '@auth/kyc';
+import {
+  OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  identityCheckAtUpload,
+  type OwnerOperatorIdCheckRepository,
+} from '@auth/onboarding/domain/owner-operator-id-check';
 import { onboardingVerificationRequest } from '../../application/kyc-request';
 
 const SWEEP_INTERVAL_MS = 60_000;
@@ -49,6 +55,9 @@ export class OnboardingVerificationSweepService
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
     @Inject(KycVerifications) private readonly verifications: KycVerifications,
+    @Optional()
+    @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
+    private readonly idChecks?: OwnerOperatorIdCheckRepository,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -115,12 +124,13 @@ export class OnboardingVerificationSweepService
         return false;
       }
 
-      const [documents, vehicles] = await Promise.all([
+      const [documents, vehicles, idCheck] = await Promise.all([
         this.applications.findDocumentsByApplicationId(application.id),
         this.applications.findVehiclesByApplicationId(application.id),
+        identityCheckAtUpload(this.idChecks, application),
       ]);
       const verification = await this.verifications.start(
-        onboardingVerificationRequest(application, documents, vehicles),
+        onboardingVerificationRequest(application, documents, vehicles, idCheck.state === 'cleared'),
       );
       this.verifications.kick(verification.id);
       return true;

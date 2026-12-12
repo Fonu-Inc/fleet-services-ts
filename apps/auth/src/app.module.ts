@@ -822,6 +822,11 @@ import {
   SubmitOnboardingApplicationUseCase,
   UpdateOnboardingApplicationUseCase,
   UploadOnboardingApplicationDocumentUseCase,
+  OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  OwnerOperatorIdCheckService,
+  OwnerOperatorIdChecksAdmin,
+  InMemoryOwnerOperatorIdCheckRepository,
+  SqlOwnerOperatorIdCheckRepository,
 } from '@auth/onboarding';
 import { OnboardingApplicationsController } from './onboarding-applications.controller';
 import { SystemOnboardingApplicationsController } from './system-onboarding-applications.controller';
@@ -2335,6 +2340,19 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
     OnboardingKycListener,
+    InMemoryOwnerOperatorIdCheckRepository,
+    SqlOwnerOperatorIdCheckRepository,
+    {
+      provide: OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+      inject: [InMemoryOwnerOperatorIdCheckRepository, SqlOwnerOperatorIdCheckRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemoryOwnerOperatorIdCheckRepository,
+        sql: SqlOwnerOperatorIdCheckRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === 'in-memory' ? inMemory : sql),
+    },
+    OwnerOperatorIdCheckService,
+    OwnerOperatorIdChecksAdmin,
     IndemnityTemplateBootstrapService,
     AddApplicationVehicleUseCase,
     UpdateApplicationVehicleUseCase,

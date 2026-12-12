@@ -52,6 +52,7 @@ export {
   type KycCallContext,
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
+export { normalizePersonName, personNamesMatch } from './domain/person-name';
 export {
   IDENTIFIER_SOURCES,
   KYC_FINAL_STATES,

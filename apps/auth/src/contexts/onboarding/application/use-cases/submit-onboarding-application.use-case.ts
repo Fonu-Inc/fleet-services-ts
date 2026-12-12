@@ -30,6 +30,13 @@ import {
   type OrganizationNameRegistry,
 } from '@auth/onboarding/domain/organization-name-registry';
 import { KycVerifications } from '@auth/kyc';
+import {
+  ID_CHECK_MESSAGES,
+  OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  identityCheckAtUpload,
+  type OwnerOperatorIdCheckRepository,
+} from '@auth/onboarding/domain/owner-operator-id-check';
+import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { onboardingVerificationRequest } from '../kyc-request';
 import { loadApplicationView } from './support/load-application-view';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
@@ -77,6 +84,9 @@ export class SubmitOnboardingApplicationUseCase {
     private readonly registration?: RegistrationPolicy,
     @Inject(ORGANIZATION_NAME_REGISTRY)
     private readonly organizationNames?: OrganizationNameRegistry,
+    @Optional()
+    @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
+    private readonly idChecks?: OwnerOperatorIdCheckRepository,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -116,6 +126,10 @@ export class SubmitOnboardingApplicationUseCase {
     });
 
     await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
+    const idCheck = await identityCheckAtUpload(this.idChecks, application);
+    if (idCheck.state === 'not_cleared' && documents.some((document) => document.id === idCheck.check.documentId)) {
+      throw new OnboardingValidationError('identification_card', ID_CHECK_MESSAGES.not_verified);
+    }
 
     const now = new Date();
     // Only one submit wins the row; a double click or a decision taken meanwhile gets 409 before any side effect.
@@ -142,7 +156,7 @@ export class SubmitOnboardingApplicationUseCase {
     // replaying the verdict on the version the applicant has since changed.
     try {
       const verification = await this.verifications.start(
-        onboardingVerificationRequest(submitted, documents, vehicles),
+        onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared'),
       );
       this.verifications.kick(verification.id);
     } catch (error) {

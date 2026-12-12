@@ -1,4 +1,5 @@
 import type { KybCheckResult, KybVerificationCheck } from '../../domain/kyc';
+import { personNamesMatch } from '../../domain/person-name';
 import type { KycProviderFailure, KycProviderOutcome } from '../../domain/provider';
 
 export type KybFieldComparison = KybCheckResult['fields'][number];
@@ -25,6 +26,15 @@ export function compareName(
     actual,
     matched: actual !== null && normalizeName(actual) === normalizeName(expected),
   };
+}
+
+/** A person's name: word for word and in order, with no company-suffix allowance. */
+export function comparePersonName(
+  name: string,
+  expected: string,
+  actual: string | null,
+): KybFieldComparison {
+  return { name, expected, actual, matched: personNamesMatch(expected, actual) };
 }
 
 export function compareExact(

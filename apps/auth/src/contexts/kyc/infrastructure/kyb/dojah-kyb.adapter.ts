@@ -15,6 +15,7 @@ import {
   answered,
   compareExact,
   compareName,
+  comparePersonName,
   type HttpOutcome,
   notFound,
   readString,
@@ -154,7 +155,7 @@ export class DojahKybAdapter implements KycProvider {
       .join(' ');
 
     const fields = [
-      compareName('Name on the identification', query.contactFullName, registryName),
+      comparePersonName('Name on the identification', query.contactFullName, registryName),
     ];
     return answered('identity', query.identificationNumber, PROVIDER, fields);
   }

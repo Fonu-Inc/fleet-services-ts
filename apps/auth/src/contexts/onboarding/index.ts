@@ -209,6 +209,11 @@ export { DeleteOnboardingApplicationDocumentUseCase } from "./application/use-ca
 export { DuplicateIdentityError } from "./application/use-cases/support/enforce-identity-claims";
 export { OnboardingKycListener } from "./application/listeners/onboarding-kyc.listener";
 export { onboardingVerificationRequest } from "./application/kyc-request";
+export { OWNER_OPERATOR_ID_CHECK_REPOSITORY } from "./domain/owner-operator-id-check";
+export { OwnerOperatorIdCheckService } from "./application/services/owner-operator-id-check.service";
+export { OwnerOperatorIdChecksAdmin } from "./application/owner-operator-id-checks.admin";
+export { InMemoryOwnerOperatorIdCheckRepository } from "./infrastructure/persistence/in-memory-owner-operator-id-check.repository";
+export { SqlOwnerOperatorIdCheckRepository } from "./infrastructure/persistence/sql-owner-operator-id-check.repository";
 export { GetM2mLicensePlansUseCase } from "./application/use-cases/get-m2m-license-plans.use-case";
 export { GetOnboardingApplicationTimelineUseCase } from "./application/use-cases/get-application-timeline.use-case";
 export { SetBillingEmailUseCase } from "./application/use-cases/set-billing-email.use-case";

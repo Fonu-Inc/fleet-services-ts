@@ -32,7 +32,10 @@ export function onboardingVerificationRequest(
   application: StoredOnboardingApplication,
   documents: readonly StoredOnboardingApplicationDocument[],
   vehicles: readonly StoredOnboardingApplicationVehicle[],
+  /** An owner operator's identity already cleared when the ID card was uploaded. */
+  identityCleared = false,
 ): KycVerificationRequest {
+  const skipIdentity = identityCleared && application.applicantType === 'owner_operator';
   const owner =
     application.applicantType === 'owner_operator'
       ? application.contactFullName
@@ -44,7 +47,9 @@ export function onboardingVerificationRequest(
   return {
     subjectType: 'onboarding_application',
     subjectId: application.id,
-    checks: REQUIRED_CHECKS_BY_APPLICANT_TYPE[application.applicantType],
+    checks: REQUIRED_CHECKS_BY_APPLICANT_TYPE[application.applicantType].filter(
+      (check) => !(skipIdentity && check === 'identity'),
+    ),
     organizationName: application.organizationName,
     contactFullName: application.contactFullName,
     rcNumber: application.rcNumber,
@@ -56,7 +61,7 @@ export function onboardingVerificationRequest(
       chassisNumber: vehicle.chassisNumber,
       expectedOwnerName: owner,
     })),
-    identificationDocument: document
+    identificationDocument: document && !skipIdentity
       ? {
           documentId: document.id,
           fileKey: document.fileKey,

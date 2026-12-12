@@ -13,6 +13,8 @@ import { isoDate, mapped, oneOf } from './device-partner-http';
 
 type Decision = { approve?: unknown; reason?: unknown };
 
+const KYC_REVIEW_SUBJECTS = [...KYC_SUBJECTS, 'owner_operator' as const];
+
 /** Platform Admin > Device partners: accounts, KYC review, and the model and restock approval queues. */
 @ApiTags('System device partners')
 @ApiBearerAuth()
@@ -53,7 +55,7 @@ export class SystemDevicePartnersController {
   @Get('kyc')
   @Requires('admin.device_partners.read')
   @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status' })
-  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_SUBJECTS })
+  @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator: ID card uploads that failed the onboarding checks' })
   @ApiQuery({ name: 'status', required: false, description: `Comma-separated, any of: ${[...KYC_STATUSES, 'failed'].join(', ')}. failed: rejected by the registry checks` })
   @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })
   @ApiQuery({ name: 'dateFrom', required: false, description: 'ISO date or time, on the submission date' })
@@ -69,7 +71,7 @@ export class SystemDevicePartnersController {
     const statuses = (status ?? '').split(',').map((s) => s.trim()).filter(Boolean)
       .map((s) => oneOf('status', s, [...KYC_STATUSES, 'failed' as const])!);
     const query = {
-      subjectType: oneOf('subjectType', subjectType, KYC_SUBJECTS),
+      subjectType: oneOf('subjectType', subjectType, KYC_REVIEW_SUBJECTS),
       statuses,
       from: isoDate('dateFrom', dateFrom),
       to: isoDate('dateTo', dateTo),
@@ -78,6 +80,13 @@ export class SystemDevicePartnersController {
       limit: numeric(limit),
     };
     return ok(await mapped(() => this.partners.kycSubmissions(bearer(authorization), query)));
+  }
+
+  @Post('kyc/owner-operators/:id/verify')
+  @Requires('admin.device_partners.manage')
+  @ApiOperation({ summary: 'Let an owner operator whose ID card failed the upload checks continue with it' })
+  async verifyOwnerOperatorIdCheck(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.partners.verifyOwnerOperatorIdCheck(bearer(authorization), id)), 'ID card verified');
   }
 
   @Get('models')

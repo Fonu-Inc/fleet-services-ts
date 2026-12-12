@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ActivityLogService } from '../../../../activity-log.service';
 import {
   KycResultListeners,
@@ -18,6 +18,12 @@ import {
   type StoredVerificationResult,
   type VerificationResultRepository,
 } from '@auth/onboarding/domain/verification-result.repository';
+import {
+  OWNER_OPERATOR_ID_CHECK_REPOSITORY,
+  identityCheckAtUpload,
+  identityResultOf,
+  type OwnerOperatorIdCheckRepository,
+} from '@auth/onboarding/domain/owner-operator-id-check';
 import {
   ApproveOnboardingApplicationUseCase,
   RejectOnboardingApplicationUseCase,
@@ -46,6 +52,9 @@ export class OnboardingKycListener implements KycResultListener {
     private readonly results: VerificationResultRepository,
     @Inject(ActivityLogService) private readonly activityLog: ActivityLogService,
     @Inject(KycResultListeners) listeners: KycResultListeners,
+    @Optional()
+    @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
+    private readonly idChecks?: OwnerOperatorIdCheckRepository,
   ) {
     listeners.register(this);
   }
@@ -63,11 +72,14 @@ export class OnboardingKycListener implements KycResultListener {
     }
 
     try {
+      const uploadIdentity = verification.checks.includes('identity')
+        ? null
+        : await this.uploadIdentity(application);
       // The reviewer's evidence: which registry said what, for this application.
-      await this.results.replaceForApplication(
-        application.id,
-        results.map((result) => asStoredResult(application.id, result)),
-      );
+      await this.results.replaceForApplication(application.id, [
+        ...(uploadIdentity ? [uploadIdentity] : []),
+        ...results.map((result) => asStoredResult(application.id, result)),
+      ]);
 
       // A person has already opened it (reviewing one document moves it to under_review): the results are
       // their evidence and the decision is theirs, so nothing is approved or rejected under them.
@@ -84,7 +96,7 @@ export class OnboardingKycListener implements KycResultListener {
 
       const decision = decideAutomatically(
         application.applicantType,
-        results.map(asCheckResult),
+        [...(uploadIdentity ? [uploadIdentity] : []), ...results.map(asCheckResult)],
         verification.contradiction ? [verification.contradiction] : [],
       );
 
@@ -109,6 +121,15 @@ export class OnboardingKycListener implements KycResultListener {
       await this.markUnderReview(application, 'Automated checks could not be completed.');
       await this.recordDecision(application.id, 'manual review');
     }
+  }
+
+  /** An owner operator's identity, cleared when the ID card was uploaded rather than by this verification. */
+  private async uploadIdentity(
+    application: StoredOnboardingApplication,
+  ): Promise<StoredVerificationResult | null> {
+    const found = await identityCheckAtUpload(this.idChecks, application);
+    if (found.state !== 'cleared') return null;
+    return { ...identityResultOf(found.check), id: found.check.id, applicationId: application.id };
   }
 
   /** The timeline entry the submit response used to carry, now that deciding is asynchronous. */
