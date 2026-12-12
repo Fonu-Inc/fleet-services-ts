@@ -84,7 +84,7 @@ import {
   deviceStatusFromLifecycle,
 } from "@shared/devices";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
-import { claimFromStock, devicesStillNeeded, isHealthyStock, orderPlatformStock } from "./contexts/fleet/devices/domain/platform-stock";
+import { claimFromStock, devicesStillNeeded, isHealthyStock } from "./contexts/fleet/devices/domain/platform-stock";
 import { AppConfigService } from "@shared/config";
 import {
   deviceExport,
@@ -351,14 +351,12 @@ export class InternalFleetController extends BaseFleetController {
   }
 
   private async allocateFromStockLocked(payload: PlatformAllocateStockDto) {
-    const held = (await this.devices.findAll({ tenantId: payload.tenantId })).filter(
-      (device) => device.lifecycleStatus !== "decommissioned",
-    ).length;
+    const { held } = await this.devices.countTenantDevices(payload.tenantId);
     const needed = devicesStillNeeded(payload.target, held);
     let deviceIds: string[] = [];
 
     if (needed > 0) {
-      const stock = orderPlatformStock(await this.devices.findAll({ tenantId: SYSTEM_TENANT_ID, assigned: false }));
+      const stock = await this.devices.findHealthyStock({ limit: needed * 2 + 10 });
       const now = new Date().toISOString();
       deviceIds = await claimFromStock(stock, needed, async (device) => {
         const moved = device.update({

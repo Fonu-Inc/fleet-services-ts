@@ -10,7 +10,9 @@ import {
   isDeviceVerificationStatus,
 } from "../../domain/entities/device.entity";
 import { scopeKey } from "../../domain/ports/installer-device-scope.port";
-import type { DeviceFilters, DeviceRepository } from "../../domain/repositories/device.repository";
+import type { DeviceFilters, DeviceRepository, HealthyStockQuery } from "../../domain/repositories/device.repository";
+import { UNHEALTHY_LIFECYCLE } from "../../domain/platform-stock";
+import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { DeviceRecord, getFleetOrm } from "../../../shared/infrastructure/persistence/fleet-orm";
 
 @Injectable()
@@ -138,6 +140,49 @@ export class MikroDeviceRepository implements DeviceRepository {
         );
 
     return filtered.map((record) => this.toDomain(record));
+  }
+
+  async findHealthyStock(options: HealthyStockQuery): Promise<Device[]> {
+    if (options.imeis?.length === 0 || (options.limit !== undefined && options.limit < 1)) return [];
+    const orm = await getFleetOrm(this.config.db);
+    const em = orm.em.fork();
+    const { where, params } = healthyStockWhere(options);
+    const rows = await em.getConnection().execute<Array<{ id: string }>>(
+      `select id from fleet_devices where ${where} order by created_at, id${options.limit ? " limit ?" : ""}`,
+      options.limit ? [...params, options.limit] : params,
+    );
+    if (rows.length === 0) return [];
+    const rank = new Map(rows.map((row, index) => [row.id, index]));
+    // Re-checked on hydration: a unit claimed in between must not be read as stock.
+    const records = await em.find(DeviceRecord, {
+      id: { $in: [...rank.keys()] },
+      tenantId: SYSTEM_TENANT_ID,
+      vehicleId: null,
+      holdCause: null,
+      lifecycleStatus: { $nin: [...UNHEALTHY_LIFECYCLE] },
+    });
+    return records.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!).map((record) => this.toDomain(record));
+  }
+
+  async countHealthyStock(options: Omit<HealthyStockQuery, "imeis" | "limit">): Promise<number> {
+    const orm = await getFleetOrm(this.config.db);
+    const { where, params } = healthyStockWhere(options);
+    const [row] = await orm.em.getConnection().execute<Array<{ count: number }>>(
+      `select count(*)::int as count from fleet_devices where ${where}`,
+      params,
+    );
+    return row?.count ?? 0;
+  }
+
+  async countTenantDevices(tenantId: string): Promise<{ usable: number; held: number }> {
+    const orm = await getFleetOrm(this.config.db);
+    const [row] = await orm.em.getConnection().execute<Array<{ usable: number; held: number }>>(
+      `select count(*) filter (where hold_cause is null and lifecycle_status not in (${UNHEALTHY_LIFECYCLE.map(() => "?").join(", ")}))::int as usable,
+        count(*) filter (where lifecycle_status <> 'decommissioned')::int as held
+       from fleet_devices where tenant_id = ?`,
+      [...UNHEALTHY_LIFECYCLE, tenantId],
+    );
+    return { usable: row?.usable ?? 0, held: row?.held ?? 0 };
   }
 
   async findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }> {
@@ -383,6 +428,29 @@ function toRecord(device: Device) {
     createdAt: new Date(device.createdAt),
     updatedAt: new Date(device.updatedAt),
   };
+}
+
+function healthyStockWhere(options: HealthyStockQuery): { where: string; params: unknown[] } {
+  const where = [
+    "tenant_id = ?",
+    "vehicle_id is null",
+    "hold_cause is null",
+    `lifecycle_status not in (${UNHEALTHY_LIFECYCLE.map(() => "?").join(", ")})`,
+  ];
+  const params: unknown[] = [SYSTEM_TENANT_ID, ...UNHEALTHY_LIFECYCLE];
+  if (options.manufacturer) {
+    where.push("lower(trim(manufacturer)) = ?");
+    params.push(options.manufacturer.trim().toLowerCase());
+  }
+  if (options.model) {
+    where.push("lower(trim(model)) = ?");
+    params.push(options.model.trim().toLowerCase());
+  }
+  if (options.imeis) {
+    where.push(`imei in (${options.imeis.map(() => "?").join(", ")})`);
+    params.push(...options.imeis);
+  }
+  return { where: where.join(" and "), params };
 }
 
 function deviceWhere(filters: DeviceFilters) {

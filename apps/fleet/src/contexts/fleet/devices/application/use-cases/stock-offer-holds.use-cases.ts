@@ -1,8 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
-import { catalogKey } from "../../domain/platform-stock-import";
-import { UNHEALTHY_LIFECYCLE, claimFromStock, orderPlatformStock } from "../../domain/platform-stock";
+import { UNHEALTHY_LIFECYCLE, claimFromStock } from "../../domain/platform-stock";
 
 /** Platform stock reserved for auth's stock offers: held, released, or moved to the paying tenant. */
 @Injectable()
@@ -11,10 +10,8 @@ export class StockOfferHoldUseCases {
 
   /** Holds up to `quantity` free units of the model, oldest first, from `imeis` when given; a short stock holds what exists. */
   async hold(manufacturer: string, model: string, quantity: number, imeis?: string[]): Promise<string[]> {
-    const key = catalogKey(manufacturer, model);
-    const allowed = imeis && new Set(imeis);
-    const stock = orderPlatformStock(await this.devices.findAll({ tenantId: SYSTEM_TENANT_ID, assigned: false }))
-      .filter((device) => catalogKey(device.manufacturer, device.model) === key && (!allowed || allowed.has(device.imei)));
+    if (quantity < 1) return [];
+    const stock = await this.devices.findHealthyStock({ manufacturer, model, imeis, limit: imeis ? undefined : quantity * 2 + 10 });
     return claimFromStock(stock, quantity, (device) =>
       this.devices.saveStockOfferHold(device, device.update({ holdCause: "stock_offer" })));
   }

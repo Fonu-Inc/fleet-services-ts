@@ -1,7 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { scopeKey } from "../../domain/ports/installer-device-scope.port";
 import { Device } from "../../domain/entities/device.entity";
-import type { DeviceFilters, DeviceRepository } from "../../domain/repositories/device.repository";
+import type { DeviceFilters, DeviceRepository, HealthyStockQuery } from "../../domain/repositories/device.repository";
+import { UNHEALTHY_LIFECYCLE, orderPlatformStock } from "../../domain/platform-stock";
+import { SYSTEM_TENANT_ID } from "@shared/identity";
 
 @Injectable()
 export class InMemoryDeviceRepository implements DeviceRepository {
@@ -181,6 +183,29 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     const device = this.data.get(id);
     if (!device || device.tenantId !== tenantId) return null;
     return device;
+  }
+
+  async findHealthyStock(options: HealthyStockQuery): Promise<Device[]> {
+    const same = (a: string, b?: string) => !b || a.trim().toLowerCase() === b.trim().toLowerCase();
+    const imeis = options.imeis && new Set(options.imeis);
+    const stock = orderPlatformStock(Array.from(this.data.values()).filter((device) =>
+      device.tenantId === SYSTEM_TENANT_ID
+      && same(device.manufacturer, options.manufacturer)
+      && same(device.model, options.model)
+      && (!imeis || imeis.has(device.imei))));
+    return options.limit === undefined ? stock : stock.slice(0, Math.max(0, options.limit));
+  }
+
+  async countHealthyStock(options: Omit<HealthyStockQuery, "imeis" | "limit">): Promise<number> {
+    return (await this.findHealthyStock(options)).length;
+  }
+
+  async countTenantDevices(tenantId: string): Promise<{ usable: number; held: number }> {
+    const devices = Array.from(this.data.values()).filter((device) => device.tenantId === tenantId);
+    return {
+      usable: devices.filter((device) => !device.holdCause && !UNHEALTHY_LIFECYCLE.includes(device.lifecycleStatus)).length,
+      held: devices.filter((device) => device.lifecycleStatus !== "decommissioned").length,
+    };
   }
 
   async findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }> {

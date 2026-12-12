@@ -24,6 +24,13 @@ export type DeviceFilters = {
   lastSeenIsNull?: boolean;
 };
 
+export type HealthyStockQuery = {
+  manufacturer?: string;
+  model?: string;
+  imeis?: readonly string[];
+  limit?: number;
+};
+
 export interface DeviceRepository {
   save(device: Device): Promise<void>;
   /**
@@ -50,6 +57,11 @@ export interface DeviceRepository {
   /** Advance telemetry only while the device is still in the reporting tenant. */
   saveTelemetry(device: Device): Promise<boolean>;
   findAll(filters: DeviceFilters): Promise<Device[]>;
+  /** Healthy platform stock (isHealthyStock), oldest first; model halves match trimmed and case-blind. */
+  findHealthyStock(options: HealthyStockQuery): Promise<Device[]>;
+  countHealthyStock(options: Omit<HealthyStockQuery, "imeis" | "limit">): Promise<number>;
+  /** `usable`: not held and still in service. `held`: everything not decommissioned. */
+  countTenantDevices(tenantId: string): Promise<{ usable: number; held: number }>;
   /** One page of findAll in creation order, counted in the database. Ignores `query`. */
   findPage(filters: DeviceFilters, offset: number, limit: number): Promise<{ items: Device[]; total: number }>;
   findById(id: string, tenantId: string): Promise<Device | null>;
