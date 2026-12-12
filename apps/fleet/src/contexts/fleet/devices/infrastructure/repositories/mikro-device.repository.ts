@@ -39,6 +39,15 @@ export class MikroDeviceRepository implements DeviceRepository {
     }
   }
 
+  async withTenantAllocationLock<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
+    const orm = await getFleetOrm(this.config.db);
+    return orm.em.fork().transactional(async (tx) => {
+      await tx.execute("select pg_advisory_xact_lock(hashtext(?)::bigint)", [`device-allocation:${tenantId}`]);
+      // The claims commit one by one on their own connections; the lock only has to outlive them.
+      return work();
+    });
+  }
+
   async saveStockOfferHold(before: Device, after: Device): Promise<boolean> {
     const orm = await getFleetOrm(this.config.db);
     const updated = await orm.em.fork().nativeUpdate(

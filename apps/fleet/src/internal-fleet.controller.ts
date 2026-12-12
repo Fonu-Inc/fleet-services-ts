@@ -348,6 +348,10 @@ export class InternalFleetController extends BaseFleetController {
   @Post("devices/allocate-from-stock")
   @UseGuards(PlatformActorGuard)
   async allocateFromStock(@Body() payload: PlatformAllocateStockDto) {
+    return this.devices.withTenantAllocationLock(payload.tenantId, () => this.allocateFromStockLocked(payload));
+  }
+
+  private async allocateFromStockLocked(payload: PlatformAllocateStockDto) {
     const held = (await this.devices.findAll({ tenantId: payload.tenantId })).filter(
       (device) => device.lifecycleStatus !== "decommissioned",
     ).length;

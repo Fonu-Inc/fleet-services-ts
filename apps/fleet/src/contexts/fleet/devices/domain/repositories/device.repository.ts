@@ -33,6 +33,8 @@ export interface DeviceRepository {
    * receiving tenant already holds the IMEI.
    */
   claimStockDevice(before: Device, moved: Device): Promise<boolean>;
+  /** Runs `work` while holding a per-tenant lock shared by every pod, so two stock allocations for one tenant never count the same holdings. */
+  withTenantAllocationLock<T>(tenantId: string, work: () => Promise<T>): Promise<T>;
   /** Sets or clears a stock-offer hold only while the device is still as `before` read it. */
   saveStockOfferHold(before: Device, after: Device): Promise<boolean>;
   /** Which of these IMEIs any device already holds, whatever tenant or lifecycle state. */

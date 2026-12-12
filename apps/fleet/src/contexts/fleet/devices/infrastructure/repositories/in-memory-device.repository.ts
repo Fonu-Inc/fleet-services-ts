@@ -11,6 +11,10 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     this.data.set(device.id, device);
   }
 
+  async withTenantAllocationLock<T>(_tenantId: string, work: () => Promise<T>): Promise<T> {
+    return work();
+  }
+
   async claimStockDevice(before: Device, moved: Device): Promise<boolean> {
     const stored = this.data.get(before.id);
     if (
