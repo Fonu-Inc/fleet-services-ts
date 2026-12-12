@@ -3,6 +3,7 @@ import { renderTemplate } from '@shared/mailer';
 import {
   ONBOARDING_VERIFICATION_CODE_SUBJECT,
   ONBOARDING_VERIFICATION_CODE_TEMPLATE,
+  expiryInWords,
 } from '@auth/templates/onboarding-verification-code.template';
 import { VERIFICATION_CODE_TTL_MS } from '@auth/onboarding/domain/onboarding-application.support';
 import {
@@ -30,11 +31,11 @@ export class MailerOnboardingVerificationNotifier
       await this.notifications.send({
         channel: 'email',
         to: input.destination,
-        subject: ONBOARDING_VERIFICATION_CODE_SUBJECT,
+        subject: renderTemplate(ONBOARDING_VERIFICATION_CODE_SUBJECT, { code: input.code }),
         body: renderTemplate(ONBOARDING_VERIFICATION_CODE_TEMPLATE, {
           code: input.code,
           organizationName: input.organizationName,
-          expiryMinutes: String(VERIFICATION_CODE_TTL_MS / 60_000),
+          expiry: expiryInWords(VERIFICATION_CODE_TTL_MS / 60_000),
           year: String(new Date().getFullYear()),
         }),
         contentType: 'html',

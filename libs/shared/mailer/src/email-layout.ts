@@ -78,7 +78,7 @@ export function emailMeta(html: string): string {
 
 export function emailCode(code: string, caption: string): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px;"><tr><td align="center">
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:16px 48px;background:#FFFBEF;border:1px dashed ${YELLOW};border-radius:10px;font-family:${FONT};font-size:30px;font-weight:700;letter-spacing:10px;color:#000000;">${code}</td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:16px 48px;background:#FFFBEF;border:1px dashed ${YELLOW};border-radius:10px;font-family:${FONT};font-size:32px;line-height:40px;font-weight:700;color:#000000;white-space:nowrap;">${code}</td></tr></table>
 <p style="margin:10px 0 0;font-size:12px;color:#333333;">&#9719;&nbsp;${caption}</p>
 </td></tr></table>`;
 }

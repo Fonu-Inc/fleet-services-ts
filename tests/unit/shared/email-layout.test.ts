@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EMAIL_ASSET_BASE_URL, emailLayout, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
+import { DEFAULT_EMAIL_ASSET_BASE_URL, emailCode, emailLayout, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
 import { BILLING_INVOICE_TEMPLATE } from '../../../apps/auth/src/templates/billing-invoice.template';
 import { FORGOT_PASSWORD_EMAIL_TEMPLATE } from '../../../apps/auth/src/templates/forgot-password.template';
 import { INVITE_USER_TEMPLATE } from '../../../apps/auth/src/templates/invite-user.template';
@@ -29,7 +29,7 @@ const cases: Array<[string, string, Record<string, string>]> = [
   ['billing invoice', BILLING_INVOICE_TEMPLATE, { customerName: 'Acme', invoiceNumber: 'INV-1', issueDate: 'd', dueDate: 'd', totalNgn: '1', amountPaidNgn: '1', outstandingNgn: '0', ...year }],
   ['forgot password', FORGOT_PASSWORD_EMAIL_TEMPLATE, { resetLink: 'https://app.test/reset', ...year }],
   ['invite user', INVITE_USER_TEMPLATE, { role: 'Fleet Manager', inviteLink: 'https://app.test/invite', ...year }],
-  ['verification code', ONBOARDING_VERIFICATION_CODE_TEMPLATE, { code: '123456', organizationName: 'Acme', expiryMinutes: '30', ...year }],
+  ['verification code', ONBOARDING_VERIFICATION_CODE_TEMPLATE, { code: '123456', organizationName: 'Acme', expiry: 'ten minutes', ...year }],
   ['verify email', VERIFY_EMAIL_TEMPLATE, { firstName: 'Ada', email: 'ada@acme.test', verificationLink: 'https://app.test/verify', ...year }],
   ['application rejected', APPLICATION_REJECTED_TEMPLATE, { organizationName: 'Acme', reference: 'APP-1', reason: 'r', applyLink: 'https://app.test/apply', ...year }],
   ['changes requested', APPLICATION_CHANGES_REQUESTED_TEMPLATE, { organizationName: 'Acme', reference: 'APP-1', reason: 'r', resumeLink: 'https://app.test/apply', ...year }],
@@ -89,4 +89,9 @@ describe('email layout', () => {
     }
   });
 
+  it('renders the code as one plain string without letter spacing', () => {
+    const html = emailCode('983248', 'caption');
+    expect(html).toContain('>983248</td>');
+    expect(html).not.toContain('letter-spacing');
+  });
 });

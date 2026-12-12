@@ -51,4 +51,18 @@ describe('MailerOnboardingVerificationNotifier', () => {
 
     await expect(notifier.sendEmailCode({ ...message, destination: 'ada@acme.test' })).rejects.toBeInstanceOf(VerificationDispatchError);
   });
+
+  it('puts the code in the subject and the preview line so Gmail offers Copy code', async () => {
+    mockedPost.mockResolvedValueOnce({ status: 200, data: { data: { status: 'sent' } } });
+
+    await notifier.sendEmailCode({ ...message, destination: 'ada@acme.test', code: '983248' });
+
+    const body = mockedPost.mock.calls[0][1] as { subject: string; body: string };
+    expect(body.subject).toBe('Your FleetPro verification code is 983248');
+    const preview = body.body.split('<body')[1]!;
+    expect(preview).toMatch(/^[^>]*>\s*<div style="display:none[^"]*">Your verification code is 983248/);
+    expect(body.body).toContain('>983248</td>');
+    expect(body.body).toContain('expire in <strong>ten minutes.</strong>');
+    expect(body.body).not.toMatch(/\{\{/);
+  });
 });
