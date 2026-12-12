@@ -29,13 +29,14 @@ function build(options: {
     ok: options.balanceOk ?? true,
     balanceAfterKobo: 12_345,
   }));
-  const assertWithinLimit = vi.fn(async () => {
+  const reserve = vi.fn(async () => {
     if (options.limitThrows) throw new Error('Spending limit reached');
+    return null;
   });
 
   const useCase = new ChargeUsageUseCase(
     rates,
-    { assertWithinLimit, recordSpend: async () => {} } as never,
+    { reserve, release: async () => {}, confirm: async () => {} } as never,
     // The low-balance warning has its own tests; here it must not affect the charge.
     { afterDebit: async () => {} } as never,
     { debit, ensure: async () => ({}), findByTenantId: async () => null } as never,
@@ -44,7 +45,7 @@ function build(options: {
     { findByIdempotencyKey: async () => null } as never,
     { findByTenantId: async () => null } as never,
   );
-  return { useCase, rates, debit, assertWithinLimit, planRepo };
+  return { useCase, rates, debit, reserve, planRepo };
 }
 
 async function withPlan(planRepo: InMemoryPlanEntitlementsRepository, includedMessages: number) {
@@ -124,11 +125,11 @@ describe('refusal', () => {
   });
 
   it('applies the spending limit to every channel, not just data bundles', async () => {
-    const { useCase, assertWithinLimit } = build();
+    const { useCase, reserve } = build();
 
     await useCase.execute({ ...command, channel: 'voice', quantity: 10 });
 
-    expect(assertWithinLimit).toHaveBeenCalledWith('tenant-a', 22_000);
+    expect(reserve).toHaveBeenCalledWith('tenant-a', 22_000);
   });
 
   it('refuses a disabled channel rather than sending free', async () => {
@@ -245,7 +246,7 @@ async function buildWithRealWallet(balanceKobo: number, includedMessages = 0) {
   stored.balanceKobo = balanceKobo;
   const useCase = new ChargeUsageUseCase(
     new CommunicationRateService(new InMemoryCommunicationRatesRepository()),
-    { assertWithinLimit: async () => {}, recordSpend: async () => {} } as never,
+    { reserve: async () => null, release: async () => {}, confirm: async () => {} } as never,
     { afterDebit: async () => {} } as never,
     wallet,
     new EntitlementService(planRepo),
@@ -326,7 +327,7 @@ describe('a refused debit', () => {
     const { useCase, usedMessages } = await buildWithRealWallet(1_000_000, 40);
     const limited = new ChargeUsageUseCase(
       (useCase as never as { rates: never }).rates,
-      { assertWithinLimit: async () => { throw new Error('Spending limit reached'); } } as never,
+      { reserve: async () => { throw new Error('Spending limit reached'); }, release: async () => {} } as never,
       { afterDebit: async () => {} } as never,
       (useCase as never as { wallet: never }).wallet,
       (useCase as never as { entitlements: never }).entitlements,

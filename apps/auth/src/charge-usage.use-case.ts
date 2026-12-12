@@ -8,7 +8,7 @@ import {
 import type { UsageItem } from './plan-entitlements';
 import { CommunicationRateService } from './communication-rate.service';
 import type { CommunicationChannel } from './communication-rates.repository';
-import { SpendingLimitService } from './spending-limit.service';
+import { SpendingLimitService, type SpendReservation } from './spending-limit.service';
 import { LowBalanceNotifierService } from './low-balance-notifier.service';
 import {
   TENANT_WALLET_REPOSITORY,
@@ -165,7 +165,6 @@ export class ChargeUsageUseCase {
       await allowance.restore();
       return this.replayOf(debited.entry, command.quantity);
     }
-    await this.recordSpend(command.tenantId, totalKobo);
 
     return {
       charged: true,
@@ -242,15 +241,6 @@ export class ChargeUsageUseCase {
     };
   }
 
-  /** The debit already happened, so a failed counter update is logged rather than failing the charge. */
-  private async recordSpend(tenantId: string, amountKobo: number): Promise<void> {
-    try {
-      await this.spendingLimit.recordSpend(tenantId, amountKobo);
-    } catch (error) {
-      this.logger.error(`spending_record_failed:${tenantId}:${(error as Error).message}`);
-    }
-  }
-
   /**
    * The limit check and the debit, with the allowance given back when either
    * refuses. Without that, a tenant who cannot pay loses allowance for a send
@@ -262,9 +252,10 @@ export class ChargeUsageUseCase {
     draft: WalletLedgerDraft,
     totalKobo: number,
   ): Promise<WalletMovementResult> {
+    let reservation: SpendReservation | null = null;
     try {
-      // Checked before the debit, so a refused spend leaves the balance alone.
-      await this.spendingLimit.assertWithinLimit(command.tenantId, totalKobo);
+      // Reserved before the debit, so a refused spend leaves the balance alone.
+      reservation = await this.spendingLimit.reserve(command.tenantId, totalKobo);
 
       const before = await this.wallet.findByTenantId(command.tenantId);
       const debited = await this.wallet.debit(command.tenantId, totalKobo, draft);
@@ -272,15 +263,20 @@ export class ChargeUsageUseCase {
         this.logger.warn(`usage_charge_refused:${command.tenantId}:${command.channel}`);
         throw new InsufficientWalletBalanceError(totalKobo);
       }
-      if (!debited.replayed) {
-        await this.lowBalance.afterDebit(
-          command.tenantId,
-          before?.balanceKobo ?? null,
-          debited.balanceAfterKobo,
-        );
+      if (debited.replayed) {
+        await this.spendingLimit.release(reservation);
+        return debited;
       }
+      await this.spendingLimit.confirm(reservation);
+      reservation = null;
+      await this.lowBalance.afterDebit(
+        command.tenantId,
+        before?.balanceKobo ?? null,
+        debited.balanceAfterKobo,
+      );
       return debited;
     } catch (error) {
+      await this.spendingLimit.release(reservation);
       await allowance.restore();
       throw error;
     }

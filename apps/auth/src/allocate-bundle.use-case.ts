@@ -5,7 +5,7 @@ import { resolveActorUser } from './contexts/auth/session/application/use-cases/
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { BUNDLE_CATALOG_REPOSITORY, type BundleCatalogRepository } from './bundle-catalog.repository';
-import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository } from './tenant-wallet.repository';
+import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository, type WalletMovementResult } from './tenant-wallet.repository';
 import { SpendingLimitService } from './spending-limit.service';
 import { BUNDLE_ALLOCATION_REPOSITORY, type BundleAllocationRepository } from './bundle-allocation.repository';
 import { BUNDLE_TRANSACTION_REPOSITORY, type BundleTransactionRepository } from './bundle-transaction.repository';
@@ -34,6 +34,14 @@ export class PurchaseRefundedError extends Error {
   }
 }
 
+/** A retry that finds the first attempt still saving its allocations; the client should retry later. */
+export class PurchaseInProgressError extends Error {
+  constructor() {
+    super('Purchase in progress, retry shortly');
+  }
+}
+
+const IN_PROGRESS_WINDOW_MS = 2 * 60 * 1000;
 const BLOCKED_SIM_STATUSES = new Set(['suspended', 'deactivated']);
 const REFUND_REASON = 'Allocation failed; the amount was refunded to the wallet';
 
@@ -82,30 +90,42 @@ export class AllocateBundleUseCase {
 
     const totalCostKobo = bundle.priceKobo * count;
 
-    await this.spendingLimitService.assertWithinLimit(tenantId, totalCostKobo);
+    const reservation = await this.spendingLimitService.reserve(tenantId, totalCostKobo);
 
-    const debited = await this.tenantWalletRepository.debit(tenantId, totalCostKobo, {
-      category: 'data_bundle',
-      quantity: count,
-      unitRateKobo: bundle.priceKobo,
-      reason: `${bundle.name} for ${count} SIM(s)`,
-      reference: bundle.id,
-      idempotencyKey: `bundle:${tenantId}:${key}`,
-    });
-    if (!debited.ok) throw new InsufficientWalletBalanceError(totalCostKobo);
+    let debited: WalletMovementResult;
+    try {
+      debited = await this.tenantWalletRepository.debit(tenantId, totalCostKobo, {
+        category: 'data_bundle',
+        quantity: count,
+        unitRateKobo: bundle.priceKobo,
+        reason: `${bundle.name} for ${count} SIM(s)`,
+        reference: bundle.id,
+        idempotencyKey: `bundle:${tenantId}:${key}`,
+      });
+    } catch (err) {
+      await this.spendingLimitService.release(reservation);
+      throw err;
+    }
+    if (!debited.ok) {
+      await this.spendingLimitService.release(reservation);
+      throw new InsufficientWalletBalanceError(totalCostKobo);
+    }
     if (debited.replayed) {
+      await this.spendingLimitService.release(reservation);
       const prior = await this.bundleAllocationRepository.findByPaymentReference(tenantId, key);
       return this.settlePrior(tenantId, key, debited.entry, prior);
     }
 
+    let allocationIds: string[];
     try {
-      const allocationIds = await this.persistPurchase(tenantId, key, bundle, mobileNumbers);
-      await this.spendingLimitService.recordSpend(tenantId, totalCostKobo);
-      return this.toResponse(totalCostKobo, allocationIds);
+      allocationIds = await this.persistPurchase(tenantId, key, bundle, mobileNumbers);
     } catch (err) {
       await this.tryRefund(tenantId, key, debited.entry, err);
+      await this.spendingLimitService.release(reservation);
       throw err;
     }
+    await this.spendingLimitService.confirm(reservation);
+    return this.toResponse(totalCostKobo, allocationIds);
   }
 
   private async resolveBundle(carrierId: string, bundleId: string): Promise<Bundle> {
@@ -133,6 +153,10 @@ export class AllocateBundleUseCase {
   private async settlePrior(tenantId: string, key: string, debit: StoredWalletLedgerEntry | null, prior: Allocation[]) {
     const complete = !!debit && prior.length >= debit.quantity && prior.every((a) => a.status !== 'cancelled');
     if (complete) return this.toResponse(debit.amountKobo, prior.map((a) => a.id));
+    // The first request may still be saving allocations; refunding now would race it.
+    if (debit && Date.now() - debit.createdAt.getTime() < IN_PROGRESS_WINDOW_MS && prior.every((a) => a.status !== 'cancelled')) {
+      throw new PurchaseInProgressError();
+    }
     await this.refundPurchase(tenantId, key, debit);
     throw new PurchaseRefundedError();
   }

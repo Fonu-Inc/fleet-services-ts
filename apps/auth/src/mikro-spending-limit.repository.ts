@@ -38,7 +38,7 @@ export class MikroSpendingLimitRepository implements SpendingLimitRepository {
     await em.upsert(SpendingLimitSettingsRecord, settings as unknown as SpendingLimitSettingsRecord);
   }
 
-  async addSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<StoredSpendingLimit | null> {
+  async reserveSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<StoredSpendingLimit | null> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
     // SET expressions read the row as it was, so the window check sees the old window.
@@ -49,10 +49,21 @@ export class MikroSpendingLimitRepository implements SpendingLimitRepository {
               window_started_on = ?,
               updated_at = now()
         where tenant_id = ? and enabled
+          and (case when window_started_on = ? then spent_this_month_kobo else 0 end) + ? <= monthly_limit_kobo
         returning *`,
-      [windowStartedOn, amountKobo, windowStartedOn, windowStartedOn, tenantId],
+      [windowStartedOn, amountKobo, windowStartedOn, windowStartedOn, tenantId, windowStartedOn, amountKobo],
     );
     return rows[0] ? toStored(em.map(SpendingLimitSettingsRecord, rows[0])) : null;
+  }
+
+  async releaseSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<void> {
+    const orm = await getAuthOrm(this.config.db);
+    await orm.em.fork().getConnection().execute(
+      `update spending_limit_settings
+          set spent_this_month_kobo = greatest(spent_this_month_kobo - ?, 0), updated_at = now()
+        where tenant_id = ? and window_started_on = ?`,
+      [amountKobo, tenantId, windowStartedOn],
+    );
   }
 
   async markNotified(tenantId: string, windowStartedOn: string, percentages: number[]): Promise<void> {

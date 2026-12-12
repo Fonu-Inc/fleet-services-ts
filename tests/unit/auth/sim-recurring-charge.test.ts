@@ -25,7 +25,7 @@ async function build(funds: Record<string, number>) {
   const planRepo = new InMemoryPlanEntitlementsRepository();
   const chargeUsage = new ChargeUsageUseCase(
     new CommunicationRateService(new InMemoryCommunicationRatesRepository()),
-    { assertWithinLimit: async () => {}, recordSpend: async () => {} } as never,
+    { reserve: async () => null, release: async () => {}, confirm: async () => {} } as never,
     { afterDebit: async () => {} } as never,
     wallet,
     new EntitlementService(planRepo),

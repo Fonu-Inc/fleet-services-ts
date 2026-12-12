@@ -13,19 +13,27 @@ export class InMemorySpendingLimitRepository implements SpendingLimitRepository 
     this.store.set(settings.tenantId, settings);
   }
 
-  async addSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<StoredSpendingLimit | null> {
+  async reserveSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<StoredSpendingLimit | null> {
     const current = this.store.get(tenantId);
     if (!current?.enabled) return null;
     const sameWindow = current.windowStartedOn === windowStartedOn;
+    const spent = (sameWindow ? current.spentThisMonthKobo : 0) + amountKobo;
+    if (spent > current.monthlyLimitKobo) return null;
     const updated = {
       ...current,
-      spentThisMonthKobo: (sameWindow ? current.spentThisMonthKobo : 0) + amountKobo,
+      spentThisMonthKobo: spent,
       notifiedPercentages: sameWindow ? current.notifiedPercentages : [],
       windowStartedOn,
       updatedAt: new Date(),
     };
     this.store.set(tenantId, updated);
     return { ...updated };
+  }
+
+  async releaseSpend(tenantId: string, amountKobo: number, windowStartedOn: string): Promise<void> {
+    const current = this.store.get(tenantId);
+    if (current?.windowStartedOn !== windowStartedOn) return;
+    this.store.set(tenantId, { ...current, spentThisMonthKobo: Math.max(current.spentThisMonthKobo - amountKobo, 0) });
   }
 
   async markNotified(tenantId: string, windowStartedOn: string, percentages: number[]): Promise<void> {

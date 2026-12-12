@@ -61,16 +61,18 @@ describe('SpendingLimitService', () => {
     service = new SpendingLimitService(repo, bus as never);
   });
 
+  const spend = async (amountKobo: number) => service.confirm(await service.reserve('tenant-a', amountKobo));
+
   it('allows a spend below the cap', async () => {
     await repo.save(limit({ spentThisMonthKobo: 10_000 }));
 
-    await expect(service.assertWithinLimit('tenant-a', 5_000)).resolves.toBeUndefined();
+    await expect(service.reserve('tenant-a', 5_000)).resolves.not.toBeNull();
   });
 
   it('refuses a spend that would pass the cap', async () => {
     await repo.save(limit({ spentThisMonthKobo: 98_000 }));
 
-    await expect(service.assertWithinLimit('tenant-a', 5_000)).rejects.toBeInstanceOf(
+    await expect(service.reserve('tenant-a', 5_000)).rejects.toBeInstanceOf(
       SpendingLimitExceededError,
     );
   });
@@ -78,23 +80,23 @@ describe('SpendingLimitService', () => {
   it('allows a spend that lands exactly on the cap', async () => {
     await repo.save(limit({ spentThisMonthKobo: 95_000 }));
 
-    await expect(service.assertWithinLimit('tenant-a', 5_000)).resolves.toBeUndefined();
+    await expect(service.reserve('tenant-a', 5_000)).resolves.not.toBeNull();
   });
 
   it('allows anything when no limit is configured', async () => {
-    await expect(service.assertWithinLimit('tenant-a', 999_999)).resolves.toBeUndefined();
+    await expect(service.reserve('tenant-a', 999_999)).resolves.toBeNull();
   });
 
   it('allows anything when the limit is disabled', async () => {
     await repo.save(limit({ enabled: false, spentThisMonthKobo: 100_000 }));
 
-    await expect(service.assertWithinLimit('tenant-a', 50_000)).resolves.toBeUndefined();
+    await expect(service.reserve('tenant-a', 50_000)).resolves.toBeNull();
   });
 
   it('adds a completed spend to the window total', async () => {
     await repo.save(limit());
 
-    await service.recordSpend('tenant-a', 30_000);
+    await spend(30_000);
 
     expect((await repo.findByTenantId('tenant-a'))?.spentThisMonthKobo).toBe(30_000);
   });
@@ -102,8 +104,8 @@ describe('SpendingLimitService', () => {
   it('announces the 80 per cent threshold once', async () => {
     await repo.save(limit());
 
-    await service.recordSpend('tenant-a', 85_000);
-    await service.recordSpend('tenant-a', 1_000);
+    await spend(85_000);
+    await spend(1_000);
 
     const announced = bus.publish.mock.calls.map((c) => c[1].data.threshold_percentage);
     expect(announced).toEqual([80]);
@@ -112,7 +114,7 @@ describe('SpendingLimitService', () => {
   it('announces 80 and 100 when one spend crosses both', async () => {
     await repo.save(limit());
 
-    await service.recordSpend('tenant-a', 100_000);
+    await spend(100_000);
 
     const announced = bus.publish.mock.calls.map((c) => c[1].data.threshold_percentage);
     expect(announced).toEqual([80, 100]);
@@ -121,7 +123,7 @@ describe('SpendingLimitService', () => {
   it('marks the 100 per cent notice as blocking', async () => {
     await repo.save(limit());
 
-    await service.recordSpend('tenant-a', 100_000);
+    await spend(100_000);
 
     const hundred = bus.publish.mock.calls.find((c) => c[1].data.threshold_percentage === 100);
     expect(hundred?.[1].data.blocked).toBe(true);
@@ -130,7 +132,7 @@ describe('SpendingLimitService', () => {
   it('resets the total when the window rolls over', async () => {
     await repo.save(limit({ spentThisMonthKobo: 90_000, windowStartedOn: '2020-01-01' }));
 
-    await service.recordSpend('tenant-a', 1_000);
+    await spend(1_000);
 
     expect((await repo.findByTenantId('tenant-a'))?.spentThisMonthKobo).toBe(1_000);
   });
@@ -138,7 +140,7 @@ describe('SpendingLimitService', () => {
   it('does not refuse a spend against a stale window total', async () => {
     await repo.save(limit({ spentThisMonthKobo: 100_000, windowStartedOn: '2020-01-01' }));
 
-    await expect(service.assertWithinLimit('tenant-a', 50_000)).resolves.toBeUndefined();
+    await expect(service.reserve('tenant-a', 50_000)).resolves.not.toBeNull();
   });
 
   it('announces again in a new window', async () => {
@@ -146,7 +148,7 @@ describe('SpendingLimitService', () => {
       limit({ spentThisMonthKobo: 90_000, notifiedPercentages: [80], windowStartedOn: '2020-01-01' }),
     );
 
-    await service.recordSpend('tenant-a', 85_000);
+    await spend(85_000);
 
     const announced = bus.publish.mock.calls.map((c) => c[1].data.threshold_percentage);
     expect(announced).toEqual([80]);
@@ -156,16 +158,33 @@ describe('SpendingLimitService', () => {
     bus.publish.mockRejectedValue(new Error('nats down'));
     await repo.save(limit());
 
-    await service.recordSpend('tenant-a', 85_000);
+    await spend(85_000);
 
     expect((await repo.findByTenantId('tenant-a'))?.spentThisMonthKobo).toBe(85_000);
   });
 
-  it('announces nothing when the cap is zero', async () => {
+  it('refuses and announces nothing when the cap is zero', async () => {
     await repo.save(limit({ monthlyLimitKobo: 0 }));
 
-    await service.recordSpend('tenant-a', 5_000);
+    await expect(service.reserve('tenant-a', 5_000)).rejects.toBeInstanceOf(SpendingLimitExceededError);
+    expect(bus.publish).not.toHaveBeenCalled();
+  });
 
+  it('refuses the second of two reservations that together pass the cap', async () => {
+    await repo.save(limit());
+
+    await service.reserve('tenant-a', 60_000);
+
+    await expect(service.reserve('tenant-a', 60_000)).rejects.toBeInstanceOf(SpendingLimitExceededError);
+    expect((await repo.findByTenantId('tenant-a'))?.spentThisMonthKobo).toBe(60_000);
+  });
+
+  it('gives a released reservation back', async () => {
+    await repo.save(limit({ spentThisMonthKobo: 10_000 }));
+
+    await service.release(await service.reserve('tenant-a', 30_000));
+
+    expect((await repo.findByTenantId('tenant-a'))?.spentThisMonthKobo).toBe(10_000);
     expect(bus.publish).not.toHaveBeenCalled();
   });
 });

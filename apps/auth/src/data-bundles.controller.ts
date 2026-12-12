@@ -31,7 +31,7 @@ import {
 } from '@nestjs/swagger';
 import { RequireIdempotency, IdempotencyGuard } from '@shared/rbac';
 import { ActivityLogService } from './activity-log.service';
-import { AllocateBundleUseCase, AllocationReferenceError, PurchaseRefundedError } from './allocate-bundle.use-case';
+import { AllocateBundleUseCase, AllocationReferenceError, PurchaseInProgressError, PurchaseRefundedError } from './allocate-bundle.use-case';
 import { InsufficientWalletBalanceError } from './charge-usage.use-case';
 import { BaseAuthController } from './base.controller';
 import { ForbiddenError } from './contexts/auth/session';
@@ -361,6 +361,7 @@ export class DataBundlesController extends BaseAuthController {
       if (error instanceof AllocationReferenceError) throw new BadRequestException({ message: error.message, field: error.field });
       if (error instanceof SpendingLimitExceededError) throw new ConflictException(error.message);
       if (error instanceof PurchaseRefundedError) throw new ConflictException(error.message);
+      if (error instanceof PurchaseInProgressError) throw new ConflictException(error.message);
       // 402: the request was sound and the shared wallet is short, as on usage charges.
       if (error instanceof InsufficientWalletBalanceError) throw new HttpException(error.message, HttpStatus.PAYMENT_REQUIRED);
       throw error;

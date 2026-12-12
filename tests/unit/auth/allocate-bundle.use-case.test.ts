@@ -15,7 +15,7 @@ import { InMemoryBundleAllocationRepository } from "../../../apps/auth/src/in-me
 import { InMemoryBundleCarrierRepository } from "../../../apps/auth/src/in-memory-bundle-carrier.repository";
 import { InMemoryBundleCatalogRepository } from "../../../apps/auth/src/in-memory-bundle-catalog.repository";
 import { InMemorySimRepository } from "@auth/sims/infrastructure/persistence/in-memory-sim.repository";
-import { AllocationReferenceError, PurchaseRefundedError } from "../../../apps/auth/src/allocate-bundle.use-case";
+import { AllocationReferenceError, PurchaseInProgressError, PurchaseRefundedError } from "../../../apps/auth/src/allocate-bundle.use-case";
 import { InsufficientWalletBalanceError } from "../../../apps/auth/src/charge-usage.use-case";
 import type { StoredSim } from "@auth/sims/domain/sim.repository";
 
@@ -32,7 +32,7 @@ function carrierC1() {
 
 // No limit configured: allow every spend and record nothing.
 function noSpendingLimit() {
-  return { assertWithinLimit: async () => {}, recordSpend: async () => {} } as any;
+  return { reserve: async () => null, release: async () => {}, confirm: async () => {} } as any;
 }
 
 function makeUseCase(wallet: InMemoryTenantWalletRepository) {
@@ -137,7 +137,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
     const debit = vi.spyOn(wallet, "debit");
     const spend = vi.fn();
     const allocations = new InMemoryBundleAllocationRepository();
-    const useCase = build(wallet, allocations, undefined, { assertWithinLimit: async () => {}, recordSpend: spend });
+    const useCase = build(wallet, allocations, undefined, { reserve: async () => null, release: async () => {}, confirm: spend });
 
     const first = await useCase.execute("tok", { ...payload, idempotencyKey: "k3" });
     const second = await useCase.execute("tok", { ...payload, idempotencyKey: "k3" });
@@ -193,7 +193,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
     expect((await wallet.findByTenantId("t1"))?.balanceKobo).toBe(1000);
   });
 
-  it("keeps the original error and heals the refund on retry when credit fails", async () => {
+  it("answers in-progress to a quick retry, then heals the refund once the first attempt is stale", async () => {
     const wallet = new InMemoryTenantWalletRepository();
     await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
@@ -204,7 +204,13 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
     await expect(useCase.execute("tok", { ...payload, idempotencyKey: "k6" })).rejects.toThrow("db down");
     expect((await wallet.findByTenantId("t1"))?.balanceKobo).toBe(0);
 
+    await expect(useCase.execute("tok", { ...payload, idempotencyKey: "k6" })).rejects.toBeInstanceOf(PurchaseInProgressError);
+    expect(credit).toHaveBeenCalledTimes(1);
+
+    const later = Date.now() + 3 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
     await expect(useCase.execute("tok", { ...payload, idempotencyKey: "k6" })).rejects.toThrow("use a new idempotency key");
+    clock.mockRestore();
     expect(credit).toHaveBeenCalledTimes(2);
     expect((await wallet.findByTenantId("t1"))?.balanceKobo).toBe(1000);
   });
@@ -291,7 +297,7 @@ describe("AllocateBundleUseCase — unknown references", () => {
     await sims.save(sim({ id: "s3", iccid: "8923400000000000003", msisdn: "08000000003", status: "suspended" }));
     const allocations = new InMemoryBundleAllocationRepository();
     const transactions = { save: vi.fn().mockResolvedValue(undefined), failByPaymentReference: vi.fn() };
-    const limit = { assertWithinLimit: vi.fn(), recordSpend: vi.fn() };
+    const limit = { reserve: vi.fn(), release: vi.fn(), confirm: vi.fn() };
     const debit = vi.spyOn(wallet, "debit");
     const useCase = new AllocateBundleUseCase(
       {} as any, {} as any, catalog, wallet, allocations, transactions as any, limit as any, carriers, sims, new InMemoryWalletLedgerRepository(wallet),
@@ -315,7 +321,7 @@ describe("AllocateBundleUseCase — unknown references", () => {
     await expect(result).rejects.toBeInstanceOf(AllocationReferenceError);
     await expect(result).rejects.toMatchObject({ field, message });
     expect(debit).not.toHaveBeenCalled();
-    expect(limit.assertWithinLimit).not.toHaveBeenCalled();
+    expect(limit.reserve).not.toHaveBeenCalled();
     expect(transactions.save).not.toHaveBeenCalled();
     expect(await allocations.findByPaymentReference("t1", "k-ref")).toHaveLength(0);
     expect((await wallet.findByTenantId("t1"))?.balanceKobo).toBe(5000);

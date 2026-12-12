@@ -19,6 +19,8 @@ export class SpendingLimitExceededError extends Error {
   }
 }
 
+export type SpendReservation = { tenantId: string; amountKobo: number; windowStartedOn: string };
+
 /**
  * Enforces the tenant's monthly spending cap.
  *
@@ -37,41 +39,55 @@ export class SpendingLimitService {
   ) {}
 
   /**
-   * Refuses a spend that would carry the window past the cap. Called before the
-   * money moves, so a refused spend leaves the balance untouched.
+   * Counts the spend against the window before the money moves, refusing it if
+   * it would pass the cap. One conditional update, so concurrent charges cannot
+   * both slip under the cap. Returns null when no limit is enabled.
    */
-  async assertWithinLimit(tenantId: string, amountKobo: number): Promise<void> {
+  async reserve(tenantId: string, amountKobo: number): Promise<SpendReservation | null> {
     const settings = await this.repository.findByTenantId(tenantId);
-    if (!settings || !settings.enabled) return;
+    if (!settings || !settings.enabled) return null;
 
-    const current = this.rollWindowForward(settings);
-    if (current.spentThisMonthKobo + amountKobo > current.monthlyLimitKobo) {
-      throw new SpendingLimitExceededError(
-        current.monthlyLimitKobo,
-        current.spentThisMonthKobo,
-        amountKobo,
-      );
+    const windowStartedOn = windowStartFor(settings.resetDayOfMonth, new Date());
+    if (await this.repository.reserveSpend(tenantId, amountKobo, windowStartedOn)) {
+      return { tenantId, amountKobo, windowStartedOn };
+    }
+
+    const latest = await this.repository.findByTenantId(tenantId);
+    if (!latest || !latest.enabled) return null;
+    const current = this.rollWindowForward(latest);
+    throw new SpendingLimitExceededError(current.monthlyLimitKobo, current.spentThisMonthKobo, amountKobo);
+  }
+
+  /** Gives a reservation back when the money did not move. */
+  async release(reservation: SpendReservation | null): Promise<void> {
+    if (!reservation) return;
+    try {
+      await this.repository.releaseSpend(reservation.tenantId, reservation.amountKobo, reservation.windowStartedOn);
+    } catch (error) {
+      this.logger.error(`spending_release_failed:tenant=${reservation.tenantId}:${(error as Error).message}`);
     }
   }
 
   /**
-   * Adds a completed spend to the window total, then announces any threshold it
-   * crossed. Each threshold is announced once per window.
+   * Announces any threshold the completed spend crossed, once per window. The
+   * money already moved, so a failure here is logged and not thrown.
    */
-  async recordSpend(tenantId: string, amountKobo: number): Promise<void> {
-    const settings = await this.repository.findByTenantId(tenantId);
-    if (!settings || !settings.enabled) return;
+  async confirm(reservation: SpendReservation | null): Promise<void> {
+    if (!reservation) return;
+    const { tenantId, windowStartedOn } = reservation;
+    try {
+      const current = await this.repository.findByTenantId(tenantId);
+      if (!current?.enabled || current.windowStartedOn !== windowStartedOn) return;
 
-    const windowStart = windowStartFor(settings.resetDayOfMonth, new Date());
-    const current = await this.repository.addSpend(tenantId, amountKobo, windowStart);
-    if (!current) return;
+      const crossed = this.thresholdsCrossed(current, current.spentThisMonthKobo);
+      if (crossed.length === 0) return;
+      await this.repository.markNotified(tenantId, windowStartedOn, crossed);
 
-    const crossed = this.thresholdsCrossed(current, current.spentThisMonthKobo);
-    if (crossed.length === 0) return;
-    await this.repository.markNotified(tenantId, windowStart, crossed);
-
-    for (const percentage of crossed) {
-      await this.announce(tenantId, percentage, current.spentThisMonthKobo, current.monthlyLimitKobo);
+      for (const percentage of crossed) {
+        await this.announce(tenantId, percentage, current.spentThisMonthKobo, current.monthlyLimitKobo);
+      }
+    } catch (error) {
+      this.logger.error(`spending_record_failed:tenant=${tenantId}:${(error as Error).message}`);
     }
   }
 

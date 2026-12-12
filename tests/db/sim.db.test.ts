@@ -66,7 +66,7 @@ describe.skipIf(!dbEnabled)("sim monthly charge on real postgres", () => {
     const wallet = new MikroTenantWalletRepository(cfg);
     const chargeUsage = new ChargeUsageUseCase(
       new CommunicationRateService(rates),
-      { assertWithinLimit: async () => {}, recordSpend: async () => {} } as never,
+      { reserve: async () => null, release: async () => {}, confirm: async () => {} } as never,
       { afterDebit: async () => {} } as never,
       wallet,
       new EntitlementService(planRepo),
