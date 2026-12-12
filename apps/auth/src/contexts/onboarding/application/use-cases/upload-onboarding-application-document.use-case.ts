@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ObjectStorageService } from '@shared/object-storage';
@@ -16,7 +17,9 @@ import {
   type OnboardingApplicationRepository,
   type OnboardingApplicantType,
   type OnboardingDocumentType,
+  type StoredOnboardingApplication,
   type StoredOnboardingApplicationDocument,
+  type StoredOnboardingApplicationVehicle,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   applicationDocumentKey,
@@ -36,6 +39,16 @@ import {
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
 import { ID_CHECK_MESSAGES, IdCheckRefusedError, applicantIdCheck } from '@auth/onboarding/domain/owner-operator-id-check';
 import { OwnerOperatorIdCheckService } from '../services/owner-operator-id-check.service';
+import { OnboardingVehicleCheckService } from '../services/onboarding-vehicle-check.service';
+import {
+  VehicleCheckRefusedError,
+  applicantVehicleCheck,
+  vehicleCheckMessage,
+  type StoredVehicleCheck,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
+
+/** Who a passed upload-time check approves a document as. */
+export const SYSTEM_REVIEWER = 'system';
 
 @Injectable()
 export class UploadOnboardingApplicationDocumentUseCase {
@@ -56,6 +69,9 @@ export class UploadOnboardingApplicationDocumentUseCase {
     private readonly identityClaims: IdentityClaimRepository,
     @Inject(OwnerOperatorIdCheckService)
     private readonly idCheck: OwnerOperatorIdCheckService,
+    @Optional()
+    @Inject(OnboardingVehicleCheckService)
+    private readonly vehicleCheck?: OnboardingVehicleCheckService,
   ) {}
 
   async execute(input: {
@@ -73,11 +89,13 @@ export class UploadOnboardingApplicationDocumentUseCase {
 
     const documentType = validateDocumentType(input.documentType);
     assertRequiredForApplicant(documentType, application.applicantType);
-    const vehicleId = await this.resolveVehicle(
+    const vehicle = await this.resolveVehicle(
       application.id,
       documentType,
       input.vehicleId,
     );
+    const vehicleId = vehicle?.id ?? null;
+    const checksVehicle = documentType === 'vehicle_license' && vehicle !== null && this.vehicleCheck !== undefined;
     const checksId = needsIdCheck(application.applicantType, documentType);
     if (checksId && !application.identificationType) {
       throw new OnboardingValidationError('identificationType', ID_CHECK_MESSAGES.type_missing);
@@ -136,11 +154,17 @@ export class UploadOnboardingApplicationDocumentUseCase {
       // Pending with a note: filed, but the applicant waits for an admin to verify it.
       document.rejectionReason = ID_CHECK_MESSAGES[idCheck.check.reason];
     }
+    if (outcome === 'passed') approveBySystem(document, now);
+
+    const vehicleCheck = checksVehicle
+      ? await this.vehicleCheck!.run(application, vehicle!, document, file.buffer)
+      : null;
+    if (vehicleCheck) applyVehicleCheck(document, vehicleCheck, now);
 
     await this.applications.saveDocument(document);
 
-    // Earlier ID cards stay: each check attempt links to its own file for the admin.
-    if (existing && existing.fileKey !== key && !checksId) {
+    // Earlier ID cards and licences stay: each check attempt links to its own file for the admin.
+    if (existing && existing.fileKey !== key && !checksId && !vehicleCheck) {
       // Already swallows and logs its own failure, so nothing is gained by waiting.
       void this.removeReplacedObject(existing.fileKey);
     }
@@ -152,6 +176,10 @@ export class UploadOnboardingApplicationDocumentUseCase {
         applicantIdCheck(idCheck.check),
         refusal === 'provider_unavailable' || refusal === 'reader_unavailable',
       );
+    }
+    if (vehicleCheck?.outcome === 'failed') {
+      await touchApplication(this.applications, application);
+      throw vehicleRefusal(vehicleCheck);
     }
     if (idCheck?.identificationNumber) {
       application.identificationNumber = idCheck.identificationNumber;
@@ -172,7 +200,36 @@ export class UploadOnboardingApplicationDocumentUseCase {
       message: 'Document uploaded',
       data: view,
       ...(idCheck ? { idCheck: applicantIdCheck(idCheck.check) } : {}),
+      ...(vehicleCheck ? { vehicleCheck: applicantVehicleCheck(vehicleCheck) } : {}),
     };
+  }
+
+  /**
+   * Runs the vehicle check again on the licence already filed, after the typed
+   * details changed. Null when the vehicle has no licence or nothing checks it.
+   */
+  async recheckVehicle(
+    application: StoredOnboardingApplication,
+    vehicle: StoredOnboardingApplicationVehicle,
+  ): Promise<StoredVehicleCheck | null> {
+    if (!this.vehicleCheck) return null;
+    const documents = await this.applications.findDocumentsByApplicationId(application.id);
+    const document = documents.find((entry) => entry.documentType === 'vehicle_license' && entry.vehicleId === vehicle.id);
+    if (!document) return null;
+    let bytes: Buffer;
+    try {
+      bytes = await this.objectStorage.getObject(document.fileKey, 'private');
+    } catch (error) {
+      this.logger.warn(`vehicle_recheck_fetch_failed:${application.reference}:${error instanceof Error ? error.name : 'unknown'}`);
+      throw new ServiceUnavailableException("We couldn't check your vehicle licence right now. Try again shortly.");
+    }
+    const now = new Date();
+    const check = await this.vehicleCheck.run(application, vehicle, document, bytes);
+    if (!check) return null;
+    const updated = { ...document, status: 'pending' as const, rejectionReason: null, reviewedBy: null, reviewedAt: null, updatedAt: now };
+    applyVehicleCheck(updated, check, now);
+    await this.applications.saveDocument(updated);
+    return check;
   }
 
   private async storeFile(
@@ -208,7 +265,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     applicationId: string,
     documentType: OnboardingDocumentType,
     vehicleId?: string,
-  ): Promise<string | null> {
+  ): Promise<StoredOnboardingApplicationVehicle | null> {
     if (!isPerVehicleDocument(documentType)) {
       if (vehicleId) {
         throw new OnboardingValidationError(
@@ -230,7 +287,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     if (!vehicle || vehicle.applicationId !== applicationId) {
       throw new OnboardingValidationError('vehicleId', 'Vehicle not found');
     }
-    return vehicle.id;
+    return vehicle;
   }
 
   private findExistingDocument(
@@ -270,6 +327,28 @@ function assertRequiredForApplicant(
   throw new OnboardingValidationError(
     'document_type',
     `${documentType} is not accepted for ${applicantType}`,
+  );
+}
+
+function approveBySystem(document: StoredOnboardingApplicationDocument, now: Date): void {
+  document.status = 'approved';
+  document.rejectionReason = null;
+  document.reviewedBy = SYSTEM_REVIEWER;
+  document.reviewedAt = now;
+}
+
+/** Passed: approved by the system. Failed: kept for the admin but rejected. Review: pending with a note. */
+export function applyVehicleCheck(document: StoredOnboardingApplicationDocument, check: StoredVehicleCheck, now: Date): void {
+  if (check.outcome === 'passed') return approveBySystem(document, now);
+  document.status = check.outcome === 'failed' ? 'rejected' : 'pending';
+  document.rejectionReason = vehicleCheckMessage(check);
+}
+
+export function vehicleRefusal(check: StoredVehicleCheck): VehicleCheckRefusedError {
+  return new VehicleCheckRefusedError(
+    vehicleCheckMessage(check),
+    applicantVehicleCheck(check),
+    check.reason === 'provider_unavailable' || check.reason === 'reader_unavailable',
   );
 }
 

@@ -1,0 +1,103 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { AppConfigService } from '@shared/config';
+import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
+import type { StoredVehicleCheck, VehicleCheckRepository } from '@auth/onboarding/domain/onboarding-vehicle-check';
+
+type Row = Record<string, any>;
+
+const isoDate = (value: unknown): string | null => {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+};
+
+export const toVehicleCheck = (r: Row): StoredVehicleCheck => ({
+  id: r.id,
+  applicationId: r.application_id,
+  vehicleId: r.vehicle_id,
+  documentId: r.document_id,
+  applicationReference: r.application_reference,
+  applicantType: r.applicant_type,
+  outcome: r.outcome,
+  reason: r.reason ?? null,
+  summary: r.summary,
+  mismatchedFields: r.mismatched_fields ?? [],
+  registrationNumber: r.registration_number,
+  make: r.make,
+  model: r.model,
+  chassisNumber: r.chassis_number ?? null,
+  engineNumber: r.engine_number ?? null,
+  expectedOwner: r.expected_owner,
+  licencePlate: r.licence_plate ?? null,
+  licenceMake: r.licence_make ?? null,
+  licenceModel: r.licence_model ?? null,
+  licenceOwner: r.licence_owner ?? null,
+  licenceExpiry: isoDate(r.licence_expiry),
+  registryOwner: r.registry_owner ?? null,
+  provider: r.provider ?? null,
+  steps: r.steps ?? [],
+  fileKey: r.file_key ?? null,
+  fileName: r.file_name ?? null,
+  mimeType: r.mime_type ?? null,
+  applicantName: r.applicant_name,
+  email: r.email,
+  phone: r.phone,
+  verifiedBy: r.verified_by ?? null,
+  verifiedAt: r.verified_at ? new Date(r.verified_at) : null,
+  createdAt: new Date(r.created_at),
+});
+
+@Injectable()
+export class SqlOnboardingVehicleCheckRepository implements VehicleCheckRepository {
+  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+
+  private async sql<T = Row>(query: string, params: unknown[] = []): Promise<T[]> {
+    return (await getAuthOrm(this.config.db)).em.fork().getConnection().execute<T[]>(query, params);
+  }
+
+  async save(c: StoredVehicleCheck): Promise<void> {
+    await this.sql(
+      `insert into onboarding_vehicle_checks (id, application_id, vehicle_id, document_id, application_reference, applicant_type,
+        outcome, reason, summary, mismatched_fields, registration_number, make, model, chassis_number, engine_number, expected_owner,
+        licence_plate, licence_make, licence_model, licence_owner, licence_expiry, registry_owner, provider, steps,
+        file_key, file_name, mime_type, applicant_name, email, phone, verified_by, verified_at, created_at)
+      values (?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?::jsonb,?,?)
+      on conflict (id) do update set verified_by = excluded.verified_by, verified_at = excluded.verified_at`,
+      [c.id, c.applicationId, c.vehicleId, c.documentId, c.applicationReference, c.applicantType,
+        c.outcome, c.reason, c.summary, JSON.stringify(c.mismatchedFields), c.registrationNumber, c.make, c.model,
+        c.chassisNumber, c.engineNumber, c.expectedOwner, c.licencePlate, c.licenceMake, c.licenceModel, c.licenceOwner,
+        c.licenceExpiry, c.registryOwner, c.provider, JSON.stringify(c.steps), c.fileKey, c.fileName, c.mimeType,
+        c.applicantName, c.email, c.phone, c.verifiedBy ? JSON.stringify(c.verifiedBy) : null, c.verifiedAt, c.createdAt],
+    );
+  }
+
+  async findById(id: string): Promise<StoredVehicleCheck | null> {
+    const [row] = await this.sql('select * from onboarding_vehicle_checks where id = ?', [id]);
+    return row ? toVehicleCheck(row) : null;
+  }
+
+  async latestForVehicle(vehicleId: string): Promise<StoredVehicleCheck | null> {
+    const [row] = await this.sql(
+      'select * from onboarding_vehicle_checks where vehicle_id = ? order by created_at desc, id desc limit 1',
+      [vehicleId],
+    );
+    return row ? toVehicleCheck(row) : null;
+  }
+
+  async latestPerVehicle(applicationId: string): Promise<Map<string, StoredVehicleCheck>> {
+    const rows = await this.sql(
+      `select distinct on (vehicle_id) * from onboarding_vehicle_checks where application_id = ?
+        order by vehicle_id, created_at desc, id desc`,
+      [applicationId],
+    );
+    return new Map(rows.map((row) => [row.vehicle_id as string, toVehicleCheck(row)]));
+  }
+
+  async attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]> {
+    const rows = await this.sql(
+      'select * from onboarding_vehicle_checks where application_id = ? order by created_at desc, id desc',
+      [applicationId],
+    );
+    return rows.map(toVehicleCheck);
+  }
+}

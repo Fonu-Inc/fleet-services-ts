@@ -21,6 +21,11 @@ import {
   identityCheckAtUpload,
   type OwnerOperatorIdCheckRepository,
 } from '@auth/onboarding/domain/owner-operator-id-check';
+import {
+  VEHICLE_CHECK_REPOSITORY,
+  vehicleChecksAtUpload,
+  type VehicleCheckRepository,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
 import { onboardingVerificationRequest } from '../../application/kyc-request';
 
 const SWEEP_INTERVAL_MS = 60_000;
@@ -58,6 +63,9 @@ export class OnboardingVerificationSweepService
     @Optional()
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
     private readonly idChecks?: OwnerOperatorIdCheckRepository,
+    @Optional()
+    @Inject(VEHICLE_CHECK_REPOSITORY)
+    private readonly vehicleChecks?: VehicleCheckRepository,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -129,8 +137,10 @@ export class OnboardingVerificationSweepService
         this.applications.findVehiclesByApplicationId(application.id),
         identityCheckAtUpload(this.idChecks, application),
       ]);
+      const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
+      const cleared = new Set(vehicleChecks.filter((entry) => entry.state === 'cleared').map((entry) => entry.vehicleId));
       const verification = await this.verifications.start(
-        onboardingVerificationRequest(application, documents, vehicles, idCheck.state === 'cleared'),
+        onboardingVerificationRequest(application, documents, vehicles, idCheck.state === 'cleared', cleared),
       );
       this.verifications.kick(verification.id);
       return true;

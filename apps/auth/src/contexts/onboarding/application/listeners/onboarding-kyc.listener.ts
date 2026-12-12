@@ -6,6 +6,7 @@ import {
   type KycResultListener,
   type KycStoredCheckResult,
   type KycVerification,
+  normalizePlate,
 } from '@auth/kyc';
 import { decideAutomatically } from '@auth/onboarding/domain/automated-decision';
 import {
@@ -24,6 +25,12 @@ import {
   identityResultOf,
   type OwnerOperatorIdCheckRepository,
 } from '@auth/onboarding/domain/owner-operator-id-check';
+import {
+  VEHICLE_CHECK_REPOSITORY,
+  vehicleChecksAtUpload,
+  vehicleResultOf,
+  type VehicleCheckRepository,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
 import {
   ApproveOnboardingApplicationUseCase,
   RejectOnboardingApplicationUseCase,
@@ -55,6 +62,9 @@ export class OnboardingKycListener implements KycResultListener {
     @Optional()
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
     private readonly idChecks?: OwnerOperatorIdCheckRepository,
+    @Optional()
+    @Inject(VEHICLE_CHECK_REPOSITORY)
+    private readonly vehicleChecks?: VehicleCheckRepository,
   ) {
     listeners.register(this);
   }
@@ -75,9 +85,11 @@ export class OnboardingKycListener implements KycResultListener {
       const uploadIdentity = verification.checks.includes('identity')
         ? null
         : await this.uploadIdentity(application);
+      const uploadVehicles = await this.uploadVehicles(application, verification);
+      const upload = [...(uploadIdentity ? [uploadIdentity] : []), ...uploadVehicles];
       // The reviewer's evidence: which registry said what, for this application.
       await this.results.replaceForApplication(application.id, [
-        ...(uploadIdentity ? [uploadIdentity] : []),
+        ...upload,
         ...results.map((result) => asStoredResult(application.id, result)),
       ]);
 
@@ -96,7 +108,7 @@ export class OnboardingKycListener implements KycResultListener {
 
       const decision = decideAutomatically(
         application.applicantType,
-        [...(uploadIdentity ? [uploadIdentity] : []), ...results.map(asCheckResult)],
+        [...upload, ...results.map(asCheckResult)],
         verification.contradiction ? [verification.contradiction] : [],
       );
 
@@ -130,6 +142,19 @@ export class OnboardingKycListener implements KycResultListener {
     const found = await identityCheckAtUpload(this.idChecks, application);
     if (found.state !== 'cleared') return null;
     return { ...identityResultOf(found.check), id: found.check.id, applicationId: application.id };
+  }
+
+  /** Vehicles whose plate cleared when the licence was uploaded, so this verification did not ask about them. */
+  private async uploadVehicles(
+    application: StoredOnboardingApplication,
+    verification: KycVerification,
+  ): Promise<StoredVerificationResult[]> {
+    const vehicles = await this.applications.findVehiclesByApplicationId(application.id);
+    const asked = new Set(verification.vehicles.map((vehicle) => normalizePlate(vehicle.registrationNumber)));
+    const found = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
+    return found
+      .filter((entry) => entry.state === 'cleared' && !asked.has(normalizePlate(entry.check.registrationNumber)))
+      .map((entry) => ({ ...vehicleResultOf(entry.check), id: entry.check.id, applicationId: application.id }));
   }
 
   /** The timeline entry the submit response used to carry, now that deciding is asynchronous. */

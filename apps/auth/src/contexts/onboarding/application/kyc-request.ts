@@ -34,8 +34,13 @@ export function onboardingVerificationRequest(
   vehicles: readonly StoredOnboardingApplicationVehicle[],
   /** An owner operator's identity already cleared when the ID card was uploaded. */
   identityCleared = false,
+  /** Vehicles whose plate already cleared when the licence was uploaded. */
+  clearedVehicleIds: ReadonlySet<string> = new Set(),
 ): KycVerificationRequest {
   const skipIdentity = identityCleared && application.applicantType === 'owner_operator';
+  const licensed = licensedVehicles(documents, vehicles);
+  const unchecked = licensed.filter((vehicle) => !clearedVehicleIds.has(vehicle.id));
+  const skipVehicles = licensed.length > 0 && unchecked.length === 0;
   const owner =
     application.applicantType === 'owner_operator'
       ? application.contactFullName
@@ -48,7 +53,7 @@ export function onboardingVerificationRequest(
     subjectType: 'onboarding_application',
     subjectId: application.id,
     checks: REQUIRED_CHECKS_BY_APPLICANT_TYPE[application.applicantType].filter(
-      (check) => !(skipIdentity && check === 'identity'),
+      (check) => !(skipIdentity && check === 'identity') && !(skipVehicles && check === 'vehicle_registration'),
     ),
     organizationName: application.organizationName,
     contactFullName: application.contactFullName,
@@ -56,7 +61,7 @@ export function onboardingVerificationRequest(
     taxIdentificationNumber: application.taxIdentificationNumber,
     identificationType: application.identificationType,
     identificationNumber: application.identificationNumber,
-    vehicles: licensedVehicles(documents, vehicles).map((vehicle) => ({
+    vehicles: unchecked.map((vehicle) => ({
       registrationNumber: vehicle.registrationNumber,
       chassisNumber: vehicle.chassisNumber,
       expectedOwnerName: owner,

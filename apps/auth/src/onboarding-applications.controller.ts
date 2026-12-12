@@ -86,6 +86,7 @@ import {
   OnboardingApplicationRateLimitGuard,
   OnboardingValidationError,
   IdCheckRefusedError,
+  VehicleCheckRefusedError,
   RemoveApplicationDeviceRequestUseCase,
   RemoveApplicationVehicleUseCase,
   RequestApplicationDevicesUseCase,
@@ -1376,6 +1377,10 @@ export class OnboardingApplicationsController extends BaseAuthController {
     } catch (error) {
       if (error instanceof IdCheckRefusedError) {
         const body = { message: error.message, field: error.field, idCheck: error.idCheck };
+        throw error.unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
+      }
+      if (error instanceof VehicleCheckRefusedError) {
+        const body = { message: error.message, field: error.field, vehicleCheck: error.vehicleCheck };
         throw error.unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
       }
       if (error instanceof OnboardingValidationError) {

@@ -255,13 +255,43 @@ export function validateVehicleYear(value: unknown): number | null {
   if (text.length === 0) return null;
   const year = Number(text);
   const limit = new Date().getFullYear() + 1;
-  if (!Number.isInteger(year) || year < 1950 || year > limit) {
+  if (!/^\d{4}$/.test(text) || year < 1950 || year > limit) {
     throw new OnboardingValidationError(
       'year',
       `Vehicle year must be between 1950 and ${limit}`,
     );
   }
   return year;
+}
+
+/** "2.8", "2.8 L", "2,800cc", "2800" -> "2.8L", as the apply wizard sends it. */
+export function validateEngineCapacity(value: unknown): string | null {
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/,(?=\d{3}(?!\d))/g, '')
+    .replace(',', '.');
+  if (text.length === 0) return null;
+  const match = /^(\d+(?:\.\d+)?)(l|litres?|liters?|cc|cm3)?$/.exec(text);
+  const amount = match ? Number(match[1]) : NaN;
+  const cc = match?.[2] ? match[2] === 'cc' || match[2] === 'cm3' : amount >= 50;
+  const litres = cc ? amount / 1000 : amount;
+  if (!match || !(litres >= 0.05 && litres <= 30)) {
+    throw new OnboardingValidationError('engineCapacity', 'Enter the engine capacity in litres (e.g. 2.8) or cc (e.g. 2800cc)');
+  }
+  return `${Number(litres.toFixed(3))}L`;
+}
+
+/** Chassis and engine numbers: letters, digits, spaces and hyphens, stored in capitals. */
+export function validateVehicleSerial(field: 'engineNumber' | 'chassisNumber', label: string, value: unknown): string | null {
+  const text = collapseSpaces(String(value ?? '')).toUpperCase();
+  if (text.length === 0) return null;
+  assertLength(field, label, text, 1, 64);
+  if (!/^[A-Z0-9][A-Z0-9 \-/]*$/.test(text)) {
+    throw new OnboardingValidationError(field, `${label} must contain only letters, digits, spaces and hyphens`);
+  }
+  return text;
 }
 
 export function validateOdometerReading(value: unknown): number | null {

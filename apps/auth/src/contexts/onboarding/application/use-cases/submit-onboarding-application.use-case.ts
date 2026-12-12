@@ -36,6 +36,12 @@ import {
   identityCheckAtUpload,
   type OwnerOperatorIdCheckRepository,
 } from '@auth/onboarding/domain/owner-operator-id-check';
+import {
+  VEHICLE_CHECK_REPOSITORY,
+  vehicleChecksAtUpload,
+  vehicleSubmitMessage,
+  type VehicleCheckRepository,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { onboardingVerificationRequest } from '../kyc-request';
 import { loadApplicationView } from './support/load-application-view';
@@ -87,6 +93,9 @@ export class SubmitOnboardingApplicationUseCase {
     @Optional()
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY)
     private readonly idChecks?: OwnerOperatorIdCheckRepository,
+    @Optional()
+    @Inject(VEHICLE_CHECK_REPOSITORY)
+    private readonly vehicleChecks?: VehicleCheckRepository,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -133,6 +142,15 @@ export class SubmitOnboardingApplicationUseCase {
         ID_CHECK_MESSAGES[idCheck.check.outcome === 'review' ? 'under_review' : 'not_verified'],
       );
     }
+    const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
+    const blocked = vehicleChecks.find(
+      (entry) => entry.state === 'not_cleared' && documents.some((document) => document.id === entry.check.documentId),
+    );
+    if (blocked) {
+      const vehicle = vehicles.find((entry) => entry.id === blocked.vehicleId);
+      throw new OnboardingValidationError('vehicle_license', vehicleSubmitMessage(blocked.check, vehicle?.registrationNumber ?? blocked.check.registrationNumber));
+    }
+    const clearedVehicles = new Set(vehicleChecks.filter((entry) => entry.state === 'cleared').map((entry) => entry.vehicleId));
 
     const now = new Date();
     // Only one submit wins the row; a double click or a decision taken meanwhile gets 409 before any side effect.
@@ -159,7 +177,7 @@ export class SubmitOnboardingApplicationUseCase {
     // replaying the verdict on the version the applicant has since changed.
     try {
       const verification = await this.verifications.start(
-        onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared'),
+        onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared', clearedVehicles),
       );
       this.verifications.kick(verification.id);
     } catch (error) {

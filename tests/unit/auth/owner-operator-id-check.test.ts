@@ -237,11 +237,11 @@ describe("Owner-operator ID card check at upload", () => {
     expect(await checks.latestForApplication("app-1")).toMatchObject({ reason: "provider_unavailable", provider: null });
   });
 
-  it("passes, keeps the card pending, stores the number and clears identity for the submit-time checks", async () => {
+  it("passes, approves the card as the system, stores the number and clears identity for the submit-time checks", async () => {
     const result = await send();
 
     expect(result.status).toBe(true);
-    expect((await storedCard())?.status).toBe("pending");
+    expect(await storedCard()).toMatchObject({ status: "approved", reviewedBy: "system", rejectionReason: null });
     const stored = await applications.findById("app-1");
     expect(stored?.identificationNumber).toBe("12345678901");
     const check = await checks.latestForApplication("app-1");

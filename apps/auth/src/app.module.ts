@@ -827,6 +827,10 @@ import {
   OwnerOperatorIdChecksAdmin,
   InMemoryOwnerOperatorIdCheckRepository,
   SqlOwnerOperatorIdCheckRepository,
+  VEHICLE_CHECK_REPOSITORY,
+  OnboardingVehicleCheckService,
+  InMemoryOnboardingVehicleCheckRepository,
+  SqlOnboardingVehicleCheckRepository,
 } from '@auth/onboarding';
 import { OnboardingApplicationsController } from './onboarding-applications.controller';
 import { SystemOnboardingApplicationsController } from './system-onboarding-applications.controller';
@@ -2353,6 +2357,18 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     OwnerOperatorIdCheckService,
     OwnerOperatorIdChecksAdmin,
+    InMemoryOnboardingVehicleCheckRepository,
+    SqlOnboardingVehicleCheckRepository,
+    {
+      provide: VEHICLE_CHECK_REPOSITORY,
+      inject: [InMemoryOnboardingVehicleCheckRepository, SqlOnboardingVehicleCheckRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemoryOnboardingVehicleCheckRepository,
+        sql: SqlOnboardingVehicleCheckRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === 'in-memory' ? inMemory : sql),
+    },
+    OnboardingVehicleCheckService,
     IndemnityTemplateBootstrapService,
     AddApplicationVehicleUseCase,
     UpdateApplicationVehicleUseCase,

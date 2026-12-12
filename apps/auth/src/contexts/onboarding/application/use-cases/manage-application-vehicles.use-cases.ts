@@ -8,8 +8,10 @@ import {
 import { assertApplicationEditable } from '@auth/onboarding/domain/onboarding-application.support';
 import {
   OnboardingValidationError,
+  validateEngineCapacity,
   validateOdometerReading,
   validateRegistrationNumber,
+  validateVehicleSerial,
   validateVehiclePurchaseType,
   validateVehicleTextField,
   validateVehicleType,
@@ -26,7 +28,8 @@ import {
 import { loadApplicationView } from './support/load-application-view';
 import { touchApplication } from './support/touch-application';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
-import { UploadOnboardingApplicationDocumentUseCase } from './upload-onboarding-application-document.use-case';
+import { UploadOnboardingApplicationDocumentUseCase, vehicleRefusal } from './upload-onboarding-application-document.use-case';
+import { VehicleCheckRefusedError, applicantVehicleCheck } from '@auth/onboarding/domain/onboarding-vehicle-check';
 
 export class VehicleNotFoundError extends Error {
   constructor() {
@@ -120,7 +123,8 @@ export class AddApplicationVehicleUseCase {
       });
       return { ...stored, message: 'Vehicle added' };
     } catch (error) {
-      await this.applications.deleteVehicle(vehicleId);
+      // A licence the checks refused stays on the vehicle, so the applicant can correct the details or upload another.
+      if (!(error instanceof VehicleCheckRefusedError)) await this.applications.deleteVehicle(vehicleId);
       throw error;
     }
   }
@@ -133,6 +137,8 @@ export class UpdateApplicationVehicleUseCase {
     private readonly applications: OnboardingApplicationRepository,
     @Inject(GetOnboardingApplicationUseCase)
     private readonly getApplication: GetOnboardingApplicationUseCase,
+    @Inject(UploadOnboardingApplicationDocumentUseCase)
+    private readonly uploadDocument: UploadOnboardingApplicationDocumentUseCase,
   ) {}
 
   async execute(input: {
@@ -158,18 +164,21 @@ export class UpdateApplicationVehicleUseCase {
       if (clash) throw new DuplicateVehicleError(details.registrationNumber);
     }
 
-    await this.applications.saveVehicle({
-      ...existing,
-      ...details,
-      updatedAt: new Date(),
-    });
+    const updated = { ...existing, ...details, updatedAt: new Date() };
+    await this.applications.saveVehicle(updated);
 
+    // The licence on file was checked against the old details; what it is compared with changed, so it is checked again.
+    const vehicleCheck = checkedDetailsChanged(existing, updated)
+      ? await this.uploadDocument.recheckVehicle(application, updated)
+      : null;
     await touchApplication(this.applications, application);
+    if (vehicleCheck?.outcome === 'failed') throw vehicleRefusal(vehicleCheck);
 
     return {
       status: true,
       message: 'Vehicle updated',
       data: await loadApplicationView(this.applications, application),
+      ...(vehicleCheck ? { vehicleCheck: applicantVehicleCheck(vehicleCheck) } : {}),
     };
   }
 
@@ -308,6 +317,19 @@ function toVehicleFields(row: OnboardingVehicleCsvRow) {
   };
 }
 
+function checkedDetailsChanged(
+  before: StoredOnboardingApplicationVehicle,
+  after: StoredOnboardingApplicationVehicle,
+): boolean {
+  return (
+    before.registrationNumber !== after.registrationNumber ||
+    before.make !== after.make ||
+    before.model !== after.model ||
+    before.chassisNumber !== after.chassisNumber ||
+    before.engineNumber !== after.engineNumber
+  );
+}
+
 export function validateVehicleDetails(command: VehicleCommand) {
   const purchaseType = validateVehiclePurchaseType(command.purchaseType);
   const purchaseTypeOther = validateVehicleTextField(
@@ -329,10 +351,10 @@ export function validateVehicleDetails(command: VehicleCommand) {
     make: requireVehicleText('make', 'Make', command.make, 80),
     model: requireVehicleText('model', 'Model', command.model, 80),
     year: validateVehicleYear(command.year),
-    engineNumber: validateVehicleTextField('engineNumber', 'Engine number', command.engineNumber, { required: false, max: 64 }),
-    chassisNumber: validateVehicleTextField('chassisNumber', 'Chassis number', command.chassisNumber, { required: false, max: 64 }),
+    engineNumber: validateVehicleSerial('engineNumber', 'Engine number', command.engineNumber),
+    chassisNumber: validateVehicleSerial('chassisNumber', 'Chassis number', command.chassisNumber),
     color: validateVehicleTextField('color', 'Colour', command.color, { required: false, max: 40 }),
-    engineCapacity: validateVehicleTextField('engineCapacity', 'Engine capacity', command.engineCapacity, { required: false, max: 32 }),
+    engineCapacity: validateEngineCapacity(command.engineCapacity),
     odometerReading: validateOdometerReading(command.odometerReading),
     purchaseType,
     purchaseTypeOther,
