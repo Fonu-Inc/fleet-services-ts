@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
 import { MailerService } from '@shared/mailer';
 import {
@@ -17,7 +19,7 @@ import {
 } from '@auth/onboarding/domain/subscription-lifecycle';
 import { ENFORCEMENT_PAGE_TEMPLATE } from '@auth/onboarding/infrastructure/notifications/enforcement-notice.templates';
 import { SUPPORT_EMAIL } from '@auth/onboarding/infrastructure/notifications/mailer-enforcement.notifier';
-import { UnifiedSmsService } from './contexts/otp/unified-sms.service';
+import { TenantNotificationPublisher } from './tenant-notification.publisher';
 import {
   ENFORCEMENT_NOTICE_REPOSITORY,
   type EnforcementNoticeRepository,
@@ -68,7 +70,7 @@ export class SubscriptionNoticeService {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments: OnboardingPaymentRepository,
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
-    @Optional() @Inject(UnifiedSmsService) private readonly sms?: UnifiedSmsService,
+    @Optional() @Inject(TenantNotificationPublisher) private readonly sms?: TenantNotificationPublisher,
   ) {}
 
   async reminder(input: { tenantId: string; periodEnd: string; offset: number; daysLeft: number; autoRenew: boolean }) {
@@ -255,7 +257,10 @@ export class SubscriptionNoticeService {
     let error = '';
     for (const to of phones) {
       try {
-        await this.sms.send({ channel: 'sms', to, message });
+        await this.sms.publish(
+          { tenantId: SYSTEM_TENANT_ID, recipient: to, channel: 'sms', notificationType: 'renew_sms', content: message },
+          renewSmsEventId(dedupKey, to),
+        );
         sent += 1;
       } catch (failure) {
         error = failure instanceof Error ? failure.message : 'unknown';
@@ -264,4 +269,8 @@ export class SubscriptionNoticeService {
     if (sent === 0) await this.notices.markFailed(claim.id, error);
     else await this.notices.markSent(claim.id);
   }
+}
+
+export function renewSmsEventId(dedupKey: string, to: string): string {
+  return createHash('sha256').update(`renew_sms:${dedupKey}:${to}`).digest('hex');
 }
