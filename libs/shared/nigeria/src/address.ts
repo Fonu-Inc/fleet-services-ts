@@ -67,6 +67,15 @@ export function optionalAddressLine(raw: unknown, field = 'address', stored?: st
 export function optionalFullAddressLine(raw: unknown, field = 'address', stored?: string | null): string | null {
   const line = optionalAddressLine(raw, field, stored);
   if (line === null || (stored && line === stored)) return line;
+  return refuseForeign(line, field);
+}
+
+/** A required address line that must not name a place outside Nigeria. */
+export function requireNigerianAddressLine(raw: unknown, field = 'addressLine'): string {
+  return refuseForeign(requireAddressLine(raw, field), field);
+}
+
+function refuseForeign(line: string, field: string): string {
   if (!mentionsNigerianPlace(line) && mentionsForeignPlace(line)) {
     throw new NigerianAddressError(field, 'Address must be in Nigeria, for example "12 Marina Road, Lagos Island, Lagos"');
   }

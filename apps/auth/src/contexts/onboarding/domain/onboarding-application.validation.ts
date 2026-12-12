@@ -1,4 +1,4 @@
-import { requireAddressLine, requireCity, requireState, squash } from '@shared/nigeria';
+import { requireCity, requireNigerianAddressLine, requireState, squash } from '@shared/nigeria';
 import {
   ONBOARDING_APPLICANT_TYPES,
   ONBOARDING_IDENTIFICATION_TYPES,
@@ -323,7 +323,7 @@ export function validateLocation(
   stored?: Location,
 ): Location {
   const kept = (value: unknown, current?: string) => (current !== undefined && squash(value) === current ? current : null);
-  const streetAddress = kept(input.streetAddress, stored?.streetAddress) ?? requireAddressLine(input.streetAddress, 'streetAddress');
+  const streetAddress = kept(input.streetAddress, stored?.streetAddress) ?? requireNigerianAddressLine(input.streetAddress, 'streetAddress');
   const state = requireState(input.state);
   const city = (state === stored?.state && kept(input.city, stored?.city)) || requireCity(input.city, state, true);
   return { streetAddress, city, state };
