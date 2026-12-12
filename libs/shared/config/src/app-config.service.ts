@@ -7,8 +7,8 @@ const PLACEHOLDER_SECRETS = new Set(["replace-me", "change-me", "truckmoov", "re
 
 @Injectable()
 export class AppConfigService {
-  /** Warn once per process, not per request. */
-  private warnedKycTimeout = false;
+  /** Warn once per process per setting, not per request. */
+  private readonly warnedSettings = new Set<string>();
 
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {
     this.validateSecrets();
@@ -380,24 +380,41 @@ export class AppConfigService {
       ),
     ];
 
-    const rawTimeout = this.config.get<string>("KYC_PROVIDER_TIMEOUT_MS", "10000");
-    const timeout = Number(rawTimeout);
-    // setTimeout fires immediately on NaN or a negative, so a typo must fall back.
-    const valid = Number.isFinite(timeout) && timeout >= 1_000 && timeout <= 60_000;
-    if (!valid && !this.warnedKycTimeout) {
-      this.warnedKycTimeout = true;
-      console.warn(
-        `[AppConfigService] WARNING: KYC_PROVIDER_TIMEOUT_MS=${rawTimeout} is not between 1000 and 60000; using 10000`,
-      );
-    }
+    const intervalMs = this.bounded("KYC_SWEEP_INTERVAL_MS", 30_000, 5_000, 600_000);
 
     return {
       providerOrder,
-      providerTimeoutMs: valid ? Math.floor(timeout) : 10_000,
+      providerTimeoutMs: this.bounded("KYC_PROVIDER_TIMEOUT_MS", 10_000, 1_000, 60_000),
       // Off accepts device partner and installer KYC unchecked; for test environments only.
       devicePartnerChecksEnabled:
         this.config.get<string>("DEVICE_PARTNER_KYC_CHECKS_ENABLED", "true") !== "false",
+      sweep: {
+        intervalMs,
+        // The first tick waits less than an interval, so a small interval still starts soon.
+        firstDelayMs: Math.min(intervalMs, 15_000),
+        batchSize: this.bounded("KYC_SWEEP_BATCH_SIZE", 25, 1, 500),
+        // One attempt is a 60 s read plus a registry round: the lease must outlast it.
+        leaseMs: this.bounded("KYC_LEASE_MS", 300_000, 30_000, 600_000),
+      },
     };
+  }
+
+  /** A number outside its range falls back, because setTimeout and a SQL limit do not.
+   * Warned once per process so a misconfiguration is visible without flooding the log. */
+  private bounded(name: string, fallback: number, min: number, max: number): number {
+    const raw = this.config.get<string>(name, String(fallback));
+    const value = Number(raw);
+    if (Number.isFinite(value) && value >= min && value <= max) {
+      return Math.floor(value);
+    }
+
+    if (!this.warnedSettings.has(name)) {
+      this.warnedSettings.add(name);
+      console.warn(
+        `[AppConfigService] WARNING: ${name}=${raw} is not between ${min} and ${max}; using ${fallback}`,
+      );
+    }
+    return fallback;
   }
 
   /**

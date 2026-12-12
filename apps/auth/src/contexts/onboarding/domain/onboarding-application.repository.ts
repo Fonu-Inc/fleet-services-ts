@@ -319,6 +319,11 @@ export interface OnboardingApplicationRepository {
     stage: OnboardingStage,
     limit: number,
   ): Promise<StoredOnboardingApplication[]>;
+  /** Submitted applications old enough that their verification should already exist. */
+  findSubmittedBefore(
+    submittedBefore: Date,
+    limit: number,
+  ): Promise<StoredOnboardingApplication[]>;
   /** Installation-stage applications whose last setup email failed before `attemptedBefore`. */
   findSetupLinkFailed(
     attemptedBefore: Date,

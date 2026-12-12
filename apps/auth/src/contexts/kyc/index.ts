@@ -52,6 +52,45 @@ export {
   type KycCallContext,
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
+export {
+  IDENTIFIER_SOURCES,
+  KYC_FINAL_STATES,
+  KYC_MAX_ATTEMPTS,
+  KYC_RETRY_DELAYS_MINUTES,
+  KYC_SUBJECT_TYPES,
+  KYC_VERIFICATION_STATES,
+  KycTransitionError,
+  OCR_OUTCOMES,
+  assessVerification,
+  assertTransition,
+  auditSubjectOf,
+  canTransition,
+  isFinalState,
+  retryDelayMinutes,
+  type IdentifierSource,
+  type KycAssessment,
+  type KycDocumentReference,
+  type KycFinalState,
+  type KycIdentifier,
+  type KycStoredCheckResult,
+  type KycSubjectType,
+  type KycVehicleToCheck,
+  type KycVerification,
+  type KycVerificationRequest,
+  type KycVerificationState,
+  type OcrOutcome,
+} from './domain/verification';
+export {
+  KYC_VERIFICATION_REPOSITORY,
+  type KycVerificationRepository,
+  type KycVerificationUpdate,
+  type NewKycVerification,
+} from './domain/verification-repository';
+
+export { KycResultListeners } from './application/kyc-result-listeners';
+export { KycVerifications } from './application/kyc-verifications';
+export { CHECK_FAILURE_REASONS, type CheckFailureReason } from './domain/verification';
+export type { KycResultListener } from './domain/kyc-result-listener';
 
 // Adapters stay private so a vendor can be replaced without onboarding noticing.
 

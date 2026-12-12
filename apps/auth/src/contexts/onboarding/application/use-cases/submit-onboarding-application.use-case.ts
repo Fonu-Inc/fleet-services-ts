@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   INDEMNITY_AGREEMENT_REPOSITORY,
   type IndemnityAgreementRepository,
@@ -23,7 +23,8 @@ import {
   assertRegistrationOpen,
   type RegistrationPolicy,
 } from '@auth/onboarding/domain/ports/registration-policy.port';
-import { ApplyAutomatedDecisionUseCase } from './apply-automated-decision.use-case';
+import { KycVerifications } from '@auth/kyc';
+import { onboardingVerificationRequest } from '../kyc-request';
 import { loadApplicationView } from './support/load-application-view';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
 import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
@@ -51,6 +52,8 @@ export class ApplicationIncompleteError extends Error {
 
 @Injectable()
 export class SubmitOnboardingApplicationUseCase {
+  private readonly logger = new Logger(SubmitOnboardingApplicationUseCase.name);
+
   constructor(
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
@@ -58,8 +61,7 @@ export class SubmitOnboardingApplicationUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(INDEMNITY_AGREEMENT_REPOSITORY)
     private readonly agreements: IndemnityAgreementRepository,
-    @Inject(ApplyAutomatedDecisionUseCase)
-    private readonly automatedDecision: ApplyAutomatedDecisionUseCase,
+    @Inject(KycVerifications) private readonly verifications: KycVerifications,
     @Inject(ONBOARDING_ADMIN_NOTIFIER)
     private readonly adminNotifier: OnboardingAdminNotifier,
     @Inject(OnboardingDeviceInventoryService)
@@ -119,11 +121,22 @@ export class SubmitOnboardingApplicationUseCase {
     };
     await this.applications.save(submitted);
 
-    // The registry checks run here rather than on a queue: the applicant is
-    // still on the page, and an application that clears every check should not
-    // sit in a review queue waiting for somebody to notice it.
-    const decision = await this.automatedDecision.execute(submitted);
-    const decided = (await this.applications.findById(submitted.id)) ?? submitted;
+    // A first attempt is started here, not waited on: a vendor being down must
+    // never hold the applicant's submit. A start that fails here is picked up by
+    // the verification sweep, and a resubmission starts its own checks instead of
+    // replaying the verdict on the version the applicant has since changed.
+    try {
+      const verification = await this.verifications.start(
+        onboardingVerificationRequest(submitted, documents, vehicles),
+      );
+      this.verifications.kick(verification.id);
+    } catch (error) {
+      this.logger.warn(
+        `kyc_start_failed:${submitted.reference}:${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
+    }
 
     await this.adminNotifier.sendNewApplicationAlert({
       organizationName: application.organizationName,
@@ -131,15 +144,15 @@ export class SubmitOnboardingApplicationUseCase {
       applicantType: application.applicantType,
       vehicleCount: vehicles.length,
       deviceCount: requestedDeviceCount(deviceRequests),
-      automatedOutcome: decision.outcome,
+      automatedOutcome: 'in_progress',
     });
 
     return {
       status: true,
       message: 'Application submitted',
       data: {
-        ...(await loadApplicationView(this.applications, decided)),
-        automatedDecision: decision.outcome,
+        ...(await loadApplicationView(this.applications, submitted)),
+        automatedDecision: 'in_progress',
       },
     };
   }
@@ -239,8 +252,6 @@ export class GetOnboardingApplicationStatusUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(INDEMNITY_AGREEMENT_REPOSITORY)
     private readonly agreements: IndemnityAgreementRepository,
-    @Inject(ApplyAutomatedDecisionUseCase)
-    private readonly automatedDecision: ApplyAutomatedDecisionUseCase,
     @Inject(ONBOARDING_ADMIN_NOTIFIER)
     private readonly adminNotifier: OnboardingAdminNotifier,
   ) {}

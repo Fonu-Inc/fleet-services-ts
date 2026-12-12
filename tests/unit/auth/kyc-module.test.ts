@@ -2,6 +2,8 @@ import { Test } from "@nestjs/testing";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ConfigModule } from "@shared/config";
 import type { KycProviderRegistry } from "@auth/kyc/application/kyc-provider-registry";
+import { KycResultListeners } from "@auth/kyc/application/kyc-result-listeners";
+import { KycVerifications } from "@auth/kyc/application/kyc-verifications";
 import { DOCUMENT_EXTRACTOR } from "@auth/kyc/domain/document-extraction";
 import { KYC_AUDIT_REPOSITORY, type KycAuditRepository } from "@auth/kyc/domain/kyc-audit";
 import { KYB_VERIFICATION } from "@auth/kyc/domain/kyc";
@@ -36,6 +38,11 @@ describe("KycModule wiring", () => {
       expect(registry).toBeInstanceOf(Object);
       expect(extractor).toBeInstanceOf(HttpDocumentExtractor);
       expect(audit).toBeInstanceOf(InMemoryKycAuditRepository);
+      // The engine and the place listeners register come from the same module.
+      expect(moduleRef.get(KycVerifications)).toBeInstanceOf(KycVerifications);
+      expect(moduleRef.get(KycResultListeners)).toBeInstanceOf(
+        KycResultListeners,
+      );
 
       // Empty walk still answers through the DI-selected repository rather than throwing.
       const answer = await registry.verifyCacRegistration({

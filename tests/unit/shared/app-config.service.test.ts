@@ -154,6 +154,26 @@ describe("AppConfigService.kyc timeout safety", () => {
     }
   });
 
+  it("sweeps every thirty seconds in batches of twenty-five by default", () => {
+    expect(new AppConfigService(makeConfig({})).kyc.sweep).toEqual({
+      intervalMs: 30_000,
+      firstDelayMs: 15_000,
+      batchSize: 25,
+      leaseMs: 300_000,
+    });
+  });
+
+  it("keeps a sweep interval that an interval cannot run with", () => {
+    expect(
+      new AppConfigService(makeConfig({ KYC_SWEEP_INTERVAL_MS: "0" })).kyc.sweep
+        .intervalMs,
+    ).toBe(30_000);
+    expect(
+      new AppConfigService(makeConfig({ KYC_SWEEP_BATCH_SIZE: "100000" })).kyc
+        .sweep.batchSize,
+    ).toBe(25);
+  });
+
   it("lower-cases and de-duplicates the provider order", () => {
     const config = new AppConfigService(
       makeConfig({ KYC_PROVIDER_ORDER: " Dojah , QOREID , dojah " }),

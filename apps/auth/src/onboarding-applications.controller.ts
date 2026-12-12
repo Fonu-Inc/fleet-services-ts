@@ -1304,11 +1304,11 @@ export class OnboardingApplicationsController extends BaseAuthController {
   @ApiOperation({
     summary: 'Submit the application for review',
     description:
-      'Locks the application, runs the automated checks and places it in the review queue. Requires: business email and phone verified, an M2M plan chosen, the indemnity agreement signed, at least one vehicle, every document required for the applicant type, a vehicle licence for each vehicle, and one device per vehicle: exactly as many devices as vehicles, unless the customer accepted a disclosed stock shortfall, and never more. The 400 body says which gate failed through deviceAllocationComplete and inventoryShortfallAccepted. The response carries automatedDecision.',
+      'Locks the application and queues the automated checks, which decide it in the background. Requires: business email and phone verified, an M2M plan chosen, the indemnity agreement signed, at least one vehicle, every document required for the applicant type, a vehicle licence for each vehicle, and one device per vehicle: exactly as many devices as vehicles, unless the customer accepted a disclosed stock shortfall, and never more. The 400 body says which gate failed through deviceAllocationComplete and inventoryShortfallAccepted. The response carries automatedDecision.',
   })
   @ApiCreatedResponse({
     description:
-      'Application submitted. data.automatedDecision is approve, reject or manual_review.',
+      'Application submitted. data.automatedDecision is in_progress: the checks run after the response and land on the application as approve, reject or manual_review.',
     type: SubmittedOnboardingApplicationResponse,
   })
   @ApiErrorResponse(

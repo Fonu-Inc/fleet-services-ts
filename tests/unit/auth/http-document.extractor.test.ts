@@ -65,6 +65,7 @@ describe("Document extractor identity", () => {
     expect(calls[0].init.headers).toMatchObject({ "x-service-token": "projected-token" });
     expect((calls[0].init.headers as Record<string, string>).authorization).toBeUndefined();
     expect(extraction.engine).toBe("paddle");
+    expect(extraction.outcome).toBe("extracted");
   });
 
   it("makes no request when it has no identity to present", async () => {
@@ -77,6 +78,7 @@ describe("Document extractor identity", () => {
     expect(extraction.fields).toEqual([]);
     expect(extraction.engine).toBe("none");
     expect(extraction.engineVersion).toBe("no service identity");
+    expect(extraction.outcome).toBe("unavailable");
   });
 
   it("records a refusal as not authorised", async () => {
@@ -87,6 +89,8 @@ describe("Document extractor identity", () => {
 
     expect(extraction.engineVersion).toBe("not authorised");
     expect(extraction.fields).toEqual([]);
+    // A refused identity is a configuration problem, not a verdict on the document.
+    expect(extraction.outcome).toBe("unavailable");
   });
 
   it("records a 503 as try later, with the receiver's own hint", async () => {
@@ -96,6 +100,27 @@ describe("Document extractor identity", () => {
     const extraction = await new HttpDocumentExtractor(config()).extract(document);
 
     expect(extraction.engineVersion).toBe("try later, retry after 30");
+    expect(extraction.outcome).toBe("unavailable");
+  });
+
+  it("rejects a document the extractor could not read", async () => {
+    writeToken();
+    vi.stubGlobal("fetch", vi.fn(async () => reply(422, {})));
+
+    const extraction = await new HttpDocumentExtractor(config()).extract(document);
+
+    expect(extraction.outcome).toBe("rejected");
+    expect(extraction.fields).toEqual([]);
+  });
+
+  it.each([404, 408])("retries a %i, which is our fault and not the document's", async (status) => {
+    writeToken();
+    vi.stubGlobal("fetch", vi.fn(async () => reply(status, {})));
+
+    const extraction = await new HttpDocumentExtractor(config()).extract(document);
+
+    expect(extraction.outcome).toBe("unavailable");
+    expect(extraction.engineVersion).toBe(`responded ${status}`);
   });
 
   it("keeps an extraction to the known fields and clamps its confidence", async () => {
@@ -135,6 +160,7 @@ describe("Document extractor identity", () => {
     const extraction = await new HttpDocumentExtractor(config()).extract(document);
 
     expect(extraction.engineVersion).toBe("request failed");
+    expect(extraction.outcome).toBe("unavailable");
     expect(JSON.stringify(extraction)).not.toContain("ECONNREFUSED");
   });
 
@@ -161,6 +187,7 @@ describe("Document extractor identity", () => {
       rejectFetch(Object.assign(new Error("aborted"), { name: "AbortError" }));
       await expect(pending).resolves.toMatchObject({
         engineVersion: "request failed",
+        outcome: "unavailable",
         fields: [],
       });
     } finally {
@@ -176,5 +203,6 @@ describe("Document extractor identity", () => {
 
     expect(fetch).not.toHaveBeenCalled();
     expect(extraction.engineVersion).toBe("not configured");
+    expect(extraction.outcome).toBe("unavailable");
   });
 });

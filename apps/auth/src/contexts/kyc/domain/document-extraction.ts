@@ -32,9 +32,19 @@ export type ExtractedField = {
   confidence: number;
 };
 
+/** `rejected` is about the document; `unavailable` is about the service and may pass. */
+export const DOCUMENT_EXTRACTION_OUTCOMES = [
+  'extracted',
+  'unavailable',
+  'rejected',
+] as const;
+export type DocumentExtractionOutcome =
+  (typeof DOCUMENT_EXTRACTION_OUTCOMES)[number];
+
 export type DocumentExtraction = {
   documentId: string;
   documentType: KycDocumentType;
+  outcome: DocumentExtractionOutcome;
   fields: ExtractedField[];
   /** Named and versioned so a re-run years later can be compared to this one. */
   engine: string;
