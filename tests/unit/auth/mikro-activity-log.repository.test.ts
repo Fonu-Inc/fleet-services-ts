@@ -8,6 +8,7 @@ const em = {
 };
 const tx = {
   getConnection: () => ({ execute: async () => [] }),
+  getTransactionContext: () => undefined,
   create: vi.fn((_entity: unknown, data: Record<string, unknown>) => data),
   persist: vi.fn(),
 };

@@ -1,4 +1,3 @@
-import { ServiceUnavailableException } from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ObjectStorageService } from "@shared/object-storage";
 import type { AppConfigService } from "@shared/config";
@@ -231,7 +230,8 @@ describe("Owner-operator ID card check at upload", () => {
 
     const error = await refusal();
 
-    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect(error).toBeInstanceOf(IdCheckRefusedError);
+    expect((error as IdCheckRefusedError).unavailable).toBe(true);
     expect(error.message).toBe("We couldn't check your ID card right now. Try again shortly.");
     expect((await storedCard())?.status).toBe("rejected");
     expect(await checks.latestForApplication("app-1")).toMatchObject({ reason: "provider_unavailable", provider: null });

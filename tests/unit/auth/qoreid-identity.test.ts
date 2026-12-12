@@ -235,15 +235,15 @@ describe("QoreID failure classification", () => {
 });
 
 describe("accepted identification types", () => {
-  it("are NIN, driver's licence and passport", () => {
-    expect([...ONBOARDING_IDENTIFICATION_TYPES]).toEqual(["nin", "drivers_licence", "passport"]);
+  it("are NIN, driver's licence, passport and voter's card", () => {
+    expect([...ONBOARDING_IDENTIFICATION_TYPES]).toEqual(["nin", "drivers_licence", "passport", "voters_card"]);
     for (const type of ONBOARDING_IDENTIFICATION_TYPES) {
       expect(validateIdentificationType(type)).toBe(type);
     }
   });
 
-  it("no longer accepts a voter's card", () => {
-    expect(() => validateIdentificationType("voters_card")).toThrow();
+  it("refuses a type that isn't a Nigerian ID card", () => {
+    expect(() => validateIdentificationType("student_id")).toThrow();
   });
 });
 
