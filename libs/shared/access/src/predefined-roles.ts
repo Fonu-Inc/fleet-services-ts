@@ -118,6 +118,8 @@ export const PREDEFINED_ROLES: Readonly<Record<Role, PredefinedRole>> = {
 export function hasNoTenantAccess(role: string | undefined, organizationType: string | null | undefined): boolean {
   if (portalOfRole(role ?? "") !== "tenant") return false;
   if (role === Role.OWNER_OPERATOR) return organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE;
+  // An owner operator's organisation is one person: nobody else holds any role in it.
+  if (organizationType === OWNER_OPERATOR_ORGANISATION_TYPE) return true;
   return !!organizationType && !isKnownOrganisationType(organizationType);
 }
 

@@ -37,7 +37,7 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
   { key: "support", name: "Support", description: "Support tickets to Fonu.", parents: BOTH, resources: ["support"] },
   { key: "activity_log", name: "Activity log", description: "The organisation's audit log.", parents: BOTH, resources: ["activity"] },
   { key: "notification_preferences", name: "Notification preferences", description: "Notification channel and event settings.", parents: BOTH },
-  { key: "operations_overview", name: "Operations overview", description: "Operations manager overview, safety analytics and installation page.", parents: BOTH },
+  { key: "operations_overview", name: "Operations overview", description: "Operations manager overview, safety analytics and installation page.", parents: ENT },
   { key: "messaging", name: "Messaging", description: "WhatsApp setup, messaging centre, inbox, campaigns and the shared mailbox.", parents: BOTH, resources: ["messaging", "mailbox"] },
   { key: "driver_insights", name: "Driver insights", description: "The owner operator's own driving insights.", parents: OO },
   { key: "upgrade_to_enterprise", name: "Upgrade to enterprise", description: "Requests to change organisation type.", parents: OO, resources: ["upgrades"] },

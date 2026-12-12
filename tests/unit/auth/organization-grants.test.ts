@@ -6,22 +6,20 @@ import { withOrganizationGrants } from "../../../apps/auth/src/access-resolver";
 describe("Organisation grants", () => {
   const read = ["tenant.bundles.read"] as never[];
 
-  it("lets an owner operator's operations manager buy bundles", () => {
-    expect(withOrganizationGrants({ role: "OPERATIONS_MANAGER", customRoleId: null }, read, "owner_operator")).toContain("tenant.bundles.manage");
+  it("gives nobody but the owner operator anything inside an owner operator's organisation", () => {
+    const all = ["tenant.vehicles.read", "tenant.bundles.read", "tenant.support.read"] as never[];
+    for (const role of ["OPERATIONS_MANAGER", "DISPATCHER", "FINANCE_VIEWER", "ENTERPRISE_ADMIN"]) {
+      expect(withOrganizationGrants({ role, customRoleId: null }, all, "owner_operator")).toEqual([]);
+      expect(withOrganizationGrants({ role, customRoleId: "r1" }, all, "owner_operator")).toEqual([]);
+      expect(hasNoTenantAccess(role, "owner_operator")).toBe(true);
+    }
   });
 
   it("keeps an enterprise's operations manager, and custom roles, as they are", () => {
+    const read = ["tenant.bundles.read"] as never[];
     expect(withOrganizationGrants({ role: "OPERATIONS_MANAGER", customRoleId: null }, read, "enterprise")).toEqual(read);
     expect(withOrganizationGrants({ role: "OPERATIONS_MANAGER", customRoleId: null }, read, null)).toEqual(read);
-    expect(withOrganizationGrants({ role: "OPERATIONS_MANAGER", customRoleId: "r1" }, read, "owner_operator")).toEqual(read);
-  });
-
-  it("lets an owner operator's staff raise and follow support tickets, but not enterprise staff", () => {
-    for (const role of ["OPERATIONS_MANAGER", "DISPATCHER", "FINANCE_VIEWER"]) {
-      expect(withOrganizationGrants({ role, customRoleId: null }, [], "owner_operator")).toEqual(expect.arrayContaining(["tenant.support.read", "tenant.support.manage"]));
-      expect(withOrganizationGrants({ role, customRoleId: null }, [], "enterprise")).toEqual([]);
-    }
-    expect(withOrganizationGrants({ role: "DISPATCHER", customRoleId: null }, [], "owner_operator")).not.toContain("tenant.bundles.manage");
+    expect(withOrganizationGrants({ role: "OPERATIONS_MANAGER", customRoleId: "r1" }, read, "enterprise")).toEqual(read);
   });
 
   it("gives an owner operator outside their own organisation nothing, an unknown type included", () => {
@@ -43,14 +41,13 @@ describe("Organisation grants", () => {
     expect(hasNoTenantAccess("SUPER_ADMIN", null)).toBe(false);
   });
 
-  it("keeps jobs and drivers out of an owner operator's organisation, for every role in it", () => {
+  it("keeps jobs and drivers out of an owner operator's organisation", () => {
     const ops = ["tenant.vehicles.read", "tenant.drivers.read", "tenant.drivers.manage", "tenant.dispatch.read", "tenant.waybills.read"] as never[];
-    for (const user of [{ role: "OWNER_OPERATOR", customRoleId: null }, { role: "DISPATCHER", customRoleId: null }, { role: "OPERATIONS_MANAGER", customRoleId: "r1" }]) {
-      expect(withOrganizationGrants(user, ops, "owner_operator")).toEqual(expect.arrayContaining(["tenant.vehicles.read"]));
-      expect(withOrganizationGrants(user, ops, "owner_operator")).not.toEqual(
-        expect.arrayContaining([expect.stringMatching(/^tenant\.(drivers|dispatch|waybills)\./)]),
-      );
-    }
+    const owner = { role: "OWNER_OPERATOR", customRoleId: null };
+    expect(withOrganizationGrants(owner, ops, "owner_operator")).toEqual(expect.arrayContaining(["tenant.vehicles.read"]));
+    expect(withOrganizationGrants(owner, ops, "owner_operator")).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^tenant\.(drivers|dispatch|waybills)\./)]),
+    );
     expect(withOrganizationGrants({ role: "DISPATCHER", customRoleId: null }, ops, "enterprise")).toEqual(ops);
   });
 });

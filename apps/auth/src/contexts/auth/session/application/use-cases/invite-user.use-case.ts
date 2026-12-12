@@ -38,6 +38,8 @@ export class InviteUserUseCase {
     const caller = await resolveActorUser(command.accessToken, this.tokenService, this.userRepo);
 
     const callerRole = caller.role as Role;
+    // An owner operator's organisation is one person.
+    if (callerRole === Role.OWNER_OPERATOR) throw new ForbiddenError("Owner operator accounts cannot add users");
     if (!hasPermission(callerRole, Permission.USER_INVITE)) {
       throw new ForbiddenError();
     }

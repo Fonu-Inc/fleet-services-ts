@@ -163,18 +163,6 @@ export class AccessResolver {
   }
 }
 
-/**
- * Extra permissions the standard staff roles get inside an owner operator's
- * organisation only: buying M2M bundles (operations manager) and raising and
- * following support tickets. Enterprise staff keep the predefined set, and a
- * custom role keeps exactly what it grants.
- */
-const OWNER_OPERATOR_STAFF_GRANTS: Partial<Record<string, PermissionKey[]>> = {
-  [Role.OPERATIONS_MANAGER]: ['tenant.bundles.manage', 'tenant.support.read', 'tenant.support.manage'],
-  [Role.DISPATCHER]: ['tenant.support.read', 'tenant.support.manage'],
-  [Role.FINANCE_VIEWER]: ['tenant.support.read', 'tenant.support.manage'],
-};
-
 /** An owner operator's organisation has no jobs and no drivers, whoever in it is asking. */
 export function withOrganizationGrants(
   user: Pick<StoredUser, 'role' | 'customRoleId'>,
@@ -183,8 +171,7 @@ export function withOrganizationGrants(
 ): PermissionKey[] {
   if (hasNoTenantAccess(user.role, organizationType)) return [];
   if (organizationType !== OWNER_OPERATOR_ORGANISATION_TYPE) return permissions;
-  const extra = user.customRoleId ? [] : OWNER_OPERATOR_STAFF_GRANTS[user.role] ?? [];
-  return [...new Set([...permissions, ...extra])].filter((p) => !JOBS_AND_DRIVERS_PERMISSIONS.includes(p));
+  return permissions.filter((p) => !JOBS_AND_DRIVERS_PERMISSIONS.includes(p));
 }
 
 function toAccess(
