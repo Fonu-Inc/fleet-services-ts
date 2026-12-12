@@ -13,3 +13,4 @@ process.env.DB_CONNECT_ATTEMPTS = "8";
 // Suites that test refusals set "enforce" themselves; the rest predate enforcement as the default.
 process.env.PORTAL_ENFORCEMENT ??= "log";
 process.env.PERMISSION_ENFORCEMENT ??= "log";
+process.env.LEGACY_TOKENS_ACCEPTED ??= "true";
