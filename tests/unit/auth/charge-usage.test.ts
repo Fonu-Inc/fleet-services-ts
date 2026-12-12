@@ -58,7 +58,7 @@ async function withPlan(planRepo: InMemoryPlanEntitlementsRepository, includedMe
       limitBehaviour: {},
       features: [],
       allowances: [{ item: 'messages', includedPerMonth: includedMessages }],
-      availableFor: ['fleet_provider'],
+      availableFor: ['owner_operator'],
       trialDays: 14,
     },
     null,

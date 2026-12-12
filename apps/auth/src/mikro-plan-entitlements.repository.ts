@@ -1,10 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { AppConfigService } from '@shared/config';
+import { Inject, Injectable } from "@nestjs/common";
+import { AppConfigService } from "@shared/config";
 import {
   PlanEntitlementRecord,
   TenantUsageAllowanceRecord,
   getAuthOrm,
-} from './contexts/auth/session/infrastructure/persistence/auth-orm';
+} from "./contexts/auth/session/infrastructure/persistence/auth-orm";
 import type {
   FeatureEntitlement,
   OrganisationType,
@@ -12,33 +12,42 @@ import type {
   PlanEntitlements,
   UsageAllowance,
   UsageItem,
-} from './plan-entitlements';
+} from "./plan-entitlements";
+import { ORGANISATION_TYPES } from "./plan-entitlements";
 import type {
   AllowanceUsage,
   PlanEntitlementsRepository,
-} from './plan-entitlements.repository';
+} from "./plan-entitlements.repository";
 
 function toEntitlements(record: PlanEntitlementRecord): PlanEntitlements {
   return {
     planCode: record.planCode,
     paymentModel: record.paymentModel as PaymentModel,
     inheritsFromCode: record.inheritsFromCode,
-    quotas: (record.quotas ?? {}) as PlanEntitlements['quotas'],
-    limitBehaviour: (record.limitBehaviour ?? {}) as PlanEntitlements['limitBehaviour'],
+    quotas: (record.quotas ?? {}) as PlanEntitlements["quotas"],
+    limitBehaviour: (record.limitBehaviour ??
+      {}) as PlanEntitlements["limitBehaviour"],
     features: (record.features ?? []) as FeatureEntitlement[],
     allowances: (record.allowances ?? []) as UsageAllowance[],
-    availableFor: (record.availableFor ?? []) as OrganisationType[],
+    availableFor: ((record.availableFor ?? []) as string[]).filter(
+      (type): type is OrganisationType =>
+        (ORGANISATION_TYPES as readonly string[]).includes(type),
+    ),
     trialDays: record.trialDays,
   };
 }
 
 @Injectable()
 export class MikroPlanEntitlementsRepository implements PlanEntitlementsRepository {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+  ) {}
 
   async findByPlanCode(planCode: string): Promise<PlanEntitlements | null> {
     const orm = await getAuthOrm(this.config.db);
-    const record = await orm.em.fork().findOne(PlanEntitlementRecord, { planCode });
+    const record = await orm.em
+      .fork()
+      .findOne(PlanEntitlementRecord, { planCode });
     return record ? toEntitlements(record) : null;
   }
 
@@ -48,7 +57,10 @@ export class MikroPlanEntitlementsRepository implements PlanEntitlementsReposito
     return records.map(toEntitlements);
   }
 
-  async save(entitlements: PlanEntitlements, updatedBy: string | null): Promise<void> {
+  async save(
+    entitlements: PlanEntitlements,
+    updatedBy: string | null,
+  ): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     await orm.em.fork().upsert(PlanEntitlementRecord, {
       planCode: entitlements.planCode,
@@ -130,15 +142,21 @@ export class MikroPlanEntitlementsRepository implements PlanEntitlementsReposito
   ): Promise<void> {
     if (units <= 0) return;
     const orm = await getAuthOrm(this.config.db);
-    await orm.em.fork().getConnection().execute(
-      `update "tenant_usage_allowance"
+    await orm.em
+      .fork()
+      .getConnection()
+      .execute(
+        `update "tenant_usage_allowance"
           set "used" = greatest("used" - ?, 0), "updated_at" = now()
         where "tenant_id" = ? and "item" = ? and "billing_month" = ?`,
-      [units, tenantId, item, billingMonth],
-    );
+        [units, tenantId, item, billingMonth],
+      );
   }
 
-  async findUsage(tenantId: string, billingMonth: string): Promise<AllowanceUsage[]> {
+  async findUsage(
+    tenantId: string,
+    billingMonth: string,
+  ): Promise<AllowanceUsage[]> {
     const orm = await getAuthOrm(this.config.db);
     const records = await orm.em
       .fork()

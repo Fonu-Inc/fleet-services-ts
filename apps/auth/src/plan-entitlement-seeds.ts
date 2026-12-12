@@ -52,7 +52,7 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'ai_requests', includedPerMonth: 0 },
       { item: 'sim_connectivity', includedPerMonth: 0 },
     ],
-    availableFor: ['fleet_provider', 'enterprise', 'aggregator', 'owner_operator'],
+    availableFor: ['enterprise', 'owner_operator'],
     trialDays: 14,
   },
   {
@@ -86,7 +86,7 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'messages', includedPerMonth: 5_000 },
       { item: 'ai_requests', includedPerMonth: 500 },
     ],
-    availableFor: ['fleet_provider', 'enterprise', 'aggregator', 'owner_operator'],
+    availableFor: ['enterprise', 'owner_operator'],
     trialDays: 14,
   },
   {
@@ -116,7 +116,7 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'call_minutes', includedPerMonth: 1_000 },
       { item: 'ai_requests', includedPerMonth: 5_000 },
     ],
-    availableFor: ['fleet_provider', 'enterprise', 'aggregator', 'owner_operator'],
+    availableFor: ['enterprise', 'owner_operator'],
     trialDays: 30,
   },
 ];

@@ -65,12 +65,7 @@ export type UsageAllowance = {
 export const PAYMENT_MODELS = ['prepaid', 'postpaid'] as const;
 export type PaymentModel = (typeof PAYMENT_MODELS)[number];
 
-export const ORGANISATION_TYPES = [
-  'fleet_provider',
-  'enterprise',
-  'aggregator',
-  'owner_operator',
-] as const;
+export const ORGANISATION_TYPES = ['enterprise', 'owner_operator'] as const;
 export type OrganisationType = (typeof ORGANISATION_TYPES)[number];
 
 export type PlanEntitlements = {

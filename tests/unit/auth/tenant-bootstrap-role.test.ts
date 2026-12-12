@@ -14,8 +14,8 @@ describe('tenant bootstrap role', () => {
     }
   });
 
-  it('gives a fleet provider its own admin role', () => {
-    expect(ORG_TYPE_TO_BOOTSTRAP_ROLE.fleet_provider).toBe(Role.OWNER_OPERATOR);
+  it('knows only enterprise and owner operator organisations', () => {
+    expect([...TENANT_ORGANIZATION_TYPES]).toEqual(['enterprise', 'owner_operator']);
   });
 
   it('covers every organisation type', () => {
@@ -24,8 +24,8 @@ describe('tenant bootstrap role', () => {
     }
   });
 
-  it('gives fleet providers and owner operators the same owner role', () => {
-    expect(ORG_TYPE_TO_BOOTSTRAP_ROLE.fleet_provider).toBe(Role.OWNER_OPERATOR);
+  it('gives each organisation its own admin role', () => {
+    expect(ORG_TYPE_TO_BOOTSTRAP_ROLE.enterprise).toBe(Role.ENTERPRISE_ADMIN);
     expect(ORG_TYPE_TO_BOOTSTRAP_ROLE.owner_operator).toBe(Role.OWNER_OPERATOR);
   });
 });

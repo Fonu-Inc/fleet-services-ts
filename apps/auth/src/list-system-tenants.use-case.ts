@@ -279,17 +279,6 @@ function normalizeOrgType(
   const normalized = value.trim().toLowerCase();
   if (
     [
-      'fleet_provider',
-      'fleet-provider',
-      'platform_admin',
-      'platform-admin',
-      'fleet provider',
-    ].includes(normalized)
-  ) {
-    return 'fleet_provider';
-  }
-  if (
-    [
       'enterprise',
       'enterprise_admin',
       'enterprise-admin',
@@ -298,11 +287,6 @@ function normalizeOrgType(
     ].includes(normalized)
   ) {
     return 'enterprise';
-  }
-  if (
-    ['aggregator', 'aggregator_admin', 'aggregator-admin'].includes(normalized)
-  ) {
-    return 'aggregator';
   }
   if (
     ['owner_operator', 'owner-operator', 'owner operator'].includes(normalized)
@@ -318,14 +302,8 @@ function inferOrgTypeFromRole(
   switch (role) {
     // PLATFORM_ADMIN is absent on purpose: it is the internal system role, not
     // a role any stakeholder organisation holds, so it identifies no org type.
-    case Role.OPERATIONS_MANAGER:
-    case Role.DISPATCHER:
-    case Role.FINANCE_VIEWER:
-      return 'fleet_provider';
     case Role.ENTERPRISE_ADMIN:
       return 'enterprise';
-    case Role.AGGREGATOR_ADMIN:
-      return 'aggregator';
     case Role.OWNER_OPERATOR:
       return 'owner_operator';
     default:
@@ -813,13 +791,14 @@ export class ListSystemTenantsUseCase {
     for (const row of onboardingRows) {
       const tenantId = row.tenant_id?.toString();
       if (!tenantId) continue;
+      // A record of any other type is invalid and is not shown as a tenant's onboarding.
+      const organizationType = normalizeOrgType(row.organization_type?.toString());
+      if (!organizationType) continue;
       onboardingByTenantId.set(tenantId, {
         id: tenantId,
         tenantId,
         invitedEmail: row.invited_email?.toString() ?? '',
-        organizationType:
-          normalizeOrgType(row.organization_type?.toString()) ??
-          'fleet_provider',
+        organizationType,
         bootstrapRole: '',
         status:
           row.status?.toString() === 'managed'
@@ -834,9 +813,7 @@ export class ListSystemTenantsUseCase {
           phoneNumber: null,
           billingEmail: null,
           businessAddress: null,
-          organizationType:
-            normalizeOrgType(row.organization_type?.toString()) ??
-            'fleet_provider',
+          organizationType,
         },
         subscription: (parseJsonRecord(row.subscription) as
           | StoredTenantOnboarding['subscription']

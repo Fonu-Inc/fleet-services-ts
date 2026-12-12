@@ -324,7 +324,7 @@ export class SystemTenantsController extends BaseAuthController {
   @ApiQuery({
     name: 'organizationType',
     required: false,
-    enum: ['fleet_provider', 'enterprise', 'aggregator', 'owner_operator'],
+    enum: ['enterprise', 'owner_operator'],
   })
   @ApiQuery({
     name: 'kycStatus',
@@ -348,9 +348,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Query('planCode') planCode?: string,
     @Query('organizationType')
     organizationType?:
-      | 'fleet_provider'
       | 'enterprise'
-      | 'aggregator'
       | 'owner_operator',
     @Query('kycStatus')
     kycStatus?:
@@ -417,7 +415,7 @@ export class SystemTenantsController extends BaseAuthController {
   @ApiQuery({
     name: 'organizationType',
     required: false,
-    enum: ['fleet_provider', 'enterprise', 'aggregator', 'owner_operator'],
+    enum: ['enterprise', 'owner_operator'],
   })
   @ApiQuery({
     name: 'kycStatus',
@@ -446,9 +444,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Query('planCode') planCode: string | undefined,
     @Query('organizationType')
     organizationType:
-      | 'fleet_provider'
       | 'enterprise'
-      | 'aggregator'
       | 'owner_operator'
       | undefined,
     @Query('kycStatus')

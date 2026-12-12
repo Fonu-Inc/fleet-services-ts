@@ -21,7 +21,7 @@ function plan(overrides: Partial<PlanEntitlements> = {}): PlanEntitlements {
     limitBehaviour: { vehicles: 'block', drivers: 'block' },
     features: [{ key: 'gps_tracking', label: 'Real-time GPS tracking', enabled: true, limit: null }],
     allowances: [{ item: 'messages', includedPerMonth: 1_000 }],
-    availableFor: ['fleet_provider'],
+    availableFor: ['owner_operator'],
     trialDays: 14,
     ...overrides,
   };
