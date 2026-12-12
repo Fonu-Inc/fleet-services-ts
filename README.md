@@ -45,6 +45,7 @@ Auth-specific delivery vars:
 
 - `FRONTEND_URL`: base URL used to build invite and verification links. Local default should match the Vite app (`http://localhost:5173`).
 - `EMAIL_VERIFICATION_PATH`, `INVITE_ACCEPT_PATH`: frontend routes appended to `FRONTEND_URL`.
+- `EMAIL_ASSET_BASE_URL`: where email images (the FleetPro logo PNG) are served; defaults to `https://fleetpro.truckmoov.com/email`, the landing page's `public/email` folder.
 - `MAIL_TRANSPORT`: `smtp`, `ses`, or `null`.
 - `MAIL_FROM`, `AWS_REGION`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`
 - `DOTGO_BASE_URL`, `DOTGO_TRANSACTIONAL_ACCOUNT_ID`, `DOTGO_TRANSACTIONAL_API_TOKEN`, `DOTGO_TRANSACTIONAL_SENDER_MASK`, `DOTGO_CALLBACK_URL`, `DOTGO_WEBHOOK_SECRET`, `OTP_DEDUP_WINDOW_S`: the unified OTP/SMS endpoint in auth. The transactional account is the one that actually sends OTPs.

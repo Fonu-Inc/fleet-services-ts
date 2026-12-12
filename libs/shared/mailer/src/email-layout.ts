@@ -23,17 +23,23 @@ export type EmailLayoutOptions = {
   note?: string;
 };
 
+export const DEFAULT_EMAIL_ASSET_BASE_URL = 'https://fleetpro.truckmoov.com/email';
+
+/** Absolute URL of a static email image; EMAIL_ASSET_BASE_URL overrides the host and folder. */
+export function emailAssetUrl(file: string): string {
+  const base = (process.env.EMAIL_ASSET_BASE_URL?.trim() || DEFAULT_EMAIL_ASSET_BASE_URL).replace(/\/+$/, '');
+  return `${base}/${file}`;
+}
+
+// Gmail strips SVG and data: URIs, so the lockup is a hosted 2x PNG (392x116) on a transparent background.
+const LOGO_FILE = 'fleetpro-logo@2x.png';
+const LOGO_RATIO = 116 / 392;
+
 function logo(scale: 'header' | 'footer'): string {
-  const mark = scale === 'header' ? 36 : 28;
-  const name = scale === 'header' ? 20 : 15;
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="${mark}" height="${mark}" align="center" valign="middle" style="width:${mark}px;height:${mark}px;background:${YELLOW};border-radius:8px;font-size:${Math.round(mark * 0.5)}px;line-height:${mark}px;">&#128666;</td>
-<td style="padding-left:10px;font-family:${FONT};">
-<div style="font-size:${name}px;line-height:1.1;font-weight:700;color:#FFFFFF;">FleetPro</div>
-<div style="font-size:7px;line-height:1.4;font-weight:700;letter-spacing:1.6px;color:${YELLOW};">ENTERPRISE FLEET PLATFORM</div>
-</td></tr>
-<tr><td colspan="2" style="padding-top:8px;font-family:${FONT};font-size:7px;font-weight:700;letter-spacing:1px;color:#FFFFFF;">POWERED BY <span style="display:inline-block;padding:0 5px;border:1px solid ${YELLOW};border-radius:8px;color:${YELLOW};">MTN</span></td></tr>
-</table>`;
+  const width = scale === 'header' ? 196 : 150;
+  const height = Math.round(width * LOGO_RATIO);
+  const fallbackSize = scale === 'header' ? 20 : 15;
+  return `<img src="${emailAssetUrl(LOGO_FILE)}" width="${width}" height="${height}" alt="FleetPro" style="display:block;width:${width}px;height:${height}px;border:0;outline:none;text-decoration:none;font-family:${FONT};font-size:${fallbackSize}px;line-height:${height}px;font-weight:700;color:#FFFFFF;" />`;
 }
 
 const HEADER_STRIPES =

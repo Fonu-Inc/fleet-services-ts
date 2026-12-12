@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailLayout, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
+import { DEFAULT_EMAIL_ASSET_BASE_URL, emailLayout, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
 import { BILLING_INVOICE_TEMPLATE } from '../../../apps/auth/src/templates/billing-invoice.template';
 import { FORGOT_PASSWORD_EMAIL_TEMPLATE } from '../../../apps/auth/src/templates/forgot-password.template';
 import { INVITE_USER_TEMPLATE } from '../../../apps/auth/src/templates/invite-user.template';
@@ -51,7 +51,8 @@ describe('email layout', () => {
   it.each(cases)('%s renders inside the shared layout with every placeholder filled', (_name, template, variables) => {
     const html = renderTemplate(template, variables);
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
-    expect(html).toContain('ENTERPRISE FLEET PLATFORM');
+    expect(html).toContain(`src="${DEFAULT_EMAIL_ASSET_BASE_URL}/fleetpro-logo@2x.png"`);
+    expect(html).toContain('alt="FleetPro"');
     expect(html).toContain('Need Help?');
     expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
     expect(html).not.toMatch(/\{\{/);
@@ -67,4 +68,25 @@ describe('email layout', () => {
     expect(BILLING_INVOICE_TEMPLATE).toContain('attached to this email as a PDF');
     expect(BILLING_INVOICE_TEMPLATE).not.toContain('Download');
   });
+
+  it('shows the logo as a sized PNG, never an emoji, SVG or data URI', () => {
+    const html = emailLayout({ title: 'T', body: 'B' });
+    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-logo@2x\.png" width="196" height="58" alt="FleetPro"/);
+    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-logo@2x\.png" width="150" height="44" alt="FleetPro"/);
+    expect(html).not.toContain('&#128666;');
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('data:image');
+  });
+
+  it('takes the image host from EMAIL_ASSET_BASE_URL', () => {
+    const previous = process.env.EMAIL_ASSET_BASE_URL;
+    process.env.EMAIL_ASSET_BASE_URL = 'https://cdn.example.test/mail/';
+    try {
+      expect(emailLayout({ title: 'T', body: 'B' })).toContain('src="https://cdn.example.test/mail/fleetpro-logo@2x.png"');
+    } finally {
+      if (previous === undefined) delete process.env.EMAIL_ASSET_BASE_URL;
+      else process.env.EMAIL_ASSET_BASE_URL = previous;
+    }
+  });
+
 });

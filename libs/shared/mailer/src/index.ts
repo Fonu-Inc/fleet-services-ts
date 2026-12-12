@@ -5,6 +5,8 @@ export { NotificationMailAdapter } from "./notification-mail.adapter";
 export { preheader } from "./preheader";
 export {
   SUPPORT_EMAIL,
+  DEFAULT_EMAIL_ASSET_BASE_URL,
+  emailAssetUrl,
   EmailLayoutOptions,
   emailLayout,
   emailParagraph,
