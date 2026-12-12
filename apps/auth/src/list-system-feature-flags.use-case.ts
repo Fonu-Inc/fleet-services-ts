@@ -33,26 +33,25 @@ export class ListSystemFeatureFlagsUseCase {
       message: 'success',
       data: {
         total: flags.length,
-        flags: flags.map((flag) => this.toView(flag)),
+        flags: flags.map(toFeatureFlagView),
         generatedAt: new Date().toISOString(),
       },
     };
   }
+}
 
-  private toView(flag: SystemFeatureFlag) {
-    return {
-      id: flag.id,
-      scope: flag.scope,
-      tenantId: flag.tenantId,
-      featureKey: flag.featureKey,
-      featureName: flag.featureName,
-      featureDescription: flag.featureDescription,
-      isEnabled: flag.isEnabled,
-      rolloutPercentage: flag.rolloutPercentage,
-      category: flag.category,
-      phase: flag.phase,
-      createdAt: flag.createdAt.toISOString(),
-      updatedAt: flag.updatedAt.toISOString(),
-    };
-  }
+export function toFeatureFlagView(flag: SystemFeatureFlag) {
+  return {
+    id: flag.id,
+    featureKey: flag.featureKey,
+    featureName: flag.featureName,
+    featureDescription: flag.featureDescription,
+    parentKeys: flag.parentKeys,
+    planCodes: flag.planCodes,
+    isEnabled: flag.isEnabled,
+    rolloutPercentage: flag.rolloutPercentage,
+    category: flag.category,
+    createdAt: new Date(flag.createdAt).toISOString(),
+    updatedAt: new Date(flag.updatedAt).toISOString(),
+  };
 }

@@ -14,6 +14,8 @@ import {
 export class MikroSystemFeatureFlagRepository
   implements SystemFeatureFlagRepository
 {
+  private seeded = false;
+
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
@@ -29,7 +31,7 @@ export class MikroSystemFeatureFlagRepository
       { orderBy: { featureName: 'asc' } },
     );
 
-    return records as SystemFeatureFlag[];
+    return records.map(withDefaults);
   }
 
   async findByFeatureKey(featureKey: string): Promise<SystemFeatureFlag | null> {
@@ -38,7 +40,7 @@ export class MikroSystemFeatureFlagRepository
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
     const record = await em.findOne(SystemFeatureFlagRecord, { featureKey });
-    return record as SystemFeatureFlag | null;
+    return record ? withDefaults(record) : null;
   }
 
   async save(flag: SystemFeatureFlag): Promise<void> {
@@ -48,15 +50,26 @@ export class MikroSystemFeatureFlagRepository
   }
 
   private async ensureSeeded(): Promise<void> {
+    if (this.seeded) return;
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    const count = await em.count(SystemFeatureFlagRecord, {});
-    if (count > 0) {
-      return;
-    }
-
+    const existing = new Set(
+      (await em.find(SystemFeatureFlagRecord, {}, { fields: ['featureKey'] })).map((record) => record.featureKey),
+    );
     for (const flag of buildDefaultSystemFeatureFlags()) {
-      await em.upsert(SystemFeatureFlagRecord, flag);
+      if (!existing.has(flag.featureKey)) await em.upsert(SystemFeatureFlagRecord, flag);
     }
+    this.seeded = true;
   }
+}
+
+function withDefaults(record: SystemFeatureFlagRecord): SystemFeatureFlag {
+  return {
+    ...(record as unknown as SystemFeatureFlag),
+    tenantId: null,
+    scope: 'platform',
+    parentKeys: Array.isArray(record.parentKeys) ? record.parentKeys : [],
+    planCodes: Array.isArray(record.planCodes) && record.planCodes.length > 0 ? record.planCodes : null,
+    phase: (record.phase as SystemFeatureFlag['phase']) ?? null,
+  };
 }

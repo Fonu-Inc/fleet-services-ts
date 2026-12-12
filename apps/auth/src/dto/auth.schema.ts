@@ -18,11 +18,6 @@ import {
   SYSTEM_BACKUP_FREQUENCIES,
   TIME_FORMATS,
 } from '../system-settings.repository';
-import {
-  SYSTEM_FEATURE_FLAG_CATEGORIES,
-  SYSTEM_FEATURE_FLAG_PHASES,
-  SYSTEM_FEATURE_FLAG_SCOPES,
-} from '../system-feature-flag.repository';
 
 export class SessionSchema {
   /** JWT access token */
@@ -1670,12 +1665,6 @@ export class SystemFeatureFlagSchema {
   @ApiProperty()
   id!: string;
 
-  @ApiProperty({ enum: SYSTEM_FEATURE_FLAG_SCOPES })
-  scope!: (typeof SYSTEM_FEATURE_FLAG_SCOPES)[number];
-
-  @ApiProperty({ nullable: true })
-  tenantId!: string | null;
-
   @ApiProperty()
   featureKey!: string;
 
@@ -1685,17 +1674,20 @@ export class SystemFeatureFlagSchema {
   @ApiProperty({ nullable: true })
   featureDescription!: string | null;
 
+  @ApiProperty({ type: [String], description: 'Parent flags; empty for the two account-type roots' })
+  parentKeys!: string[];
+
+  @ApiProperty({ type: [String], nullable: true, description: 'Plans the flag is limited to; null for every plan' })
+  planCodes!: string[] | null;
+
   @ApiProperty()
   isEnabled!: boolean;
 
   @ApiProperty()
   rolloutPercentage!: number;
 
-  @ApiProperty({ enum: SYSTEM_FEATURE_FLAG_CATEGORIES })
-  category!: (typeof SYSTEM_FEATURE_FLAG_CATEGORIES)[number];
-
-  @ApiProperty({ enum: SYSTEM_FEATURE_FLAG_PHASES, nullable: true })
-  phase!: (typeof SYSTEM_FEATURE_FLAG_PHASES)[number] | null;
+  @ApiProperty({ enum: ['account_type', 'feature', 'upcoming'] })
+  category!: string;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: string;

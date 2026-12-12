@@ -57,3 +57,8 @@ export function requirementMet(requirement: Requirement, method: string, held: r
   if (needed.length === 0) return true;
   return held !== null && needed.every((permission) => held.includes(permission));
 }
+
+export const FEATURE_KEY = "truckmoov:feature";
+
+/** The route belongs to a feature: refused as not found while it is off for the caller's organisation. */
+export const Feature = (key: string) => SetMetadata(FEATURE_KEY, key);

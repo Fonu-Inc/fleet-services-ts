@@ -14,6 +14,7 @@ export { ForbiddenError } from "./domain/errors/forbidden.error";
 export { InvalidSettingsError } from "./domain/errors/invalid-settings.error";
 export { IncorrectCurrentPasswordError } from "./domain/errors/incorrect-current-password.error";
 export { MaintenanceModeError } from "./domain/errors/maintenance-mode.error";
+export { AccountTypeDisabledError } from "./domain/errors/account-type-disabled.error";
 
 // Domain ports
 export { IDENTITY_PROVIDER } from "./domain/ports/identity-provider.port";

@@ -46,6 +46,7 @@ type FleetRequestUser = {
   role?: string;
   permissions?: readonly PermissionKey[];
   organizationType?: string | null;
+  features?: readonly string[];
   service?: string;
 };
 
@@ -61,6 +62,11 @@ export class FleetPermissions implements PermissionSource {
     if (req.user.permissions) return req.user.permissions;
     if (await this.refusedOutright(req)) return [];
     return predefinedRole(req.user.role ?? "")?.permissions ?? null;
+  }
+
+  /** Unknown (auth not asked, or a service) is not refused: auth still strips a switched-off feature's permissions. */
+  async featuresOf(req: RequestLike & { user?: FleetRequestUser }): Promise<readonly string[] | null> {
+    return req.user && !req.user.service ? req.user.features ?? null : null;
   }
 
   /** Absent organisation type (auth not asked) is unknown, which refuses an owner operator. */

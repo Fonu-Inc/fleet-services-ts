@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class UpdateSystemFeatureFlagDto {
   @ApiPropertyOptional()
@@ -13,4 +13,12 @@ export class UpdateSystemFeatureFlagDto {
   @Min(0)
   @Max(100)
   rolloutPercentage?: number;
+
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Limit the flag to these plans; null or empty for every plan' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  planCodes?: string[] | null;
 }

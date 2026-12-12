@@ -1,3 +1,4 @@
+import { FeatureFlagsService } from './feature-flags.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { tableExists } from '@shared/db';
@@ -431,6 +432,9 @@ export class ListSystemTenantsUseCase {
     @Optional()
     @Inject(SUPPORT_PARTNER_ASSIGNMENT_REPOSITORY)
     private readonly supportPartners?: SupportPartnerAssignmentRepository,
+    @Optional()
+    @Inject(FeatureFlagsService)
+    private readonly flags?: FeatureFlagsService,
   ) {}
 
   async execute(accessToken: string, filters: SystemTenantFilters) {
@@ -493,7 +497,15 @@ export class ListSystemTenantsUseCase {
     await this.attachOverdueInvoices(tenants);
     await this.attachCollections(tenants);
     await this.attachSuspensions(tenants);
-    return this.applyFilters(tenants, filters);
+    return this.applyFilters(await this.withoutClosedAccountTypes(tenants), filters);
+  }
+
+  /** A switched-off account type is hidden from every portal, this list included. */
+  private async withoutClosedAccountTypes(tenants: SystemTenantRow[]): Promise<SystemTenantRow[]> {
+    if (!this.flags) return tenants;
+    const roots = await this.flags.roots();
+    if (roots.owner_operator && roots.enterprise) return tenants;
+    return tenants.filter((tenant) => !tenant.organizationType || roots[tenant.organizationType] !== false);
   }
 
   private async attachSuspensions(tenants: SystemTenantRow[]) {

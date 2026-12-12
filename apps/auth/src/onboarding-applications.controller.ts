@@ -52,7 +52,7 @@ import {
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { Portals } from '@shared/access';
-import { RegistrationClosedError } from './contexts/onboarding/domain/ports/registration-policy.port';
+import { AccountTypeClosedError, RegistrationClosedError } from './contexts/onboarding/domain/ports/registration-policy.port';
 import {
   AddApplicationVehicleUseCase,
   ApplicationIncompleteError,
@@ -1416,7 +1416,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
       if (error instanceof VerificationDispatchError) {
         throw new ServiceUnavailableException(error.message);
       }
-      if (error instanceof RegistrationClosedError) {
+      if (error instanceof RegistrationClosedError || error instanceof AccountTypeClosedError) {
         throw new ForbiddenException({ message: error.message, code: error.code });
       }
       if (

@@ -1,5 +1,5 @@
 import { Inject, Logger, type OnModuleInit, Optional } from '@nestjs/common';
-import { ACCESS_CHANGED_SUBJECT, AccessClient, type PermissionKey, type RemoteAccess } from '@shared/access';
+import { ACCESS_CHANGED_SUBJECT, AccessClient, changedForEveryone, type PermissionKey, type RemoteAccess } from '@shared/access';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -59,6 +59,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   async onModuleInit(): Promise<void> {
     // Registered after AccessClient's own listener, so its cache is already dropped.
     await this.link?.asBroadcastBus().subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
+      if (changedForEveryone(event)) return this.recheckEveryone();
       const userId = (event.data as { userId?: unknown }).userId;
       if (typeof userId === 'string') await this.recheck(userId);
     });
@@ -130,6 +131,15 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       const refusal = accessRefusal(access, socket.data.principal as RealtimePrincipal);
       if (refusal) this.refuse(socket, refusal);
     }
+  }
+
+  /** A flag changed: every client refetches its features, and any user now refused loses the socket. */
+  private async recheckEveryone(): Promise<void> {
+    this.server?.emit('features.changed', { version: Date.now() });
+    const users = new Set(
+      [...(this.server?.sockets?.sockets?.values() ?? [])].map((socket) => socket.data?.userId as string | undefined),
+    );
+    for (const userId of users) if (userId) await this.recheck(userId);
   }
 
   private seat(client: Socket, principal: RealtimePrincipal): void | Promise<void> {

@@ -1307,6 +1307,8 @@ export class SystemFeatureFlagRecord {
   featureKey!: string;
   featureName!: string;
   featureDescription!: string | null;
+  parentKeys!: string[];
+  planCodes!: string[] | null;
   isEnabled!: boolean;
   rolloutPercentage!: number;
   category!: string;
@@ -1344,6 +1346,8 @@ export const SystemFeatureFlagRecordSchema =
         type: 'text',
         nullable: true,
       },
+      parentKeys: { fieldName: 'parent_keys', type: 'json', defaultRaw: "'[]'" },
+      planCodes: { fieldName: 'plan_codes', type: 'json', nullable: true },
       isEnabled: {
         fieldName: 'is_enabled',
         type: 'boolean',

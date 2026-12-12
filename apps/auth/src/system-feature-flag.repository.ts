@@ -1,10 +1,5 @@
+import { FEATURE_CATALOG, type FeatureDefinition } from '@shared/access';
 export const SYSTEM_FEATURE_FLAG_SCOPES = ['platform'] as const;
-export const SYSTEM_FEATURE_FLAG_CATEGORIES = [
-  'architecture',
-  'maintenance',
-  'fuel',
-  'optimization',
-] as const;
 export const SYSTEM_FEATURE_FLAG_PHASES = ['phase_3'] as const;
 
 export type SystemFeatureFlag = {
@@ -14,75 +9,45 @@ export type SystemFeatureFlag = {
   featureKey: string;
   featureName: string;
   featureDescription: string | null;
+  parentKeys: string[];
+  planCodes: string[] | null;
   isEnabled: boolean;
   rolloutPercentage: number;
-  category: (typeof SYSTEM_FEATURE_FLAG_CATEGORIES)[number];
+  category: string;
   phase: (typeof SYSTEM_FEATURE_FLAG_PHASES)[number] | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
-const DEFAULT_SYSTEM_FEATURE_FLAG_ROWS = [
-  {
-    featureKey: 'enable_multi_stakeholder_model',
-    featureName: 'Multi-Stakeholder Model',
-    featureDescription:
-      'Enable multi-stakeholder tenant structures across the platform.',
-    category: 'architecture',
-    phase: 'phase_3',
-    isEnabled: false,
-  },
-  {
-    featureKey: 'enable_predictive_maintenance',
-    featureName: 'Predictive Maintenance',
-    featureDescription:
-      'Enable early maintenance signals and predictive maintenance workflows.',
-    category: 'maintenance',
-    phase: 'phase_3',
-    isEnabled: false,
-  },
-  {
-    featureKey: 'enable_maintenance_workflows',
-    featureName: 'Maintenance Workflows',
-    featureDescription:
-      'Enable maintenance scheduling, reminders, and service workflow screens.',
-    category: 'maintenance',
-    phase: 'phase_3',
-    isEnabled: false,
-  },
-  {
-    featureKey: 'enable_fuel_efficiency_insights',
-    featureName: 'Fuel Efficiency Insights',
-    featureDescription:
-      'Enable fuel usage benchmarking and efficiency insights for fleets.',
-    category: 'fuel',
-    phase: 'phase_3',
-    isEnabled: false,
-  },
-  {
-    featureKey: 'enable_ai_route_optimization',
-    featureName: 'AI Route Optimization',
-    featureDescription:
-      'Enable AI-assisted dispatch route optimization recommendations.',
-    category: 'optimization',
-    phase: 'phase_3',
-    isEnabled: false,
-  },
-] as const;
+const SEEDED_OFF = new Set([
+  'enable_multi_stakeholder_model',
+  'enable_predictive_maintenance',
+  'enable_maintenance_workflows',
+  'enable_fuel_efficiency_insights',
+  'enable_ai_route_optimization',
+]);
+
+function categoryOf(feature: FeatureDefinition): string {
+  if (feature.parents.length === 0) return 'account_type';
+  if (SEEDED_OFF.has(feature.key)) return 'upcoming';
+  return 'feature';
+}
 
 export function buildDefaultSystemFeatureFlags(): SystemFeatureFlag[] {
   const now = new Date(0);
-  return DEFAULT_SYSTEM_FEATURE_FLAG_ROWS.map((flag) => ({
-    id: `system-flag-${flag.featureKey}`,
+  return FEATURE_CATALOG.map((feature) => ({
+    id: `system-flag-${feature.key}`,
     scope: 'platform',
     tenantId: null,
-    featureKey: flag.featureKey,
-    featureName: flag.featureName,
-    featureDescription: flag.featureDescription,
-    isEnabled: flag.isEnabled,
+    featureKey: feature.key,
+    featureName: feature.name,
+    featureDescription: feature.description,
+    parentKeys: [...feature.parents],
+    planCodes: null,
+    isEnabled: !SEEDED_OFF.has(feature.key),
     rolloutPercentage: 100,
-    category: flag.category,
-    phase: flag.phase,
+    category: categoryOf(feature),
+    phase: SEEDED_OFF.has(feature.key) ? 'phase_3' : null,
     createdAt: now,
     updatedAt: now,
   }));

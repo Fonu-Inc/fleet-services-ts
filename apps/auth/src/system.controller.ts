@@ -103,6 +103,7 @@ import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use-case';
 import { InvalidSystemDeviceProvisioningError } from '@auth/device-catalog/domain/system-device-model.errors';
 import { SystemFeatureFlagNotFoundError, UpdateSystemFeatureFlagUseCase } from './update-system-feature-flag.use-case';
+import { FEATURE_FLAG_UPDATED_ACTION, FeatureFlagHistoryUseCase } from './feature-flag-history.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { UnsupportedPlatformCurrencyError } from './platform-currency.errors';
 
@@ -133,6 +134,7 @@ export class SystemController extends BaseAuthController {
     @Inject(ListSystemFeatureFlagsUseCase) private readonly listSystemFeatureFlagsUseCase: ListSystemFeatureFlagsUseCase,
     @Inject(ResendSystemAdminInviteUseCase) private readonly resendSystemAdminInviteUseCase: ResendSystemAdminInviteUseCase,
     @Inject(UpdateSystemFeatureFlagUseCase) private readonly updateSystemFeatureFlagUseCase: UpdateSystemFeatureFlagUseCase,
+    @Inject(FeatureFlagHistoryUseCase) private readonly featureFlagHistoryUseCase: FeatureFlagHistoryUseCase,
     @Inject(UpdateSystemSettingsUseCase) private readonly updateSystemSettingsUseCase: UpdateSystemSettingsUseCase,
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
     @Inject(GetSystemHealthUseCase) private readonly getSystemHealthUseCase: GetSystemHealthUseCase,
@@ -1017,6 +1019,27 @@ export class SystemController extends BaseAuthController {
     }
   }
 
+  @Get('feature-flags/history')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Feature flag change history', description: 'Who changed which flag, with the values before and after.' })
+  @ApiOkResponse({ description: '{ entries: [{ featureKey, actorId, actorEmail, before, after, at }] }' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
+  async featureFlagHistory(
+    @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    const accessToken = this.extractBearerToken(authorization);
+    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    try {
+      return await this.featureFlagHistoryUseCase.execute(accessToken, limit ? Number.parseInt(limit, 10) || 50 : 50);
+    } catch (error) {
+      this.rethrowInvalidAccessToken(error);
+      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
+      if (error instanceof UserNotFoundError) throw new NotFoundException(error.message);
+      throw error;
+    }
+  }
+
   @Patch('feature-flags/:featureKey')
   @ApiBearerAuth()
   @ApiOperation({
@@ -1039,22 +1062,20 @@ export class SystemController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
     try {
-      const result = await this.updateSystemFeatureFlagUseCase.execute({
+      const { before, after, ...result } = await this.updateSystemFeatureFlagUseCase.execute({
         accessToken,
         featureKey,
         isEnabled: payload.isEnabled,
         rolloutPercentage: payload.rolloutPercentage,
+        planCodes: payload.planCodes,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
-        action: 'system.feature_flag.updated',
+        action: FEATURE_FLAG_UPDATED_ACTION,
         entityType: 'feature_flag',
         entityId: featureKey,
-        summary: 'System feature flag updated',
-        metadata: {
-          isEnabled: result.data.isEnabled,
-          rolloutPercentage: result.data.rolloutPercentage,
-        },
+        summary: `Feature flag ${featureKey} updated`,
+        metadata: { before, after },
       });
       return result;
     } catch (error) {

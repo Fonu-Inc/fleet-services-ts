@@ -18,6 +18,7 @@ import { Role, isBackOfficeRole, isSystemRole } from '@shared/rbac';
 import { INSTALLER_PORTAL_ROLES, isAdminPortalActor, isInstallerActor, isPlatformActor } from '@shared/identity';
 import { ForbiddenError } from '../../domain/errors/forbidden.error';
 import { MaintenanceModeError } from '../../domain/errors/maintenance-mode.error';
+import { AccountTypeDisabledError } from '../../domain/errors/account-type-disabled.error';
 import {
   SESSION_POLICY_READER,
   type SessionPolicyReader,
@@ -107,6 +108,9 @@ export class LoginUseCase {
   async assertOpenFor(user: AuthUser): Promise<void> {
     if (isPlatformActor(user)) return;
     if (await this.policy?.maintenanceMode()) throw new MaintenanceModeError();
+    if (this.policy?.accountTypeOpen && !(await this.policy.accountTypeOpen(user.tenantId))) {
+      throw new AccountTypeDisabledError();
+    }
   }
 
   async issueSession(user: AuthUser) {

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ActivityLogService } from './activity-log.service';
 import {
+  AccountTypeDisabledError,
   EmailNotVerifiedError,
   ForbiddenError,
   InvalidAccessTokenError,
@@ -41,6 +42,9 @@ export abstract class BaseAuthController {
       this.rethrowCodeCooldown(error);
       if (error instanceof MaintenanceModeError) {
         throw new ServiceUnavailableException({ message: error.message, code: error.code });
+      }
+      if (error instanceof AccountTypeDisabledError) {
+        throw new ForbiddenException({ message: error.message, code: error.code });
       }
       // A timed-out session is a 401 like any other dead credential. The code
       // says why so the client can show "signed out for inactivity" rather

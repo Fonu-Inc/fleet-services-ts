@@ -30,6 +30,11 @@ export {
   ACCOUNT_SCOPES, JOBS_AND_DRIVERS_PERMISSIONS, NON_TENANT_ROLE_IDS, PREDEFINED_ROLES, accountScopeOfRole,
   hasNoTenantAccess, portalOfRole, predefinedRole, type AccountScope, type PredefinedRole,
 } from "./predefined-roles";
-export { ACCESS_CHANGED_SUBJECT, AccessClient, type RemoteAccess } from "./access-client";
+export { ACCESS_CHANGED_SUBJECT, AccessClient, changedForEveryone, type RemoteAccess } from "./access-client";
+export {
+  FEATURE_CATALOG, ROOT_FEATURES, evaluateFeatures, isRootFeature, permissionsSwitchedOff, rolloutBucket,
+  type FeatureDefinition, type FeatureFlagState, type FeatureSubject, type RootFeature,
+} from "./features";
 export { PERMISSION_ENFORCEMENT, PERMISSION_SOURCE, PermissionGuard, type PermissionSource } from "./permission.guard";
+export { FEATURE_KEY, Feature } from "./requirements";
 export { OnAnyResource, OnResource, REQUIREMENT_KEY, Requires, SignedIn, neededPermissions, requirementMet, type Requirement } from "./requirements";

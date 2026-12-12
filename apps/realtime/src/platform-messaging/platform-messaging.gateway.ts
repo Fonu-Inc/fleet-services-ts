@@ -7,7 +7,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Namespace, Socket } from 'socket.io';
-import { ACCESS_CHANGED_SUBJECT } from '@shared/access';
+import { ACCESS_CHANGED_SUBJECT, changedForEveryone } from '@shared/access';
 import { AppConfigService } from '@shared/config';
 import { NatsLink } from '../nats-link.service';
 import { PlatformMessagingService } from './platform-messaging.service';
@@ -56,6 +56,10 @@ export class PlatformMessagingGateway
   async onApplicationBootstrap(): Promise<void> {
     try {
       await this.link.asBroadcastBus().subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
+        if (changedForEveryone(event)) {
+          for (const id of [...this.byUser.keys()]) await this.recheck(id);
+          return;
+        }
         const userId = (event.data as { userId?: unknown }).userId;
         if (typeof userId === 'string') await this.recheck(userId);
       });

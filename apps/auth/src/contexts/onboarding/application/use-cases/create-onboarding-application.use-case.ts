@@ -101,8 +101,8 @@ export class CreateOnboardingApplicationUseCase {
   ) {}
 
   async execute(command: CreateOnboardingApplicationCommand) {
-    await assertRegistrationOpen(this.registration);
     const details = validateApplicationDetails(command);
+    await assertRegistrationOpen(this.registration, details.applicantType);
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
     const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, 'annual');
     await this.assertEmailIsFree(details.businessEmail);

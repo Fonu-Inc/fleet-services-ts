@@ -15,7 +15,14 @@ export type RemoteAccess = {
   organizationType?: string | null;
   /** The organisation gives this account nothing, unlike a suspended one. */
   noAccess?: boolean;
+  /** Feature keys switched on for the user's organisation. */
+  features?: string[];
 };
+
+/** True for the access.changed event that means every user's access may have changed. */
+export function changedForEveryone(event: { data?: unknown }): boolean {
+  return (event.data as { all?: unknown } | undefined)?.all === true;
+}
 
 const CACHE_TTL_MS = 30_000;
 const NO_USER_TTL_MS = 10_000;
@@ -41,6 +48,12 @@ export class AccessClient {
   /** Keeps the cache honest across every running instance. */
   async listen(bus: EventBus): Promise<void> {
     await bus.subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
+      if (changedForEveryone(event)) {
+        this.cache.clear();
+        this.failedAt.clear();
+        this.inFlight.clear();
+        return;
+      }
       const userId = (event.data as { userId?: unknown }).userId;
       if (typeof userId === "string") {
         this.cache.delete(userId);

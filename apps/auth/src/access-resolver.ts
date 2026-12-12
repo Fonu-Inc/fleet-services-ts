@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   ACCESS_CHANGED_SUBJECT,
   JOBS_AND_DRIVERS_PERMISSIONS,
+  permissionsSwitchedOff,
   hasNoTenantAccess,
   portalOfPermission,
   predefinedRole,
@@ -15,6 +16,7 @@ import type { StoredUser, UserRepository } from './contexts/auth/session/domain/
 import { TENANT_ROLE_REPOSITORY, type TenantRoleRepository } from './tenant-role.repository';
 import { PERMISSION_REMOVAL_REPOSITORY, type PermissionRemovalRepository } from './permission-removal.repository';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
+import { FeatureFlagsService } from './feature-flags.service';
 
 export type ResolvedAccess = {
   userId: string;
@@ -30,8 +32,10 @@ export type ResolvedAccess = {
    * the services that limit a role to its own records need this.
    */
   organizationType: string | null;
-  /** See hasNoTenantAccess: holds no permissions and is refused on every route whatever the enforcement mode. */
+  /** See hasNoTenantAccess, or the account type switched off: holds no permissions and is refused on every route whatever the enforcement mode. */
   noAccess: boolean;
+  /** Feature keys on for the organisation. */
+  features: string[];
 };
 
 const CACHE_TTL_MS = 30_000;
@@ -49,7 +53,12 @@ export class AccessResolver {
     @Optional()
     @Inject(TENANT_ONBOARDING_REPOSITORY)
     private readonly onboarding?: TenantOnboardingRepository,
-  ) {}
+    @Optional()
+    @Inject(FeatureFlagsService)
+    private readonly flags?: FeatureFlagsService,
+  ) {
+    this.flags?.onChange(() => this.forgetAll());
+  }
 
   async resolve(userRepository: Pick<UserRepository, 'findById'>, userId: string): Promise<ResolvedAccess | null> {
     const cached = this.cache.get(userId);
@@ -78,21 +87,31 @@ export class AccessResolver {
     let expiresAt = now + CACHE_TTL_MS;
     let access: ResolvedAccess | null = null;
     if (user) {
-      const [removals, organizationType, permissions] = await Promise.all([
+      const [removals, organisation, permissions] = await Promise.all([
         this.removals.activeForTenant(user.tenantId),
-        this.organizationTypeOf(user.tenantId),
+        this.organisationOf(user.tenantId),
         this.permissionsOf(user),
       ]);
+      const { organizationType, planCode } = organisation;
+      const features = await this.featuresOf(user.tenantId, organizationType, planCode);
       const removed = new Set(removals.filter((r) => r.effectiveAt.getTime() <= now).map((r) => r.permission));
       // A removal applies on the first request at its effective time, so a
       // cached answer never outlives the next one due.
       for (const r of removals) {
         if (r.effectiveAt.getTime() > now) expiresAt = Math.min(expiresAt, r.effectiveAt.getTime());
       }
+      if (this.flags && user.tenantId !== SYSTEM_TENANT_ID) {
+        for (const p of permissionsSwitchedOff(await this.flags.flags(), new Set(features), organizationType)) removed.add(p);
+      }
+      const accountTypeOff = this.flags && user.tenantId !== SYSTEM_TENANT_ID
+        ? !(await this.flags.accountTypeOpen(organizationType))
+        : false;
       access = toAccess(
         user,
         withOrganizationGrants(user, permissions, organizationType).filter((p) => !removed.has(p)),
         organizationType,
+        features,
+        accountTypeOff,
       );
     }
     return { access, expiresAt };
@@ -121,14 +140,24 @@ export class AccessResolver {
   }
 
   /** No record is null; a failed lookup throws so the request is refused rather than resolved as unrestricted. */
-  private async organizationTypeOf(tenantId: string): Promise<string | null> {
-    if (!this.onboarding) return null;
-    return (await this.onboarding.findByTenantId(tenantId))?.organizationType ?? null;
+  private async organisationOf(tenantId: string): Promise<{ organizationType: string | null; planCode: string | null }> {
+    if (!this.onboarding) return { organizationType: null, planCode: null };
+    const record = await this.onboarding.findByTenantId(tenantId);
+    return { organizationType: record?.organizationType ?? null, planCode: record?.subscription?.planCode || null };
+  }
+
+  private async featuresOf(tenantId: string, organizationType: string | null, planCode: string | null): Promise<string[]> {
+    return this.flags ? this.flags.featuresFor(tenantId, organizationType, planCode) : [];
   }
 
   forget(userId: string): void {
     this.cache.delete(userId);
     this.inFlight.delete(userId);
+  }
+
+  forgetAll(): void {
+    this.cache.clear();
+    this.inFlight.clear();
   }
 }
 
@@ -156,9 +185,16 @@ export function withOrganizationGrants(
   return [...new Set([...permissions, ...extra])].filter((p) => !JOBS_AND_DRIVERS_PERMISSIONS.includes(p));
 }
 
-function toAccess(user: StoredUser, permissions: PermissionKey[], organizationType: string | null): ResolvedAccess {
-  const noAccess = hasNoTenantAccess(user.role, organizationType);
+function toAccess(
+  user: StoredUser,
+  permissions: PermissionKey[],
+  organizationType: string | null,
+  features: string[],
+  accountTypeOff: boolean,
+): ResolvedAccess {
+  const noAccess = hasNoTenantAccess(user.role, organizationType) || (accountTypeOff && portalFor(user) === 'tenant');
   return {
+    features: noAccess ? [] : features,
     organizationType,
     userId: user.id,
     tenantId: user.tenantId,

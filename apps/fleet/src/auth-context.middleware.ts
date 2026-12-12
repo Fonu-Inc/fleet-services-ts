@@ -24,6 +24,8 @@ export type FleetAuthUser = {
   service?: string;
   /** What the user may do right now, from auth; absent when auth could not be asked. */
   permissions?: PermissionKey[];
+  /** Feature keys on for the organisation, from auth; absent when auth could not be asked. */
+  features?: string[];
   /**
    * The kind of organisation the user belongs to, from auth; absent when auth
    * could not be asked. Anything that depends on it treats absent as unknown.
@@ -109,7 +111,9 @@ export class AuthContextMiddleware implements NestMiddleware {
     const access = await this.access.get(user.userId);
     if (access?.noAccess) return NO_ACCESS;
     if (access === null || access?.active === false) return null;
-    return access ? { ...user, permissions: access.permissions, organizationType: access.organizationType ?? null } : user;
+    return access
+      ? { ...user, permissions: access.permissions, organizationType: access.organizationType ?? null, features: access.features }
+      : user;
   }
 
   private userFromToken(authorization: string | string[] | undefined): FleetAuthUser | null {

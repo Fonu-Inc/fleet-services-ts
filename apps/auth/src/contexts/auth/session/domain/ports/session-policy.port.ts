@@ -13,6 +13,8 @@ export interface SessionPolicyReader {
   idleTimeoutMinutes(tenantId?: string): Promise<number | null>;
   /** While true, only platform staff may sign in or renew a session. */
   maintenanceMode(): Promise<boolean>;
+  /** False while the tenant's account type (owner operator or enterprise) is switched off. */
+  accountTypeOpen?(tenantId: string): Promise<boolean>;
 }
 
 export const SESSION_POLICY_READER = Symbol("SESSION_POLICY_READER");

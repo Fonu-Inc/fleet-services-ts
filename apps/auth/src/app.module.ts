@@ -604,7 +604,8 @@ import { InternalCallerService } from './internal-caller.service';
 import { AccessChangeNotifier, AccessResolver } from './access-resolver';
 import { TenantOrganizationTypeReader } from './tenant-organization-type.reader';
 import { AccessNotifyingUserRepository } from './access-notifying-user.repository';
-import { CapabilitiesController, InternalAccessController } from './access.controller';
+import { CapabilitiesController, FeaturesController, InternalAccessController, PublicFeaturesController } from './access.controller';
+import { FeatureFlagsService } from './feature-flags.service';
 import { TENANT_ROLE_REPOSITORY } from './tenant-role.repository';
 import { InMemoryTenantRoleRepository } from './in-memory-tenant-role.repository';
 import { MikroTenantRoleRepository } from './mikro-tenant-role.repository';
@@ -656,6 +657,7 @@ import { ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.u
 import { SYSTEM_FEATURE_FLAG_REPOSITORY } from './system-feature-flag.repository';
 import { SYSTEM_SETTINGS_REPOSITORY } from './system-settings.repository';
 import { UpdateSystemFeatureFlagUseCase } from './update-system-feature-flag.use-case';
+import { FeatureFlagHistoryUseCase } from './feature-flag-history.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { SystemSettingsChangedPublisher } from './system-settings-changed.publisher';
 import { UpdateSystemTenantUseCase } from './update-system-tenant.use-case';
@@ -959,6 +961,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     AppVersionController,
     InternalAccessController,
     CapabilitiesController,
+    FeaturesController,
+    PublicFeaturesController,
     TenantRolesController,
     SystemRolesController,
     GovernanceController,
@@ -1191,6 +1195,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
     AccessResolver,
+    FeatureFlagsService,
     TenantOrganizationTypeReader,
     AccessChangeNotifier,
     TenantRolesUseCases,
@@ -1845,6 +1850,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ResendSystemAdminInviteUseCase,
     ResendSystemTenantInviteUseCase,
     UpdateSystemFeatureFlagUseCase,
+    FeatureFlagHistoryUseCase,
     UpdateSystemSettingsUseCase,
     SystemSettingsChangedPublisher,
     UpdateSystemTenantUseCase,

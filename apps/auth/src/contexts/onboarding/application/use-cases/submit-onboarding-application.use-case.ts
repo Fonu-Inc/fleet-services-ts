@@ -104,7 +104,7 @@ export class SubmitOnboardingApplicationUseCase {
       applicationToken,
     );
     assertApplicationEditable(application);
-    await assertRegistrationOpen(this.registration);
+    await assertRegistrationOpen(this.registration, application.applicantType);
 
     const [documents, vehicles, deviceRequests, signature] = await Promise.all([
       this.applications.findDocumentsByApplicationId(application.id),

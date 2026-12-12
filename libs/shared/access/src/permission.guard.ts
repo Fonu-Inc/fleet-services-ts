@@ -10,13 +10,15 @@ import {
   type CallerAudienceResolver,
   type RequestLike,
 } from "./portals";
-import { REQUIREMENT_KEY, requirementMet, type Requirement } from "./requirements";
+import { FEATURE_KEY, REQUIREMENT_KEY, requirementMet, type Requirement } from "./requirements";
 
 /** The permissions the caller holds right now, or null when none can be found. */
 export interface PermissionSource {
   permissionsOf(req: RequestLike): Promise<readonly PermissionKey[] | null>;
   /** Callers who may use no route at all, refused whatever the enforcement mode. */
   refusedOutright?(req: RequestLike): Promise<boolean>;
+  /** Feature keys on for the caller's organisation, or null when unknown (a service, or auth unreachable). */
+  featuresOf?(req: RequestLike): Promise<readonly string[] | null>;
 }
 
 export const PERMISSION_SOURCE = Symbol("PERMISSION_SOURCE");
@@ -52,6 +54,17 @@ export class PermissionGuard implements CanActivate {
     if (await this.source.refusedOutright?.(req)) {
       this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
       throw routeNotFound(req);
+    }
+    const feature = this.reflector.getAllAndOverride<string | undefined>(FEATURE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (feature && this.source.featuresOf) {
+      const features = await this.source.featuresOf(req);
+      if (features && !features.includes(feature)) {
+        this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
+        throw routeNotFound(req);
+      }
     }
     const requirement = this.reflector.getAllAndOverride<Requirement | undefined>(REQUIREMENT_KEY, [
       context.getHandler(),
