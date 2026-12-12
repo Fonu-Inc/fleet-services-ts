@@ -31,6 +31,9 @@ export class OnboardingApplicationRecord {
   businessEmail!: string;
   organizationPhone!: string;
   contactFullName!: string;
+  contactFirstName?: string | null;
+  contactMiddleName?: string | null;
+  contactLastName?: string | null;
   contactRole!: string | null;
   streetAddress!: string;
   city!: string;
@@ -73,6 +76,9 @@ export const OnboardingApplicationRecordSchema =
       businessEmail: { fieldName: 'business_email', type: 'string', length: 254, index: true },
       organizationPhone: { fieldName: 'organization_phone', type: 'string', length: 20 },
       contactFullName: { fieldName: 'contact_full_name', type: 'string', length: 80 },
+      contactFirstName: { fieldName: 'contact_first_name', type: 'string', length: 40, nullable: true },
+      contactMiddleName: { fieldName: 'contact_middle_name', type: 'string', length: 40, nullable: true },
+      contactLastName: { fieldName: 'contact_last_name', type: 'string', length: 40, nullable: true },
       contactRole: { fieldName: 'contact_role', type: 'string', length: 80, nullable: true },
       rcNumber: { fieldName: 'rc_number', type: 'string', length: 20, nullable: true, index: true },
       taxIdentificationNumber: { fieldName: 'tax_identification_number', type: 'string', length: 24, nullable: true, index: true },

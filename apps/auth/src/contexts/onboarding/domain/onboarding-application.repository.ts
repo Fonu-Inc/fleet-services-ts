@@ -118,6 +118,10 @@ export type StoredOnboardingApplication = {
   businessEmail: string;
   organizationPhone: string;
   contactFullName: string;
+  /** Owner operators who applied with the name by role; null on older applications and enterprises. */
+  contactFirstName?: string | null;
+  contactMiddleName?: string | null;
+  contactLastName?: string | null;
   contactRole: string | null;
   streetAddress: string;
   city: string;

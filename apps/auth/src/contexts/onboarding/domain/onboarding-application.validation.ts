@@ -149,6 +149,17 @@ export function validateContactFullName(value: unknown, field = 'contactFullName
   return name;
 }
 
+/** One part of a person's name. An optional part left blank is null. */
+export function validatePersonNamePart(value: unknown, field: string, label: string, required: boolean): string | null {
+  const part = collapseSpaces(String(value ?? ''));
+  if (part.length === 0 && !required) return null;
+  assertLength(field, label, part, 1, 40);
+  if (!NAME_PATTERN.test(part)) {
+    throw new OnboardingValidationError(field, `${label} must not contain digits or symbols`);
+  }
+  return part;
+}
+
 export function validateContactRole(value: unknown): string | null {
   const role = collapseSpaces(String(value ?? ''));
   if (role.length === 0) return null;

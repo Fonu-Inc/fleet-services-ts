@@ -369,6 +369,84 @@ describe("Owner-operator ID card check at upload", () => {
 
     expect(extract).not.toHaveBeenCalled();
   });
+
+  describe("by role, when the card and the application both give the parts", () => {
+    const byRole = { contactFullName: "Victor Chukwunweike Akaaha", contactFirstName: "Victor", contactMiddleName: "Chukwunweike", contactLastName: "Akaaha" };
+    const card = (surname: string, first: string, middle: [string | null, number] | null) => extraction({
+      full_name: [[first, middle?.[0], surname].filter(Boolean).join(" "), 0.9],
+      surname: [surname, 0.9],
+      first_name: [first, 0.9],
+      ...(middle ? { middle_name: middle as [string, number] } : {}),
+      identification_number: ["12345678901", 0.9],
+    });
+
+    beforeEach(async () => {
+      await applications.save(application(byRole));
+    });
+
+    it("passes the same parts in the same roles, ignoring case and accents, and sends the parts to the registry", async () => {
+      extract.mockResolvedValue(card("AKAAHA", "VICTOR", ["CHUKWÚNWEIKE", 0.9]));
+
+      await send();
+
+      expect(verifyIdentity).toHaveBeenCalledWith(
+        expect.objectContaining({ contactNameParts: { first: "Victor", middle: "Chukwunweike", last: "Akaaha" } }),
+        expect.anything(),
+      );
+    });
+
+    it("refuses a middle name the card prints as the first name, and says which part", async () => {
+      extract.mockResolvedValue(card("AKAAHA", "CHUKWUNWEIKE", ["VICTOR", 0.9]));
+
+      const error = await refusal();
+
+      expect(error.message).toBe("The first name on your ID card is CHUKWUNWEIKE; your application says Victor.");
+      expect(verifyIdentity).not.toHaveBeenCalled();
+      expect((await storedCard())?.rejectionReason).toBe(error.message);
+    });
+
+    it("refuses a surname typed in the middle", async () => {
+      await applications.save(application({ ...byRole, contactMiddleName: "Akaaha", contactLastName: "Chukwunweike" }));
+      extract.mockResolvedValue(card("AKAAHA", "VICTOR", ["CHUKWUNWEIKE", 0.9]));
+
+      const error = await refusal();
+
+      expect(error.message).toBe("The surname on your ID card is AKAAHA; your application says Chukwunweike.");
+    });
+
+    it("refuses a middle name the card says it doesn't have", async () => {
+      extract.mockResolvedValue(card("AKAAHA", "VICTOR", [null, 0.9]));
+
+      const error = await refusal();
+
+      expect(error.message).toBe("Your ID card shows no middle name; your application says Chukwunweike.");
+    });
+
+    it("refuses a middle name missing from the application", async () => {
+      await applications.save(application({ ...byRole, contactFullName: "Victor Akaaha", contactMiddleName: null }));
+      extract.mockResolvedValue(card("AKAAHA", "VICTOR", ["CHUKWUNWEIKE", 0.9]));
+
+      const error = await refusal();
+
+      expect(error.message).toBe("The middle name on your ID card is CHUKWUNWEIKE; your application has none.");
+    });
+
+    it("compares surname and first name only when the card has no middle-name label", async () => {
+      extract.mockResolvedValue(card("AKAAHA", "VICTOR", [null, 0]));
+
+      const result = await send();
+
+      expect(result.status).toBe(true);
+    });
+
+    it("falls back to the ordered full name when the card gives one name line", async () => {
+      extract.mockResolvedValue(extraction({ full_name: ["CHUKWUNWEIKE VICTOR AKAAHA", 0.9], identification_number: ["12345678901", 0.9] }));
+
+      const error = await refusal();
+
+      expect(error.message).toBe(ID_CHECK_MESSAGES.name_mismatch);
+    });
+  });
 });
 
 describe("Person name comparison", () => {

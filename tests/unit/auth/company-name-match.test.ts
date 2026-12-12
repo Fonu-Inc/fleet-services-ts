@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   companyNameMatches,
   indemnityCompanyNameMessage,
+  indemnityPartyName,
+  indemnitySignerNameError,
   normalizeCompanyName,
 } from "@auth/onboarding/domain/company-name-match";
 
@@ -37,5 +39,38 @@ describe("companyNameMatches", () => {
     expect(indemnityCompanyNameMessage("urilogicc")).toBe(
       'Company name on the indemnity form must be "urilogicc", exactly as on your application',
     );
+  });
+});
+
+describe("indemnity signer name by applicant type", () => {
+  const ownerOperator = {
+    applicantType: "owner_operator" as const,
+    organizationName: "Victor Chukwunweike Akaaha",
+    contactFullName: "Victor Chukwunweike Akaaha",
+  };
+  const enterprise = {
+    applicantType: "enterprise" as const,
+    organizationName: "Acme Logistics Ltd",
+    contactFullName: "Adaeze Okonkwo",
+  };
+
+  it("takes an owner operator's full name word for word, ignoring case, accents and punctuation", () => {
+    expect(indemnitySignerNameError(ownerOperator, "VICTOR chukwunweike  akaahá")).toBeNull();
+  });
+
+  it("refuses an owner operator's name in another order or short of a word", () => {
+    const message = 'Full name on the indemnity form must be "Victor Chukwunweike Akaaha", exactly as on your application';
+    expect(indemnitySignerNameError(ownerOperator, "Chukwunweike Victor Akaaha")).toBe(message);
+    expect(indemnitySignerNameError(ownerOperator, "Victor Akaaha")).toBe(message);
+  });
+
+  it("keeps the company name rule for an enterprise", () => {
+    expect(indemnitySignerNameError(enterprise, "acme logistics ltd")).toBeNull();
+    expect(indemnitySignerNameError(enterprise, "Adaeze Okonkwo")).toBe(indemnityCompanyNameMessage("Acme Logistics Ltd"));
+  });
+
+  it("names the individual as the party for an owner operator and the company for an enterprise", () => {
+    expect(indemnityPartyName({ ...ownerOperator, organizationName: "Old Org Name" })).toBe("Victor Chukwunweike Akaaha");
+    expect(indemnityPartyName(enterprise)).toBe("Acme Logistics Ltd");
   });
 });

@@ -18,8 +18,8 @@ import {
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { assertApplicationEditable } from '@auth/onboarding/domain/onboarding-application.support';
 import {
-  companyNameMatches,
-  indemnityCompanyNameMessage,
+  indemnityPartyName,
+  indemnitySignerNameError,
 } from '@auth/onboarding/domain/company-name-match';
 import {
   OnboardingValidationError,
@@ -124,12 +124,8 @@ export class SignIndemnityAgreementUseCase {
     }
 
     const signerName = validateSignerName(input.signerName);
-    if (!companyNameMatches(signerName, application.organizationName)) {
-      throw new OnboardingValidationError(
-        'signer_name',
-        indemnityCompanyNameMessage(application.organizationName),
-      );
-    }
+    const nameError = indemnitySignerNameError(application, signerName);
+    if (nameError) throw new OnboardingValidationError('signer_name', nameError);
     const method = validateSignatureMethod(input.method);
     const inspected = inspectSignatureFile(input.file);
     const file = input.file as UploadedDocumentFile;
@@ -145,7 +141,7 @@ export class SignIndemnityAgreementUseCase {
       body: template.body,
       templateVersion: template.version,
       templateHash: template.bodyHash,
-      organizationName: application.organizationName,
+      organizationName: indemnityPartyName(application),
       applicationReference: application.reference,
       signerName,
       signedAt: now,

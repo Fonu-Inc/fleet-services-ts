@@ -15,7 +15,7 @@ import {
   answered,
   compareExact,
   compareName,
-  comparePersonName,
+  comparePersonNameByRole,
   type HttpOutcome,
   notFound,
   readString,
@@ -145,17 +145,16 @@ export class DojahKybAdapter implements KycProvider {
       return notFound('identity', query.identificationNumber, PROVIDER, 'No record is held for this identification number.');
     }
 
-    // Full name as printed on the ID: first, middle when the registry returns it, last.
-    const registryName = [
-      first,
-      readString(body.body, 'entity', 'middle_name'),
-      readString(body.body, 'entity', 'last_name'),
-    ]
-      .filter((part): part is string => part !== null)
-      .join(' ');
-
     const fields = [
-      comparePersonName('Name on the identification', query.contactFullName, registryName),
+      comparePersonNameByRole(
+        'Name on the identification',
+        { fullName: query.contactFullName, parts: query.contactNameParts },
+        {
+          first,
+          middle: readString(body.body, 'entity', 'middle_name'),
+          last: readString(body.body, 'entity', 'last_name'),
+        },
+      ),
     ];
     return answered('identity', query.identificationNumber, PROVIDER, fields);
   }

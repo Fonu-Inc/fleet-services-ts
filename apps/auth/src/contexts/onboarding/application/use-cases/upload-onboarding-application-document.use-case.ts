@@ -37,7 +37,7 @@ import {
   type UploadedDocumentFile,
 } from '@auth/onboarding/domain/onboarding-document-file';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
-import { ID_CHECK_MESSAGES, IdCheckRefusedError, applicantIdCheck } from '@auth/onboarding/domain/owner-operator-id-check';
+import { ID_CHECK_MESSAGES, IdCheckRefusedError, applicantIdCheck, idCheckApplicantMessage } from '@auth/onboarding/domain/owner-operator-id-check';
 import { OwnerOperatorIdCheckService } from '../services/owner-operator-id-check.service';
 import { OnboardingVehicleCheckService } from '../services/onboarding-vehicle-check.service';
 import {
@@ -148,7 +148,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     if (refusal) {
       // Kept for the admin to look at, but not counted as filed.
       document.status = 'rejected';
-      document.rejectionReason = ID_CHECK_MESSAGES[refusal];
+      document.rejectionReason = idCheck ? idCheckApplicantMessage(idCheck.check) : ID_CHECK_MESSAGES[refusal];
     }
     if (outcome === 'review' && idCheck?.check.reason) {
       // Pending with a note: filed, but the applicant waits for an admin to verify it.
@@ -172,7 +172,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     if (refusal && idCheck) {
       await touchApplication(this.applications, application);
       throw new IdCheckRefusedError(
-        ID_CHECK_MESSAGES[refusal],
+        idCheckApplicantMessage(idCheck.check),
         applicantIdCheck(idCheck.check),
         refusal === 'provider_unavailable' || refusal === 'reader_unavailable',
       );

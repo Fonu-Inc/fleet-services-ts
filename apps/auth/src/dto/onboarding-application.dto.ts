@@ -39,6 +39,22 @@ export class OnboardingApplicationDto {
   contactFullName!: string;
 
   @Allow()
+  @ApiPropertyOptional({
+    example: 'Jane',
+    maxLength: 40,
+    description: 'Owner operators: the name by role. With these, contactFullName is saved as "First Middle Last" and the organization is named after the applicant.',
+  })
+  contactFirstName?: string;
+
+  @Allow()
+  @ApiPropertyOptional({ example: 'Ada', maxLength: 40 })
+  contactMiddleName?: string;
+
+  @Allow()
+  @ApiPropertyOptional({ example: 'Doe', maxLength: 40 })
+  contactLastName?: string;
+
+  @Allow()
   @ApiPropertyOptional({ example: 'Fleet Manager', maxLength: 80 })
   contactRole?: string;
 

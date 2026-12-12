@@ -1,4 +1,5 @@
 import type { KycCallContext } from './kyc-audit';
+import type { PersonNameParts } from './person-name';
 
 export const KYB_VERIFICATION_CHECKS = [
   'cac_registration',
@@ -54,6 +55,8 @@ export type IdentityQuery = {
   identificationType: KycIdentificationType;
   identificationNumber: string;
   contactFullName: string;
+  /** When known, the registry's name is compared part by part instead of as one string. */
+  contactNameParts?: PersonNameParts;
 };
 
 export type VehicleRegistrationQuery = {

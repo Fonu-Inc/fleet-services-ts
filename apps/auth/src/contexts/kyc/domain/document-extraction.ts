@@ -7,6 +7,10 @@ export const EXTRACTION_FIELDS = [
   'issued_on',
   /** "First Middle Last" as printed on an identification card. */
   'full_name',
+  /** ID cards: each read only beside its own label. A middle_name of null at full confidence means the card prints none. */
+  'surname',
+  'first_name',
+  'middle_name',
   /** Read off a vehicle licence or certificate of ownership only. */
   'registration_number',
   'vehicle_make',

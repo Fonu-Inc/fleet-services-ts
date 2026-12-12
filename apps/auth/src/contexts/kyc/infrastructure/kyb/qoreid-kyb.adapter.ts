@@ -19,7 +19,7 @@ import {
   answered,
   compareExact,
   compareName,
-  comparePersonName,
+  comparePersonNameByRole,
   type HttpOutcome,
   notFound,
   readString,
@@ -136,9 +136,9 @@ export class QoreIdKybAdapter implements KycProvider {
     const endpoint = IDENTITY_ENDPOINTS[query.identificationType];
 
     const parts = query.contactFullName.trim().split(/\s+/);
-    const firstname = parts[0] ?? '';
-    const lastname = parts.length > 1 ? parts[parts.length - 1] : '';
-    const middlename = parts.slice(1, -1).join(' ');
+    const firstname = query.contactNameParts?.first ?? parts[0] ?? '';
+    const lastname = query.contactNameParts?.last ?? (parts.length > 1 ? parts[parts.length - 1] : '');
+    const middlename = query.contactNameParts ? query.contactNameParts.middle ?? '' : parts.slice(1, -1).join(' ');
     const body = await this.call(
       `identities/${endpoint.path}/${encodeURIComponent(query.identificationNumber)}`,
       { firstname, lastname, ...(middlename ? { middlename } : {}) },
@@ -154,16 +154,14 @@ export class QoreIdKybAdapter implements KycProvider {
     }
 
     const fields = [
-      comparePersonName(
+      comparePersonNameByRole(
         'Name on the identification',
-        query.contactFullName,
-        [
-          registryFirst,
-          readString(body.body, endpoint.record, 'middlename'),
-          readString(body.body, endpoint.record, 'lastname'),
-        ]
-          .filter((part): part is string => part !== null && part !== '')
-          .join(' '),
+        { fullName: query.contactFullName, parts: query.contactNameParts },
+        {
+          first: registryFirst,
+          middle: readString(body.body, endpoint.record, 'middlename'),
+          last: readString(body.body, endpoint.record, 'lastname'),
+        },
       ),
     ];
     return answered('identity', query.identificationNumber, PROVIDER, fields);

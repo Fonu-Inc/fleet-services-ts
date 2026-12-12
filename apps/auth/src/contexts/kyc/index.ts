@@ -53,7 +53,16 @@ export {
   type KycCallContext,
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
-export { normalizePersonName, personNamesMatch } from './domain/person-name';
+export {
+  joinPersonName,
+  normalizePersonName,
+  PERSON_NAME_PART_LABEL,
+  personNamePartMismatch,
+  personNamePartsMatch,
+  personNamesMatch,
+  type PersonNamePart,
+  type PersonNameParts,
+} from './domain/person-name';
 export { normalizePlate, vehicleWordsMatch } from './domain/vehicle';
 export {
   IDENTIFIER_SOURCES,

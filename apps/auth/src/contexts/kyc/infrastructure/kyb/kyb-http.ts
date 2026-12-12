@@ -1,5 +1,10 @@
 import type { KybCheckResult, KybVerificationCheck } from '../../domain/kyc';
-import { personNamesMatch } from '../../domain/person-name';
+import {
+  joinPersonName,
+  personNamePartsMatch,
+  personNamesMatch,
+  type PersonNameParts,
+} from '../../domain/person-name';
 import type { KycProviderFailure, KycProviderOutcome } from '../../domain/provider';
 
 export type KybFieldComparison = KybCheckResult['fields'][number];
@@ -35,6 +40,23 @@ export function comparePersonName(
   actual: string | null,
 ): KybFieldComparison {
   return { name, expected, actual, matched: personNamesMatch(expected, actual) };
+}
+
+/**
+ * A registry name that comes by role, against the applicant's: by role when the applicant's
+ * parts are known, otherwise as one ordered string. A blank registry middle name means none.
+ */
+export function comparePersonNameByRole(
+  name: string,
+  expected: { fullName: string; parts?: PersonNameParts },
+  registry: { first: string | null; middle: string | null; last: string | null },
+): KybFieldComparison {
+  const actualParts = registry.first && registry.last
+    ? { first: registry.first, middle: registry.middle?.trim() || null, last: registry.last }
+    : null;
+  const actual = actualParts ? joinPersonName(actualParts) : [registry.first, registry.middle, registry.last].filter(Boolean).join(' ') || null;
+  if (!expected.parts || !actualParts) return comparePersonName(name, expected.fullName, actual);
+  return { name, expected: expected.fullName, actual, matched: personNamePartsMatch(expected.parts, actualParts) };
 }
 
 export function compareExact(

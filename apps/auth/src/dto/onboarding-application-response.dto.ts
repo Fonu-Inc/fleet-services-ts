@@ -29,6 +29,9 @@ export class OnboardingOrganizationSchema {
 export class OnboardingContactSchema {
   @ApiProperty() fullName!: string;
   @ApiProperty(NULLABLE_STRING) role!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'Owner operators who applied with the name by role.' }) firstName!: string | null;
+  @ApiProperty(NULLABLE_STRING) middleName!: string | null;
+  @ApiProperty(NULLABLE_STRING) lastName!: string | null;
 }
 
 export class OnboardingRegistrySchema {

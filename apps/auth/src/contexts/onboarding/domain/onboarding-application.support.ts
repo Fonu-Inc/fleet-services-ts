@@ -265,6 +265,9 @@ export function toApplicationView(
     contact: {
       fullName: application.contactFullName,
       role: application.contactRole,
+      firstName: application.contactFirstName ?? null,
+      middleName: application.contactMiddleName ?? null,
+      lastName: application.contactLastName ?? null,
     },
     m2mPlanCode: application.m2mPlanCode,
     billingCycle: application.billingCycle,

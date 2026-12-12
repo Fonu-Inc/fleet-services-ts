@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
+import { joinPersonName } from '@auth/kyc';
 import {
   USER_REPOSITORY,
   type UserRepository,
@@ -15,6 +16,7 @@ import {
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
+  type OnboardingApplicantType,
   type StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
@@ -28,6 +30,7 @@ import {
   validateApplicantType,
   validateBusinessEmail,
   validateContactFullName,
+  validatePersonNamePart,
   validateContactRole,
   validateIdentificationNumber,
   validateIdentificationType,
@@ -59,6 +62,9 @@ export type CreateOnboardingApplicationCommand = {
   businessEmail: unknown;
   organizationPhone: unknown;
   contactFullName: unknown;
+  contactFirstName?: unknown;
+  contactMiddleName?: unknown;
+  contactLastName?: unknown;
   contactRole?: unknown;
   streetAddress: unknown;
   city: unknown;
@@ -159,15 +165,20 @@ export function validateApplicationDetails(
   command: CreateOnboardingApplicationCommand,
   stored?: StoredOnboardingApplication,
 ) {
+  const applicantType = validateApplicantType(command.applicantType);
+  const contact = validateContactName(applicantType, command);
   return {
-    applicantType: validateApplicantType(command.applicantType),
-    organizationName: validateOrganizationName(command.organizationName),
+    applicantType,
+    // An owner operator is an individual: their organization carries their own name.
+    organizationName: validateOrganizationName(
+      applicantType === 'owner_operator' ? contact.contactFullName : command.organizationName,
+    ),
     businessEmail: validateBusinessEmail(command.businessEmail),
     organizationPhone: validateNigerianPhone(
       command.organizationPhone,
       'organizationPhone',
     ),
-    contactFullName: validateContactFullName(command.contactFullName),
+    ...contact,
     contactRole: validateContactRole(command.contactRole),
     ...validateLocation(command, stored),
     rcNumber: validateRcNumber(command.rcNumber),
@@ -179,6 +190,36 @@ export function validateApplicationDetails(
       command.identificationNumber,
     ),
     ...validateTelecomMaster(command.telecomMasterNumberType, command.telecomMasterMsisdn),
+  };
+}
+
+/**
+ * An owner operator who sends the name by role gets it stored by role, and the full name
+ * is rebuilt from it so the two cannot disagree. Everyone else keeps the one full name.
+ */
+function validateContactName(
+  applicantType: OnboardingApplicantType,
+  command: CreateOnboardingApplicationCommand,
+): Pick<StoredOnboardingApplication, 'contactFullName' | 'contactFirstName' | 'contactMiddleName' | 'contactLastName'> {
+  const hasParts = command.contactFirstName !== undefined || command.contactLastName !== undefined;
+  if (applicantType !== 'owner_operator' || !hasParts) {
+    return {
+      contactFullName: validateContactFullName(command.contactFullName),
+      contactFirstName: null,
+      contactMiddleName: null,
+      contactLastName: null,
+    };
+  }
+  const parts = {
+    first: validatePersonNamePart(command.contactFirstName, 'contactFirstName', 'First name', true) as string,
+    middle: validatePersonNamePart(command.contactMiddleName, 'contactMiddleName', 'Middle name', false),
+    last: validatePersonNamePart(command.contactLastName, 'contactLastName', 'Last name', true) as string,
+  };
+  return {
+    contactFullName: validateContactFullName(joinPersonName(parts)),
+    contactFirstName: parts.first,
+    contactMiddleName: parts.middle,
+    contactLastName: parts.last,
   };
 }
 

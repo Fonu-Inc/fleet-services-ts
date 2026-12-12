@@ -23,6 +23,8 @@ export type IdCheckStep = {
   verdict: 'passed' | 'failed' | 'unavailable';
   summary: string;
   provider: string | null;
+  /** Names the part of the name that differs, from the card's side only. */
+  applicantMessage?: string;
 };
 
 export type IdCheckVerifier = { id: string; email: string };
@@ -159,6 +161,13 @@ export class IdCheckNotFoundError extends Error {
 
 export type ApplicantIdCheckVerdict = 'passed' | 'failed' | 'unavailable' | 'review' | 'not_run';
 
+/** Why the attempt did not pass, in the applicant's words. */
+export function idCheckApplicantMessage(check: StoredOwnerOperatorIdCheck): string {
+  const specific = check.steps.find((entry) => entry.step === 'name_match')?.applicantMessage;
+  if (check.reason === 'name_mismatch' && specific) return specific;
+  return check.reason ? ID_CHECK_MESSAGES[check.reason] : 'Identity confirmed.';
+}
+
 /** What the applicant is told about one attempt: verdicts per step and the message, never names or numbers. */
 export function applicantIdCheck(check: StoredOwnerOperatorIdCheck) {
   const verdict = (step: IdCheckStep['step']): ApplicantIdCheckVerdict => {
@@ -169,7 +178,7 @@ export function applicantIdCheck(check: StoredOwnerOperatorIdCheck) {
   return {
     outcome: check.outcome,
     reason: check.reason,
-    message: check.reason ? ID_CHECK_MESSAGES[check.reason] : 'Identity confirmed.',
+    message: check.reason ? idCheckApplicantMessage(check) : 'Identity confirmed.',
     steps: { read: verdict('ocr'), name: verdict('name_match'), registry: verdict('registry') },
   };
 }

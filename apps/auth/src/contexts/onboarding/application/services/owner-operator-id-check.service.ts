@@ -5,8 +5,13 @@ import {
   KYB_VERIFICATION,
   KYC_IDENTIFICATION_TYPES,
   NO_REGISTRY_FOR_CHECK,
+  joinPersonName,
   maskIdentifier,
+  PERSON_NAME_PART_LABEL,
+  personNamePartMismatch,
   personNamesMatch,
+  type PersonNamePart,
+  type PersonNameParts,
   type DocumentExtraction,
   type DocumentExtractor,
   type ExtractionField,
@@ -123,7 +128,8 @@ export class OwnerOperatorIdCheckService {
       return fail('reader_unavailable', `Document reader unavailable (${extraction.engineVersion}).`);
     }
 
-    const cardName = readConfident(extraction, 'full_name');
+    const cardParts = readCardNameParts(extraction);
+    const cardName = readConfident(extraction, 'full_name') ?? (cardParts ? joinPersonName(cardParts) : null);
     const number = normalizeIdNumber(readConfident(extraction, 'identification_number'));
     draft.cardName = cardName;
     draft.identificationNumber = number;
@@ -137,7 +143,22 @@ export class OwnerOperatorIdCheckService {
     }
     draft.steps.push({ step: 'ocr', verdict: 'passed', summary: `Read the name and ID number ${maskIdentifier(number)}.`, provider: extraction.engine });
 
-    if (!personNamesMatch(application.contactFullName, cardName)) {
+    const applicantParts = applicationNameParts(application);
+    if (applicantParts && cardParts) {
+      const part = personNamePartMismatch(applicantParts, cardParts);
+      if (part) {
+        const label = PERSON_NAME_PART_LABEL[part];
+        const summary = `The ${label} on the card reads "${cardParts[part] ?? ''}", the application says "${applicantParts[part] ?? ''}".`;
+        draft.steps.push({
+          step: 'name_match',
+          verdict: 'failed',
+          summary,
+          provider: null,
+          applicantMessage: namePartMismatchMessage(part, cardParts, applicantParts),
+        });
+        return fail('name_mismatch', summary);
+      }
+    } else if (!personNamesMatch(application.contactFullName, cardName)) {
       const summary = `The card reads "${cardName}", the application says "${application.contactFullName}".`;
       draft.steps.push({ step: 'name_match', verdict: 'failed', summary, provider: null });
       return fail('name_mismatch', summary);
@@ -151,6 +172,7 @@ export class OwnerOperatorIdCheckService {
         identificationType: type,
         identificationNumber: number,
         contactFullName: application.contactFullName,
+        ...(applicantParts ? { contactNameParts: applicantParts } : {}),
       },
       { subjectType: 'application', subjectId: application.id },
     );
@@ -185,6 +207,32 @@ function readConfident(extraction: DocumentExtraction, field: ExtractionField): 
   const entry = extraction.fields.find((candidate) => candidate.field === field);
   const value = entry?.value?.trim();
   return value && entry && entry.confidence >= OCR_CONFIDENCE_FLOOR ? value : null;
+}
+
+/** Surname and first name each read beside their own label; null when the card gave only one name line. */
+function readCardNameParts(extraction: DocumentExtraction): PersonNameParts | null {
+  const last = readConfident(extraction, 'surname');
+  const first = readConfident(extraction, 'first_name');
+  if (!last || !first) return null;
+  const middle = extraction.fields.find((candidate) => candidate.field === 'middle_name');
+  // Confident with no value: the card prints the label empty. Not confident: the card has no such label.
+  const known = middle !== undefined && middle.confidence >= OCR_CONFIDENCE_FLOOR;
+  return { first, last, middle: known ? middle.value?.trim() || null : undefined };
+}
+
+function applicationNameParts(application: StoredOnboardingApplication): PersonNameParts | null {
+  if (!application.contactFirstName || !application.contactLastName) return null;
+  return { first: application.contactFirstName, middle: application.contactMiddleName ?? null, last: application.contactLastName };
+}
+
+/** Only the card's value is quoted back, never a registry's. */
+export function namePartMismatchMessage(part: PersonNamePart, card: PersonNameParts, applicant: PersonNameParts): string {
+  const label = PERSON_NAME_PART_LABEL[part];
+  const onCard = card[part]?.trim();
+  const onApplication = applicant[part]?.trim();
+  if (!onCard) return `Your ID card shows no ${label}; your application says ${onApplication}.`;
+  if (!onApplication) return `The ${label} on your ID card is ${onCard}; your application has none.`;
+  return `The ${label} on your ID card is ${onCard}; your application says ${onApplication}.`;
 }
 
 function normalizeIdNumber(value: string | null): string | null {
