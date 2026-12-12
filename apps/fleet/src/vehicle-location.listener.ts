@@ -39,8 +39,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       const speedKph = (envelope.data["speed_kph"] as number | null | undefined) ?? null;
 
       const point = lat != null && lng != null ? { lat, lng } : null;
-      await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
-      if (point) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
+      const latest = await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
+      if (point && latest) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
       await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, ts, envelope.data["alarm"]);
       const fuelLevel = envelope.data["fuel_level"];
       if (typeof fuelLevel === "number") await this.evaluateFuel(envelope.tenant_id, vehicleId, fuelLevel, ts);
@@ -110,7 +110,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     }
   }
 
-  /** A failed write must not stop zone evaluation or the live counts. */
+  /** A failed write must not stop zone evaluation or the live counts; false only when a newer fix is already stored. */
   private async recordPosition(
     tenantId: string,
     vehicleId: string,
@@ -118,14 +118,15 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     point: GeoPoint | null,
     timestamp: number,
     readings: { fuelLevelPercent: number | null; odometerKm: number | null },
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const recordedAt = new Date(Number.isFinite(timestamp) ? timestamp : Date.now());
-      await this.positions.record({ tenantId, vehicleId, deviceId, point, recordedAt, ...readings });
+      return await this.positions.record({ tenantId, vehicleId, deviceId, point, recordedAt, ...readings });
     } catch (error) {
       this.logger.warn(
         `position_record_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`,
       );
+      return true;
     }
   }
 

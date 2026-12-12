@@ -67,7 +67,7 @@ describe("Vehicle location listener", () => {
     };
     const evaluator = { evaluate: vi.fn(async () => []) };
     const liveCounts = { record: vi.fn() };
-    const positions = { record: async () => {} };
+    const positions = { record: async () => true };
     const config = { eventSigningSecret: "bus-secret", eventAcceptUnsigned: false };
     const listener = new VehicleLocationListener(bus as never, positions as never, liveCounts as never, evaluator as never, config as never, { onFix: async () => {} } as never);
     await listener.onApplicationBootstrap();

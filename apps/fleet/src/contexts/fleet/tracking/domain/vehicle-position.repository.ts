@@ -30,8 +30,8 @@ export type VehiclePosition = {
  * replica, so a per-process store only ever saw part of the fleet.
  */
 export interface VehiclePositionRepository {
-  /** Keeps the newest fix per vehicle; an older, buffered upload never replaces a newer one. */
-  record(fix: PositionFix): Promise<void>;
+  /** Keeps the newest fix per vehicle; an older, buffered upload never replaces a newer one. False when the fix was older and skipped. */
+  record(fix: PositionFix): Promise<boolean>;
   findByVehicleIds(
     tenantId: string,
     vehicleIds: readonly string[],

@@ -19,10 +19,10 @@ type Stored = {
 export class InMemoryVehiclePositionRepository implements VehiclePositionRepository {
   private readonly store = new Map<string, Stored>();
 
-  async record(fix: PositionFix): Promise<void> {
+  async record(fix: PositionFix): Promise<boolean> {
     const key = keyOf(fix.tenantId, fix.vehicleId);
     const existing = this.store.get(key);
-    if (existing && existing.recordedAt > fix.recordedAt.getTime()) return;
+    if (existing && existing.recordedAt > fix.recordedAt.getTime()) return false;
     this.store.set(key, {
       deviceId: fix.deviceId ?? existing?.deviceId ?? null,
       point: fix.point ?? existing?.point ?? null,
@@ -30,6 +30,7 @@ export class InMemoryVehiclePositionRepository implements VehiclePositionReposit
       fuelLevelPercent: fix.fuelLevelPercent ?? existing?.fuelLevelPercent ?? null,
       odometerKm: fix.odometerKm ?? existing?.odometerKm ?? null,
     });
+    return true;
   }
 
   async findByVehicleIds(

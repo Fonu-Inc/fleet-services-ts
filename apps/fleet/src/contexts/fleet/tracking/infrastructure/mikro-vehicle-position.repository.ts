@@ -40,10 +40,10 @@ const MANY_IDS = 200;
 export class MikroVehiclePositionRepository implements VehiclePositionRepository {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
-  async record(fix: PositionFix): Promise<void> {
+  async record(fix: PositionFix): Promise<boolean> {
     // Keyed by tenant as well as vehicle, so a write naming another tenant's
     // vehicle id lands in the writer's own tenant and touches nothing else.
-    await this.query(
+    const rows = await this.query(
       `insert into fleet_vehicle_last_positions as p
          (vehicle_id, tenant_id, device_id, geom, recorded_at, fuel_level_percent, odometer_km, updated_at)
        values (?, ?, ?, ${POINT}, ?, ?, ?, now())
@@ -54,7 +54,8 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
          odometer_km = coalesce(excluded.odometer_km, p.odometer_km),
          recorded_at = excluded.recorded_at,
          updated_at = now()
-       where p.recorded_at <= excluded.recorded_at or p.recorded_at > now() + interval '10 minutes'`,
+       where p.recorded_at <= excluded.recorded_at or p.recorded_at > now() + interval '10 minutes'
+       returning 1`,
       [
         fix.vehicleId,
         fix.tenantId,
@@ -66,6 +67,7 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
         fix.odometerKm ?? null,
       ],
     );
+    return rows.length > 0;
   }
 
   async findByVehicleIds(
