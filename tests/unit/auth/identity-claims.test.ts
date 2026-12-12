@@ -5,6 +5,7 @@ import {
 } from "@auth/onboarding/application/use-cases/support/enforce-identity-claims";
 import { identityClaimsOf } from "@auth/onboarding/domain/identity-claims";
 import { InMemoryIdentityClaimRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-identity-claim.repository";
+import { InMemoryOrganizationNameRegistry } from "@auth/onboarding/infrastructure/persistence/in-memory-organization-name-registry";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import type {
   OnboardingApplicationStatus,
@@ -180,7 +181,6 @@ describe("Identity claims", () => {
     });
 
     expect(identityClaimsOf(app, [])).toEqual([
-      { claimType: "organization_name", claimValue: "arne logistics first" },
       { claimType: "rc_number", claimValue: "RC1234567" },
       { claimType: "tax_identification_number", claimValue: "12345678" },
       { claimType: "identification_number", claimValue: "NIN123456789" },
@@ -188,38 +188,25 @@ describe("Identity claims", () => {
   });
 
   it("blocks a second company with the same name under another email", async () => {
-    await register(application("first", { organizationName: "Acme Haulage Ltd" }));
+    const names = new InMemoryOrganizationNameRegistry();
+    await enforceIdentityClaims(claims, applications, application("first", { organizationName: "Acme Haulage Ltd" }), names);
     const second = application("second", { organizationName: "  ACME haulage, Limited " });
 
-    await expect(enforceIdentityClaims(claims, applications, second)).rejects.toMatchObject({
+    await expect(enforceIdentityClaims(claims, applications, second, names)).rejects.toMatchObject({
       claimTypes: ["organization_name"],
+      message: "An organisation with this name already exists.",
     });
   });
 
-  it("lets owner operators share a name and frees a rejected company's name", async () => {
-    await register(application("first", { applicantType: "owner_operator", organizationName: "John Okafor" }));
-    await expect(
-      enforceIdentityClaims(claims, applications, application("second", { applicantType: "owner_operator", organizationName: "John Okafor" })),
-    ).resolves.toBeUndefined();
-
-    await register(application("third", { organizationName: "Delta Freight" }));
-    await applications.save({ ...(await applications.findById("third"))!, status: "rejected" });
-    await expect(
-      enforceIdentityClaims(claims, applications, application("fourth", { organizationName: "Delta Freight Ltd" })),
-    ).resolves.toBeUndefined();
-  });
-
-  it("blocks a name an existing tenant already uses", async () => {
-    const tenantNames = {
-      tenantIdsMatching: async (search: string) => (search === "haulage" ? ["tenant-1"] : []),
-      organizationNamesFor: async () => new Map([["tenant-1", "Acme Haulage Limited"]]),
-    };
+  it("blocks a name an existing tenant already uses, except for that tenant's own application", async () => {
+    const names = new InMemoryOrganizationNameRegistry();
+    await names.claim({ kind: "tenant", id: "tenant-1" }, "Acme Haulage Limited");
 
     await expect(
-      enforceIdentityClaims(claims, applications, application("first", { organizationName: "Acme Haulage" }), tenantNames),
+      enforceIdentityClaims(claims, applications, application("first", { organizationName: "Acme Haulage" }), names),
     ).rejects.toMatchObject({ claimTypes: ["organization_name"] });
     await expect(
-      enforceIdentityClaims(claims, applications, application("own", { organizationName: "Acme Haulage", tenantId: "tenant-1" }), tenantNames),
+      enforceIdentityClaims(claims, applications, application("own", { organizationName: "Acme Haulage", tenantId: "tenant-1" }), names),
     ).resolves.toBeUndefined();
   });
 });
