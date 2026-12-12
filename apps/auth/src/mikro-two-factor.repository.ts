@@ -44,15 +44,34 @@ export class MikroTwoFactorRepository implements TwoFactorRepository {
     await em.nativeDelete(TwoFactorEnrolmentRecord, { userId });
   }
 
-  async claimCodeAttempt(userId: string, now: Date, { limit, cooldownMs }: CodeAttemptPolicy): Promise<Date | null> {
+  async claimCodeAttempt(userId: string, now: Date, policy: CodeAttemptPolicy): Promise<Date | null> {
+    const { limit, cooldownMs, dailyLimit, windowMs } = policy;
     const connection = (await this.em()).getConnection();
+    const windowOpen = `failed_codes_since is not null and failed_codes_since > cast(? as timestamptz)`;
+    const windowStart = new Date(now.getTime() - windowMs);
     const claimed = await connection.execute<Array<{ user_id: string }>>(
       `update auth_two_factor_enrolments
-       set failed_code_count = case when failed_code_count + 1 >= ? then 0 else failed_code_count + 1 end,
-           codes_blocked_until = case when failed_code_count + 1 >= ? then cast(? as timestamptz) end
+       set failed_code_count = case when ${windowOpen} then failed_code_count + 1 else 1 end,
+           failed_codes_since = case when ${windowOpen} then failed_codes_since else cast(? as timestamptz) end,
+           codes_blocked_until = case
+             when ${windowOpen} and failed_code_count + 1 >= ? then failed_codes_since + cast(? as integer) * interval '1 millisecond'
+             when (case when ${windowOpen} then failed_code_count + 1 else 1 end) % ? = 0 then cast(? as timestamptz)
+           end
        where user_id = ? and (codes_blocked_until is null or codes_blocked_until <= ?)
        returning user_id`,
-      [limit, limit, new Date(now.getTime() + cooldownMs), userId, now],
+      [
+        windowStart,
+        windowStart,
+        now,
+        windowStart,
+        dailyLimit,
+        windowMs,
+        windowStart,
+        limit,
+        new Date(now.getTime() + cooldownMs),
+        userId,
+        now,
+      ],
     );
     if (claimed.length > 0) return null;
     const [row] = await connection.execute<Array<{ codes_blocked_until: Date | string | null }>>(
@@ -64,7 +83,7 @@ export class MikroTwoFactorRepository implements TwoFactorRepository {
 
   async clearCodeAttempts(userId: string): Promise<void> {
     const em = await this.em();
-    await em.nativeUpdate(TwoFactorEnrolmentRecord, { userId }, { failedCodeCount: 0, codesBlockedUntil: null });
+    await em.nativeUpdate(TwoFactorEnrolmentRecord, { userId }, { failedCodeCount: 0, codesBlockedUntil: null, failedCodesSince: null });
   }
 
   private async em() {
@@ -76,7 +95,7 @@ export class MikroTwoFactorRepository implements TwoFactorRepository {
 @Injectable()
 export class InMemoryTwoFactorRepository implements TwoFactorRepository {
   private readonly store = new Map<string, StoredTwoFactorEnrolment>();
-  private readonly attempts = new Map<string, { count: number; blockedUntil: Date | null }>();
+  private readonly attempts = new Map<string, { count: number; since: Date; blockedUntil: Date | null }>();
 
   async findByUserId(userId: string): Promise<StoredTwoFactorEnrolment | null> {
     return this.store.get(userId) ?? null;
@@ -97,15 +116,17 @@ export class InMemoryTwoFactorRepository implements TwoFactorRepository {
     this.attempts.delete(userId);
   }
 
-  async claimCodeAttempt(userId: string, now: Date, { limit, cooldownMs }: CodeAttemptPolicy): Promise<Date | null> {
+  async claimCodeAttempt(userId: string, now: Date, policy: CodeAttemptPolicy): Promise<Date | null> {
     if (!this.store.has(userId)) return now;
-    const current = this.attempts.get(userId) ?? { count: 0, blockedUntil: null };
-    if (current.blockedUntil && current.blockedUntil > now) return current.blockedUntil;
-    const count = current.count + 1;
-    this.attempts.set(
-      userId,
-      count >= limit ? { count: 0, blockedUntil: new Date(now.getTime() + cooldownMs) } : { count, blockedUntil: null },
-    );
+    const current = this.attempts.get(userId);
+    if (current?.blockedUntil && current.blockedUntil > now) return current.blockedUntil;
+    const windowOpen = current !== undefined && current.since.getTime() > now.getTime() - policy.windowMs;
+    const count = windowOpen ? current.count + 1 : 1;
+    const since = windowOpen ? current.since : now;
+    let blockedUntil: Date | null = null;
+    if (count >= policy.dailyLimit) blockedUntil = new Date(since.getTime() + policy.windowMs);
+    else if (count % policy.limit === 0) blockedUntil = new Date(now.getTime() + policy.cooldownMs);
+    this.attempts.set(userId, { count, since, blockedUntil });
     return null;
   }
 

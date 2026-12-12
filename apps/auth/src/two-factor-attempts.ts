@@ -1,10 +1,16 @@
 import type { CodeAttemptPolicy, TwoFactorRepository } from './two-factor.repository';
 
 /**
- * Per account, on top of the per-IP limit. A cooldown rather than a lockout:
- * codes rotate, and a mistype during a rotation must not lock anybody out.
+ * Per account, on top of the per-IP limit. A short cooldown every few wrong
+ * codes, so a mistype during a rotation costs a minute; past the daily limit
+ * codes are refused until the day's window ends, so guessing cannot go on.
  */
-export const CODE_ATTEMPT_POLICY: CodeAttemptPolicy = { limit: 3, cooldownMs: 60_000 };
+export const CODE_ATTEMPT_POLICY: CodeAttemptPolicy = {
+  limit: 3,
+  cooldownMs: 60_000,
+  dailyLimit: 20,
+  windowMs: 24 * 60 * 60 * 1000,
+};
 
 export class TwoFactorCooldownError extends Error {
   constructor(readonly retryAfterSeconds: number) {

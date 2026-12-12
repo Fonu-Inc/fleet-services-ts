@@ -14,7 +14,7 @@ export type StoredTwoFactorEnrolment = {
   updatedAt: Date;
 };
 
-export type CodeAttemptPolicy = { limit: number; cooldownMs: number };
+export type CodeAttemptPolicy = { limit: number; cooldownMs: number; dailyLimit: number; windowMs: number };
 
 export interface TwoFactorRepository {
   findByUserId(userId: string): Promise<StoredTwoFactorEnrolment | null>;
@@ -24,9 +24,10 @@ export interface TwoFactorRepository {
   deleteByUserId(userId: string): Promise<void>;
   /**
    * Claims one code attempt atomically, leaving the version alone so a
-   * challenge outlives it. The attempt that reaches the limit blocks codes for
-   * the cooldown and starts the count again. Null when claimed, otherwise when
-   * codes are accepted again.
+   * challenge outlives it. Every `limit`th attempt blocks codes for the
+   * cooldown; the attempt that reaches `dailyLimit` blocks them until the
+   * window that began with the first counted attempt ends. Null when claimed,
+   * otherwise when codes are accepted again.
    */
   claimCodeAttempt(userId: string, now: Date, policy: CodeAttemptPolicy): Promise<Date | null>;
   /** A correct code: nothing counted, nothing blocked. */

@@ -162,6 +162,7 @@ export class TwoFactorEnrolmentRecord {
   version!: number;
   failedCodeCount?: number;
   codesBlockedUntil?: Date | null;
+  failedCodesSince?: Date | null;
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -178,6 +179,7 @@ export const TwoFactorEnrolmentRecordSchema = new EntitySchema<TwoFactorEnrolmen
     version: { fieldName: 'version', type: 'integer', defaultRaw: '0' },
     failedCodeCount: { fieldName: 'failed_code_count', type: 'integer', defaultRaw: '0' },
     codesBlockedUntil: { fieldName: 'codes_blocked_until', type: 'datetime', nullable: true },
+    failedCodesSince: { fieldName: 'failed_codes_since', type: 'datetime', nullable: true },
     createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },
     updatedAt: { fieldName: 'updated_at', type: 'datetime', onUpdate: () => new Date(), defaultRaw: 'now()' },
   },
