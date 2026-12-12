@@ -16,7 +16,7 @@ const job = (vehicleId: string, status: string) => ({
   punctuality: null,
 });
 
-function build(jobs: unknown[] | Error, registered: string[] = ["v1", "v2"], latest: unknown[] | Error = [], owners: Record<string, string> = {}) {
+function build(jobs: unknown[] | Error, registered: string[] = ["v1", "v2"], latest: unknown[] | Error = [], owners: Record<string, string> = {}, redis?: unknown) {
   const published: Array<Record<string, number>> = [];
   const ownerCounts: Array<{ subject: string; data: unknown }> = [];
   const vehicleJobs: unknown[] = [];
@@ -33,7 +33,7 @@ function build(jobs: unknown[] | Error, registered: string[] = ["v1", "v2"], lat
     listIdsAndOwnersByTenant: vi.fn(async () => registered.map((id) => ({ id, ownerOperatorId: owners[id] ?? null }))),
   };
   const positions = { listLatestPositions: vi.fn(async () => { if (latest instanceof Error) throw latest; return latest; }) };
-  const service = new LiveTrackingCountsService(bus as never, config as never, dispatch as never, vehicleList as never, positions as never);
+  const service = new LiveTrackingCountsService(bus as never, config as never, dispatch as never, vehicleList as never, positions as never, redis as never);
   return { service, published, ownerCounts, vehicleJobs, dispatch, vehicleList, positions };
 }
 
@@ -128,5 +128,50 @@ describe("LiveTrackingCountsService per-owner counts", () => {
     const last = ownerCounts.at(-1)!;
     expect(last.subject).toBe("tm.t1.tracking.owner_counts");
     expect(last.data).toEqual({ owner_operator_id: "op-1", counts: { active: 0, in_progress: 0, idle: 1, offline: 0 } });
+  });
+});
+
+function sharedLease() {
+  const store = new Map<string, string>();
+  return {
+    set: vi.fn(async (key: string, value: string) => (store.has(key) ? null : (store.set(key, value), "OK"))),
+    eval: vi.fn(async (_script: string, _keys: number, key: string, value: string) => (store.get(key) === value ? 1 : 0)),
+    drop: (key: string) => store.delete(key),
+  };
+}
+
+describe("LiveTrackingCountsService publisher lease", () => {
+  it("publishes from one pod only when they share the lease", async () => {
+    const redis = sharedLease();
+    const first = build([], ["v1"], [], {}, redis);
+    const second = build([], ["v1"], [], {}, redis);
+    expect(await first.service.claimPublisher()).toBe(true);
+    expect(await second.service.claimPublisher()).toBe(false);
+    first.service.record(fix("v1"));
+    second.service.record(fix("v1"));
+    await vi.waitFor(() => expect(first.published.length).toBeGreaterThan(0));
+    expect(second.published).toHaveLength(0);
+  });
+
+  it("lets another pod take over and republish when the lease lapses", async () => {
+    const redis = sharedLease();
+    const first = build([], ["v1"], [], {}, redis);
+    const second = build([], ["v1"], [], {}, redis);
+    await first.service.claimPublisher();
+    await second.service.claimPublisher();
+    second.service.record(fix("v1"));
+    await vi.waitFor(() => expect(second.service.countsFor("t1").idle).toBe(1));
+    redis.drop("fleet:live-counts-publisher");
+    expect(await second.service.claimPublisher()).toBe(true);
+    second.service.record(fix("v1"));
+    await vi.waitFor(() => expect(second.published.at(-1)?.idle).toBe(1));
+  });
+
+  it("keeps publishing when Redis fails", async () => {
+    const redis = { set: vi.fn(async () => { throw new Error("redis down"); }), eval: vi.fn(async () => { throw new Error("redis down"); }) };
+    const { service, published } = build([], ["v1"], [], {}, redis);
+    expect(await service.claimPublisher()).toBe(true);
+    service.record(fix("v1"));
+    await vi.waitFor(() => expect(published.length).toBeGreaterThan(0));
   });
 });

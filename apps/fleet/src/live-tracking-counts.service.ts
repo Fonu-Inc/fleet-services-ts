@@ -2,12 +2,14 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
+import { REDIS_CLIENT } from "@shared/rbac";
 import {
   VEHICLE_REPOSITORY,
   type VehicleRepository,
@@ -31,6 +33,14 @@ import {
 } from "./contexts/fleet/tracking/domain/live-status";
 
 const ACTIVE_JOBS_REFRESH_MS = 30_000;
+const PUBLISHER_LEASE_KEY = "fleet:live-counts-publisher";
+/** Extends the lease only for the pod that holds it. */
+const RENEW_IF_MINE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
+
+type LeaseRedis = {
+  set(key: string, value: string, mode: "PX", ttlMs: number, flag: "NX"): Promise<unknown>;
+  eval(script: string, keys: number, ...args: Array<string | number>): Promise<unknown>;
+};
 
 type TrackedVehicle = {
   tenantId: string;
@@ -68,6 +78,13 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   /** The job last published per vehicle, keyed tenant:vehicle; absent means none. */
   private readonly publishedJobs = new Map<string, string>();
   private sweep: NodeJS.Timeout | null = null;
+  /**
+   * Every pod hears every fix and keeps the same counts, so only the pod
+   * holding the Redis lease publishes them. Without Redis every pod publishes:
+   * a repeated update is harmless, a bar that stops moving is not.
+   */
+  private publisher = true;
+  private readonly podId = randomUUID();
 
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
@@ -75,13 +92,38 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleList: VehicleRepository,
     @Inject(VEHICLE_POSITIONS_READER) private readonly positions: VehiclePositionsReader,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: LeaseRedis | null,
   ) {}
 
   onApplicationBootstrap(): void {
     const interval = this.config.liveTracking.sweepIntervalSeconds * 1000;
-    this.sweep = setInterval(() => this.recheckAll(), interval);
+    void this.claimPublisher();
+    this.sweep = setInterval(() => void this.claimPublisher().then(() => this.recheckAll()), interval);
     // Never hold the process open for a counter refresh.
     this.sweep.unref?.();
+  }
+
+  /** Renews this pod's lease, or takes it when free. Exposed for tests. */
+  async claimPublisher(): Promise<boolean> {
+    if (!this.redis) return (this.publisher = true);
+    const ttlMs = Math.max(this.config.liveTracking.sweepIntervalSeconds * 3000, 15_000);
+    try {
+      const renewed = Number(await this.redis.eval(RENEW_IF_MINE, 1, PUBLISHER_LEASE_KEY, this.podId, ttlMs)) === 1;
+      const taken = renewed || (await this.redis.set(PUBLISHER_LEASE_KEY, this.podId, "PX", ttlMs, "NX")) === "OK";
+      if (taken && !this.publisher) this.forgetPublished();
+      this.publisher = taken;
+    } catch (error) {
+      this.publisher = true;
+      this.logger.warn(`tracking_counts_lease_failed:${error instanceof Error ? error.message : "unknown"}`);
+    }
+    return this.publisher;
+  }
+
+  /** A pod taking over republishes the current state rather than trusting what it never sent. */
+  private forgetPublished(): void {
+    this.published.clear();
+    this.publishedForOwner.clear();
+    this.publishedJobs.clear();
   }
 
   onApplicationShutdown(): void {
@@ -189,6 +231,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
    * the first snapshot drew them.
    */
   private publishJobChanges(tenantId: string, jobs: Map<string, DispatchJob>): void {
+    if (!this.publisher) return;
     const prefix = `${tenantId}:`;
     const changed: Array<{ vehicleId: string; job: DispatchJob | null }> = [];
     for (const [vehicleId, job] of jobs) {
@@ -241,6 +284,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
 
   private recheckTenant(tenantId: string): void {
     const counts = this.countsFor(tenantId);
+    if (!this.publisher) return;
     this.recheckOwners(tenantId);
     const previous = this.published.get(tenantId);
     if (previous && liveCountsEqual(previous, counts)) return;

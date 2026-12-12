@@ -59,12 +59,6 @@ export class DeviceStockWaitlistController {
   async detail(@Param('id') id:string,@Headers('authorization') auth?:string) {await this.staff(auth);return response(await this.service.detail(id));}
   @Portals('admin')
   @OnResource('admin.devices')
-  @Post('system/device-stock/waitlist/:id/assign')
-  async assign(@Param('id') id:string,@Body('deviceIds') deviceIds:unknown,@Headers('authorization') auth?:string) {
-    const actor=await this.staff(auth);return response(await this.service.assign(id,deviceIds,actor.id));
-  }
-  @Portals('admin')
-  @OnResource('admin.devices')
   @Post('system/device-stock/waitlist/:id/resend')
   async resend(@Param('id') id:string,@Body('emailId') emailId:unknown,@Headers('authorization') auth?:string) {
     await this.staff(auth); await this.service.resend(id,emailId);return response(null);
