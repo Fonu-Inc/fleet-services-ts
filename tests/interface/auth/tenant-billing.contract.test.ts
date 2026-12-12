@@ -20,7 +20,6 @@ describe('Tenant billing HTTP contract', () => {
   beforeAll(async () => {
     Object.assign(process.env, {
       PERSISTENCE_BACKEND: 'in-memory',
-      MAIL_TRANSPORT: 'null',
       SMS_TRANSPORT: 'null',
       SUPERADMIN_EMAIL: 'superadmin@truckmoov.com',
       SUPERADMIN_PASSWORD: 'SuperAdmin123!',

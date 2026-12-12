@@ -7,7 +7,6 @@ import { describe, afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createCorsOptions } from '@shared/http';
 
 process.env.PERSISTENCE_BACKEND = 'in-memory';
-process.env.MAIL_TRANSPORT ??= 'null';
 process.env.SMS_TRANSPORT ??= 'null';
 process.env.SUPERADMIN_EMAIL ??= 'superadmin@truckmoov.com';
 process.env.SUPERADMIN_PASSWORD ??= 'SuperAdmin123!';

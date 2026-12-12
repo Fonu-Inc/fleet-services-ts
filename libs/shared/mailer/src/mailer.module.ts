@@ -5,25 +5,17 @@ import { MAIL_TRANSPORT } from "./mailer.port";
 import { MailerService } from "./mailer.service";
 import { NotificationMailAdapter } from "./notification-mail.adapter";
 import { NullMailAdapter } from "./null-mail.adapter";
-import { SesMailAdapter } from "./ses-mail.adapter";
-import { SmtpMailAdapter } from "./smtp-mail.adapter";
 
+/** Every email goes to the notification service, which owns the provider. Tests send nothing. */
 @Module({
   imports: [ConfigModule],
   providers: [
     NullMailAdapter,
     {
       provide: MAIL_TRANSPORT,
-      inject: [NullMailAdapter, AppConfigService, { token: EVENT_BUS, optional: true }],
-      useFactory: (nullAdapter: NullMailAdapter, config: AppConfigService, bus?: EventBus) => {
-        if (config.mail.transport === "notification") {
-          if (!bus) throw new Error("MAIL_TRANSPORT=notification needs the event bus");
-          return new NotificationMailAdapter(bus, config.eventSigningSecret);
-        }
-        if (config.mail.transport === "ses") return new SesMailAdapter(config);
-        if (config.mail.transport === "smtp") return new SmtpMailAdapter(config);
-        return nullAdapter;
-      },
+      inject: [NullMailAdapter, AppConfigService, EVENT_BUS],
+      useFactory: (nullAdapter: NullMailAdapter, config: AppConfigService, bus: EventBus) =>
+        process.env.NODE_ENV === "test" ? nullAdapter : new NotificationMailAdapter(bus, config.eventSigningSecret),
     },
     MailerService,
   ],
