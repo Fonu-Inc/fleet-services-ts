@@ -35,7 +35,7 @@ export class MikroAuditLogRepository implements AuditLogRepository {
     await em.transactional(async (tx) => {
       const connection = tx.getConnection();
       const { prevHash, rowHash } = await sealAuditEntry(
-        { execute: (sql, params) => connection.execute(sql, params as never) },
+        { execute: (sql, params) => connection.execute(sql, params as never, "all", tx.getTransactionContext()) },
         "fleet_audit_logs",
         {
           id: entry.id,

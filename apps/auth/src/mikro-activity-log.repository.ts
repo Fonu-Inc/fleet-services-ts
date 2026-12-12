@@ -37,7 +37,7 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
     await em.transactional(async (tx) => {
       const connection = tx.getConnection();
       const { prevHash, rowHash } = await sealAuditEntry(
-        { execute: (sql, params) => connection.execute(sql, params as never) },
+        { execute: (sql, params) => connection.execute(sql, params as never, "all", tx.getTransactionContext()) },
         "activity_logs",
         toHashableActivityEntry(entry),
       );
