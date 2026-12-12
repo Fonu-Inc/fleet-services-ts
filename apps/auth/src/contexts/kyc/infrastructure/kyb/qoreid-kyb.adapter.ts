@@ -26,6 +26,7 @@ import {
   requestJson,
   unavailable,
 } from './kyb-http';
+import { vehicleWordsMatch } from '../../domain/vehicle';
 
 type TokenOutcome =
   | { kind: 'ok'; value: string }
@@ -203,6 +204,10 @@ export class QoreIdKybAdapter implements KycProvider {
           readString(body.body, 'license_plate', 'chassisNumber'),
         ),
       );
+    }
+    const make = readString(body.body, 'license_plate', 'vehicleMake') ?? readString(body.body, 'license_plate', 'make');
+    if (query.make && make) {
+      fields.push({ name: 'Vehicle make', expected: query.make, actual: make, matched: vehicleWordsMatch(query.make, make) });
     }
     return answered('vehicle_registration', query.registrationNumber, PROVIDER, fields);
   }

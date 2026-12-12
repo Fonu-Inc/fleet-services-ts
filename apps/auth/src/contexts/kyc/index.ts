@@ -54,6 +54,7 @@ export {
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
 export { normalizePersonName, personNamesMatch } from './domain/person-name';
+export { normalizePlate, vehicleWordsMatch } from './domain/vehicle';
 export {
   IDENTIFIER_SOURCES,
   KYC_FINAL_STATES,

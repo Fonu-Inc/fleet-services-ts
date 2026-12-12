@@ -7,6 +7,16 @@ export const EXTRACTION_FIELDS = [
   'issued_on',
   /** "First Middle Last" as printed on an identification card. */
   'full_name',
+  /** Read off a vehicle licence or certificate of ownership only. */
+  'registration_number',
+  'vehicle_make',
+  'vehicle_model',
+  'owner_name',
+  'chassis_number',
+  'engine_number',
+  'vehicle_color',
+  /** YYYY-MM-DD. */
+  'expiry_date',
 ] as const;
 export type ExtractionField = (typeof EXTRACTION_FIELDS)[number];
 

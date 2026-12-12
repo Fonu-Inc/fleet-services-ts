@@ -60,6 +60,8 @@ export type VehicleRegistrationQuery = {
   registrationNumber: string;
   chassisNumber: string | null;
   expectedOwnerName: string;
+  /** Compared only when the registry returns one. */
+  make?: string | null;
 };
 
 export type KycCheckQuery =
