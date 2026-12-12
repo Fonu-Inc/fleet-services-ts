@@ -401,7 +401,7 @@ describe('Onboarding applications HTTP contract', () => {
   it('rejects an LGA that is not in the state', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/onboarding/applications')
-      .send(applicationPayload({ businessEmail: 'city@arne.com', lga: 'Gwagwalada' }));
+      .send(applicationPayload({ businessEmail: 'city@arne.com', lga: 'Ikeja' }));
 
     expect(res.status).toBe(400);
     expect(res.body.field).toBe('lga');
