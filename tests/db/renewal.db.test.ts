@@ -79,7 +79,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
     new RenewalAudit(billingAudit),
   );
   const settle = new SettleRenewalPaymentUseCase(
-    payments, invoices, periods, wallets, new RenewalAudit(billingAudit), new PaymentEventService(), restore as never,
+    payments, invoices, periods, wallets, new RenewalAudit(billingAudit), new PaymentEventService({ publish: async () => {} } as never, {} as never), restore as never,
   );
   const payWallet = new PayRenewalFromWalletUseCase(
     invoices, payments, wallets, settle, settings, { generate: () => `${tag}-${randomUUID()}` }, new MikroWalletLedgerRepository(config),

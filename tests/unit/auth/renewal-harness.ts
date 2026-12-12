@@ -92,7 +92,7 @@ export async function buildRenewals(start = "2026-10-01T09:00:00+01:00") {
   );
 
   const restore = { onPaymentSettled: vi.fn(async () => undefined) };
-  const events = new PaymentEventService();
+  const events = new PaymentEventService({ publish: async () => {} } as never, {} as never);
   const emitted = vi.spyOn(events, "emit");
   const settle = new SettleRenewalPaymentUseCase(payments, invoices, periods, wallet, audit, events, restore as never);
   const gateway = {
