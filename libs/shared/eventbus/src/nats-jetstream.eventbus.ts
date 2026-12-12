@@ -34,6 +34,12 @@ export type NatsBusOptions = { signingSecret?: string; optional?: boolean };
 const MAX_DELIVERIES = 10;
 const REDELIVERY_DELAY_MS = 5_000;
 const NO_UNSUBSCRIBE = async () => Promise.resolve();
+/** Waits before each retry when no stream answered, e.g. while a stream is being moved. */
+const NO_RESPONDERS_RETRY_MS = [250, 1_000, 3_000];
+
+function isNoResponders(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === "503";
+}
 
 export class NatsJetStreamEventBus implements EventBus {
   private connection: NatsConnection | null = null;
@@ -74,8 +80,18 @@ export class NatsJetStreamEventBus implements EventBus {
     }
 
     const data = this.jsonCodec.encode(this.sign(subject, envelope));
-    if (options?.requireAck) await js.publish(subject, data, { msgID: envelope.id });
-    else await js.publish(subject, data);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        if (options?.requireAck) await js.publish(subject, data, { msgID: envelope.id });
+        else await js.publish(subject, data);
+        return;
+      } catch (error) {
+        const wait = NO_RESPONDERS_RETRY_MS[attempt];
+        if (!isNoResponders(error) || wait === undefined) throw error;
+        this.logger.warn("publish_no_responders_retrying", { subject, attempt: attempt + 1 });
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
   }
 
   private sign(subject: string, envelope: EventEnvelope): EventEnvelope {
