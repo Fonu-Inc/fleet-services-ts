@@ -587,19 +587,19 @@ export class AppConfigService {
   }
 
   /**
-   * Refuse requests from outside a route's declared audience. Off, they are
-   * only logged, to find any caller the declarations missed before refusing.
+   * Refuse requests from outside a route's declared audience. Only an explicit
+   * "log" turns this off, so a missing setting never leaves a service open.
    */
   get portalEnforced(): boolean {
-    return this.config.get<string>("PORTAL_ENFORCEMENT", "log") === "enforce";
+    return this.config.get<string>("PORTAL_ENFORCEMENT", "enforce") !== "log";
   }
 
   /**
-   * Refuse users who lack a route's permission. Off, they are only logged,
-   * so the role mapping can be checked against real traffic first.
+   * Refuse users who lack a route's permission. Only an explicit "log" turns
+   * this off; production sets "log" while the role mapping is checked.
    */
   get permissionsEnforced(): boolean {
-    return this.config.get<string>("PERMISSION_ENFORCEMENT", "log") === "enforce";
+    return this.config.get<string>("PERMISSION_ENFORCEMENT", "enforce") !== "log";
   }
 
   /**
