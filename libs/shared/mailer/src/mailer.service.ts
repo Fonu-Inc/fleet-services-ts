@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { MAIL_TRANSPORT, MailTransport } from "./mailer.port";
+import { MAIL_TRANSPORT, MailAttachment, MailTransport } from "./mailer.port";
 
 export type SendMailOptions = {
   to: string;
@@ -8,6 +8,7 @@ export type SendMailOptions = {
   variables?: Record<string, string>;
   /** The notification_type the notification transport logs it under. */
   kind?: string;
+  attachments?: MailAttachment[];
 };
 
 @Injectable()
@@ -16,7 +17,7 @@ export class MailerService {
 
   async send(options: SendMailOptions): Promise<void> {
     const body = renderTemplate(options.template, options.variables ?? {});
-    await this.transport.send({ to: options.to, subject: options.subject, body, kind: options.kind });
+    await this.transport.send({ to: options.to, subject: options.subject, body, kind: options.kind, attachments: options.attachments });
   }
 }
 

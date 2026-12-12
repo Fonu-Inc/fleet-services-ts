@@ -203,6 +203,7 @@ export class InvoiceIssuanceService {
         totalNgn: koboToNgn(invoice.totalKobo),
         amountPaidNgn: koboToNgn(invoice.amountPaidKobo),
         outstandingNgn: koboToNgn(Math.max(invoice.totalKobo - invoice.amountPaidKobo, 0)),
+        invoice,
       });
       await this.invoices.markEmailed(invoiceId, new Date());
     } catch (error) {

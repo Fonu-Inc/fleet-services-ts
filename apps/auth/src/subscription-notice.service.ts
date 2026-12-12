@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
-import { emailButton, emailDetails, emailParagraph, MailerService, SUPPORT_EMAIL } from '@shared/mailer';
+import { emailButton, emailDetails, emailParagraph, MailerService, SUPPORT_EMAIL, type MailAttachment } from '@shared/mailer';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -12,6 +12,8 @@ import {
   type OnboardingPaymentRepository,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import type { InvoiceWithLines } from '@auth/onboarding/domain/invoice.repository';
+import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/pdf-invoice.renderer';
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import {
   SMS_REMINDER_OFFSETS,
@@ -39,6 +41,7 @@ type Mail = {
   paragraphs: string[];
   details?: Array<[string, string]>;
   action?: string;
+  attachments?: MailAttachment[];
 };
 
 export type LicenceReceipt = {
@@ -51,6 +54,10 @@ export type LicenceReceipt = {
   deviceCount: number;
   periodStart: string;
   periodEnd: string;
+  /** Attached as a PDF when present. */
+  invoice?: InvoiceWithLines;
+  /** End of the licence the invoice renewed, for the PDF's billing period. */
+  renewedPeriodEnd?: string | null;
 };
 
 const naira = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
@@ -114,7 +121,7 @@ export class SubscriptionNoticeService {
     });
   }
 
-  licenceReceipt(receipt: LicenceReceipt) {
+  async licenceReceipt(receipt: LicenceReceipt) {
     return this.deliver({
       tenantId: receipt.tenantId,
       kind: 'licence_receipt',
@@ -133,7 +140,25 @@ export class SubscriptionNoticeService {
         ['Devices', String(receipt.deviceCount)],
         ['Period', `${receipt.periodStart} to ${receipt.periodEnd}`],
       ],
+      attachments: await this.invoicePdf(receipt),
     });
+  }
+
+  /** A PDF that fails to render must not stop the receipt. */
+  private async invoicePdf(receipt: LicenceReceipt): Promise<MailAttachment[] | undefined> {
+    if (!receipt.invoice) return undefined;
+    try {
+      return [
+        await invoicePdfAttachment({
+          invoice: receipt.invoice,
+          today: lagosDate(new Date()),
+          periodEnd: receipt.renewedPeriodEnd ?? null,
+        }),
+      ];
+    } catch (error) {
+      this.logger.warn(`invoice_pdf_failed:${receipt.invoice.number}:${error instanceof Error ? error.message : 'unknown'}`);
+      return undefined;
+    }
   }
 
   /** Never throws: activation must not fail because of the receipt. */
@@ -231,6 +256,7 @@ export class SubscriptionNoticeService {
             supportEmail: SUPPORT_EMAIL,
             year: String(new Date().getFullYear()),
           },
+          attachments: mail.attachments,
         });
         sent += 1;
       } catch (failure) {

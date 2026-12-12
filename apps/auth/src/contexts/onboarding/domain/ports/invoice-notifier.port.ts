@@ -1,3 +1,5 @@
+import type { InvoiceWithLines } from '../invoice.repository';
+
 export type InvoiceEmail = {
   email: string;
   customerName: string;
@@ -7,6 +9,8 @@ export type InvoiceEmail = {
   totalNgn: number;
   amountPaidNgn: number;
   outstandingNgn: number;
+  /** Attached as a PDF when present. */
+  invoice?: InvoiceWithLines;
 };
 
 export interface InvoiceNotifier {

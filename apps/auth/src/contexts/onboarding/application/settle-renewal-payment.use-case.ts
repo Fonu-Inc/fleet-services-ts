@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PaidAmount } from '../../payments';
-import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
   INVOICE_REPOSITORY,
   isRenewalInvoice,
@@ -144,6 +144,7 @@ export class SettleRenewalPaymentUseCase {
     try {
       const period = (await this.periods.listByTenant(tenantId)).find((row) => row.periodEnd === newPeriodEnd);
       const line = invoice.lines.find((candidate) => candidate.kind === 'plan' && candidate.isRenewal);
+      const settled = (await this.invoices.findById(invoice.id)) ?? invoice;
       await this.receipts.licenceReceipt({
         tenantId,
         renewal: true,
@@ -154,6 +155,8 @@ export class SettleRenewalPaymentUseCase {
         deviceCount: line?.quantity ?? payment.deviceCount,
         periodStart: period?.periodStart ?? newPeriodEnd,
         periodEnd: newPeriodEnd,
+        invoice: settled,
+        renewedPeriodEnd: period ? addDaysToDate(period.periodStart, -1) : null,
       });
     } catch (error) {
       this.logger.warn(`renewal_receipt_failed:${invoice.number}:${error instanceof Error ? error.message : 'unknown'}`);

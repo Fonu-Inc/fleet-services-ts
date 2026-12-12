@@ -1,6 +1,6 @@
 export { MailerModule } from "./mailer.module";
 export { MailerService, SendMailOptions, renderTemplate } from "./mailer.service";
-export { MailTransport, MailMessage, MAIL_TRANSPORT } from "./mailer.port";
+export { MailTransport, MailMessage, MailAttachment, MAIL_TRANSPORT, MAX_ATTACHMENT_BYTES } from "./mailer.port";
 export { NotificationMailAdapter } from "./notification-mail.adapter";
 export { preheader } from "./preheader";
 export {

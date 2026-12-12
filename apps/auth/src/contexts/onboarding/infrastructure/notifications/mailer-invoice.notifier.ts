@@ -1,5 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { MailerService } from '@shared/mailer';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { MailerService, type MailAttachment } from '@shared/mailer';
+import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/pdf-invoice.renderer';
 import {
   BILLING_INVOICE_SUBJECT,
   BILLING_INVOICE_TEMPLATE,
@@ -20,9 +22,12 @@ function escapeHtml(value: string): string {
 
 @Injectable()
 export class MailerInvoiceNotifier implements InvoiceNotifier {
+  private readonly logger = new Logger(MailerInvoiceNotifier.name);
+
   constructor(@Inject(MailerService) private readonly mailer: MailerService) {}
 
   async sendInvoice(input: InvoiceEmail): Promise<void> {
+    const attachments = await this.attachments(input);
     await this.mailer.send({
       to: input.email,
       subject: BILLING_INVOICE_SUBJECT.replace('{{invoiceNumber}}', input.invoiceNumber),
@@ -38,6 +43,18 @@ export class MailerInvoiceNotifier implements InvoiceNotifier {
         outstandingNgn: naira.format(input.outstandingNgn),
         year: String(new Date().getFullYear()),
       },
+      attachments,
     });
+  }
+
+  /** A PDF that fails to render must not stop the invoice email. */
+  private async attachments(input: InvoiceEmail): Promise<MailAttachment[] | undefined> {
+    if (!input.invoice) return undefined;
+    try {
+      return [await invoicePdfAttachment({ invoice: input.invoice, today: lagosDate(new Date()) })];
+    } catch (error) {
+      this.logger.warn(`invoice_pdf_failed:${input.invoiceNumber}:${error instanceof Error ? error.message : 'unknown'}`);
+      return undefined;
+    }
   }
 }
