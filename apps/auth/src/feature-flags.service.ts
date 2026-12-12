@@ -61,6 +61,19 @@ export class FeatureFlagsService implements OnModuleInit {
     return [...evaluateFeatures(flags, { tenantId, organizationType, planCode })];
   }
 
+  /** A platform-wide switch: on when it and an ancestor chain up to a parentless flag are on. No plan or rollout applies. */
+  async isOn(featureKey: string): Promise<boolean> {
+    const byKey = new Map((await this.read()).flags.map((flag) => [flag.featureKey, flag]));
+    const on = (key: string, trail: Set<string>): boolean => {
+      const flag = byKey.get(key);
+      if (!flag || !flag.isEnabled || trail.has(key)) return false;
+      if (flag.parentKeys.length === 0) return true;
+      const next = new Set(trail).add(key);
+      return flag.parentKeys.some((parent) => on(parent, next));
+    };
+    return on(featureKey, new Set());
+  }
+
   /** False only when the type is a known root that is switched off. */
   async accountTypeOpen(organizationType: string | null | undefined): Promise<boolean> {
     if (!isRootFeature(organizationType)) return true;

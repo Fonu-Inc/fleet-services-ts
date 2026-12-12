@@ -12,6 +12,8 @@ export type FeatureDefinition = {
   resources?: readonly TenantResource[];
   /** Switching the feature off removes only the manage permissions: what exists stays visible, nothing can be changed. */
   readWhileOff?: boolean;
+  /** Not a tenant feature: a switch for the whole platform, outside both account types. */
+  platform?: boolean;
 };
 
 const BOTH = ["owner_operator", "enterprise"] as const;
@@ -47,6 +49,9 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
   { key: "financials", name: "Financials", description: "Profit and loss and fleet financials.", parents: ENT, resources: ["financials"] },
   { key: "aggregator", name: "Aggregator", description: "Logistic overview, sub-dispatch, payouts, settlements and sustainability.", parents: ENT, resources: ["aggregator"] },
   { key: "integrations_api", name: "Integrations and API", description: "Integrations and API access.", parents: ENT },
+  { key: "kyc_owner_operator", name: "Owner operator KYC", description: "The ID card check when an owner operator applies.", parents: OO },
+  { key: "kyc_enterprise", name: "Enterprise KYC", description: "Company registry checks when an enterprise applies.", parents: ENT },
+  { key: "kyc_device_partners", name: "Partner and installer KYC", description: "KYC for device partners and installers in the installer portal.", parents: [], platform: true },
   { key: "enable_predictive_maintenance", name: "Predictive Maintenance", description: "Early maintenance signals and predictive maintenance workflows.", parents: ["maintenance"] },
   { key: "enable_maintenance_workflows", name: "Maintenance Workflows", description: "Maintenance scheduling, reminders and service workflow screens.", parents: ["maintenance"] },
   { key: "enable_fuel_efficiency_insights", name: "Fuel Efficiency Insights", description: "Fuel usage benchmarking and efficiency insights for fleets.", parents: ["fuel"] },

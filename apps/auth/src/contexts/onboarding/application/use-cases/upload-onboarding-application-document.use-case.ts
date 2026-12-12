@@ -6,6 +6,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { KycGate } from '../../../../kyc-gate';
 import { ObjectStorageService } from '@shared/object-storage';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -72,6 +73,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     @Optional()
     @Inject(OnboardingVehicleCheckService)
     private readonly vehicleCheck?: OnboardingVehicleCheckService,
+    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   async execute(input: {
@@ -97,6 +99,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     const vehicleId = vehicle?.id ?? null;
     const checksVehicle = documentType === 'vehicle_license' && vehicle !== null && this.vehicleCheck !== undefined;
     const checksId = needsIdCheck(application.applicantType, documentType);
+    if (checksId) await this.kycGate?.assertAvailable('owner_operator');
     if (checksId && !application.identificationType) {
       throw new OnboardingValidationError('identificationType', ID_CHECK_MESSAGES.type_missing);
     }

@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { KycGate } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { ObjectStorageService } from '@shared/object-storage';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
@@ -41,6 +42,7 @@ export class KycService {
     @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
     @Inject(KYC_VERIFIER) private readonly verifier: KycVerifier,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   record(subject: KycSubject, id: string): Promise<StoredKyc> {
@@ -107,6 +109,7 @@ export class KycService {
 
   async uploadDocument(subject: KycSubject, id: string, type: string, file?: UploadedDocumentFile): Promise<StoredKyc> {
     if (!(type in documentTypesOf(subject))) throw new DevicePartnerNotFoundError();
+    await this.kycGate?.assertAvailable('device_partners');
     // A verified KYC is settled: its documents are the ones that were checked and approved.
     if ((await this.repo.kyc(subject, id)).status === 'verified') {
       throw new OnboardingValidationError(type, 'Documents cannot be changed after verification');
@@ -162,6 +165,7 @@ export class KycService {
   }
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
+    await this.kycGate?.assertAvailable('device_partners');
     // Saved as waiting before anything is asked, without the last verdict, its checks or who decided it.
     const waiting: StoredKyc = { ...record, decisionReason: null, verifiedAt: null, checks: [], decidedBy: null, decidedAt: null };
     await this.repo.saveKyc(waiting);

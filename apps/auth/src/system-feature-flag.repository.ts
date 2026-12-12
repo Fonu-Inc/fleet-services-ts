@@ -28,6 +28,7 @@ const SEEDED_OFF = new Set([
 ]);
 
 function categoryOf(feature: FeatureDefinition): string {
+  if (feature.platform) return 'platform';
   if (feature.parents.length === 0) return 'account_type';
   if (SEEDED_OFF.has(feature.key)) return 'upcoming';
   return 'feature';

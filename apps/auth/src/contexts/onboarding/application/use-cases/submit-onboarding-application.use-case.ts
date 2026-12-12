@@ -1,4 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { KycGate } from '../../../../kyc-gate';
+import { ApproveOnboardingApplicationUseCase } from './decide-onboarding-application.use-cases';
 import {
   INDEMNITY_AGREEMENT_REPOSITORY,
   type IndemnityAgreementRepository,
@@ -96,6 +98,8 @@ export class SubmitOnboardingApplicationUseCase {
     @Optional()
     @Inject(VEHICLE_CHECK_REPOSITORY)
     private readonly vehicleChecks?: VehicleCheckRepository,
+    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
+    @Optional() @Inject(ApproveOnboardingApplicationUseCase) private readonly approve?: ApproveOnboardingApplicationUseCase,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -105,6 +109,8 @@ export class SubmitOnboardingApplicationUseCase {
     );
     assertApplicationEditable(application);
     await assertRegistrationOpen(this.registration, application.applicantType);
+    const kyc = (await this.kycGate?.mode(application.applicantType)) ?? 'checks';
+    if (kyc === 'unavailable') await this.kycGate?.assertAvailable(application.applicantType);
 
     const [documents, vehicles, deviceRequests, signature] = await Promise.all([
       this.applications.findDocumentsByApplicationId(application.id),
@@ -175,6 +181,27 @@ export class SubmitOnboardingApplicationUseCase {
     // never hold the applicant's submit. A start that fails here is picked up by
     // the verification sweep, and a resubmission starts its own checks instead of
     // replaying the verdict on the version the applicant has since changed.
+    if (kyc === 'pass' && this.approve) {
+      await this.approve.executeAsSystem(submitted.id);
+      await this.adminNotifier.sendNewApplicationAlert({
+        organizationName: application.organizationName,
+        reference: application.reference,
+        applicantType: application.applicantType,
+        vehicleCount: vehicles.length,
+        deviceCount: requestedDeviceCount(deviceRequests),
+        automatedOutcome: 'approve',
+      });
+      const approved = (await this.applications.findById(submitted.id)) ?? submitted;
+      return {
+        status: true,
+        message: 'Application submitted',
+        data: {
+          ...(await loadApplicationView(this.applications, approved)),
+          automatedDecision: 'approve' as const,
+        },
+      };
+    }
+
     try {
       const verification = await this.verifications.start(
         onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared', clearedVehicles),

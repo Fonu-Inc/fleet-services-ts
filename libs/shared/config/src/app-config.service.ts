@@ -388,6 +388,8 @@ export class AppConfigService {
       // Off accepts device partner and installer KYC unchecked; for test environments only.
       devicePartnerChecksEnabled:
         this.config.get<string>("DEVICE_PARTNER_KYC_CHECKS_ENABLED", "true") !== "false",
+      // A KYC feature flag switched off: "pass" clears everyone unchecked (dev), "unavailable" refuses with try-again-later (prod).
+      whenOff: (this.config.get<string>("KYC_WHEN_OFF", "unavailable") === "pass" ? "pass" : "unavailable") as "pass" | "unavailable",
       sweep: {
         intervalMs,
         // The first tick waits less than an interval, so a small interval still starts soon.

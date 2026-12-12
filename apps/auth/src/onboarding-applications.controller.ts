@@ -1,3 +1,4 @@
+import { KycUnavailableError } from './kyc-gate';
 import {
   BadRequestException,
   Body,
@@ -1413,6 +1414,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
       if (error instanceof VerificationSendLimitError) {
         throw new HttpException(error.message, HttpStatus.TOO_MANY_REQUESTS);
       }
+      if (error instanceof KycUnavailableError) throw error;
       if (error instanceof VerificationDispatchError) {
         throw new ServiceUnavailableException(error.message);
       }

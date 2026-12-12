@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { KycGate } from '../../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import {
   DOCUMENT_EXTRACTOR,
@@ -59,6 +60,7 @@ export class OwnerOperatorIdCheckService {
     @Inject(KYB_VERIFICATION) private readonly registry: KybVerification,
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY) private readonly checks: OwnerOperatorIdCheckRepository,
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
+    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   /** The full number read off the card travels back only on a pass, for the application row. */
@@ -111,6 +113,12 @@ export class OwnerOperatorIdCheckService {
       draft.steps.push({ step: 'registry', verdict: 'unavailable', summary, provider: draft.provider });
       return { ...draft, outcome: 'review', reason: 'registry_unsupported', summary };
     };
+
+    if ((await this.kycGate?.mode('owner_operator')) === 'pass') {
+      const summary = 'Owner operator KYC is switched off: passed without checks.';
+      draft.steps.push({ step: 'registry', verdict: 'passed', summary, provider: null });
+      return { ...draft, summary };
+    }
 
     if (!this.config.documentExtraction.serviceUrl) {
       draft.steps.push({ step: 'ocr', verdict: 'unavailable', summary: 'Document reader not configured.', provider: null });

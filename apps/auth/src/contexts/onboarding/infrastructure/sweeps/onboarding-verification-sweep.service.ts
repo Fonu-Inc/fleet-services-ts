@@ -1,3 +1,4 @@
+import { KycGate } from '../../../../kyc-gate';
 import {
   Inject,
   Injectable,
@@ -66,6 +67,7 @@ export class OnboardingVerificationSweepService
     @Optional()
     @Inject(VEHICLE_CHECK_REPOSITORY)
     private readonly vehicleChecks?: VehicleCheckRepository,
+    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -108,6 +110,8 @@ export class OnboardingVerificationSweepService
 
     let started = 0;
     for (const application of waiting) {
+      // KYC switched off for this type: nothing is verified until it is back on.
+      if (this.kycGate && (await this.kycGate.mode(application.applicantType)) !== 'checks') continue;
       if (await this.startOne(application)) started += 1;
     }
     if (started > 0) this.logger.log(`onboarding_verification_sweep:started=${started}`);
