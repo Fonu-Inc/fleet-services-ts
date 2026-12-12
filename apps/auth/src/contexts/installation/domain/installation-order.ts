@@ -48,11 +48,11 @@ export const INSTALLATION_ORDER_TRANSITIONS: Record<
   InstallationOrderStatus,
   readonly InstallationOrderStatus[]
 > = {
-  unassigned: ['assigned', 'cancelled'],
+  unassigned: ['assigned', 'overdue', 'cancelled'],
   assigned: ['scheduled', 'overdue', 'issue_reported', 'cancelled', 'unassigned'],
   scheduled: ['en_route', 'in_progress', 'overdue', 'issue_reported', 'cancelled'],
   en_route: ['in_progress', 'issue_reported', 'cancelled'],
-  overdue: ['en_route', 'in_progress', 'issue_reported', 'cancelled', 'scheduled'],
+  overdue: ['en_route', 'in_progress', 'issue_reported', 'cancelled', 'scheduled', 'unassigned'],
   in_progress: ['completed', 'issue_reported', 'cancelled'],
   issue_reported: ['cancelled'],
   completed: [],
@@ -74,8 +74,8 @@ export const TERMINAL_JOB_STATUSES: readonly InstallationOrderStatus[] = [
   'cancelled',
 ];
 
-/** Statuses the sweep moves to overdue once their date has passed: offered or accepted, never started. */
-export const OVERDUE_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['assigned', 'scheduled'];
+/** Statuses the sweep moves to overdue once their date has passed: waiting, offered or accepted, never started. */
+export const OVERDUE_SOURCE_STATUSES: readonly InstallationOrderStatus[] = ['unassigned', 'assigned', 'scheduled'];
 
 export const REMINDER_STATUSES: readonly InstallationOrderStatus[] = ['scheduled'];
 

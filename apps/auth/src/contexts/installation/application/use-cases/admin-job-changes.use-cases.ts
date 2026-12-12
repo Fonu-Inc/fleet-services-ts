@@ -123,7 +123,7 @@ function isReschedule(order: StoredInstallationOrder, changed: Partial<Installat
 
 /**
  * An overdue job given a new date is booked again, now or when its reported
- * issue is resumed. A new date is reminded of afresh.
+ * issue is resumed; one nobody was assigned goes back to the queue. A new date is reminded of afresh.
  */
 function afterDetailsChange(
   order: StoredInstallationOrder,
@@ -133,7 +133,7 @@ function afterDetailsChange(
   const reminderSentAt = isReschedule(order, changed) ? null : order.reminderSentAt;
   const edited = { ...order, ...changed, reminderSentAt, updatedAt: now };
   if (!changed.scheduledDate) return edited;
-  if (order.status === 'overdue') return transitionOrder(edited, 'scheduled', now);
+  if (order.status === 'overdue') return transitionOrder(edited, edited.installerId ? 'scheduled' : 'unassigned', now);
   const pausedOverdue = order.status === 'issue_reported' && order.preExceptionStatus === 'overdue';
   return pausedOverdue ? { ...edited, preExceptionStatus: 'scheduled' } : edited;
 }
