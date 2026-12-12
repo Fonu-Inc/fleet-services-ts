@@ -95,19 +95,21 @@ export function zoneIsArmed(zone: StoredGeofenceZone, at: Date): boolean {
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
+// Matches the default the geofence DTO advertises.
+const DEFAULT_ZONE_TIMEZONE = "Africa/Lagos";
+
 /**
  * Shifts an instant into the zone's timezone, then reads it as if it were UTC.
  *
  * A schedule is written in the yard's local time, and the server is not
- * necessarily in it. Falls back to the instant itself when the timezone is
- * missing or unknown rather than silently disarming the zone.
+ * necessarily in it. A missing or unknown timezone reads as Lagos time rather
+ * than silently disarming the zone.
  */
 function inTimezone(at: Date, timezone: string | null): Date {
-  if (!timezone) return at;
   try {
-    return new Date(at.toLocaleString("en-US", { timeZone: timezone }));
+    return new Date(at.toLocaleString("en-US", { timeZone: timezone || DEFAULT_ZONE_TIMEZONE }));
   } catch {
-    return at;
+    return new Date(at.toLocaleString("en-US", { timeZone: DEFAULT_ZONE_TIMEZONE }));
   }
 }
 
