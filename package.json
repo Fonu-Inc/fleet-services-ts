@@ -84,7 +84,7 @@
     "@types/supertest": "^6.0.2",
     "@typescript-eslint/eslint-plugin": "^8.57.0",
     "@typescript-eslint/parser": "^8.57.0",
-    "concurrently": "^9.1.2",
+    "concurrently": "^10.1.0",
     "eslint": "^10.0.3",
     "husky": "^9.1.7",
     "supertest": "^7.1.3",
