@@ -141,4 +141,34 @@ describe("payment emails carry the invoice PDF", () => {
       expect.objectContaining({ filename: "Invoice-INV-2026-0042.pdf", contentType: "application/pdf" }),
     ]);
   });
+
+  it("attaches the purchase invoice to the first activation receipt", async () => {
+    const send = vi.fn(async (_options: SendMailOptions) => {});
+    const notices = {
+      contactsFor: vi.fn(async () => ({ emails: ["ops@adebayo.ng"], customerName: "Adebayo" })),
+      claim: vi.fn(async () => ({ id: "n1" })),
+      markSent: vi.fn(),
+      markFailed: vi.fn(),
+    };
+    const payments = {
+      findPaidForApplication: vi.fn(async () => ({
+        amountKobo: 9_200_000, reference: "ref-1", paidAt: new Date("2026-12-12T10:00:00Z"), updatedAt: new Date(), invoiceId: "inv-1",
+      })),
+    };
+    const plans = { findByCode: vi.fn(async () => ({ name: "FleetPro Standard" })) };
+    const invoices = { findById: vi.fn(async () => invoice()) };
+    const service = new SubscriptionNoticeService(
+      notices as never, {} as never, { send } as never, { app: { tenantAppUrl: "https://app.test" } } as never,
+      payments as never, plans as never, undefined, invoices as never,
+    );
+
+    await service.licenceActivated({
+      tenantId: "t-1", applicationId: "app-1", planCode: "standard", deviceCount: 1, periodStart: "2026-12-12", periodEnd: "2027-12-12",
+    });
+
+    expect(invoices.findById).toHaveBeenCalledWith("inv-1");
+    expect(send.mock.calls[0][0].attachments).toEqual([
+      expect.objectContaining({ filename: "Invoice-INV-2026-0042.pdf", contentType: "application/pdf" }),
+    ]);
+  });
 });

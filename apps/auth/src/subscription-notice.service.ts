@@ -12,7 +12,7 @@ import {
   type OnboardingPaymentRepository,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
-import type { InvoiceWithLines } from '@auth/onboarding/domain/invoice.repository';
+import { INVOICE_REPOSITORY, type InvoiceRepository, type InvoiceWithLines } from '@auth/onboarding/domain/invoice.repository';
 import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/pdf-invoice.renderer';
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import {
@@ -77,6 +77,7 @@ export class SubscriptionNoticeService {
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments: OnboardingPaymentRepository,
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Optional() @Inject(TenantNotificationPublisher) private readonly sms?: TenantNotificationPublisher,
+    @Optional() @Inject(INVOICE_REPOSITORY) private readonly invoices?: InvoiceRepository,
   ) {}
 
   async reminder(input: { tenantId: string; periodEnd: string; offset: number; daysLeft: number; autoRenew: boolean }) {
@@ -176,6 +177,7 @@ export class SubscriptionNoticeService {
         this.plans.findByCode(period.planCode),
       ]);
       if (!payment) return;
+      const invoice = payment.invoiceId ? await this.invoices?.findById(payment.invoiceId) : null;
       await this.licenceReceipt({
         tenantId: period.tenantId,
         renewal: false,
@@ -186,6 +188,7 @@ export class SubscriptionNoticeService {
         deviceCount: period.deviceCount,
         periodStart: period.periodStart,
         periodEnd: period.periodEnd,
+        invoice: invoice ?? undefined,
       });
     } catch (error) {
       this.logger.warn(`licence_receipt_failed:${period.tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
