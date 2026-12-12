@@ -9,6 +9,7 @@ import {
   type StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
+  ApplicationNotEditableError,
   assertApplicationEditable,
   missingDocumentTypes,
   requestedDeviceCount,
@@ -108,6 +109,11 @@ export class SubmitOnboardingApplicationUseCase {
     });
 
     const now = new Date();
+    // Only one submit wins the row; a double click or a decision taken meanwhile gets 409 before any side effect.
+    if (!(await this.applications.transitionStatus(application.id, ['draft', 'changes_requested'], 'submitted', now))) {
+      const current = await this.applications.findById(application.id);
+      throw new ApplicationNotEditableError(current?.status ?? application.status);
+    }
     const submitted: StoredOnboardingApplication = {
       ...application,
       status: 'submitted',
