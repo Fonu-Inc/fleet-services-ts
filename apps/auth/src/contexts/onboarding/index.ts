@@ -267,6 +267,7 @@ export { OnboardingApplicationRateLimitGuard } from "./infrastructure/http/onboa
 export { MailerOnboardingAdminNotifier } from "./infrastructure/notifications/mailer-onboarding-admin.notifier";
 export { MailerOnboardingDecisionNotifier } from "./infrastructure/notifications/mailer-onboarding-decision.notifier";
 export { MailerOnboardingVerificationNotifier } from "./infrastructure/notifications/mailer-onboarding-verification.notifier";
+export { NotificationSendClient } from "./infrastructure/notifications/notification-send.client";
 export { InMemoryIdentityClaimRepository } from "./infrastructure/persistence/in-memory-identity-claim.repository";
 export { InMemoryOnboardingPaymentRepository } from "./infrastructure/persistence/in-memory-onboarding-payment.repository";
 export { MikroOnboardingPaymentRepository } from "./infrastructure/persistence/mikro-onboarding-payment.repository";

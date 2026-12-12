@@ -811,6 +811,7 @@ import {
   MailerOnboardingDecisionNotifier,
   ONBOARDING_ADMIN_NOTIFIER,
   MailerOnboardingVerificationNotifier,
+  NotificationSendClient,
   ONBOARDING_DECISION_NOTIFIER,
   ONBOARDING_VERIFICATION_NOTIFIER,
   RejectOnboardingApplicationUseCase,
@@ -2349,6 +2350,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       provide: ONBOARDING_DECISION_NOTIFIER,
       useExisting: MailerOnboardingDecisionNotifier,
     },
+    NotificationSendClient,
     MailerOnboardingVerificationNotifier,
     {
       provide: ONBOARDING_VERIFICATION_NOTIFIER,

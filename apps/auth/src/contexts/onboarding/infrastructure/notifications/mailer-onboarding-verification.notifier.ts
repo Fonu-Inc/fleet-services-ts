@@ -1,17 +1,18 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { MailerService } from '@shared/mailer';
+import { renderTemplate } from '@shared/mailer';
 import {
   ONBOARDING_VERIFICATION_CODE_SUBJECT,
   ONBOARDING_VERIFICATION_CODE_TEMPLATE,
 } from '@auth/templates/onboarding-verification-code.template';
 import { VERIFICATION_CODE_TTL_MS } from '@auth/onboarding/domain/onboarding-application.support';
-import { UnifiedSmsService } from '../../../otp/unified-sms.service';
 import {
   VerificationDispatchError,
   type OnboardingVerificationNotifier,
   type VerificationCodeMessage,
 } from '@auth/onboarding/domain/ports/onboarding-verification-notifier.port';
+import { NotificationSendClient } from './notification-send.client';
 
+/** Sends both codes through notification synchronously, for the system tenant: the applicant has no tenant yet. */
 @Injectable()
 export class MailerOnboardingVerificationNotifier
   implements OnboardingVerificationNotifier
@@ -21,22 +22,25 @@ export class MailerOnboardingVerificationNotifier
   );
 
   constructor(
-    @Inject(MailerService) private readonly mailer: MailerService,
-    @Inject(UnifiedSmsService) private readonly sms: UnifiedSmsService,
+    @Inject(NotificationSendClient) private readonly notifications: NotificationSendClient,
   ) {}
 
   async sendEmailCode(input: VerificationCodeMessage): Promise<void> {
     try {
-      await this.mailer.send({
+      await this.notifications.send({
+        channel: 'email',
         to: input.destination,
         subject: ONBOARDING_VERIFICATION_CODE_SUBJECT,
-        template: ONBOARDING_VERIFICATION_CODE_TEMPLATE,
-        variables: {
+        body: renderTemplate(ONBOARDING_VERIFICATION_CODE_TEMPLATE, {
           code: input.code,
           organizationName: input.organizationName,
           expiryMinutes: String(VERIFICATION_CODE_TTL_MS / 60_000),
           year: String(new Date().getFullYear()),
-        },
+        }),
+        contentType: 'html',
+        notificationType: 'onboarding_verification_code',
+        otp: input.code,
+        dedupeKey: input.applicationId,
       });
     } catch (error) {
       this.logger.error(
@@ -50,17 +54,15 @@ export class MailerOnboardingVerificationNotifier
 
   async sendSmsCode(input: VerificationCodeMessage): Promise<void> {
     const expiryMinutes = VERIFICATION_CODE_TTL_MS / 60_000;
-
-    // The applicant has no tenant and no wallet. The unified SMS service is
-    // platform-owned, so this send is not attributed to the organisation
-    // applying.
     try {
-      await this.sms.send({
+      await this.notifications.send({
         channel: 'sms',
         to: input.destination,
+        body: `${input.code} is your TruckMoov verification code. It expires in ${expiryMinutes} minutes.`,
+        contentType: 'text',
+        notificationType: 'onboarding_verification_code',
         otp: input.code,
-        dedupKey: input.applicationId,
-        message: `{{otp}} is your TruckMoov verification code. It expires in ${expiryMinutes} minutes.`,
+        dedupeKey: input.applicationId,
       });
     } catch (error) {
       this.logger.error(

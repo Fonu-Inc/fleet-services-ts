@@ -13,11 +13,11 @@ export class MailerService {
   constructor(@Inject(MAIL_TRANSPORT) private readonly transport: MailTransport) {}
 
   async send(options: SendMailOptions): Promise<void> {
-    const body = interpolate(options.template, options.variables ?? {});
+    const body = renderTemplate(options.template, options.variables ?? {});
     await this.transport.send({ to: options.to, subject: options.subject, body });
   }
 }
 
-function interpolate(template: string, vars: Record<string, string>): string {
+export function renderTemplate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] ?? `{{${key}}}`);
 }
