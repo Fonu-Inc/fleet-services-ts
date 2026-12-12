@@ -85,6 +85,33 @@ export class ApplicationDeviceAllocationService {
     const supplied = await this.inventory.checkoutQuantity(tenantId, allocationTarget);
     const shortfall = owedDevices(requested, supplied);
 
+    void this.recordAssigned(application, tenantId, deviceIds, requested, shortfall);
+
+    if (deviceIds.length > 0) {
+      await this.attempt('auto_bind_units', () => this.installations.autoBindUnits(tenantId, null, deviceIds));
+    }
+
+    await this.attempt('ledger', () => this.ledger.record(application.id, tenantId, requested, shortfall, supplied));
+
+    if (shortfall > 0) {
+      await this.attempt('shortfall_alert', async () => {
+        const alerted = await this.ledger.alertedOwed(application.id).catch(() => null);
+        if (!shouldRaiseShortfallAlert(alerted, shortfall)) return;
+        await this.raiseShortfall(application, requested, shortfall);
+        await this.ledger.markAlerted(application.id, shortfall);
+      });
+    }
+    return shortfall;
+  }
+
+  /** Off the caller's path: one chain-locked append per device would hold an approval for seconds. */
+  private async recordAssigned(
+    application: StoredOnboardingApplication,
+    tenantId: string,
+    deviceIds: string[],
+    requested: number,
+    shortfall: number,
+  ): Promise<void> {
     // Sequential: every write takes the same chain advisory lock, so parallel calls only hold extra connections.
     for (const deviceId of deviceIds) {
       await this.attempt(`audit:${deviceId}`, () =>
@@ -108,22 +135,6 @@ export class ApplicationDeviceAllocationService {
         }),
       );
     }
-
-    if (deviceIds.length > 0) {
-      await this.attempt('auto_bind_units', () => this.installations.autoBindUnits(tenantId, null, deviceIds));
-    }
-
-    await this.attempt('ledger', () => this.ledger.record(application.id, tenantId, requested, shortfall, supplied));
-
-    if (shortfall > 0) {
-      await this.attempt('shortfall_alert', async () => {
-        const alerted = await this.ledger.alertedOwed(application.id).catch(() => null);
-        if (!shouldRaiseShortfallAlert(alerted, shortfall)) return;
-        await this.raiseShortfall(application, requested, shortfall);
-        await this.ledger.markAlerted(application.id, shortfall);
-      });
-    }
-    return shortfall;
   }
 
   private async attempt(step: string, action: () => Promise<unknown>): Promise<void> {

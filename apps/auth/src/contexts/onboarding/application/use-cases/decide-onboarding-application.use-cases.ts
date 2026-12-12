@@ -232,12 +232,14 @@ export class ApproveOnboardingApplicationUseCase {
   ) {
     // Re-checked at the decision, not only at draft time: an address can be
     // claimed by another route while an application sits in the queue.
-    const existingUser = await this.users.findByEmail(application.businessEmail, 'tenant');
+    const [existingUser, deviceRequests, stock] = await Promise.all([
+      this.users.findByEmail(application.businessEmail, 'tenant'),
+      this.applications.findDeviceRequestsByApplicationId(application.id),
+      this.inventory.availability(),
+    ]);
     if (existingUser) throw new BusinessEmailInUseError();
     await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
 
-    const deviceRequests = await this.applications.findDeviceRequestsByApplicationId(application.id);
-    const stock = await this.inventory.availability();
     const requested = requestedDeviceCount(deviceRequests);
     // Don't silently increase the order above the quantity the applicant already
     // accepted when disclosing a shortage at submission.
@@ -257,11 +259,13 @@ export class ApproveOnboardingApplicationUseCase {
         throw error;
       },
     );
-    await this.organizationNames?.transfer(
-      { kind: 'application', id: application.id },
-      { kind: 'tenant', id: approved.tenantId! },
-    );
-    await this.startTrial(approved.tenantId!, now);
+    await Promise.all([
+      this.organizationNames?.transfer(
+        { kind: 'application', id: application.id },
+        { kind: 'tenant', id: approved.tenantId! },
+      ),
+      this.startTrial(approved.tenantId!, now),
+    ]);
     const reserved = await this.stockWaitlist?.onboardingApproval(approved, deviceRequests);
     if (reserved == null) await this.deviceAllocation.allocate(approved, stock.tracked ? target : requested);
     const billable = reserved ?? (stock.tracked
