@@ -164,7 +164,7 @@ export const CHECK_FAILURE_REASONS = [
 ] as const;
 export type CheckFailureReason = (typeof CHECK_FAILURE_REASONS)[number];
 
-/** Long enough for one attempt with a 60 s extractor call in it. */
+/** Long enough for one attempt with a 15 s extractor call in it. */
 export const KYC_LEASE_MS = 300_000;
 
 /** 1, 2, 4, 8, 15 minutes: five retries after the first attempt. */

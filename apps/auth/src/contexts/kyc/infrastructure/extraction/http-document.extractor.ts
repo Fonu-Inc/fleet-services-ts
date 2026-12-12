@@ -11,7 +11,8 @@ import {
   type ExtractionField,
 } from '../../domain/document-extraction';
 
-const REQUEST_TIMEOUT_MS = 60_000;
+// Kong cuts requests at 30 s; this plus the 10 s registry call must fit under it.
+const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
  * The self-hosted PaddleOCR service.

@@ -181,7 +181,7 @@ describe("Document extractor identity", () => {
       );
 
       const pending = new HttpDocumentExtractor(config()).extract(document);
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(15_000);
 
       expect(signal?.aborted).toBe(true);
       rejectFetch(Object.assign(new Error("aborted"), { name: "AbortError" }));
