@@ -37,7 +37,8 @@ export class OnboardingDeviceInventoryService {
     if (this.config.persistence.backend === 'in-memory') return requested;
     if (applicationId) {
       const reserved = await this.waitlist?.initialCount(applicationId);
-      if (reserved != null) return Math.min(requested,reserved);
+      // Nothing is held before payment, so an unpaid model-specific order is priced for every unit picked.
+      if (reserved != null) return reserved > 0 ? Math.min(requested, reserved) : requested;
     }
     if (!tenantId) return 0;
     const { usable } = await this.fleet.tenantCounts(tenantId);

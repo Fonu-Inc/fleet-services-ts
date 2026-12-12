@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { OnboardingStockHoldService } from '@auth/device-stock/application/services/onboarding-stock-hold.service';
 import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -38,6 +39,7 @@ export class RequestApplicationDevicesUseCase {
     private readonly inventory: OnboardingDeviceInventoryService,
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog?: DeviceModelCatalogRepository,
+    @Optional() @Inject(OnboardingStockHoldService) private readonly holds?: OnboardingStockHoldService,
   ) {}
 
   async execute(input: {
@@ -129,8 +131,9 @@ export class RequestApplicationDevicesUseCase {
     }
 
     const now = new Date();
+    const requestId = editing?.id ?? this.idGenerator.generate();
     await this.applications.saveDeviceRequest({
-      id: editing?.id ?? this.idGenerator.generate(),
+      id: requestId,
       applicationId: application.id,
       quantity,
       useCase,
@@ -141,6 +144,7 @@ export class RequestApplicationDevicesUseCase {
       updatedAt: now,
     });
 
+    await this.holds?.recordPick(application.id, requestId, model?.id ?? null, quantity, stock.tracked && !stockShort);
     await touchApplication(this.applications, application);
 
     return {
@@ -153,6 +157,7 @@ export class RequestApplicationDevicesUseCase {
         requestedQuantity: total,
         availableQuantity: stock.tracked ? stock.availableQuantity : null,
         simAllocationQuantity: total,
+        stockHeld: !!model && stock.tracked && !stockShort,
       },
     };
   }

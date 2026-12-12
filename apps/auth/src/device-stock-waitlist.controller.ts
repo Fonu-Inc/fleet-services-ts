@@ -12,6 +12,8 @@ import { ensureSystemActor } from './system-authz';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { Role, normalizeRole } from '@shared/rbac';
+import { OnboardingStockHoldService } from '@auth/device-stock/application/services/onboarding-stock-hold.service';
+import { ConfirmApplicationPaymentUseCase } from '@auth/onboarding/application/use-cases/pay-for-application.use-cases';
 
 const response=<T>(data:T)=>({status:true,message:'success',data});
 
@@ -24,6 +26,8 @@ export class DeviceStockWaitlistController {
     @Inject(USER_REPOSITORY) private readonly users:UserRepository,
     @Inject(GetOnboardingApplicationUseCase) private readonly applications:GetOnboardingApplicationUseCase,
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog:DeviceModelCatalogRepository,
+    @Inject(OnboardingStockHoldService) private readonly holds:OnboardingStockHoldService,
+    @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmPayment:ConfirmApplicationPaymentUseCase,
   ) {}
   private async staff(header:string|undefined) {
     if(!header?.startsWith('Bearer ')) throw new UnauthorizedException('Missing authorization');
@@ -49,6 +53,10 @@ export class DeviceStockWaitlistController {
     await this.staff(auth);
     return response(await this.service.modelsInInventory());
   }
+  @Portals('admin')
+  @OnResource('admin.devices')
+  @Get('system/device-stock/holds')
+  async unpaidHolds(@Headers('authorization') auth?:string) {await this.staff(auth);return response(await this.holds.adminHolds());}
   @Portals('admin')
   @OnResource('admin.devices')
   @Get('system/device-stock/waitlist')
@@ -149,5 +157,25 @@ export class DeviceStockWaitlistController {
   @Post('onboarding/applications/:id/device-stock/join')
   async join(@Param('id') id:string,@Headers('x-application-token') token?:string) {
     return response(await this.service.joinApplication(await this.resolveApplication(id,token)));
+  }
+  @Portals('public')
+  @Get('onboarding/applications/:id/device-stock/holds')
+  async applicationHolds(@Param('id') id:string,@Headers('x-application-token') token?:string) {
+    await this.resolveApplication(id,token);
+    return response(await this.holds.applicantView(id));
+  }
+  @Portals('public')
+  @Get('onboarding/applications/:id/device-stock/shortfall')
+  async shortfall(@Param('id') id:string,@Headers('x-application-token') token?:string) {
+    return response(await this.holds.shortfallView(await this.resolveApplication(id,token)));
+  }
+  @Portals('public')
+  @Post('onboarding/applications/:id/device-stock/shortfall/resolve')
+  async resolveShortfall(@Param('id') id:string,@Body('selections') selections:unknown,@Body('remainder') remainder:unknown,@Headers('x-application-token') token?:string) {
+    const application=await this.resolveApplication(id,token);
+    const reference=await this.holds.resolve(application,{selections,remainder});
+    // Re-entering the paid confirmation advances the application once no choice is left open.
+    if(reference) await this.confirmPayment.execute(reference,true);
+    return response(await this.holds.shortfallView(application));
   }
 }

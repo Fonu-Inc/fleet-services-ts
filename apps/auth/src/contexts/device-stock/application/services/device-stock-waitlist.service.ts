@@ -18,6 +18,8 @@ import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } fro
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
 import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
+import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
+import { OnboardingStockHoldService } from './onboarding-stock-hold.service';
 import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import { notificationCopy } from '@auth/installation/domain/installer-notification';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
@@ -60,6 +62,8 @@ export class DeviceStockWaitlistService {
     @Inject(OrderQuotationService) private readonly quotations: OrderQuotationService,
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmOnboarding: ConfirmApplicationPaymentUseCase,
     @Optional() @Inject(TenantNotificationPublisher) private readonly notifications?: TenantNotificationPublisher,
+    @Optional() @Inject(OnboardingStockHoldRepository) private readonly holds?: OnboardingStockHoldRepository,
+    @Optional() @Inject(OnboardingStockHoldService) private readonly holdService?: OnboardingStockHoldService,
   ) {}
   get enabled() { return this.repo.enabled; }
   async modelsInInventory() {
@@ -434,19 +438,20 @@ export class DeviceStockWaitlistService {
     });
   }
   async onboardingApproval(app:StoredOnboardingApplication,requests:StoredOnboardingDeviceRequest[]) {
-    if(!this.enabled||!app.tenantId||!requests.length||requests.some(r=>!r.deviceModelId)) return null;
-    return this.repo.atomic(async tx=>{
-      // Older joined requests get first claim before reserving any just-approved onboarding.
-      await this.repo.allocate(tx);
-      let allocated=0;
+    if(!this.enabled||!this.holds||!app.tenantId||!requests.length||requests.some(r=>!r.deviceModelId)) return null;
+    // No units are held at approval: they are claimed when the applicant's payment is confirmed.
+    return this.repo.perApplication(app.id,async tx=>{
+      const free=new Map((await this.holds!.freeStock(tx)).map(m=>[m.modelId,Number(m.available)]));
+      let available=0;
       for(const r of requests){
         await this.repo.insert({id:r.id,tenant_id:app.tenantId!,application_id:app.id,reference:app.reference,
           organisation:app.organizationName,email:app.billingEmailVerifiedAt&&app.billingEmail ? app.billingEmail : app.businessEmail,
           catalog_id:r.deviceModelId!,requested:r.quantity},false,tx);
-        allocated+=await this.repo.hold(await this.repo.row(r.id,tx),true,tx);
+        const take=Math.min(r.quantity,free.get(r.deviceModelId!) ?? 0);
+        free.set(r.deviceModelId!,(free.get(r.deviceModelId!) ?? 0)-take);
+        available+=take;
       }
-      // Model-specific requests join for the remainder only after the applicant pays or explicitly elects to wait.
-      return allocated;
+      return available;
     });
   }
   async joinApplication(app:StoredOnboardingApplication) {
@@ -472,6 +477,12 @@ export class DeviceStockWaitlistService {
     if(!this.enabled) return;
     const orm=await getAuthOrm(this.config.db);
     await runIfLockFree(orm,EMAIL_LOCK,async()=>{
+      // Paid units first: waitlisted shortfalls and unclaimed paid orders take stock before any unpaid offer.
+      await this.repo.releaseUnpaidApprovalHolds().catch(error=>this.logger.warn(`stock_legacy_hold_release_retry:${String(error)}`));
+      await this.holdService?.fillWaitlisted().catch(error=>this.logger.warn(`stock_paid_fill_retry:${String(error)}`));
+      for(const reference of await this.repo.unallocatedPaidReferences().catch(()=>[] as string[])) {
+        await this.confirmOnboarding.execute(reference,true).catch(error=>this.logger.warn(`stock_paid_allocation_retry:${reference}:${String(error)}`));
+      }
       await this.repo.atomic(tx=>this.repo.allocate(tx)).catch(error=>this.logger.warn(`stock_allocation_retry:${String(error)}`));
       await this.sendPending().catch(error=>this.logger.warn(`stock_offer_email_retry:${String(error)}`));
       await this.sendInstallerNotices().catch(error=>this.logger.warn(`stock_installation_notices_retry:${String(error)}`));

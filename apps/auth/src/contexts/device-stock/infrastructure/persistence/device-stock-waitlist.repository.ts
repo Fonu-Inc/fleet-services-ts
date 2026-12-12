@@ -100,6 +100,13 @@ export class DeviceStockWaitlistRepository {
     for (const call of changes.after) await this.sync.run(call);
     return result;
   }
+  /** Serialises one applicant's checkout without taking the shared stock lock. */
+  async perApplication<T>(applicationId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return (await this.em()).transactional(async (tx) => {
+      await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`onboarding-stock:${applicationId}`]);
+      return fn(tx);
+    });
+  }
   /** Sent once the transaction commits; a failure is queued for retry, not thrown, because the commit already stands. */
   afterCommit(tx: Tx, call: FleetSyncCall) {
     this.changes(tx).after.push(call);
@@ -231,7 +238,8 @@ export class DeviceStockWaitlistRepository {
   }
   async allocate(tx:Tx) {
     const rows = await tx.execute<WaitlistRow[]>(ROWS + ` where r.joined_at is not null and r.opted_out_at is null
-      and r.replaces_request_id is null and not exists(select 1 from device_setup_stock_reviews p where p.request_id=r.id and not p.wait_for_remainder) and r.requested>coalesce(q.offered,0)+coalesce(q.paid,0)+coalesce(repl.quantity,0) and m.status='supported'
+      and r.replaces_request_id is null and not exists(select 1 from device_setup_stock_reviews p where p.request_id=r.id and not p.wait_for_remainder)
+      and not exists(select 1 from onboarding_stock_shortfalls s where s.request_id=r.id and s.status='waitlist') and r.requested>coalesce(q.offered,0)+coalesce(q.paid,0)+coalesce(repl.quantity,0) and m.status='supported'
       order by r.joined_at,r.id`);
     for (const row of rows) await this.hold(row,false,tx);
   }
@@ -336,6 +344,20 @@ export class DeviceStockWaitlistRepository {
       await this.allocate(tx);
     });
   }
+  /** Approval-time holds from before pay-first allocation; units not tied to a started payment go back to stock. */
+  async releaseUnpaidApprovalHolds() {
+    if (!this.enabled) return;
+    const [any]=await (await this.em()).execute<{found:boolean}[]>(`select exists(select 1 from device_stock_offers o
+      where o.initial_checkout and o.state='held' and o.initial_payment_reference is null) found`);
+    if (!any?.found) return;
+    await this.atomic(async tx=>{
+      const units=await tx.execute<{device_id:string}[]>(`update device_stock_offer_units u set state='released'
+        from device_stock_offers o where o.id=u.offer_id and o.initial_checkout and o.state='held'
+        and o.initial_payment_reference is null and u.state='held' returning u.device_id`);
+      this.clearFleetHolds(units,tx);
+      await tx.execute("update device_stock_offers set state='cancelled' where initial_checkout and state='held' and initial_payment_reference is null");
+    });
+  }
   async abandonedCandidates() {
     if (!this.enabled) return [];
     return this.atomic(tx=>tx.execute<{reference:string}[]>(`
@@ -359,14 +381,22 @@ export class DeviceStockWaitlistRepository {
     [applicationId,applicationId]);
     return row?.requested ? row.reserved : null;
   }
-  async startInitialCheckout<T>(applicationId:string,quantity:number,recordPayment:(stockBacked?:boolean)=>Promise<T>) {
+  async startInitialCheckout<T>(applicationId:string,_quantity:number,recordPayment:(stockBacked?:boolean)=>Promise<T>) {
     if(!this.enabled || await this.initialCount(applicationId)===null) return recordPayment();
-    return this.atomic(async transaction=>{
-      if(await this.initialCount(applicationId,transaction)!==quantity) {
-        throw new ConflictException('Device stock changed. Refresh the quotation before paying.');
-      }
-      return recordPayment(true);
-    });
+    // Model-specific orders pay through the reviewed checkout, which records the models being bought.
+    throw new ConflictException('Review your available devices before paying.');
+  }
+  /** Paid reviewed orders whose units were never claimed, for example after an allocation error. */
+  async unallocatedPaidReferences() {
+    if (!this.enabled) return [];
+    const rows = await (await this.em()).execute<{reference:string}[]>(`select p.reference from onboarding_payments p
+      join onboarding_applications a on a.id=p.application_id
+      where p.status='paid' and a.stage='payment' and p.reference not like 'DSO-%'
+        and (p.order_summary->'deviceLines'->0->>'requestId') is not null
+        and not exists(select 1 from device_stock_offers o where o.initial_payment_reference=p.reference)
+        and not exists(select 1 from onboarding_stock_shortfalls s where s.payment_reference=p.reference)
+      order by p.paid_at limit 20`);
+    return rows.map(r=>r.reference);
   }
   async markInitialPaid(applicationId: string, quantity:number) {
     if (!this.enabled) return false;
