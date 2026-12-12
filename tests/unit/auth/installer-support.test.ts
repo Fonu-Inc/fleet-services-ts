@@ -572,10 +572,10 @@ describe("admins rescheduling or editing a job", () => {
     expect(await h.orders.findById("job-1")).toEqual(order());
   });
 
-  it("accepts a city that is a local government area of the stored state, spelled loosely", async () => {
-    await h.changes.updateDetails("platform", "job-1", { city: " surulere ", state: "Lagos State" }, TODAY);
+  it("takes any town as the city and a loosely spelled state", async () => {
+    await h.changes.updateDetails("platform", "job-1", { city: " Festac Town ", state: "Lagos State" }, TODAY);
 
-    expect(await h.orders.findById("job-1")).toMatchObject({ city: "Surulere", state: "Lagos" });
+    expect(await h.orders.findById("job-1")).toMatchObject({ city: "Festac Town", state: "Lagos" });
   });
 
   it("never blocks a slot edit on a legacy stored city, and audits only what changed", async () => {
@@ -592,10 +592,8 @@ describe("admins rescheduling or editing a job", () => {
     await expect(h.changes.updateDetails("platform", "job-1", { city: "Ikeja", state: "Lagos" }, TODAY)).rejects.toBeInstanceOf(OnboardingValidationError);
   });
 
-  it("checks a lone city against the stored state and a lone state against the stored city", async () => {
-    await expect(h.changes.updateDetails("platform", "job-1", { city: "Yaba" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
-    await expect(h.changes.updateDetails("platform", "job-1", { city: "Gwagwalada" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
-    await expect(h.changes.updateDetails("platform", "job-1", { state: "FCT" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
+  it("checks the state and that the city is a place name", async () => {
+    await expect(h.changes.updateDetails("platform", "job-1", { city: "1234" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
     await expect(h.changes.updateDetails("platform", "job-1", { state: "Texas", city: "Ikeja" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
     await expect(h.changes.updateDetails("platform", "job-1", { state: "FCT", city: "Gwagwalada" }, TODAY)).resolves.toBeTruthy();
     expect(await h.orders.findById("job-1")).toMatchObject({ city: "Gwagwalada", state: "FCT" });

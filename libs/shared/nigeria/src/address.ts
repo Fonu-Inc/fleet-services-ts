@@ -37,7 +37,7 @@ export function requireCity(raw: unknown, state: string | null, lga: boolean, fi
   if (lga) {
     // Some area names contain "/", so the free-text pattern must not run first.
     const match = state ? canonicalLga(state, city) : null;
-    if (!match) throw new NigerianAddressError(field, 'City must be a local government area of the selected state');
+    if (!match) throw new NigerianAddressError(field, `${field === 'city' ? 'City' : 'LGA'} must be a local government area of the selected state`);
     return match;
   }
   if (!/\p{L}/u.test(city) || !CITY_PATTERN.test(city)) {

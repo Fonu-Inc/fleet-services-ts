@@ -160,8 +160,8 @@ describe("scheduling checks the body before the stage", () => {
     expect(error.field).toBe(field);
   });
 
-  it("accepts a state spelled loosely and a city that is one of its local government areas", async () => {
-    const error = await useCaseAt("application").execute(body({ state: "Lagos State", city: "ikeja" })).catch((e: unknown) => e);
+  it("accepts a state spelled loosely, an LGA of it spelled loosely and any town as the city", async () => {
+    const error = await useCaseAt("application").execute(body({ state: "Lagos State", lga: "amuwo odofin", city: "Festac Town" })).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(InstallationNotSchedulableError);
   });
@@ -170,8 +170,9 @@ describe("scheduling checks the body before the stage", () => {
     ["addressLine", { addressLine: "" }],
     ["addressLine", { addressLine: "12345" }],
     ["state", { state: "Texas" }],
-    ["city", { city: "Gwagwalada" }],
-    ["city", { city: "Mumbai" }],
+    ["city", { city: "1234" }],
+    ["city", { city: "X" }],
+    ["lga", { lga: "Gwagwalada" }],
     ["addressLongitude", { addressLatitude: 6.5 }],
     ["addressLatitude", { addressLatitude: 51.5, addressLongitude: -0.12 }],
     ["addressLatitude", { addressLatitude: Number.NaN, addressLongitude: 3.4 }],

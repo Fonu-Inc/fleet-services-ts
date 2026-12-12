@@ -398,13 +398,13 @@ describe('Onboarding applications HTTP contract', () => {
     expect(res.body.field).toBe('state');
   });
 
-  it('rejects a city that is not a local government area of the state', async () => {
+  it('rejects an LGA that is not in the state', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/onboarding/applications')
-      .send(applicationPayload({ businessEmail: 'city@arne.com', city: 'Abuja' }));
+      .send(applicationPayload({ businessEmail: 'city@arne.com', lga: 'Gwagwalada' }));
 
     expect(res.status).toBe(400);
-    expect(res.body.field).toBe('city');
+    expect(res.body.field).toBe('lga');
   });
 
   it('rejects a street address with no letters', async () => {
@@ -416,17 +416,17 @@ describe('Onboarding applications HTTP contract', () => {
     expect(res.body.field).toBe('streetAddress');
   });
 
-  it('saves an alias state and a lower-case city under their canonical names', async () => {
+  it('saves an alias state and a lower-case LGA under their canonical names, and the town as typed', async () => {
     const created = await request(app.getHttpServer())
       .post('/auth/onboarding/applications')
-      .send(applicationPayload({ businessEmail: 'alias@arne.com', state: 'lagos state', city: 'ikeja' }));
+      .send(applicationPayload({ businessEmail: 'alias@arne.com', state: 'lagos state', lga: 'ikeja', city: 'Allen' }));
     expect(created.status).toBe(201);
 
     const res = await request(app.getHttpServer())
       .get(`/auth/onboarding/applications/${created.body.data.id}`)
       .set('x-application-token', created.body.data.applicationToken);
 
-    expect(res.body.data.organization).toMatchObject({ state: 'Lagos', city: 'Ikeja' });
+    expect(res.body.data.organization).toMatchObject({ state: 'Lagos', lga: 'Ikeja', city: 'Allen' });
   });
 
   it('refuses a second live application for the same email', async () => {

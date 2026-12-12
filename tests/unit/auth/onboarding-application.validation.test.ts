@@ -139,7 +139,7 @@ describe("Contact person", () => {
 });
 
 describe("Address", () => {
-  const place = (overrides: Partial<{ streetAddress: string; city: string; state: string }> = {}) => ({
+  const place = (overrides: Partial<{ streetAddress: string; lga: string; city: string; state: string }> = {}) => ({
     streetAddress: "12 Mazi Fedelis Street",
     city: "Ikeja",
     state: "Lagos",
@@ -176,20 +176,25 @@ describe("Address", () => {
     }
   });
 
-  it("requires the city to be a local government area of the state, in its canonical spelling", () => {
-    expect(validateLocation(place({ city: "ikeja" })).city).toBe("Ikeja");
-    expect(validateLocation(place({ state: "FCT", city: "abuja municipal area council" })).city).toBe("Abuja Municipal Area Council");
-    for (const [state, city] of [["FCT", "Abuja"], ["Lagos", "Mumbai"], ["FCT", "Ikeja"]]) {
-      expect(fieldOf(() => validateLocation(place({ state, city })))).toBe("city");
+  it("takes any town as the city and requires the LGA, when given, to belong to the state", () => {
+    expect(validateLocation(place({ city: " Festac Town " })).city).toBe("Festac Town");
+    expect(validateLocation(place({ lga: "amuwo odofin", city: "Festac Town" })).lga).toBe("Amuwo-Odofin");
+    expect(validateLocation(place({ state: "FCT", lga: "abuja municipal area council", city: "Garki" })).lga).toBe("Abuja Municipal Area Council");
+    expect(validateLocation(place({ lga: "" })).lga).toBeNull();
+    for (const [state, lga] of [["FCT", "Ikeja"], ["Lagos", "Gwagwalada"]]) {
+      expect(fieldOf(() => validateLocation(place({ state, lga })))).toBe("lga");
+    }
+    for (const city of ["1234", "X"]) {
+      expect(fieldOf(() => validateLocation(place({ city })))).toBe("city");
     }
   });
 
   it("keeps a stored legacy address sent back unchanged, but validates anything changed", () => {
     const stored = { streetAddress: "1234", city: "Lekki", state: "Lagos" };
 
-    expect(validateLocation(stored, stored)).toEqual(stored);
-    expect(fieldOf(() => validateLocation({ ...stored, state: "Ogun" }, stored))).toBe("city");
-    expect(fieldOf(() => validateLocation({ ...stored, city: "Victoria Island" }, stored))).toBe("city");
+    expect(validateLocation(stored, stored)).toEqual({ ...stored, lga: null });
+    expect(validateLocation({ ...stored, city: "Victoria Island" }, stored).city).toBe("Victoria Island");
+    expect(fieldOf(() => validateLocation({ ...stored, city: "12" }, stored))).toBe("city");
     expect(fieldOf(() => validateLocation({ ...stored, streetAddress: "5678" }, stored))).toBe("streetAddress");
   });
 });
