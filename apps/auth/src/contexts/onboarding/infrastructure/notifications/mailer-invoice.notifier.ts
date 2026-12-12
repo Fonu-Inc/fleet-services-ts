@@ -26,6 +26,7 @@ export class MailerInvoiceNotifier implements InvoiceNotifier {
     await this.mailer.send({
       to: input.email,
       subject: BILLING_INVOICE_SUBJECT.replace('{{invoiceNumber}}', input.invoiceNumber),
+      kind: 'billing_invoice',
       template: BILLING_INVOICE_TEMPLATE,
       variables: {
         customerName: escapeHtml(input.customerName),

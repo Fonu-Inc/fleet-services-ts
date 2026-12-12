@@ -69,6 +69,7 @@ export class SubmitContactEnquiryUseCase {
       await this.mailer.send({
         to,
         subject: SUBJECT,
+        kind: 'contact_enquiry',
         template: TEMPLATE,
         variables: {
           companyName: escapeHtml(enquiry.companyName),

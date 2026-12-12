@@ -51,6 +51,7 @@ export class MailerAuthNotifier implements AuthNotifier {
 
     await this.mailer.send({
       to: input.email,
+      kind: 'user_invite',
       subject: INVITE_USER_SUBJECT,
       template: INVITE_USER_TEMPLATE,
       variables: {
@@ -69,6 +70,7 @@ export class MailerAuthNotifier implements AuthNotifier {
 
     await this.mailer.send({
       to: input.email,
+      kind: 'password_reset',
       subject: FORGOT_PASSWORD_SUBJECT,
       template: FORGOT_PASSWORD_EMAIL_TEMPLATE,
       variables: {
@@ -83,6 +85,7 @@ export class MailerAuthNotifier implements AuthNotifier {
 
     await this.mailer.send({
       to: input.email,
+      kind: 'email_verification',
       subject: VERIFY_EMAIL_SUBJECT,
       template: VERIFY_EMAIL_TEMPLATE,
       variables: {

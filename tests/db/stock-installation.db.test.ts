@@ -31,7 +31,8 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const installers = new MikroInstallerRepository(config as never);
   const ready = vi.fn();
   const publish = vi.fn(async (_msg: { recipient: string; channel: string; content: string }, _messageId?: string) => {});
-  const stock = new DeviceStockWaitlistService(repo, config as never, {} as never,
+  const send = vi.fn(async (_mail: { to: string; subject: string; template: string; kind?: string }) => {});
+  const stock = new DeviceStockWaitlistService(repo, config as never, { send } as never,
     { name: 'demo', demo: true, isConfigured: () => false } as never,
     {} as never, {} as never, {} as never,
     { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() } as never,
@@ -99,9 +100,9 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   it('automatically offers stock by email, takes dev payment and books each paid batch once', async () => {
     await stock.sweep();
     expect(await stock.tenantPaymentOffers(tenant,request)).toEqual([]);
-    expect(publish.mock.calls.filter(([msg]) => msg.recipient === email && msg.content.includes('Review offer and pay'))).toHaveLength(0);
+    expect(send.mock.calls.filter(([mail]) => mail.to === email && mail.template.includes('Review offer and pay'))).toHaveLength(0);
     const firstDevice = await importOne();
-    publish.mockImplementationOnce(async () => { throw new Error('test email broker unavailable'); });
+    send.mockImplementationOnce(async () => { throw new Error('test email broker unavailable'); });
     await stock.sweep();
     expect((await repo.offers(request))[0].email_status).toBe('Failed');
     await run("update device_stock_email set updated_at=now() - interval '3 minutes' where request_id=? and offer_id is not null", [request]);
@@ -109,10 +110,10 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     const [first] = await repo.offers(request);
     const link = `https://customer.example.test/stock-offer/${request}?request=${request}`;
     expect(first.state).toBe('held');
-    expect(first.email_status).toBe('Queued');
-    const emailOffers = publish.mock.calls.filter(([msg]) => msg.recipient === email && msg.content.includes(link));
+    expect(first.email_status).toBe('Sent');
+    const emailOffers = send.mock.calls.filter(([mail]) => mail.to === email && mail.template.includes(link));
     expect(emailOffers).toHaveLength(2);
-    expect(emailOffers[0][1]).toBe(emailOffers[1][1]);
+    expect(emailOffers.every(([mail]) => mail.kind === 'device_stock_offer')).toBe(true);
     expect(await stock.tenantPaymentOffers(tenant,request)).toMatchObject([{ id: request, quantity: 1 }]);
     expect(await stock.tenantPaymentOffers('different-tenant',request)).toEqual([]);
     await expect(stock.tenantOfferAccess('different-tenant',request,request)).rejects.toThrow('Device offer not found');

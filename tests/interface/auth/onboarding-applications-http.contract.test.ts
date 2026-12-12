@@ -60,10 +60,11 @@ describe('Onboarding applications HTTP contract', () => {
     subject: string;
     variables?: Record<string, string>;
   }>;
-  let sentSms: Array<{
+  let sentCodes: Array<{
+    channel: string;
     to: string;
     body: string;
-    senderId?: string;
+    otp?: string;
   }>;
 
   const previousBackend = process.env.PERSISTENCE_BACKEND;
@@ -108,12 +109,10 @@ describe('Onboarding applications HTTP contract', () => {
     };
 
     const { MailerService } = await import('@shared/mailer');
-    const { DotgoTransactionalSmsProvider } = await import(
-      '../../../apps/auth/src/contexts/otp/dotgo-transactional-sms.provider'
-    );
+    const { NotificationSendClient } = await import('@auth/onboarding');
 
-    // No SMTP and no Dotgo in tests. The notifier itself runs for real; only
-    // the two transports it reaches are recorded.
+    // No SMTP and no notification service in tests. The notifiers run for
+    // real; only the transports they reach are recorded.
     sentEmails = [];
     const mailerStub = {
       async send(input: {
@@ -125,11 +124,10 @@ describe('Onboarding applications HTTP contract', () => {
       },
     };
 
-    sentSms = [];
-    const smsProviderStub = {
-      async send(input: { to: string; body: string; senderId?: string }) {
-        sentSms.push(input);
-        return { reference: `test-sms-${sentSms.length}` };
+    sentCodes = [];
+    const notificationStub = {
+      async send(input: { channel: string; to: string; body: string; otp?: string }) {
+        sentCodes.push(input);
       },
     };
 
@@ -140,8 +138,8 @@ describe('Onboarding applications HTTP contract', () => {
       .useValue(objectStorageStub)
       .overrideProvider(MailerService)
       .useValue(mailerStub)
-      .overrideProvider(DotgoTransactionalSmsProvider)
-      .useValue(smsProviderStub)
+      .overrideProvider(NotificationSendClient)
+      .useValue(notificationStub)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -157,16 +155,9 @@ describe('Onboarding applications HTTP contract', () => {
     // Codes never leave the transports in readable form anywhere else: they are
     // stored hashed, so a test reads the one that was actually delivered.
     codeFor = async (_applicationId: string, channel: string) => {
-      if (channel === 'email') {
-        const email = sentEmails.at(-1);
-        const code = email?.variables?.code;
-        if (!code) throw new Error('no email code was sent');
-        return code;
-      }
-      const sms = sentSms.at(-1);
-      const match = sms?.body?.match(/\b(\d{6})\b/);
-      if (!match) throw new Error('no sms code was sent');
-      return match[1];
+      const sent = sentCodes.filter((code) => code.channel === (channel === 'email' ? 'email' : 'sms')).at(-1);
+      if (!sent?.otp) throw new Error(`no ${channel} code was sent`);
+      return sent.otp;
     };
 
     await app.init();
@@ -610,7 +601,8 @@ describe('Onboarding applications HTTP contract', () => {
       .set('x-application-token', token);
 
     expect(res.status).toBe(201);
-    const sent = sentSms.at(-1);
+    const sent = sentCodes.at(-1);
+    expect(sent?.channel).toBe('sms');
     expect(sent?.to).toBe('+2348000000000');
     expect(sent?.body).toContain('TruckMoov verification code');
   });

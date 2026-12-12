@@ -54,6 +54,7 @@ export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
         await this.mailer.send({
           to,
           subject: NEW_APPLICATION_ALERT_SUBJECT,
+          kind: 'onboarding_new_application_alert',
           template: NEW_APPLICATION_ALERT_TEMPLATE,
           variables: {
             organizationName: alert.organizationName,

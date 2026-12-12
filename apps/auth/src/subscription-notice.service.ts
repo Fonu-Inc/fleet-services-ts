@@ -220,6 +220,7 @@ export class SubscriptionNoticeService {
         await this.mailer.send({
           to,
           subject: mail.subject,
+          kind: `subscription_${mail.kind}`,
           template: ENFORCEMENT_PAGE_TEMPLATE,
           variables: {
             headline: mail.headline,

@@ -87,6 +87,7 @@ export class EmailDigestService implements OnApplicationBootstrap, OnApplication
         if (activity.length === 0) continue;
         await this.mailer.send({
           to: subscriber.email,
+          kind: 'activity_digest',
           subject: `Your FleetPro activity for ${window.day}`,
           template: DIGEST_TEMPLATE,
           variables: {

@@ -32,6 +32,7 @@ export class ComplianceReminderSendService {
     if (expiring.length > 0) {
       await this.mailer.send({
         to: recipientEmail,
+        kind: "compliance_reminder",
         subject: `${expiring.length} compliance document(s) need attention — FleetPro`,
         template: COMPLIANCE_REMINDER_TEMPLATE,
         variables: {

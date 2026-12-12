@@ -4,6 +4,7 @@ export type MailMessage = {
   to: string;
   subject: string;
   body: string;
+  kind?: string;
 };
 
 export interface MailTransport {

@@ -35,7 +35,7 @@ export class MailerOnboardingDecisionNotifier
   ) {}
 
   async sendRejected(input: ApplicationDecisionEmail): Promise<MailDelivery> {
-    return this.send(input.email, APPLICATION_REJECTED_SUBJECT, APPLICATION_REJECTED_TEMPLATE, {
+    return this.send('onboarding_application_rejected', input.email, APPLICATION_REJECTED_SUBJECT, APPLICATION_REJECTED_TEMPLATE, {
       organizationName: input.organizationName,
       reference: input.reference,
       reason: input.reason,
@@ -53,6 +53,7 @@ export class MailerOnboardingDecisionNotifier
     );
 
     return this.send(
+      'onboarding_changes_requested',
       input.email,
       APPLICATION_CHANGES_REQUESTED_SUBJECT,
       APPLICATION_CHANGES_REQUESTED_TEMPLATE,
@@ -67,23 +68,23 @@ export class MailerOnboardingDecisionNotifier
   }
 
   sendResumeLink(input: ApplicationResumeEmail): Promise<MailDelivery> {
-    return this.sendLink(input, APPLICATION_RESUME_SUBJECT, APPLICATION_RESUME_TEMPLATE);
+    return this.sendLink('onboarding_resume_link', input, APPLICATION_RESUME_SUBJECT, APPLICATION_RESUME_TEMPLATE);
   }
 
   sendPaymentOpen(input: ApplicationResumeEmail): Promise<MailDelivery> {
-    return this.sendLink(input, APPLICATION_PAYMENT_OPEN_SUBJECT, APPLICATION_PAYMENT_OPEN_TEMPLATE);
+    return this.sendLink('onboarding_payment_open', input, APPLICATION_PAYMENT_OPEN_SUBJECT, APPLICATION_PAYMENT_OPEN_TEMPLATE);
   }
 
   sendPaymentRefunded(input: ApplicationResumeEmail): Promise<MailDelivery> {
-    return this.sendLink(input, APPLICATION_PAYMENT_REFUNDED_SUBJECT, APPLICATION_PAYMENT_REFUNDED_TEMPLATE);
+    return this.sendLink('onboarding_payment_refunded', input, APPLICATION_PAYMENT_REFUNDED_SUBJECT, APPLICATION_PAYMENT_REFUNDED_TEMPLATE);
   }
 
   sendUnpaidRemovalWarning(input: ApplicationResumeEmail & { removalDate: string }): Promise<MailDelivery> {
-    return this.sendLink(input, APPLICATION_UNPAID_REMOVAL_SUBJECT, APPLICATION_UNPAID_REMOVAL_TEMPLATE, { removalDate: input.removalDate });
+    return this.sendLink('onboarding_unpaid_removal_warning', input, APPLICATION_UNPAID_REMOVAL_SUBJECT, APPLICATION_UNPAID_REMOVAL_TEMPLATE, { removalDate: input.removalDate });
   }
 
-  private sendLink(input: ApplicationResumeEmail, subject: string, template: string, extra: Record<string, string> = {}): Promise<MailDelivery> {
-    return this.send(input.email, subject, template, {
+  private sendLink(kind: string, input: ApplicationResumeEmail, subject: string, template: string, extra: Record<string, string> = {}): Promise<MailDelivery> {
+    return this.send(kind, input.email, subject, template, {
       ...extra,
       organizationName: input.organizationName,
       reference: input.reference,
@@ -108,13 +109,14 @@ export class MailerOnboardingDecisionNotifier
   }
 
   private async send(
+    kind: string,
     to: string,
     subject: string,
     template: string,
     variables: Record<string, string>,
   ): Promise<MailDelivery> {
     try {
-      await this.mailer.send({ to, subject, template, variables });
+      await this.mailer.send({ to, subject, template, variables, kind });
       return { delivered: true };
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'unknown error';

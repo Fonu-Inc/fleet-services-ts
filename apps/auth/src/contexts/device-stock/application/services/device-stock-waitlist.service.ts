@@ -561,18 +561,9 @@ export class DeviceStockWaitlistService {
           :`You are on the waitlist for ${model}. We will email you when there are units available to offer.`;
         const url=o ? (r.application_id ? this.link(r.id)
           : new URL(this.tenantOfferPath(r.id,r.replaces_request_id??r.id),this.config.app.tenantAppUrl).toString()) : null;
-        if(this.config.mail.transport==='null'){
-          if(!this.notifications) throw new Error('Email delivery is not configured');
-          await this.notifications.publish({
-            tenantId:SYSTEM_TENANT_ID,recipient:r.email,channel:'email',
-            notificationType:o?'device_stock_offer':'device_stock_waitlist_joined',
-            content:`${subject}\n\n${text}${url ? `\n\nReview offer and pay:\n${url}` : ''}`,
-          },e.id);
-          await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Queued',attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
-        } else {
-          await this.mailer.send({to:r.email,subject,template:`<p>${html(text)}</p>${url ? `<a href="${html(url)}">Review offer and pay</a>` : ''}`});
-          await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
-        }
+        await this.mailer.send({to:r.email,subject,kind:o?'device_stock_offer':'device_stock_waitlist_joined',
+          template:`<p>${html(text)}</p>${url ? `<a href="${html(url)}">Review offer and pay</a>` : ''}`});
+        await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?",[e.id]));
       } catch(err){
         const m=err instanceof Error?err.message:'Delivery failed';
         await this.repo.atomic(tx=>tx.execute("update device_stock_email set state='Failed',last_error=?,attempts=attempts+1,updated_at=now() where id=?",[m.slice(0,500),e.id]));

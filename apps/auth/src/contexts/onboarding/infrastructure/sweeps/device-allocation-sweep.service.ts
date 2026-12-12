@@ -97,6 +97,7 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
         await this.mailer.send({
           to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
           subject: 'Devices are back in stock for your TruckMoov application',
+          kind: 'device_stock_available',
           template: '<p>Up to {{quantity}} of the devices you are waiting for are now in stock.</p>'
             + '<p>No devices have been reserved, assigned, or charged. Contact TruckMoov support to check availability and arrange payment before assignment.</p>'
             + '<p>Application reference: {{reference}}</p>',

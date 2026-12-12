@@ -114,6 +114,7 @@ export class MaintenanceReminderService implements OnApplicationBootstrap, OnApp
     if (due.length > 0 && !optedOut) {
       await this.mailer.send({
         to: schedule.recipientEmail,
+        kind: "maintenance_reminder",
         subject: `${due.length} vehicle(s) need maintenance attention — FleetPro`,
         template: MAINTENANCE_REMINDER_TEMPLATE,
         variables: {

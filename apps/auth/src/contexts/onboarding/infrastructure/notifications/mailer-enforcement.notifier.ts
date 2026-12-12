@@ -44,6 +44,7 @@ export class MailerEnforcementNotifier implements EnforcementNotifier {
     await this.mailer.send({
       to: email.to,
       subject: fill(copy.subject, values),
+      kind: `billing_enforcement_${email.kind}`,
       template: ENFORCEMENT_PAGE_TEMPLATE,
       variables: {
         headline: fill(copy.headline, values),

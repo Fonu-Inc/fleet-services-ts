@@ -6,6 +6,8 @@ export type SendMailOptions = {
   subject: string;
   template: string;
   variables?: Record<string, string>;
+  /** The notification_type the notification transport logs it under. */
+  kind?: string;
 };
 
 @Injectable()
@@ -14,7 +16,7 @@ export class MailerService {
 
   async send(options: SendMailOptions): Promise<void> {
     const body = renderTemplate(options.template, options.variables ?? {});
-    await this.transport.send({ to: options.to, subject: options.subject, body });
+    await this.transport.send({ to: options.to, subject: options.subject, body, kind: options.kind });
   }
 }
 

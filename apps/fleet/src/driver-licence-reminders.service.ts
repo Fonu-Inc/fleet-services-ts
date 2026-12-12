@@ -136,6 +136,7 @@ export class DriverLicenceRemindersService implements OnApplicationBootstrap, On
     const expired = expiry < lagosToday(now);
     await this.mailer.send({
       to: reminder.recipientEmail,
+      kind: expired ? "driver_licence_expired" : "driver_licence_expiring",
       subject: `${reminder.driverName}'s driver licence ${expired ? "has expired" : "expires soon"} — FleetPro`,
       template: LICENCE_REMINDER_TEMPLATE,
       variables: {
