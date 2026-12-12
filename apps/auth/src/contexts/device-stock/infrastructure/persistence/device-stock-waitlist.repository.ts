@@ -190,7 +190,7 @@ export class DeviceStockWaitlistRepository {
    * verified, model approved, a verified installer in the request's state) with
    * the most free units, then other ready partners, then unpartnered stock.
    */
-  private async holdableImeis(row: WaitlistRow, tx: Tx): Promise<string[]> {
+  private async holdableImeis(row: WaitlistRow, tx: Tx, limit: number): Promise<string[]> {
     const rows = await tx.execute<{imei:string}[]>(`
       with place as (select p.state from fleet_device_setup_requests f join pickup_locations p on p.id = f.pickup_location_id
           where ? and f.id = ?
@@ -209,16 +209,15 @@ export class DeviceStockWaitlistRepository {
         sized as (select f.partner_id, count(*) n from free f join ready on ready.id = f.partner_id group by f.partner_id)
       select f.imei from free f left join sized s on s.partner_id = f.partner_id
       where f.partner_id is null or s.partner_id is not null
-      order by s.n desc nulls last, s.partner_id nulls last, f.created_at, f.imei limit 5000`,
-    [!row.application_id, row.replaces_request_id ?? row.id, row.application_id, SYSTEM_TENANT_ID, row.manufacturer, row.model, row.catalog_id, row.manufacturer, row.model]);
+      order by s.n desc nulls last, s.partner_id nulls last, f.created_at, f.imei limit ?`,
+    [!row.application_id, row.replaces_request_id ?? row.id, row.application_id, SYSTEM_TENANT_ID, row.manufacturer, row.model, row.catalog_id, row.manufacturer, row.model, limit]);
     return rows.map(r => r.imei);
   }
   async hold(row: WaitlistRow, initial: boolean, tx: Tx, quantity = row.waiting) {
     if (!quantity || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
-    const imeis = await this.holdableImeis(row, tx);
-    if (!imeis.length) return 0;
     // Fleet holds oldest first within the list, so it gets only the best units.
-    const best = imeis.slice(0, quantity);
+    const best = await this.holdableImeis(row, tx, quantity);
+    if (!best.length) return 0;
     const units = await this.fleet.holdUnits(row.manufacturer,row.model,best.length,best);
     this.changes(tx).held.push(...units);
     if (!units.length) return 0;
