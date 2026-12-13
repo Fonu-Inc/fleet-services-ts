@@ -133,6 +133,7 @@ export interface TenantOnboardingRepository {
   ): Promise<boolean>;
   findByTenantId(tenantId: string): Promise<StoredTenantOnboarding | null>;
   findAll(): Promise<StoredTenantOnboarding[]>;
+  findTenantIdsByOrganizationType(organizationType: TenantOrganizationType): Promise<string[]>;
   deleteByTenantId(tenantId: string): Promise<void>;
 }
 

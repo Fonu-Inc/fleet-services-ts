@@ -8,6 +8,7 @@ import {
   type PendingSubscriptionCharge,
   type StoredTenantOnboarding,
   type TenantOnboardingRepository,
+  type TenantOrganizationType,
 } from './tenant-onboarding.repository';
 
 function toStored(
@@ -132,6 +133,16 @@ export class MikroTenantOnboardingRepository implements TenantOnboardingReposito
       },
     );
     return records.map((record) => toStored(record));
+  }
+
+  async findTenantIdsByOrganizationType(organizationType: TenantOrganizationType): Promise<string[]> {
+    const orm = await getAuthOrm(this.config.db);
+    const records = await orm.em.fork().find(
+      SystemTenantOnboardingRecord,
+      { organizationType },
+      { fields: ['tenantId'] },
+    );
+    return records.map((record) => record.tenantId);
   }
 
   async deleteByTenantId(tenantId: string): Promise<void> {

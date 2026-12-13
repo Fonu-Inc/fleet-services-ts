@@ -2,6 +2,7 @@ import { Controller, Get, Headers, Inject, UnauthorizedException } from '@nestjs
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Portals } from '@shared/access';
 import { InternalCallerService, type IncomingHeaders } from './internal-caller.service';
+import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
 import { TENANT_SUSPENSION_REPOSITORY, type TenantSuspensionRepository } from './tenant-suspension.repository';
 
 const SUSPENSION_CALLERS = ['tracking', 'realtime'];
@@ -14,6 +15,7 @@ export class SuspensionsController {
   constructor(
     @Inject(InternalCallerService) private readonly callers: InternalCallerService,
     @Inject(TENANT_SUSPENSION_REPOSITORY) private readonly suspensions: TenantSuspensionRepository,
+    @Inject(TENANT_ONBOARDING_REPOSITORY) private readonly onboardings: TenantOnboardingRepository,
   ) {}
 
   @Get()
@@ -21,7 +23,10 @@ export class SuspensionsController {
     if (!(await this.callers.serviceFor(headers, SUSPENSION_CALLERS))) {
       throw new UnauthorizedException('Invalid service token');
     }
-    const rows = await this.suspensions.findAll();
+    const [rows, ownerOperatorTenants] = await Promise.all([
+      this.suspensions.findAll(),
+      this.onboardings.findTenantIdsByOrganizationType('owner_operator'),
+    ]);
     return {
       status: true,
       message: 'success',
@@ -32,6 +37,9 @@ export class SuspensionsController {
           reason: row.reason,
           since: row.suspendedAt.toISOString(),
         })),
+        // Owner operators' GPS is never held at ingest, whatever their suspension.
+        // shortcut: one unpaged list, page it once owner operators reach ~100k.
+        ownerOperatorTenants,
       },
     };
   }

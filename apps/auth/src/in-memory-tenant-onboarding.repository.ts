@@ -3,6 +3,7 @@ import {
   type PendingSubscriptionCharge,
   type StoredTenantOnboarding,
   type TenantOnboardingRepository,
+  type TenantOrganizationType,
 } from './tenant-onboarding.repository';
 
 @Injectable()
@@ -67,6 +68,12 @@ export class InMemoryTenantOnboardingRepository implements TenantOnboardingRepos
     return [...this.store.values()].sort(
       (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
     );
+  }
+
+  async findTenantIdsByOrganizationType(organizationType: TenantOrganizationType): Promise<string[]> {
+    return [...this.store.values()]
+      .filter((onboarding) => onboarding.organizationType === organizationType)
+      .map((onboarding) => onboarding.tenantId);
   }
 
   async deleteByTenantId(tenantId: string): Promise<void> {
