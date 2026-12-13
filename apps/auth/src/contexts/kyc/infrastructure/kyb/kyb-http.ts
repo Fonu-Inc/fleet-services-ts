@@ -1,4 +1,5 @@
 import type { KybCheckResult, KybVerificationCheck } from '../../domain/kyc';
+import { normalizeCompanyName } from '../../domain/company-name';
 import {
   joinPersonName,
   personNamePartsMatch,
@@ -29,7 +30,7 @@ export function compareName(
     name,
     expected,
     actual,
-    matched: actual !== null && normalizeName(actual) === normalizeName(expected),
+    matched: actual !== null && normalizeCompanyName(actual) === normalizeCompanyName(expected),
   };
 }
 
@@ -75,17 +76,6 @@ export function compareExact(
   };
 }
 
-const COMPANY_SUFFIXES =
-  /\b(limited|ltd|plc|nigeria|nig|enterprises|enterprise|company|co|and|&)\b/g;
-
-function normalizeName(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[.,'’-]/g, ' ')
-    .replace(COMPANY_SUFFIXES, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 /**
  * A verdict from the comparisons.

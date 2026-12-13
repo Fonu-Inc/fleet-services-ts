@@ -44,7 +44,8 @@ export const PARTNER_DOCUMENTS = {
 export const INSTALLER_DOCUMENTS = { id_copy: true } as const;
 
 export const PARTNER_REQUIRED_FIELDS = [
-  'companyName', 'contactName', 'companyEmail', 'companyPhone', 'address', 'state', 'city', 'cacNumber',
+  'companyName', 'contactFirstName', 'contactLastName', 'companyEmail', 'companyPhone', 'address', 'state', 'city', 'cacNumber',
+  'contactIdType', 'contactIdNumber',
 ] as const;
 export const INSTALLER_REQUIRED_FIELDS = [
   'firstName', 'lastName', 'email', 'phoneNumber', 'state', 'city', 'lga', 'serviceAreas',
@@ -65,6 +66,19 @@ const text = (field: string, value: unknown, max: number): string => {
   return v;
 };
 
+const middleName = (field: string, value: unknown): string | null => {
+  const middle = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (middle.length > 60) fail(field, `${field} must be at most 60 characters`);
+  if (/\d/.test(middle)) fail(field, `${field} must not contain digits`);
+  return middle || null;
+};
+
+const idNumber = (field: string, value: unknown): string => {
+  const id = String(value ?? '').replace(/\s+/g, '').toUpperCase();
+  if (!/^[A-Z0-9]{6,20}$/.test(id)) fail(field, 'ID number must be 6 to 20 letters or digits');
+  return id;
+};
+
 const pickList = <T extends string>(field: string, value: unknown, allowed: readonly T[]): T[] => {
   if (!Array.isArray(value) || value.length === 0) fail(field, `${field} must be a non-empty list`);
   const items = [...new Set((value as unknown[]).map((v) => String(v ?? '').trim()))];
@@ -83,7 +97,17 @@ export function validateKycFields(subject: KycSubject, input: Record<string, unk
 
   if (subject === 'partner') {
     if (has('companyName')) out.companyName = text('companyName', input.companyName, 160);
-    if (has('contactName')) out.contactName = text('contactName', input.contactName, 120);
+    if (has('contactFirstName')) out.contactFirstName = text('contactFirstName', input.contactFirstName, 60);
+    if (has('contactMiddleName')) out.contactMiddleName = middleName('contactMiddleName', input.contactMiddleName);
+    if (has('contactLastName')) out.contactLastName = text('contactLastName', input.contactLastName, 60);
+    if (has('contactIdType')) out.contactIdType = pickList('contactIdType', [input.contactIdType], ID_TYPES)[0];
+    if (has('contactIdNumber')) out.contactIdNumber = idNumber('contactIdNumber', input.contactIdNumber);
+    if (['contactFirstName', 'contactMiddleName', 'contactLastName'].some(has)) {
+      // Kept whole for the screens that show one name; the parts are what is checked.
+      const part = (k: string) => (k in out ? out[k] : stored[k]);
+      out.contactName = [part('contactFirstName'), part('contactMiddleName'), part('contactLastName')]
+        .filter((v) => typeof v === 'string' && v).join(' ');
+    }
     if (has('companyEmail')) out.companyEmail = validateBusinessEmail(input.companyEmail);
     if (has('companyPhone')) out.companyPhone = validateNigerianPhone(input.companyPhone, 'companyPhone');
     if (has('address')) out.address = requireAddressLine(input.address, 'address');
@@ -101,12 +125,7 @@ export function validateKycFields(subject: KycSubject, input: Record<string, unk
   }
 
   if (has('firstName')) out.firstName = text('firstName', input.firstName, 60);
-  if (has('middleName')) {
-    const middle = String(input.middleName ?? '').replace(/\s+/g, ' ').trim();
-    if (middle.length > 60) fail('middleName', 'middleName must be at most 60 characters');
-    if (/\d/.test(middle)) fail('middleName', 'middleName must not contain digits');
-    out.middleName = middle || null;
-  }
+  if (has('middleName')) out.middleName = middleName('middleName', input.middleName);
   if (has('lastName')) out.lastName = text('lastName', input.lastName, 60);
   if (has('phoneNumber')) out.phoneNumber = validateNigerianPhone(input.phoneNumber, 'phoneNumber');
   if (has('lga')) {
@@ -129,11 +148,7 @@ export function validateKycFields(subject: KycSubject, input: Record<string, unk
   if (has('workingDays')) out.workingDays = pickList('workingDays', input.workingDays, WORKING_DAYS);
   if (has('timeSlots')) out.timeSlots = pickList('timeSlots', input.timeSlots, TIME_SLOTS);
   if (has('idType')) out.idType = pickList('idType', [input.idType], ID_TYPES)[0];
-  if (has('idNumber')) {
-    const id = String(input.idNumber ?? '').replace(/\s+/g, '').toUpperCase();
-    if (!/^[A-Z0-9]{6,20}$/.test(id)) fail('idNumber', 'ID number must be 6 to 20 letters or digits');
-    out.idNumber = id;
-  }
+  if (has('idNumber')) out.idNumber = idNumber('idNumber', input.idNumber);
   return out;
 }
 
@@ -142,7 +157,9 @@ export function missingKycItems(subject: KycSubject, fields: Record<string, unkn
   const required = subject === 'partner' ? PARTNER_REQUIRED_FIELDS : INSTALLER_REQUIRED_FIELDS;
   const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
   const docs = Object.entries(documentTypesOf(subject)).filter(([, req]) => req).map(([type]) => type);
-  return [...required.filter((f) => empty(fields[f])), ...docs.filter((d) => !documents[d])];
+  // A TIN certificate is checked against the TIN, so uploading one makes the TIN required.
+  const tin = subject === 'partner' && documents.tin_certificate && empty(fields.tin) ? ['tin'] : [];
+  return [...required.filter((f) => empty(fields[f])), ...tin, ...docs.filter((d) => !documents[d])];
 }
 
 export function requiredKycCount(subject: KycSubject): number {

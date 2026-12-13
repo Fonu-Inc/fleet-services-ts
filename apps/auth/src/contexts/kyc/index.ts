@@ -53,6 +53,8 @@ export {
   type KycCallContext,
 } from './domain/kyc-audit';
 export { maskIdentifier } from './domain/masking';
+export { companyNamesMatch } from './domain/company-name';
+export { CONTRADICTION_CONFIDENCE_FLOOR } from './domain/document-check';
 export {
   joinPersonName,
   normalizePersonName,

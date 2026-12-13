@@ -7,6 +7,7 @@ import { inspectDocumentFile, InvalidDocumentFileError, type UploadedDocumentFil
 import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
 import { DevicePartnerNotFoundError } from '../domain/device-partner';
+import { KycDocumentChecks, documentVerdict, withDocumentChecks } from './kyc-document-checks';
 import {
   KYC_VERIFIER,
   documentTypesOf,
@@ -23,11 +24,11 @@ import {
 
 const MAX_KYC_BYTES = 5 * 1024 * 1024;
 const URL_TTL_SECONDS = 300;
-/**
- * Fields a registry check reads: changing one after submission sends the KYC back to be checked.
- * The partner's contact name is not checked, so editing it never re-asks.
- */
-const CHECKED_FIELDS = ['companyName', 'cacNumber', 'tin', 'firstName', 'middleName', 'lastName', 'idType', 'idNumber'];
+/** Fields a registry or document check reads: changing one after submission sends the KYC back to be checked. */
+const CHECKED_FIELDS = [
+  'companyName', 'cacNumber', 'tin', 'address', 'contactFirstName', 'contactMiddleName', 'contactLastName', 'contactIdType', 'contactIdNumber',
+  'firstName', 'middleName', 'lastName', 'idType', 'idNumber',
+];
 
 /** Values held on the account row that count towards KYC (an installer's name and contact details). */
 export type KycOverlay = Record<string, unknown>;
@@ -43,6 +44,7 @@ export class KycService {
     @Inject(KYC_VERIFIER) private readonly verifier: KycVerifier,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
+    @Optional() @Inject(KycDocumentChecks) private readonly documentChecks?: KycDocumentChecks,
   ) {}
 
   record(subject: KycSubject, id: string): Promise<StoredKyc> {
@@ -147,6 +149,8 @@ export class KycService {
 
   async submit(subject: KycSubject, id: string, overlay: KycOverlay = {}): Promise<StoredKyc> {
     const record = await this.repo.kyc(subject, id);
+    // Resubmitting would throw the approval away for details that were already checked.
+    if (record.status === 'verified') throw new OnboardingValidationError('kyc', 'This verification is already approved');
     const missing = missingKycItems(subject, { ...record.fields, ...overlay }, record.documents);
     if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
     await this.assertIdNumberFree(subject, id, record.fields.idNumber);
@@ -175,8 +179,21 @@ export class KycService {
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
     await this.kycGate?.assertAvailable('device_partners');
-    // Saved as waiting before anything is asked, without the last verdict, its checks or who decided it.
-    const waiting: StoredKyc = { ...record, decisionReason: null, verifiedAt: null, checks: [], decidedBy: null, decidedAt: null };
+    const documents = (await this.checksRun()) ? (await this.documentChecks?.check(record)) ?? [] : [];
+    // A document that reads differently from the form is refused before any registry is paid for.
+    const refusal = documentVerdict(documents);
+    if (refusal?.status === 'rejected') {
+      const now = new Date();
+      const rejected: StoredKyc = {
+        ...record, status: 'rejected', decisionReason: refusal.reason, checks: withDocumentChecks(refusal, documents).checks ?? [],
+        decidedBy: { kind: 'system' }, decidedAt: now, verifiedAt: null, updatedAt: now,
+      };
+      await this.repo.saveKyc(rejected);
+      return rejected;
+    }
+    // Saved as waiting before anything is asked, without the last verdict or who decided it; the document outcomes stay for the listener.
+    const checks = withDocumentChecks({ status: 'verifying', reason: null }, documents).checks ?? [];
+    const waiting: StoredKyc = { ...record, decisionReason: null, verifiedAt: null, checks, decidedBy: null, decidedAt: null };
     await this.repo.saveKyc(waiting);
     const verdict: KycVerdict = await this.verifier.verify(waiting).catch((error: unknown) => {
       // The class only: a message can quote the request.
@@ -185,14 +202,21 @@ export class KycService {
     });
     // The listener writes this verdict; a second save here could undo one it already wrote.
     if (verdict.status === 'verifying') return waiting;
+    const final = withDocumentChecks(verdict, checks);
     const now = new Date();
-    const settled = verdict.status === 'verified' || verdict.status === 'rejected';
+    const settled = final.status === 'verified' || final.status === 'rejected';
     const next: StoredKyc = {
-      ...record, status: verdict.status, decisionReason: verdict.reason, checks: verdict.checks ?? [],
+      ...record, status: final.status, decisionReason: final.reason, checks: final.checks ?? [],
       decidedBy: settled ? { kind: 'system' } : null, decidedAt: settled ? now : null,
-      verifiedAt: verdict.status === 'verified' ? now : null, updatedAt: now,
+      verifiedAt: final.status === 'verified' ? now : null, updatedAt: now,
     };
     await this.repo.saveKyc(next);
     return next;
+  }
+
+  /** Off in test environments and while the kyc_device_partners flag passes everyone unchecked. */
+  private async checksRun(): Promise<boolean> {
+    if (!this.config.kyc.devicePartnerChecksEnabled) return false;
+    return (await this.kycGate?.mode('device_partners')) !== 'pass';
   }
 }

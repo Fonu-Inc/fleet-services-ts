@@ -11,6 +11,7 @@ import type { KycSubject } from '../domain/kyc';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
 import { askedFor, kycVerdictOf, kycVerificationRequestOf } from './kyc-verification-request';
+import { withDocumentChecks } from './kyc-document-checks';
 
 /**
  * Turns a finished verification into the partner's or installer's KYC status.
@@ -77,7 +78,8 @@ export class DevicePartnerKycListener {
       return true;
     }
 
-    const verdict = 'review' in asked ? asked.review : kycVerdictOf(verification, results);
+    // The documents were judged at submit and stored on the record; they can still hold an approval for a person.
+    const verdict = withDocumentChecks('review' in asked ? asked.review : kycVerdictOf(verification, results), record.checks);
     const now = new Date();
     // Only over the record this answer was judged against: an edit or an upload since then sends it round again.
     const settled = await this.repo.settleKyc(subject, verification.subjectId, verdict, now, record.updatedAt);

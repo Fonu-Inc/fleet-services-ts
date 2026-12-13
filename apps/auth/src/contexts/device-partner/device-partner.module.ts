@@ -3,6 +3,7 @@ import { AdminDevicePartnersUseCases } from './application/admin-device-partners
 import { DeviceApprovalAlertsService } from './application/device-approval-alerts.service';
 import { InstallerKycUseCases } from './application/installer-kyc.use-cases';
 import { KycService } from './application/kyc.service';
+import { KycDocumentChecks } from './application/kyc-document-checks';
 import { PartnerPortalUseCases } from './application/partner-portal.use-cases';
 import { PartnerAccountUseCases } from './application/partner-account.use-cases';
 import { PartnerSupportUseCases } from './application/partner-support.use-cases';
@@ -22,6 +23,7 @@ import { INSTALLER_REPORTS } from '@auth/installation/domain/ports/installer-rep
 export const devicePartnerProviders: Provider[] = [
   DevicePartnerRepository,
   KycService,
+  KycDocumentChecks,
   { provide: KYC_VERIFIER, useClass: EngineKycVerifier },
   DevicePartnerKycListener,
   DevicePartnerKycSweep,

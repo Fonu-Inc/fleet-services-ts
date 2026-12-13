@@ -24,6 +24,7 @@ import { KycService } from "@auth/device-partner/application/kyc.service";
 const NOW = new Date("2026-12-10T10:00:00Z");
 
 const PARTNER = { companyName: "Arne Ltd", contactName: "Jane Doe", cacNumber: "RC123456", tin: "12345678" };
+const CONTACT = { contactFirstName: "Jane", contactMiddleName: "Ada", contactLastName: "Doe", contactIdType: "nin", contactIdNumber: "12345678901" };
 const INSTALLER = { firstName: "John", middleName: "Ade", lastName: "Doe", idType: "international_passport", idNumber: "A1234567" };
 const DOC = { key: "system/kyc/installers/sub-1/id_copy-1.jpg", fileName: "id.jpg", mimeType: "image/jpeg", size: 10, uploadedAt: NOW.toISOString() };
 
@@ -108,8 +109,24 @@ describe("device partner KYC request", () => {
     });
     // The form has every number, so nothing is read with OCR.
     expect(request.identificationDocument ?? null).toBeNull();
-    // The contact has no ID type on the form, so no identity check is asked for yet.
+    // No contact ID on this form, so no identity check is asked for.
     expect(request.checks).not.toContain("identity");
+  });
+
+  it("checks the partner's contact person's ID under their full name", () => {
+    const request = requestOf(record("partner", { ...PARTNER, ...CONTACT }));
+
+    expect(request).toMatchObject({
+      checks: ["cac_registration", "tax_identification", "identity"],
+      contactFullName: "Jane Ada Doe",
+      identificationType: "nin",
+      identificationNumber: "12345678901",
+    });
+  });
+
+  it("still checks the company when the contact's ID type has no registry", () => {
+    expect(requestOf(record("partner", { ...PARTNER, ...CONTACT, contactIdType: "voters_card" })).checks)
+      .toEqual(["cac_registration", "tax_identification"]);
   });
 
   it("skips the TIN check when the partner gave none", () => {
@@ -141,9 +158,10 @@ describe("device partner KYC request", () => {
     expect(askedFor(requestOf(record("installer", { ...INSTALLER, idNumber: "B7654321" })), verification(request))).toBe(false);
   });
 
-  it("does not ask again when only the partner's unchecked contact name changed", () => {
-    const asked = requestOf(record("partner", PARTNER));
-    expect(askedFor(requestOf(record("partner", { ...PARTNER, contactName: "Someone Else" })), verification(asked))).toBe(true);
+  it("asks again when the partner's checked contact name changed", () => {
+    const asked = requestOf(record("partner", { ...PARTNER, ...CONTACT }));
+    expect(askedFor(requestOf(record("partner", { ...PARTNER, ...CONTACT, contactFirstName: "Joan" })), verification(asked))).toBe(false);
+    expect(askedFor(requestOf(record("partner", { ...PARTNER, ...CONTACT, companyPhone: "+2348011111111" })), verification(asked))).toBe(true);
   });
 
   it("names the check in a refusal but never quotes the registry", () => {
@@ -342,6 +360,17 @@ describe("DevicePartnerKycListener", () => {
     expect(settled).toEqual([]);
   });
 
+  it("holds a registry approval for a person when a document could not be read", async () => {
+    stored = record("partner", PARTNER, { checks: [{ check: "document:proof_of_address", label: "proof of business address", verdict: "unreadable" }] });
+    await listener().onFinal("partner", verification(requestOf(stored)), [result("cac_registration", "match")]);
+
+    expect(settled[0].verdict).toMatchObject({
+      status: "manual_review",
+      reason: "The proof of business address could not be read clearly, so an admin will check it.",
+    });
+    expect(settled[0].verdict.checks?.map((c) => c.check)).toEqual(["document:proof_of_address", "cac_registration"]);
+  });
+
   it("reaches the same place when the same result is handed over twice", async () => {
     stored = record("partner", PARTNER);
     const done = verification(requestOf(stored));
@@ -425,7 +454,11 @@ describe("KycService submit", () => {
     expect(verifier.verify).not.toHaveBeenCalled();
   });
 
-  function editable(status: StoredKyc["status"], fields: Record<string, unknown>, subject: StoredKyc["subjectType"] = "installer") {
+  type DocumentCheckStub = { check: () => Promise<Array<{ check: string; label: string; verdict: string; details?: string[] }>> };
+
+  function editable(
+    status: StoredKyc["status"], fields: Record<string, unknown>, subject: StoredKyc["subjectType"] = "installer", documentChecks?: DocumentCheckStub,
+  ) {
     const documents = subject === "partner"
       ? { certificate_of_incorporation: DOC, proof_of_address: DOC, contact_id: DOC }
       : { id_copy: DOC };
@@ -437,7 +470,7 @@ describe("KycService submit", () => {
       saveKycFields: async (_s: string, _id: string, f: Record<string, unknown>) => { state.stored = { ...state.stored, fields: f }; },
     } as unknown as DevicePartnerRepository;
     const verifier = { verify: vi.fn(async () => ({ status: "verifying" as const, reason: null })) };
-    return { state, verifier, service: new KycService(repo, {} as never, {} as never, verifier, config()) };
+    return { state, verifier, service: new KycService(repo, {} as never, {} as never, verifier, config(), undefined, documentChecks as never) };
   }
 
   it("checks again when a checked field is edited while a check is running", async () => {
@@ -450,16 +483,59 @@ describe("KycService submit", () => {
     }));
   });
 
-  it("does not check again when only the partner's contact name changed", async () => {
-    const partner = {
-      ...PARTNER, companyEmail: "ops@arne.test", companyPhone: "+2348000000000", address: "1 Road", state: "Lagos", city: "Ikeja",
-    };
-    const { state, verifier, service } = editable("verified", partner, "partner");
+  const FULL_PARTNER = {
+    ...PARTNER, ...CONTACT, companyEmail: "ops@arne.test", companyPhone: "+2348000000000", address: "1 Road", state: "Lagos", city: "Ikeja",
+  };
 
-    await service.saveFields("partner", "sub-1", { contactName: "Someone Else" });
+  it("does not check again when only the partner's phone changed", async () => {
+    const { state, verifier, service } = editable("verified", FULL_PARTNER, "partner");
 
-    expect(state.stored.fields.contactName).toBe("Someone Else");
+    await service.saveFields("partner", "sub-1", { companyPhone: "+2348011111111" });
+
+    expect(state.stored.fields.companyPhone).toBe("+2348011111111");
     expect(verifier.verify).not.toHaveBeenCalled();
+  });
+
+  it("checks again when the partner's contact name changed, and keeps the whole name in step", async () => {
+    const { state, verifier, service } = editable("verified", FULL_PARTNER, "partner");
+
+    await service.saveFields("partner", "sub-1", { contactFirstName: "Joan" });
+
+    expect(state.stored.fields.contactName).toBe("Joan Ada Doe");
+    expect(verifier.verify).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to resubmit a verification that is already approved", async () => {
+    const { verifier, service } = editable("verified", FULL_PARTNER, "partner");
+
+    await expect(service.submit("partner", "sub-1")).rejects.toThrow(/already approved/);
+    expect(verifier.verify).not.toHaveBeenCalled();
+  });
+
+  it("rejects on a document that reads differently, before asking any registry", async () => {
+    const { state, verifier, service } = editable("in_progress", FULL_PARTNER, "partner", { check: async () => [
+      { check: "document:certificate_of_incorporation", label: "certificate of incorporation", verdict: "mismatch", details: ["RC number"] },
+    ] });
+
+    await service.submit("partner", "sub-1");
+
+    expect(verifier.verify).not.toHaveBeenCalled();
+    expect(state.stored).toMatchObject({
+      status: "rejected",
+      decisionReason: "The certificate of incorporation does not match the RC number you entered.",
+      decidedBy: { kind: "system" },
+    });
+  });
+
+  it("keeps the document outcomes on the waiting record for the listener", async () => {
+    const { state, service } = editable("in_progress", FULL_PARTNER, "partner", { check: async () => [
+      { check: "document:proof_of_address", label: "proof of business address", verdict: "unreadable", details: ["address"] },
+    ] });
+
+    await service.submit("partner", "sub-1");
+
+    expect(state.stored.status).toBe("verifying");
+    expect(state.stored.checks).toEqual([{ check: "document:proof_of_address", label: "proof of business address", verdict: "unreadable" }]);
   });
 
   it("refuses a document upload once the KYC is verified", async () => {

@@ -31,11 +31,11 @@ function identificationTypeOf(idType: unknown): KycIdentificationType | null {
 /**
  * What the engine is asked for a partner or an installer.
  *
- * A partner is checked on its company (CAC, and TIN when one was given); the
- * contact has no ID type on the form, so no identity check runs for them yet.
- * An installer is checked on their ID. A type no registry checks is a person's
- * call, so it never becomes a request. The form carries every number, so no
- * document is read: OCR runs only for a number the form lacks.
+ * A partner is checked on its company (CAC, and TIN when one was given) and on
+ * its contact person's ID; an installer on their ID. A type no registry checks
+ * is a person's call: for an installer it never becomes a request, for a
+ * partner the company is still checked and the documents check sends it to a
+ * person. The documents are read and compared by KycDocumentChecks, not here.
  */
 export function kycVerificationRequestOf(
   record: StoredKyc,
@@ -44,15 +44,26 @@ export function kycVerificationRequestOf(
 
   if (record.subjectType === 'partner') {
     const tin = textOf(f.tin);
+    const contactIdType = identificationTypeOf(f.contactIdType);
     return {
       request: {
         subjectType: 'partner',
         subjectId: record.subjectId,
-        checks: tin ? ['cac_registration', 'tax_identification'] : ['cac_registration'],
-        // No contact name: it is not checked yet, so editing it never re-asks the registry.
+        checks: [
+          'cac_registration',
+          ...(tin ? ['tax_identification' as const] : []),
+          ...(contactIdType ? ['identity' as const] : []),
+        ],
         organizationName: textOf(f.companyName),
         rcNumber: textOf(f.cacNumber),
         taxIdentificationNumber: tin || null,
+        ...(contactIdType
+          ? {
+              contactFullName: [f.contactFirstName, f.contactMiddleName, f.contactLastName].map(textOf).filter(Boolean).join(' '),
+              identificationType: contactIdType,
+              identificationNumber: textOf(f.contactIdNumber),
+            }
+          : {}),
       },
     };
   }
