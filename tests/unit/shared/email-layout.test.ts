@@ -51,7 +51,7 @@ describe('email layout', () => {
   it.each(cases)('%s renders inside the shared layout with every placeholder filled', (_name, template, variables) => {
     const html = renderTemplate(template, variables);
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
-    expect(html).toContain(`src="${DEFAULT_EMAIL_ASSET_BASE_URL}/fleetpro-logo@2x.png"`);
+    expect(html).toContain(`src="${DEFAULT_EMAIL_ASSET_BASE_URL}/fleetpro-lockup@2x.png"`);
     expect(html).toContain('alt="FleetPro"');
     expect(html).toContain('Need Help?');
     expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
@@ -71,8 +71,8 @@ describe('email layout', () => {
 
   it('shows the logo as a sized PNG, never an emoji, SVG or data URI', () => {
     const html = emailLayout({ title: 'T', body: 'B' });
-    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-logo@2x\.png" width="196" height="58" alt="FleetPro"/);
-    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-logo@2x\.png" width="150" height="44" alt="FleetPro"/);
+    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-lockup@2x\.png" width="196" height="49" alt="FleetPro"/);
+    expect(html).toMatch(/<img src="https:\/\/[^"]+\/fleetpro-lockup@2x\.png" width="150" height="38" alt="FleetPro"/);
     expect(html).not.toContain('&#128666;');
     expect(html).not.toContain('<svg');
     expect(html).not.toContain('data:image');
@@ -82,7 +82,7 @@ describe('email layout', () => {
     const previous = process.env.EMAIL_ASSET_BASE_URL;
     process.env.EMAIL_ASSET_BASE_URL = 'https://cdn.example.test/mail/';
     try {
-      expect(emailLayout({ title: 'T', body: 'B' })).toContain('src="https://cdn.example.test/mail/fleetpro-logo@2x.png"');
+      expect(emailLayout({ title: 'T', body: 'B' })).toContain('src="https://cdn.example.test/mail/fleetpro-lockup@2x.png"');
     } finally {
       if (previous === undefined) delete process.env.EMAIL_ASSET_BASE_URL;
       else process.env.EMAIL_ASSET_BASE_URL = previous;

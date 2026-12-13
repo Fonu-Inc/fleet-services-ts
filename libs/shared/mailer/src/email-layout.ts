@@ -31,9 +31,9 @@ export function emailAssetUrl(file: string): string {
   return `${base}/${file}`;
 }
 
-// Gmail strips SVG and data: URIs, so the lockup is a hosted 2x PNG (392x116) on a transparent background.
-const LOGO_FILE = 'fleetpro-logo@2x.png';
-const LOGO_RATIO = 116 / 392;
+// Gmail strips SVG and data: URIs, so the lockup is a hosted 2x PNG (544x137) on a transparent background.
+const LOGO_FILE = 'fleetpro-lockup@2x.png';
+const LOGO_RATIO = 137 / 544;
 
 function logo(scale: 'header' | 'footer'): string {
   const width = scale === 'header' ? 196 : 150;
