@@ -20,10 +20,17 @@ import {
   type KybVerification,
 } from '@auth/kyc';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
-import type {
-  StoredOnboardingApplication,
-  StoredOnboardingApplicationDocument,
+import {
+  ONBOARDING_APPLICATION_REPOSITORY,
+  type OnboardingApplicationRepository,
+  type StoredOnboardingApplication,
+  type StoredOnboardingApplicationDocument,
 } from '@auth/onboarding/domain/onboarding-application.repository';
+import {
+  IDENTITY_CLAIM_REPOSITORY,
+  type IdentityClaimRepository,
+} from '@auth/onboarding/domain/identity-claim.repository';
+import { blockingIdentityConflicts } from '@auth/onboarding/application/use-cases/support/enforce-identity-claims';
 import {
   OWNER_OPERATOR_ID_CHECK_REPOSITORY,
   type IdCheckOutcome,
@@ -61,6 +68,8 @@ export class OwnerOperatorIdCheckService {
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY) private readonly checks: OwnerOperatorIdCheckRepository,
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
+    @Optional() @Inject(IDENTITY_CLAIM_REPOSITORY) private readonly identityClaims?: IdentityClaimRepository,
+    @Optional() @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications?: OnboardingApplicationRepository,
   ) {}
 
   /** The full number read off the card travels back only on a pass, for the application row. */
@@ -97,6 +106,17 @@ export class OwnerOperatorIdCheckService {
     await this.checks.save(check);
     if (check.reason) this.logger.warn(`owner_operator_id_check_${check.outcome}:${application.reference}:${check.reason}`);
     return { check, identificationNumber: check.outcome === 'failed' ? null : draft.identificationNumber };
+  }
+
+  private async idNumberInUse(applicationId: string, number: string): Promise<boolean> {
+    if (!this.identityClaims || !this.applications) return false;
+    const conflicts = await blockingIdentityConflicts(
+      this.identityClaims,
+      this.applications,
+      [{ claimType: 'identification_number', claimValue: number }],
+      applicationId,
+    );
+    return conflicts.length > 0;
   }
 
   private async evaluate(
@@ -150,6 +170,11 @@ export class OwnerOperatorIdCheckService {
       return fail('unreadable', summary);
     }
     draft.steps.push({ step: 'ocr', verdict: 'passed', summary: `Read the name and ID number ${maskIdentifier(number)}.`, provider: extraction.engine });
+
+    // Before the name match and the paid registry call, so a reused ID is refused whatever name it carries.
+    if (await this.idNumberInUse(application.id, number)) {
+      return fail('duplicate_id', `ID number ${maskIdentifier(number)} is already on another live application.`);
+    }
 
     const applicantParts = applicationNameParts(application);
     if (applicantParts && cardParts) {

@@ -12,6 +12,7 @@ export const ID_CHECK_REASONS = [
   'registry_not_found',
   'provider_unavailable',
   'registry_unsupported',
+  'duplicate_id',
 ] as const;
 export type IdCheckReason = (typeof ID_CHECK_REASONS)[number];
 
@@ -71,6 +72,7 @@ export const ID_CHECK_MESSAGES: Record<IdCheckReason | 'type_missing' | 'not_ver
   registry_mismatch: 'The name registered to this ID number doesn\'t match the name on your application.',
   registry_not_found: "We couldn't find a record for the ID number on your card. Check the ID type you selected and upload a clear copy of the card.",
   registry_unsupported: "We read your ID card and the name matches. This ID type can't be checked automatically, so our team will verify it. You can continue once it's verified.",
+  duplicate_id: 'This ID card is already used on another FleetPro application. One ID can open one account.',
   not_verified: "Your ID card hasn't passed verification. Upload it again before you submit.",
   under_review: "Our team is still verifying your ID card. You can submit once it's verified.",
 };
@@ -84,6 +86,7 @@ export const ID_CHECK_REASON_LABEL: Record<IdCheckReason, string> = {
   registry_not_found: 'ID number not found at the registry',
   provider_unavailable: 'Verification provider unavailable',
   registry_unsupported: 'No registry checks this ID type',
+  duplicate_id: 'ID number already used on another application',
 };
 
 /** Passed, or let through by an admin, for the name and ID type the application still has. */

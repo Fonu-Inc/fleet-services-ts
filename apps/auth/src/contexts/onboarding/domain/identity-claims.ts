@@ -63,7 +63,7 @@ export function identityClaimsOf(
   if (application.identificationNumber) {
     claims.push({
       claimType: 'identification_number',
-      claimValue: application.identificationNumber,
+      claimValue: normalizeIdentificationNumber(application.identificationNumber),
     });
   }
 
@@ -73,6 +73,11 @@ export function identityClaimsOf(
   }
 
   return dedupe(claims);
+}
+
+/** Spacing, dashes and case differ between a typed number and one read off the card. */
+export function normalizeIdentificationNumber(value: string): string {
+  return value.replace(/[\s\-/]/g, '').toUpperCase();
 }
 
 export function describeConflict(conflicts: Array<Pick<StoredIdentityClaim, 'claimType'>>): string {

@@ -93,6 +93,7 @@ export class KycService {
     if (submitted) {
       const missing = missingKycItems(subject, { ...fields, ...overlay }, record.documents);
       if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
+      await this.assertIdNumberFree(subject, id, fields.idNumber);
     }
     const checkedFieldChanged = CHECKED_FIELDS.some((f) => f in changes && changes[f] !== record.fields[f]);
     // Also while a check runs: its answer would be about the old value.
@@ -148,6 +149,7 @@ export class KycService {
     const record = await this.repo.kyc(subject, id);
     const missing = missingKycItems(subject, { ...record.fields, ...overlay }, record.documents);
     if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
+    await this.assertIdNumberFree(subject, id, record.fields.idNumber);
     return this.verify({ ...record, fields: { ...record.fields, ...overlay }, status: 'verifying', submittedAt: new Date(), updatedAt: new Date() });
   }
 
@@ -162,6 +164,13 @@ export class KycService {
     };
     await this.repo.saveKyc(next);
     return next;
+  }
+
+  /** One ID verifies one account of a kind, whatever name it is submitted under. */
+  private async assertIdNumberFree(subject: KycSubject, id: string, idNumber: unknown): Promise<void> {
+    if (typeof idNumber === 'string' && idNumber && await this.repo.kycIdNumberInUse(subject, id, idNumber)) {
+      throw new OnboardingValidationError('idNumber', 'This ID number is already used by another account.');
+    }
   }
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {

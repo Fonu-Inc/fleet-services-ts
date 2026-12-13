@@ -227,6 +227,7 @@ describe("DevicePartnerKycListener", () => {
 
   function listener() {
     const repo = {
+      kycIdNumberInUse: async () => false,
       enabled: true,
       kyc: async () => {
         const read = stored;
@@ -359,10 +360,27 @@ describe("KycService submit", () => {
     lga: "Ikeja", serviceAreas: ["Ikeja"], capabilities: ["installation"], workingDays: ["mon"], timeSlots: ["08:00-10:00"],
   };
 
+  it("refuses an ID number another submitted installer already holds, whatever the name", async () => {
+    const stored = record("installer", FULL_INSTALLER, { status: "in_progress", documents: { id_copy: DOC } });
+    const saveKyc = vi.fn();
+    const repo = {
+      kyc: async () => stored,
+      saveKyc,
+      kycIdNumberInUse: async () => true,
+    } as unknown as DevicePartnerRepository;
+    const verify = vi.fn();
+
+    await expect(new KycService(repo, {} as never, {} as never, { verify }, config()).submit("installer", "sub-1"))
+      .rejects.toThrow("already used by another account");
+    expect(verify).not.toHaveBeenCalled();
+    expect(saveKyc).not.toHaveBeenCalled();
+  });
+
   it("never undoes a verdict the listener wrote while submit was still running", async () => {
     let stored = record("installer", FULL_INSTALLER, { status: "in_progress", documents: { id_copy: DOC } });
     const saves: StoredKyc[] = [];
     const repo = {
+      kycIdNumberInUse: async () => false,
       kyc: async () => stored,
       saveKyc: async (k: StoredKyc) => { saves.push(k); stored = k; },
     } as unknown as DevicePartnerRepository;
@@ -385,6 +403,7 @@ describe("KycService submit", () => {
     let stored = record("installer", FULL_INSTALLER, { status: "verifying", documents: { id_copy: DOC } });
     const saveKyc = vi.fn();
     const repo = {
+      kycIdNumberInUse: async () => false,
       // The verdict lands right after this read.
       kyc: async () => {
         const read = stored;
@@ -412,6 +431,7 @@ describe("KycService submit", () => {
       : { id_copy: DOC };
     const state = { stored: record(subject, fields, { status, documents }) };
     const repo = {
+      kycIdNumberInUse: async () => false,
       kyc: async () => state.stored,
       saveKyc: async (k: StoredKyc) => { state.stored = k; },
       saveKycFields: async (_s: string, _id: string, f: Record<string, unknown>) => { state.stored = { ...state.stored, fields: f }; },
@@ -456,6 +476,7 @@ describe("KycService submit", () => {
       checks: [{ check: "identity", label: "ID", verdict: "mismatch" }], decidedBy: { kind: "system" }, decidedAt: NOW,
     });
     const repo = {
+      kycIdNumberInUse: async () => false,
       kyc: async () => stored,
       saveKyc: async (k: StoredKyc) => { stored = k; },
     } as unknown as DevicePartnerRepository;

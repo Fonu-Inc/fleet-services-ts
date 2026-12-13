@@ -119,6 +119,16 @@ export class DevicePartnerRepository {
     return { items: rows.map(toPartner), total, counts: Object.fromEntries(counts.map((c) => [c.status, c.count])) as Record<string, number> };
   }
 
+  /** Another submitted, not rejected KYC of the same kind already holds this ID number. */
+  async kycIdNumberInUse(subjectType: KycSubject, subjectId: string, idNumber: string): Promise<boolean> {
+    const rows = await this.sql(
+      `select 1 from kyc_records where subject_type = ? and subject_id <> ? and fields->>'idNumber' = ?
+        and status in ('verifying', 'verified', 'manual_review') limit 1`,
+      [subjectType, subjectId, idNumber],
+    );
+    return rows.length > 0;
+  }
+
   async kyc(subjectType: KycSubject, subjectId: string): Promise<StoredKyc> {
     const [row] = await this.sql('select * from kyc_records where subject_type = ? and subject_id = ?', [subjectType, subjectId]);
     return row ? toKyc(row) : {

@@ -1,4 +1,5 @@
 import type {
+  IdentityClaimInput,
   IdentityClaimRepository,
   StoredIdentityClaim,
 } from '@auth/onboarding/domain/identity-claim.repository';
@@ -42,8 +43,7 @@ export async function enforceIdentityClaims(
   );
   const claims = identityClaimsOf(application, documents);
   if (claims.length > 0) {
-    const conflicts = await identityClaims.findConflicts(claims, application.id);
-    const blocking = await blockingConflicts(applications, conflicts);
+    const blocking = await blockingIdentityConflicts(identityClaims, applications, claims, application.id);
     if (blocking.length > 0) {
       throw new DuplicateIdentityError(describeConflict(blocking), [
         ...new Set(blocking.map((claim) => claim.claimType)),
@@ -58,6 +58,16 @@ export async function enforceIdentityClaims(
   }
 
   await identityClaims.replaceForApplication(application.id, claims);
+}
+
+/** Claims another live application already holds. */
+export async function blockingIdentityConflicts(
+  identityClaims: IdentityClaimRepository,
+  applications: OnboardingApplicationRepository,
+  claims: IdentityClaimInput[],
+  excludingApplicationId: string,
+): Promise<StoredIdentityClaim[]> {
+  return blockingConflicts(applications, await identityClaims.findConflicts(claims, excludingApplicationId));
 }
 
 /**

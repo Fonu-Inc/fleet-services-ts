@@ -97,9 +97,11 @@ describe("Owner-operator ID card check at upload", () => {
   let serviceUrl: string;
   let deleteObject: ReturnType<typeof vi.fn>;
   let upload: UploadOnboardingApplicationDocumentUseCase;
+  let claims: InMemoryIdentityClaimRepository;
 
   beforeEach(async () => {
     applications = new InMemoryOnboardingApplicationRepository();
+    claims = new InMemoryIdentityClaimRepository();
     checks = new InMemoryOwnerOperatorIdCheckRepository();
     extract = vi.fn(async () => readable());
     verifyIdentity = vi.fn(async () => registryAnswer("match"));
@@ -114,13 +116,16 @@ describe("Owner-operator ID card check at upload", () => {
       { verifyIdentity } as never,
       checks,
       idGenerator,
+      undefined,
+      claims,
+      applications,
     );
     upload = new UploadOnboardingApplicationDocumentUseCase(
       applications,
       storage,
       idGenerator,
       new GetOnboardingApplicationUseCase(applications),
-      new InMemoryIdentityClaimRepository(),
+      claims,
       service,
     );
     await applications.save(application());
@@ -193,6 +198,18 @@ describe("Owner-operator ID card check at upload", () => {
       cardName: "Jane Doe",
       applicantName: "Jane Ada Doe",
     });
+  });
+
+  it("refuses an ID number another live application holds before the name match or the registry", async () => {
+    await applications.save(application({ id: "app-2", contactFullName: "Someone Else Entirely", status: "submitted" }));
+    await claims.replaceForApplication("app-2", [{ claimType: "identification_number", claimValue: "12345678901" }]);
+
+    const error = await refusal();
+
+    expect(error.message).toBe(ID_CHECK_MESSAGES.duplicate_id);
+    expect(verifyIdentity).not.toHaveBeenCalled();
+    expect((await storedCard())?.status).toBe("rejected");
+    expect(await checks.latestForApplication("app-1")).toMatchObject({ outcome: "failed", reason: "duplicate_id" });
   });
 
   it("treats a different word order as a mismatch", async () => {
