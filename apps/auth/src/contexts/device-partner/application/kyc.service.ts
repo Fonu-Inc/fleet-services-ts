@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { KycGate } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { inspectDocumentFile, InvalidDocumentFileError, type UploadedDocumentFile } from '@auth/onboarding/domain/onboarding-document-file';
 import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
@@ -38,7 +38,7 @@ export class KycService {
 
   constructor(
     @Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository,
-    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore) private readonly storage: EncryptedDocumentStore,
     @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
     @Inject(KYC_VERIFIER) private readonly verifier: KycVerifier,
     @Inject(AppConfigService) private readonly config: AppConfigService,
@@ -142,7 +142,7 @@ export class KycService {
   async documentUrl(subject: KycSubject, id: string, type: string): Promise<string> {
     const doc = (await this.repo.kyc(subject, id)).documents[type];
     if (!doc) throw new DevicePartnerNotFoundError();
-    return this.storage.createPresignedDownloadUrl({ key: doc.key, expiresIn: URL_TTL_SECONDS });
+    return this.storage.createPresignedDownloadUrl({ key: doc.key, expiresIn: URL_TTL_SECONDS, responseContentType: doc.mimeType });
   }
 
   async submit(subject: KycSubject, id: string, overlay: KycOverlay = {}): Promise<StoredKyc> {

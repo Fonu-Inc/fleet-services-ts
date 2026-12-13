@@ -24,6 +24,9 @@ import { MikroTakenEmailSource, TAKEN_EMAIL_SOURCE } from './contexts/onboarding
 import { EVENT_BUS, EventBusModule, type EventBus } from '@shared/eventbus';
 import { MetricsModule } from '@shared/metrics';
 import { ReadinessController } from './readiness.controller';
+import { FileLinksController } from './file-links.controller';
+import { EncryptedDocumentStore } from './encrypted-document-store';
+import { DocumentEncryptionBackfillService } from './document-encryption-backfill.service';
 import { LoggerModule } from '@shared/logger';
 import { MailerModule } from '@shared/mailer';
 import { ObjectStorageModule } from '@shared/object-storage';
@@ -1038,8 +1041,11 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DataBundlesController,
     CommunicationsWalletController,
     ReadinessController,
+    FileLinksController,
   ],
   providers: [
+    EncryptedDocumentStore,
+    DocumentEncryptionBackfillService,
     ...deviceStockProviders,
     ...devicePartnerProviders,
     ...fleetSyncProviders,

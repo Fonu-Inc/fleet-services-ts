@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import { findDocumentContradictions, readExtractedField } from '../domain/document-check';
 import {
   DOCUMENT_EXTRACTOR,
@@ -66,7 +66,7 @@ export class KycVerifications {
     private readonly repository: KycVerificationRepository,
     @Inject(KYB_VERIFICATION) private readonly registries: KybVerification,
     @Inject(DOCUMENT_EXTRACTOR) private readonly extractor: DocumentExtractor,
-    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore) private readonly storage: EncryptedDocumentStore,
     @Inject(KycResultListeners) private readonly listeners: KycResultListeners,
     @Optional() @Inject(KYC_CLOCK) clock?: Clock,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,

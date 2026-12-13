@@ -18,3 +18,14 @@ export {
   verifyTotp,
 } from "./totp";
 
+export {
+  DocumentDecryptionError,
+  decryptDocument,
+  documentKeyId,
+  encryptDocument,
+  isEncryptedDocument,
+  parseDocumentKeyRing,
+  signFileLink,
+  verifyFileLink,
+} from "./document-envelope";
+export type { DocumentKeyRing, FileLinkClaims } from "./document-envelope";

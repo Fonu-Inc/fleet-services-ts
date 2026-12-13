@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -176,7 +176,7 @@ export class OwnerOperatorIdChecksAdmin {
   constructor(
     @Inject(OWNER_OPERATOR_ID_CHECK_REPOSITORY) private readonly checks: OwnerOperatorIdCheckRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
-    @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore) private readonly storage: EncryptedDocumentStore,
     @Optional() @Inject(VEHICLE_CHECK_REPOSITORY) private readonly vehicleChecks?: VehicleCheckRepository,
   ) {}
 

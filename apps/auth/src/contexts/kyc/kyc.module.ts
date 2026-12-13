@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppConfigService, ConfigModule } from '@shared/config';
 import { ObjectStorageModule } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../encrypted-document-store';
 import { systemClock, KYC_CLOCK } from './application/circuit-breaker';
 import { createKycRegistry } from './application/create-kyc-registry';
 import { KycResultListeners } from './application/kyc-result-listeners';
@@ -24,6 +25,7 @@ import { KycVerificationSweep } from './infrastructure/sweep/kyc-verification.sw
   // ConfigModule is not global: without this import the providers cannot resolve.
   imports: [ConfigModule, ObjectStorageModule],
   providers: [
+    EncryptedDocumentStore,
     HttpDocumentExtractor,
     { provide: DOCUMENT_EXTRACTOR, useExisting: HttpDocumentExtractor },
 

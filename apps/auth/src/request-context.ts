@@ -4,6 +4,8 @@ export type RequestContext = {
   /** The caller's address, when it could be established honestly. */
   ipAddress: string | null;
   userAgent?: string | null;
+  /** Scheme and host the caller reached this API on, for links back to it. */
+  origin?: string | null;
 };
 
 const storage = new AsyncLocalStorage<RequestContext>();

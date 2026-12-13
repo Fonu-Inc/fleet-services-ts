@@ -71,6 +71,26 @@ export class ObjectStorageService {
     return total;
   }
 
+  /** Every key under a prefix, without the configured root, paged past the thousand-key limit. */
+  async listKeys(prefix: string, visibility: "private" | "public" = "private"): Promise<string[]> {
+    const bucket = this.resolveBucket(visibility);
+    const root = this.buildKey("");
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: this.buildKey(prefix), ContinuationToken: continuationToken }),
+      );
+      for (const object of page.Contents ?? []) {
+        if (object.Key) keys.push(object.Key.startsWith(root) ? object.Key.slice(root.length) : object.Key);
+      }
+      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return keys;
+  }
+
   async deleteObject(key: string, visibility: "private" | "public" = "private"): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({

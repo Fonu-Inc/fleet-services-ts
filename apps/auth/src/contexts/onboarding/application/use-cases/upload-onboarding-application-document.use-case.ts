@@ -7,7 +7,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { KycGate } from '../../../../kyc-gate';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../../encrypted-document-store';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   IDENTITY_CLAIM_REPOSITORY,
@@ -60,8 +60,8 @@ export class UploadOnboardingApplicationDocumentUseCase {
   constructor(
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
-    @Inject(ObjectStorageService)
-    private readonly objectStorage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore)
+    private readonly objectStorage: EncryptedDocumentStore,
     @Inject(ID_GENERATOR)
     private readonly idGenerator: IdGenerator,
     @Inject(GetOnboardingApplicationUseCase)

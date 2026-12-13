@@ -452,6 +452,11 @@ export class AppConfigService {
     return { secretEncryptionKey: key };
   }
 
+  /** `id:base64key,...` for ID and KYC files; the first key encrypts, all decrypt. */
+  get documentEncryptionKeys(): string {
+    return this.config.get<string>("DOCUMENT_ENCRYPTION_KEYS", "");
+  }
+
   /**
    * MTN's M2M product and customer APIs.
    *

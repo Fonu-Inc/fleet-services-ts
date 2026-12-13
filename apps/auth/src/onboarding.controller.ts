@@ -42,7 +42,7 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { AppConfigService } from '@shared/config';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from './encrypted-document-store';
 import { Observable } from 'rxjs';
 import { ActivateSubscriptionUseCase, OnboardingNotFoundError } from './activate-subscription.use-case';
 import { SettleWalletTopUpUseCase } from './settle-wallet-top-up.use-case';
@@ -118,7 +118,7 @@ import { SYSTEM_SETTINGS_REPOSITORY, buildDefaultSystemSettings, type SystemSett
 export class OnboardingController extends BaseAuthController {
   constructor(
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
-    @Inject(ObjectStorageService) private readonly objectStorageService: ObjectStorageService,
+    @Inject(EncryptedDocumentStore) private readonly objectStorageService: EncryptedDocumentStore,
     @Inject(AppConfigService) private readonly appConfig: AppConfigService,
     @Inject(GetOnboardingPlansUseCase) private readonly getOnboardingPlansUseCase: GetOnboardingPlansUseCase,
     @Inject(CreatePaymentIntentUseCase) private readonly createPaymentIntentUseCase: CreatePaymentIntentUseCase,

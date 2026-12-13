@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../../encrypted-document-store';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -194,8 +194,8 @@ export class GetOnboardingApplicationForReviewUseCase {
   constructor(
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
-    @Inject(ObjectStorageService)
-    private readonly objectStorage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore)
+    private readonly objectStorage: EncryptedDocumentStore,
     @Inject(VERIFICATION_RESULT_REPOSITORY)
     private readonly verificationResults: VerificationResultRepository,
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
@@ -308,6 +308,7 @@ export class GetOnboardingApplicationForReviewUseCase {
       return await this.objectStorage.createPresignedDownloadUrl({
         key: document.fileKey,
         expiresIn: DOWNLOAD_URL_TTL_SECONDS,
+        responseContentType: document.mimeType || undefined,
       });
     } catch {
       return null;
@@ -331,8 +332,8 @@ export class GetOnboardingApplicationDocumentLinkUseCase {
   constructor(
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
-    @Inject(ObjectStorageService)
-    private readonly objectStorage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore)
+    private readonly objectStorage: EncryptedDocumentStore,
     @Inject(TOKEN_SERVICE)
     private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY)

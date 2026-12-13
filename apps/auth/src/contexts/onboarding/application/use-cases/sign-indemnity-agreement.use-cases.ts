@@ -5,7 +5,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ObjectStorageService } from '@shared/object-storage';
+import { EncryptedDocumentStore } from '../../../../encrypted-document-store';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   INDEMNITY_AGREEMENT_REPOSITORY,
@@ -85,8 +85,8 @@ export class SignIndemnityAgreementUseCase {
     private readonly agreements: IndemnityAgreementRepository,
     @Inject(GetOnboardingApplicationUseCase)
     private readonly getApplication: GetOnboardingApplicationUseCase,
-    @Inject(ObjectStorageService)
-    private readonly objectStorage: ObjectStorageService,
+    @Inject(EncryptedDocumentStore)
+    private readonly objectStorage: EncryptedDocumentStore,
     @Inject(SIGNED_AGREEMENT_RENDERER)
     private readonly renderer: SignedAgreementRenderer,
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
