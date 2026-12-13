@@ -175,9 +175,16 @@ describe("AuthContextMiddleware", () => {
       expect(refused.status).toHaveBeenCalledWith(401);
     });
 
+    it("lets tracking read live scope inside the tenant it names", async () => {
+      const req: any = { headers: call("tracking", "tenant-a") };
+      await middleware().use(req, makeRes() as never, vi.fn());
+
+      expect(req.user).toMatchObject({ service: "tracking", role: "DISPATCHER", tenantId: "tenant-a", portal: "tenant" });
+    });
+
     it("refuses a service fleet does not serve", async () => {
       const res = makeRes();
-      await middleware().use({ headers: call("tracking", "tenant-a") } as any, res as never, vi.fn());
+      await middleware().use({ headers: call("waybill", "tenant-a") } as any, res as never, vi.fn());
 
       expect(res.status).toHaveBeenCalledWith(401);
     });
