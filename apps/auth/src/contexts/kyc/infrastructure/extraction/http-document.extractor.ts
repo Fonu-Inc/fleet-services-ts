@@ -15,7 +15,7 @@ import {
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
- * The self-hosted PaddleOCR service.
+ * The self-hosted RapidOCR service.
  *
  * Self-hosted rather than a cloud vendor because the documents are CAC
  * certificates, government IDs and utility bills: keeping them inside our own
