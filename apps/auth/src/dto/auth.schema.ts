@@ -781,8 +781,8 @@ export class SystemTenantListItemSchema {
   @ApiProperty({ description: 'False when no plan is assigned; null quota limits then mean no plan, not unlimited.' })
   planAssigned!: boolean;
 
-  @ApiProperty({ enum: ['prepaid', 'postpaid'], nullable: true })
-  billingModel!: 'prepaid' | 'postpaid' | null;
+  @ApiProperty({ enum: ['prepaid'], nullable: true })
+  billingModel!: 'prepaid' | null;
 
   @ApiProperty({ enum: ['monthly', 'annual'], nullable: true, description: 'From the application behind the current licence; null when there is none.' })
   billingCycle!: 'monthly' | 'annual' | null;

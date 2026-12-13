@@ -135,8 +135,8 @@ type SystemTenantRow = {
   planCode: string | null;
   planName: string | null;
   planAssigned: boolean;
-  /** Prepaid/postpaid, from the tenant's plan entitlements. Null when unknown. */
-  billingModel: 'prepaid' | 'postpaid' | null;
+  /** From the tenant's plan entitlements. Null when unknown. */
+  billingModel: 'prepaid' | null;
   /** Monthly/annual, from the application behind the tenant's licence. Null when none. */
   billingCycle: BillingCycle | null;
   /** Overdue invoices for this tenant, counted at read time. */

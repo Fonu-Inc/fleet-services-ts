@@ -91,7 +91,7 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
   },
   {
     tier: 'enterprise',
-    paymentModel: 'postpaid',
+    paymentModel: 'prepaid',
     inheritsFromCode: 'professional',
     // Unlimited is its own value. The card renders an infinity symbol, and a
     // large number here would eventually refuse a tenant who grew past it.

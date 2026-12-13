@@ -62,7 +62,7 @@ export type UsageAllowance = {
   includedPerMonth: number;
 };
 
-export const PAYMENT_MODELS = ['prepaid', 'postpaid'] as const;
+export const PAYMENT_MODELS = ['prepaid'] as const;
 export type PaymentModel = (typeof PAYMENT_MODELS)[number];
 
 export const ORGANISATION_TYPES = ['enterprise', 'owner_operator'] as const;

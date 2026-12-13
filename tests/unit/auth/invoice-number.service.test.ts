@@ -18,18 +18,12 @@ describe('InvoiceNumberService', () => {
     expect(result.invoiceNumber).toBe('INV-2026-0001');
   });
 
-  it('formats a postpaid usage number in its own series', async () => {
-    const result = await service.allocatePlatform('platform_usage', issuedAt);
-
-    expect(result.invoiceNumber).toBe('POST-2026-001');
-  });
-
-  it('formats a subscription number separately from postpaid usage', async () => {
+  it('formats a subscription number separately from quotations', async () => {
     const subscription = await service.allocatePlatform('platform_subscription', issuedAt);
-    const usage = await service.allocatePlatform('platform_usage', issuedAt);
+    const quotation = await service.allocatePlatform('quotation', issuedAt);
 
     expect(subscription.invoiceNumber).toBe('INV-2026-001');
-    expect(usage.invoiceNumber).toBe('POST-2026-001');
+    expect(quotation.invoiceNumber).toBe('QT-2026-0001');
   });
 
   it('leaves no gap between consecutive numbers', async () => {
@@ -64,10 +58,10 @@ describe('InvoiceNumberService', () => {
     await service.allocateForTenant('tenant-a', issuedAt);
 
     const subscription = await service.allocatePlatform('platform_subscription', issuedAt);
-    const usage = await service.allocatePlatform('platform_usage', issuedAt);
+    const quotation = await service.allocatePlatform('quotation', issuedAt);
 
     expect(subscription.sequence).toBe(1);
-    expect(usage.sequence).toBe(1);
+    expect(quotation.sequence).toBe(1);
   });
 
   it('restarts the sequence in a new year', async () => {
