@@ -43,7 +43,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       const point = lat != null && lng != null ? { lat, lng } : null;
       const latest = await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
       if (point && latest) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
-      await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, ts, envelope.data["alarm"]);
+      const heading = (envelope.data["heading"] as number | null | undefined) ?? null;
+      await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, heading, ts, envelope.data["alarm"]);
       const fuelLevel = envelope.data["fuel_level"];
       if (typeof fuelLevel === "number") await this.evaluateFuel(envelope.tenant_id, vehicleId, fuelLevel, ts);
     }));
@@ -68,6 +69,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     vehicleId: string,
     point: GeoPoint | null,
     speedKph: number | null,
+    heading: number | null,
     timestamp: number,
     alarm: unknown,
   ): Promise<void> {
@@ -76,6 +78,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
         tenantId,
         vehicleId,
         speedKph,
+        heading,
         latitude: point?.lat ?? null,
         longitude: point?.lng ?? null,
         at: new Date(Number.isFinite(timestamp) ? timestamp : Date.now()),

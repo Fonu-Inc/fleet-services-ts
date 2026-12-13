@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import {
   DRIVING_SPEED_KPH,
   deviceReportsOverspeed,
+  harshForces,
   harshTypesFromAlarm,
   inWindow,
   lagosClock,
@@ -15,6 +16,9 @@ import {
   ruleApplies,
   ruleIsLive,
   thresholdLabel,
+  windowDate,
+  type HarshType,
+  type Kinematics,
   type RuleEntity,
   type Violation,
   type ViolationRule,
@@ -31,6 +35,7 @@ import {
   type ViolationScope,
   type ViolationsRepository,
 } from "./violations.repository";
+import { ViolationAlertMailer } from "./violation-alert.mailer";
 
 export class ViolationRuleNotFoundError extends Error {
   constructor() {
@@ -51,6 +56,7 @@ type Fix = {
   tenantId: string;
   vehicleId: string;
   speedKph: number | null;
+  heading?: number | null;
   latitude: number | null;
   longitude: number | null;
   at: Date;
@@ -148,12 +154,15 @@ export class ViolationsService {
   private readonly logger = new Logger(ViolationsService.name);
   private readonly rulesCache = new Map<string, { rules: ViolationRule[]; at: number }>();
   private readonly driverCache = new Map<string, { driverId: string | null; ownerId: string | null; at: number }>();
+  // shortcut: the previous fix is pod-local, so with several fleet pods a pair split across pods measures no g-force. Move to Redis if harsh events go missing.
+  private readonly lastFix = new Map<string, Kinematics>();
 
   constructor(
     @Inject(VIOLATIONS_REPOSITORY) private readonly repo: ViolationsRepository,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
     @Inject(DriverBehaviorUseCase) private readonly behavior: DriverBehaviorUseCase,
     @Inject(EVENT_BUS) private readonly bus: EventBus,
+    @Optional() @Inject(ViolationAlertMailer) private readonly mailer?: ViolationAlertMailer,
   ) {}
 
   // ─── Rules ──────────────────────────────────────────────────────────────────
@@ -298,15 +307,19 @@ export class ViolationsService {
         const t = rule.trigger;
         if (!ruleIsLive(rule, fix.at) || !ruleApplies(rule, subject)) continue;
         if (!inWindow(fix.at, t.restrictedStart!, t.restrictedEnd!, t.restrictedDays ?? [])) continue;
-        const { date, minutes } = lagosClock(fix.at);
+        const { minutes } = lagosClock(fix.at);
         const local = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-        await this.raise(rule, subject, `Driving at ${local}`, fix, `day:${fix.vehicleId}:${date}`);
+        // One violation per restricted window, so a night that crosses midnight counts once.
+        await this.raise(rule, subject, `Driving at ${local}`, fix, `day:${fix.vehicleId}:${windowDate(fix.at, t.restrictedStart!, t.restrictedEnd!)}`);
       }
     }
 
     if (behaviourDriverId && deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
 
-    for (const type of harshTypesFromAlarm(fix.alarm)) {
+    const alarmed = harshTypesFromAlarm(fix.alarm);
+    await this.measureHarsh(fix, rules, subject, behaviourDriverId, alarmed);
+
+    for (const type of alarmed) {
       let sourceKey = `alarm:${fix.vehicleId}:${fix.at.toISOString()}:${type}`;
       if (behaviourDriverId) {
         const recorded = await this.behavior.recordEvent(fix.tenantId, {
@@ -325,7 +338,34 @@ export class ViolationsService {
     }
   }
 
-  private async recordBehavior(fix: Fix, driverId: string, type: "overspeeding") {
+  /** Harsh-driving rules with a g threshold, against the force between this fix and the vehicle's last one. */
+  private async measureHarsh(
+    fix: Fix,
+    rules: ViolationRule[],
+    subject: { vehicleId: string | null; driverId: string | null },
+    behaviourDriverId: string | null,
+    alarmed: HarshType[],
+  ) {
+    const key = `${fix.tenantId}:${fix.vehicleId}`;
+    const prev = this.lastFix.get(key);
+    const next: Kinematics = { speedKph: fix.speedKph, heading: fix.heading ?? null, at: fix.at };
+    if (!prev || fix.at > prev.at) this.lastFix.set(key, next);
+    if (!prev) return;
+    const forces = harshForces(prev, next);
+    for (const [type, g] of Object.entries(forces) as Array<[HarshType, number]>) {
+      // The device's own alarm already raises this type for this fix.
+      if (alarmed.includes(type)) continue;
+      let raised = false;
+      for (const rule of rules) {
+        if (rule.type !== type || rule.trigger.thresholdG === undefined || g < rule.trigger.thresholdG) continue;
+        if (!ruleIsLive(rule, fix.at) || !ruleApplies(rule, subject)) continue;
+        raised = (await this.raise(rule, subject, `${g.toFixed(2)} g`, fix, `measured:${fix.vehicleId}:${fix.at.toISOString()}:${type}`)) || raised;
+      }
+      if (raised && behaviourDriverId) await this.recordBehavior(fix, behaviourDriverId, type);
+    }
+  }
+
+  private async recordBehavior(fix: Fix, driverId: string, type: "overspeeding" | HarshType) {
     await this.behavior.recordEvent(fix.tenantId, {
       driverId,
       vehicleId: fix.vehicleId,
@@ -376,6 +416,7 @@ export class ViolationsService {
     };
     if (!(await this.repo.insertViolation(violation, dedupeKey))) return false;
     if (!rule.notify) return true;
+    await this.mailer?.send(rule, violation);
     try {
       await this.bus.publish(`tm.${rule.tenantId}.alert.triggered`, {
         id: randomUUID(),

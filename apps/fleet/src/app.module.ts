@@ -215,6 +215,7 @@ import { FuelMonitoringSettingsController } from "./fuel-monitoring-settings.con
 import { FUEL_MONITORING_REPOSITORY, MikroFuelMonitoringRepository } from "./fuel-monitoring.repository";
 import { FuelMonitorService } from "./fuel-monitor.service";
 import { NotificationPreferencesReader } from "./notification-preferences.reader";
+import { ViolationAlertMailer } from "./violation-alert.mailer";
 import { MAINTENANCE_SETTINGS_REPOSITORY, MikroMaintenanceSettingsRepository } from "./maintenance-settings.repository";
 import { GeofencesController } from "./geofences.controller";
 import { ComplianceController } from "./compliance.controller";
@@ -599,6 +600,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     { provide: FUEL_MONITORING_REPOSITORY, useExisting: MikroFuelMonitoringRepository },
     FuelMonitorService,
     NotificationPreferencesReader,
+    ViolationAlertMailer,
     MaintenanceProfilesUseCase,
     MikroGeofenceZoneRepository,
     { provide: GEOFENCE_ZONE_REPOSITORY, useExisting: MikroGeofenceZoneRepository },

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  harshForces,
   harshTypesFromAlarm,
   inWindow,
   normaliseRuleInput,
   ViolationRuleInputError,
+  windowDate,
 } from "../../../apps/fleet/src/violations.domain";
 import { InMemoryViolationsRepository } from "../../../apps/fleet/src/violations.repository";
 import { ViolationsService } from "../../../apps/fleet/src/violations.service";
@@ -35,6 +37,25 @@ describe("Time windows (Lagos)", () => {
     expect(inWindow(lagos("2026-11-24T02:00:00"), "23:00", "05:00", ["Mon"])).toBe(true);
     expect(inWindow(lagos("2026-11-24T06:00:00"), "23:00", "05:00", ["Mon"])).toBe(false);
     expect(inWindow(lagos("2026-11-24T23:30:00"), "23:00", "05:00", ["Mon"])).toBe(false);
+  });
+
+  it("dates an overnight window by the evening it opened", () => {
+    expect(windowDate(lagos("2026-11-23T23:30:00"), "23:00", "05:00")).toBe("2026-11-23");
+    expect(windowDate(lagos("2026-11-24T02:00:00"), "23:00", "05:00")).toBe("2026-11-23");
+    expect(windowDate(lagos("2026-11-24T02:00:00"), "01:00", "05:00")).toBe("2026-11-24");
+  });
+});
+
+describe("Measured g-force", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 10, 23, 10, 0, s));
+  it("reads braking, acceleration and cornering from two close fixes", () => {
+    expect(harshForces({ speedKph: 60, heading: 0, at: at(0) }, { speedKph: 40, heading: 0, at: at(1) }).harsh_braking).toBeCloseTo(0.566, 2);
+    expect(harshForces({ speedKph: 20, heading: 0, at: at(0) }, { speedKph: 35, heading: 0, at: at(1) }).harsh_acceleration).toBeCloseTo(0.425, 2);
+    expect(harshForces({ speedKph: 36, heading: 350, at: at(0) }, { speedKph: 36, heading: 20, at: at(1) }).harsh_cornering).toBeCloseTo(0.534, 2);
+  });
+  it("reads nothing from fixes too far apart or out of order", () => {
+    expect(harshForces({ speedKph: 80, heading: 0, at: at(0) }, { speedKph: 0, heading: 0, at: at(30) })).toEqual({});
+    expect(harshForces({ speedKph: 80, heading: 0, at: at(5) }, { speedKph: 0, heading: 0, at: at(0) })).toEqual({});
   });
 });
 
@@ -123,6 +144,18 @@ describe("Violation engine", () => {
 
     expect(behaviour).toMatchObject([{ driverId: "op-1", vehicleId: "v2", type: "overspeeding" }, { driverId: "op-1", vehicleId: "v2", type: "harsh_braking" }]);
     expect(repo.violations).toMatchObject([{ type: "harsh_braking", vehicleId: "v2", driverId: null }]);
+  });
+
+  it("raises a harsh-braking violation from measured g-force past the rule's threshold", async () => {
+    await service.createRule("t1", { entity: "vehicles", name: "Brake", type: "harsh_braking", trigger: { thresholdG: 0.4 }, scope: "all_vehicles", severity: "high" });
+
+    await fix("2026-11-23T10:00:00", 60);
+    await fix("2026-11-23T10:00:01", 55);
+    expect(repo.violations).toHaveLength(0);
+    await fix("2026-11-23T10:00:02", 35);
+    expect(repo.violations).toHaveLength(1);
+    expect(repo.violations[0]).toMatchObject({ type: "harsh_braking", recordedValue: "0.57 g", threshold: "0.4 g" });
+    expect(published).toHaveLength(1);
   });
 
   it("ignores paused rules and rules outside their schedule", async () => {

@@ -34,7 +34,7 @@ export type WeekDay = (typeof WEEK_DAYS)[number];
 export type RuleTrigger = {
   speedKph?: number;
   minDurationSeconds?: number;
-  /** Harsh-driving rules: kept for display; devices report the event, not a g-force we can compare. */
+  /** Harsh-driving rules: the g-force measured between two close fixes must reach this. A device alarm fires the rule whatever the value. */
   thresholdG?: number;
   restrictedStart?: string;
   restrictedEnd?: string;
@@ -248,6 +248,13 @@ export function ruleApplies(rule: ViolationRule, subject: { vehicleId: string | 
   }
 }
 
+/** The Lagos date the window that `at` falls in opened on: 01:00 inside a 23:00–05:00 window belongs to the night before. */
+export function windowDate(at: Date, start: string, end: string): string {
+  const { minutes, date } = lagosClock(at);
+  if (toMinutes(start) <= toMinutes(end) || minutes >= toMinutes(start)) return date;
+  return lagosToday(new Date(at.getTime() - 24 * 60 * 60 * 1000));
+}
+
 /** Moving faster than this counts as driving for restricted-hours rules. */
 export const DRIVING_SPEED_KPH = 5;
 
@@ -265,6 +272,35 @@ const ALARM_TYPES: Record<string, "harsh_braking" | "harsh_acceleration" | "hars
 export function harshTypesFromAlarm(alarm: unknown): Array<"harsh_braking" | "harsh_acceleration" | "harsh_cornering"> {
   if (typeof alarm !== "string" || !alarm) return [];
   return [...new Set(alarm.split(",").map((a) => ALARM_TYPES[a.trim().toLowerCase()]).filter((t) => t !== undefined))];
+}
+
+export type Kinematics = { speedKph: number | null; heading: number | null; at: Date };
+export type HarshType = "harsh_braking" | "harsh_acceleration" | "harsh_cornering";
+
+const G = 9.80665;
+/** Past this gap two fixes average a harsh event away, so no g-force is read from them. */
+export const MAX_HARSH_GAP_SECONDS = 10;
+/** Below this the heading is GPS noise, not a turn. */
+const MIN_CORNERING_SPEED_KPH = 10;
+
+/**
+ * The g-forces between two consecutive fixes: speed change for braking and
+ * acceleration, speed times turn rate for cornering. Empty when the fixes are
+ * too far apart or out of order.
+ */
+export function harshForces(prev: Kinematics, next: Kinematics): Partial<Record<HarshType, number>> {
+  const seconds = (next.at.getTime() - prev.at.getTime()) / 1000;
+  if (!(seconds > 0 && seconds <= MAX_HARSH_GAP_SECONDS) || prev.speedKph === null || next.speedKph === null) return {};
+  const forces: Partial<Record<HarshType, number>> = {};
+  const longitudinal = (next.speedKph - prev.speedKph) / 3.6 / seconds / G;
+  if (longitudinal < 0) forces.harsh_braking = -longitudinal;
+  if (longitudinal > 0) forces.harsh_acceleration = longitudinal;
+  const avgKph = (prev.speedKph + next.speedKph) / 2;
+  if (prev.heading !== null && next.heading !== null && avgKph >= MIN_CORNERING_SPEED_KPH) {
+    const turnDegrees = Math.abs(((next.heading - prev.heading + 540) % 360) - 180);
+    forces.harsh_cornering = (avgKph / 3.6) * ((turnDegrees * Math.PI) / 180 / seconds) / G;
+  }
+  return forces;
 }
 
 /** Traccar's `overspeed` alarm: the tracker's own speed limit, independent of any tenant rule. */
