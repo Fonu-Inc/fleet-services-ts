@@ -253,7 +253,7 @@ describe("setting off to the customer", () => {
     await h.actions.setOff("user-ada", "job-1", NOW);
 
     for (const [n] of h.publisher.notify.mock.calls) expect(n.imageUrl).toBeUndefined();
-    expect(h.publisher.notify.mock.calls.find(([n]) => n.channel === "email")?.[0].content).not.toContain("<img");
+    expect(h.publisher.notify.mock.calls.find(([n]) => n.channel === "email")?.[0].content).not.toContain("https://signed/");
   });
 
   it("emails the stock customer instead of the applicant", async () => {
