@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { emailDetails, emailLayout, emailParagraph } from '@shared/mailer';
 import { lagosToday } from '@shared/devices';
 import { TOKEN_SERVICE } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -42,23 +43,59 @@ import {
   type InstallationCompletion,
 } from '@auth/installation/domain/ports/installation-completion.port';
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
+import {
+  INSTALLER_PHOTO_STORAGE,
+  type InstallerPhotoStorage,
+} from '@auth/installation/domain/ports/installer-photo-storage.port';
 import { installerJob } from './support/current-installer';
 import { JOB_CHANGED_MESSAGE, moveJob } from './support/job-transition';
 import { assertGateOpen } from './support/checklist-gates';
 import type { JobKnown } from './support/installation-job.views';
 
-/** One message per channel the customer can be reached on; the notification service skips channels the tenant has off. */
+/** Seven days, the longest a storage link can last: the customer may open the email later. */
+const EN_ROUTE_PHOTO_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function enRouteEmail(order: StoredInstallationOrder, installer: StoredInstaller, photoUrl: string | null): string {
+  const photo = photoUrl
+    ? `<p style="margin:0 0 20px;text-align:center;"><img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(installer.fullName)}" width="120" height="120" style="width:120px;height:120px;border-radius:60px;object-fit:cover;" /></p>`
+    : '';
+  const body = photo
+    + emailParagraph(`${escapeHtml(installer.fullName)} is on the way to install your tracking devices.`)
+    + emailDetails([
+      ['Installer', escapeHtml(installer.fullName)],
+      ['Phone', escapeHtml(installer.phoneNumber)],
+      ['Address', escapeHtml(`${order.addressLine}, ${order.city}`)],
+      ['Installation', escapeHtml(order.orderNumber)],
+    ])
+    + emailParagraph(`Call them on ${escapeHtml(installer.phoneNumber)} if you need to reach them.`);
+  return `Your installer is on the way\n\n${emailLayout({ title: 'Your installer is on the way', body })}`;
+}
+
+/**
+ * One message per channel the customer can be reached on; the notification service skips channels the tenant has off.
+ * SMS carries text only; WhatsApp and email also carry the installer's photo when there is one.
+ */
 export function enRouteMessages(
   order: StoredInstallationOrder,
   installer: StoredInstaller,
   customerEmail: string | null,
-): Pick<TenantNotification, 'channel' | 'recipient' | 'content'>[] {
+  photoUrl: string | null = null,
+): Pick<TenantNotification, 'channel' | 'recipient' | 'content' | 'contentType' | 'imageUrl'>[] {
   const line = `${installer.fullName} (${installer.phoneNumber}) is on the way to ${order.addressLine}, ${order.city} for installation ${order.orderNumber}.`;
-  const email = `Your installer is on the way\n\n${line} Call them on ${installer.phoneNumber} if you need to reach them.`;
+  const text = `TruckMoov: ${line}`;
   return [
-    ...(customerEmail ? [{ channel: 'email' as const, recipient: customerEmail, content: email }] : []),
+    ...(customerEmail
+      ? [{ channel: 'email' as const, recipient: customerEmail, content: enRouteEmail(order, installer, photoUrl), contentType: 'html' as const }]
+      : []),
     ...(order.siteContactPhone
-      ? (['sms', 'whatsapp'] as const).map((channel) => ({ channel, recipient: order.siteContactPhone, content: `TruckMoov: ${line}` }))
+      ? [
+          { channel: 'sms' as const, recipient: order.siteContactPhone, content: text },
+          { channel: 'whatsapp' as const, recipient: order.siteContactPhone, content: text, ...(photoUrl && { imageUrl: photoUrl }) },
+        ]
       : []),
   ];
 }
@@ -80,6 +117,7 @@ export class InstallerJobActionsUseCases {
     @Inject(INSTALLATION_FLEET) private readonly fleet: InstallationFleet,
     @Inject(INSTALLATION_COMPLETION) private readonly completion: InstallationCompletion,
     @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
+    @Optional() @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos?: InstallerPhotoStorage,
   ) {}
 
   /** Accepting an offer schedules it. */
@@ -104,7 +142,8 @@ export class InstallerJobActionsUseCases {
     const email = order.stockInstallation?.customerEmail
       ?? (order.applicationId ? (await this.applications.findById(order.applicationId))?.businessEmail : null)
       ?? null;
-    for (const message of enRouteMessages(order, installer, email)) {
+    const photoUrl = (await this.photos?.url(installer.photoKey, EN_ROUTE_PHOTO_TTL_SECONDS)) ?? null;
+    for (const message of enRouteMessages(order, installer, email, photoUrl)) {
       await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'installer_en_route', ...message });
     }
   }

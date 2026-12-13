@@ -63,4 +63,20 @@ describe('notificationSignature', () => {
       'd374580b59fb4561101197ffa6aa0661e1d2d994568d4733a0e3b0be2364b995',
     );
   });
+
+  it('covers the image url, matching the Go service', () => {
+    const event = {
+      ...vector(),
+      data: {
+        channel: 'whatsapp',
+        recipient: '+2347014452219',
+        notification_type: 'installer_en_route',
+        content: 'TruckMoov: Ada is on the way.',
+        image_url: 'https://storage.example/photo.jpg?sig=1',
+      },
+    };
+    expect(notificationSignature('test-signing-secret', event)).toBe(
+      'c4b7fc4563aae12cf0a1bdb550641da7436b64feb3d528f7f333ae8f48178a8e',
+    );
+  });
 });

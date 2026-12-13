@@ -24,10 +24,10 @@ export class ObjectStorageInstallerPhotos implements InstallerPhotoStorage {
     await this.storage.deleteObject(key, 'private');
   }
 
-  async url(key: string | null): Promise<string | null> {
+  async url(key: string | null, expiresInSeconds = PHOTO_URL_TTL_SECONDS): Promise<string | null> {
     if (!key) return null;
     try {
-      return await this.storage.createPresignedDownloadUrl({ key, expiresIn: PHOTO_URL_TTL_SECONDS });
+      return await this.storage.createPresignedDownloadUrl({ key, expiresIn: expiresInSeconds });
     } catch (error) {
       this.logger.warn(`installer_photo_url_failed:${error instanceof Error ? error.message : 'unknown'}`);
       return null;

@@ -9,6 +9,10 @@ export type TenantNotification = {
   channel: 'email' | 'sms' | 'whatsapp';
   content: string;
   notificationType: string;
+  /** "html" when content is a subject line, a blank line, then an HTML body. */
+  contentType?: 'html';
+  /** WhatsApp only: sent as an image with content as its caption. */
+  imageUrl?: string;
 };
 
 /**
@@ -52,6 +56,8 @@ export class TenantNotificationPublisher {
         channel: notification.channel,
         content: notification.content,
         notification_type: notification.notificationType,
+        ...(notification.contentType && { content_type: notification.contentType }),
+        ...(notification.imageUrl && { image_url: notification.imageUrl }),
       },
     };
     const subject = `tm.${notification.tenantId}.notification.send`;

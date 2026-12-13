@@ -101,8 +101,9 @@ async function harness() {
   const config = { fleet: { documentScanRequired: true } };
 
   const publisher = { notify: vi.fn(async (_notification: Record<string, string>) => {}) };
+  const photos = { url: vi.fn(async (key: string | null) => (key ? `https://signed/${key}` : null)) };
   const completion = new InMemoryInstallationCompletion(orders, applications);
-  const actions = new InstallerJobActionsUseCases(tokens as never, installers, orders, applications, lookup, fleet, completion, publisher as never);
+  const actions = new InstallerJobActionsUseCases(tokens as never, installers, orders, applications, lookup, fleet, completion, publisher as never, photos as never);
   const records = new InstallerJobRecordsUseCases(tokens as never, installers, orders, lookup, storage, scanner, config as never, activity as never);
   const reader = new InMemoryInstallationJobReader(orders, applications, installers);
   const jobs = new InstallerJobsUseCases(tokens as never, installers, orders, reader, applications, lookup, new InMemorySimRepository(), new InMemorySupportTicketRepository());
@@ -145,7 +146,7 @@ async function harness() {
     ]);
   }
 
-  return { installers, orders, applications, fleetDevices, lookup, fleet, publisher, storage, activity, scanner, actions, records, jobs, givenJob, tickAll, withEvidence, withSecondVehicle };
+  return { installers, orders, applications, fleetDevices, lookup, fleet, publisher, photos, storage, activity, scanner, actions, records, jobs, givenJob, tickAll, withEvidence, withSecondVehicle };
 }
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -231,6 +232,28 @@ describe("setting off to the customer", () => {
         expect(n.content).toContain("+2348031234567");
       }
     }
+  });
+
+  it("sends the installer's photo on WhatsApp and email, and text alone on SMS", async () => {
+    const installer = await h.installers.findByUserId("user-ada");
+    await h.installers.save({ ...installer!, photoKey: "auth/installers/ada/photo/1.jpg" });
+    await h.givenJob({ status: "scheduled" });
+    await h.actions.setOff("user-ada", "job-1", NOW);
+
+    const sent = Object.fromEntries(h.publisher.notify.mock.calls.map(([n]) => [n.channel, n]));
+    expect(sent.whatsapp.imageUrl).toBe("https://signed/auth/installers/ada/photo/1.jpg");
+    expect(sent.sms.imageUrl).toBeUndefined();
+    expect(sent.email.contentType).toBe("html");
+    expect(sent.email.content).toContain('<img src="https://signed/auth/installers/ada/photo/1.jpg"');
+    expect(h.photos.url).toHaveBeenCalledWith("auth/installers/ada/photo/1.jpg", 7 * 24 * 60 * 60);
+  });
+
+  it("sends no image when the installer has no photo", async () => {
+    await h.givenJob({ status: "scheduled" });
+    await h.actions.setOff("user-ada", "job-1", NOW);
+
+    for (const [n] of h.publisher.notify.mock.calls) expect(n.imageUrl).toBeUndefined();
+    expect(h.publisher.notify.mock.calls.find(([n]) => n.channel === "email")?.[0].content).not.toContain("<img");
   });
 
   it("emails the stock customer instead of the applicant", async () => {

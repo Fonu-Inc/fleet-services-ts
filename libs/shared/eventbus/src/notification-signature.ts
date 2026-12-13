@@ -8,7 +8,7 @@ const SEPARATOR = "\u001f";
  * secret. The tenant is signed in, so the subject cannot be rewritten to bill
  * another tenant. Must match notification.SignatureFor in the Go service.
  * The attachments digest is appended only when there are attachments, so
- * events without them sign exactly as before. dedupe_key works the same way.
+ * events without them sign exactly as before. dedupe_key and image_url work the same way.
  */
 export function notificationSignature(secret: string, envelope: EventEnvelope): string {
   const data = envelope.data as Record<string, unknown>;
@@ -25,6 +25,7 @@ export function notificationSignature(secret: string, envelope: EventEnvelope): 
   const digest = attachmentsDigest(data.attachments);
   if (digest) fields.push(digest);
   if (text("dedupe_key")) fields.push(`dedupe_key=${text("dedupe_key")}`);
+  if (text("image_url")) fields.push(`image_url=${text("image_url")}`);
   const payload = fields.join(SEPARATOR);
   return createHmac("sha256", secret).update(payload).digest("hex");
 }
