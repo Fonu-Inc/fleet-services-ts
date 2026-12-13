@@ -44,7 +44,7 @@ const SERVICE_ROLES: Record<string, { inTenant?: Role; platform?: Role }> = {
   dispatch: { inTenant: Role.ENTERPRISE_ADMIN },
   notification: { inTenant: Role.DISPATCHER, platform: Role.PLATFORM_ADMIN },
   realtime: { inTenant: Role.DISPATCHER },
-  tracking: { platform: Role.PLATFORM_ADMIN },
+  tracking: { inTenant: Role.DISPATCHER, platform: Role.PLATFORM_ADMIN },
 };
 
 type MutableFleetRequest = {

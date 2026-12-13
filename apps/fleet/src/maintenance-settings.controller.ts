@@ -75,7 +75,7 @@ export class MaintenanceSettingsController extends BaseFleetController {
   /** Asked by dispatch before a vehicle is put on a job. */
   @Portals("service")
   @Get("maintenance/dispatch-eligibility/:vehicleId")
-  @Roles(Role.DISPATCHER)
+  @Roles(Role.DISPATCHER, Role.ENTERPRISE_ADMIN)
   @ApiExcludeEndpoint()
   @ApiOkResponse({ type: DispatchEligibilityResponse })
   async dispatchEligibility(
