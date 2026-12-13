@@ -20,3 +20,14 @@ export async function knownInviteeName(
   if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
   return application.contactFullName.trim() || null;
 }
+
+/** The applicant's phone from the onboarding application, so alerts reach them without asking for it again. */
+export async function knownInviteePhone(
+  invite: Pick<StoredInvite, "role" | "email" | "tenantId">,
+  applications?: OnboardingApplicationRepository,
+): Promise<string | null> {
+  if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return null;
+  const application = await applications?.findLatestByTenantId(invite.tenantId);
+  if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
+  return application.organizationPhone?.trim() || null;
+}

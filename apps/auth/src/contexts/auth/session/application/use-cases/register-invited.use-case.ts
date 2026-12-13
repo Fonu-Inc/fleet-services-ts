@@ -15,7 +15,7 @@ import { SESSION_STORE, type SessionStore } from "../../domain/ports/session-sto
 import { TOKEN_SERVICE, type TokenService } from "../../domain/ports/token-service.port";
 import { INSTALLER_ACCOUNTS, type InstallerAccounts } from "../../domain/ports/installer-accounts.port";
 import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository } from "@auth/onboarding/domain/onboarding-application.repository";
-import { knownInviteeName } from "../services/known-invitee-name";
+import { knownInviteeName, knownInviteePhone } from "../services/known-invitee-name";
 import { InviteGate } from "../../../../../invite-gate";
 
 export type RegisterInvitedCommand = {
@@ -97,7 +97,7 @@ export class RegisterInvitedUseCase {
       emailVerificationToken: null,
       profile: {
         fullName,
-        phoneNumber: null,
+        phoneNumber: await knownInviteePhone(invite, this.applications),
         address: null,
         profilePictureUrl: null,
       },

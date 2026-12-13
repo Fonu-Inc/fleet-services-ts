@@ -562,6 +562,20 @@ describe("RegisterInvitedUseCase", () => {
     expect(invite?.status).toBe("accepted");
   });
 
+  it("puts the phone given during onboarding on the applicant's profile", async () => {
+    const withApplication = new RegisterInvitedUseCase(
+      userRepo, inviteRepo, tokenService, sessionStore,
+      new FakePasswordHasher() as any, new FakeIdGenerator() as any,
+      { invited: async () => null, activate: async () => {} },
+      undefined,
+      { findLatestByTenantId: async () => ({ businessEmail: "Invited@co.com", contactFullName: "Ada Obi", organizationPhone: "+2348012345678" }) } as any,
+    );
+    await withApplication.execute({ inviteToken: "good-token", password: "Str0ngPass!" });
+
+    const stored = await userRepo.findByEmail("invited@co.com", "tenant");
+    expect(stored?.profile?.phoneNumber).toBe("+2348012345678");
+  });
+
   it("refuses an owner-operator invite into an enterprise", async () => {
     const intoEnterprise = new RegisterInvitedUseCase(
       userRepo, inviteRepo, tokenService, sessionStore,
