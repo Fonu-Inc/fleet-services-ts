@@ -42,7 +42,7 @@ export type FleetAuthUser = {
 const SERVICE_ROLES: Record<string, { inTenant?: Role; platform?: Role }> = {
   auth: { inTenant: Role.ENTERPRISE_ADMIN, platform: Role.PLATFORM_ADMIN },
   dispatch: { inTenant: Role.ENTERPRISE_ADMIN },
-  notification: { inTenant: Role.DISPATCHER },
+  notification: { inTenant: Role.DISPATCHER, platform: Role.PLATFORM_ADMIN },
   realtime: { inTenant: Role.DISPATCHER },
   tracking: { platform: Role.PLATFORM_ADMIN },
 };

@@ -26,8 +26,13 @@ export class AuditEventListener implements OnApplicationBootstrap, OnApplication
           entityType: "job",
           entityId: String(d["job_id"] ?? ""),
           action: `status.changed.${d["new_status"]}`,
-          actorId: String(d["driver_id"] ?? d["source"] ?? "system"),
-          metadata: { previousStatus: d["previous_status"], newStatus: d["new_status"], source: d["source"] },
+          actorId: String(event.actor?.["id"] ?? "system"),
+          metadata: {
+            previousStatus: d["previous_status"],
+            newStatus: d["new_status"],
+            assignedDriverId: d["assigned_driver_id"],
+            reason: d["reason"],
+          },
           occurredAt: event.occurred_at,
         };
         await this.audit.record(entry);
@@ -47,10 +52,10 @@ export class AuditEventListener implements OnApplicationBootstrap, OnApplication
         const entry: Omit<AuditEntry, "id"> = {
           tenantId: event.tenant_id,
           entityType: "alert",
-          entityId: String(d["alert_id"] ?? d["id"] ?? ""),
+          entityId: event.id,
           action: "alert.triggered",
           actorId: "system",
-          metadata: { type: d["type"], severity: d["severity"], vehicleId: d["vehicle_id"] },
+          metadata: { type: d["alert_type"], severity: d["severity"], vehicleId: d["vehicle_id"] },
           occurredAt: event.occurred_at,
         };
         await this.audit.record(entry);

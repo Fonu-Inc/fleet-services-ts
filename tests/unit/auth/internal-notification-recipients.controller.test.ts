@@ -20,12 +20,14 @@ function harness(users: unknown[], tenant: string | null = "tenant-a", organizat
   const tenantFor = vi.fn().mockResolvedValue(tenant);
   const findAllByTenant = vi.fn().mockResolvedValue(users);
   const findByTenantId = vi.fn().mockResolvedValue(organizationType ? { organizationType } : null);
+  const resolve = vi.fn().mockImplementation(async (_repo: unknown, id: string) => ({ active: true, permissions: [`perm-${id}`] }));
   const controller = new InternalNotificationRecipientsController(
     { tenantFor } as never,
     { findAllByTenant } as never,
     { findByTenantId } as never,
+    { resolve } as never,
   );
-  return { controller, tenantFor, findAllByTenant, findByTenantId };
+  return { controller, tenantFor, findAllByTenant, findByTenantId, resolve };
 }
 
 describe("notification recipients route", () => {
@@ -47,7 +49,7 @@ describe("notification recipients route", () => {
     expect(response).toEqual({
       status: true,
       message: "success",
-      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "owner_operator", preferences: DEFAULTS }],
+      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "owner_operator", preferences: DEFAULTS, permissions: ["perm-u1"] }],
     });
   });
 
@@ -87,6 +89,17 @@ describe("notification recipients route", () => {
       jobCompletion: false,
       emailDigest: true,
     });
+  });
+
+  it("sends what auth resolved and leaves out anyone resolved with no access", async () => {
+    const { controller, resolve } = harness([user("kept", "DISPATCHER"), user("closed", "DISPATCHER")]);
+    resolve.mockImplementation(async (_repo: unknown, id: string) =>
+      id === "closed" ? { active: false, permissions: [] } : { active: true, permissions: ["tenant.dispatch.read"] });
+
+    const { data } = await controller.recipients({});
+
+    expect(data.map((r) => r.id)).toEqual(["kept"]);
+    expect(data[0].permissions).toEqual(["tenant.dispatch.read"]);
   });
 
   it("reports an unknown organisation as null", async () => {

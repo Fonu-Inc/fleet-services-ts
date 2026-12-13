@@ -23,8 +23,8 @@ function buildListener() {
   return { listener, bus, audit, handlers, unsubFn };
 }
 
-function makeEvent(tenantId: string, data: Record<string, unknown>) {
-  return { id: "evt-1", type: "test", version: 1, tenant_id: tenantId, occurred_at: new Date().toISOString(), data };
+function makeEvent(tenantId: string, data: Record<string, unknown>, actor?: Record<string, unknown>) {
+  return { id: "evt-1", type: "test", version: 1, tenant_id: tenantId, occurred_at: new Date().toISOString(), data, ...(actor && { actor }) };
 }
 
 describe("AuditEventListener", () => {
@@ -40,25 +40,28 @@ describe("AuditEventListener", () => {
     const { listener, audit, handlers } = buildListener();
     await listener.onApplicationBootstrap();
     await handlers.get("tm.*.job.status.changed")!(
-      makeEvent("t1", { job_id: "j1", new_status: "assigned", previous_status: "pending", driver_id: "d1" }),
+      makeEvent("t1", { job_id: "j1", new_status: "assigned", previous_status: "pending", assigned_driver_id: "d1" }, { id: "u1", role: "DISPATCHER" }),
     );
     const entries = await audit.query("t1", { entityType: "job" });
     expect(entries).toHaveLength(1);
     expect(entries[0].action).toBe("status.changed.assigned");
-    expect(entries[0].actorId).toBe("d1");
+    expect(entries[0].actorId).toBe("u1");
+    expect(entries[0].metadata).toMatchObject({ assignedDriverId: "d1" });
   });
 
   it("records alert triggered audit entry", async () => {
     const { listener, audit, handlers } = buildListener();
     await listener.onApplicationBootstrap();
     await handlers.get("tm.*.alert.triggered")!(
-      makeEvent("t1", { alert_id: "a1", type: "geofence_exit", severity: "high" }),
+      makeEvent("t1", { alert_id: "alt-1", alert_type: "geofence_exit", severity: "high" }),
     );
     const entries = await audit.query("t1", { entityType: "alert" });
     expect(entries[0].action).toBe("alert.triggered");
+    expect(entries[0].entityId).toBe("evt-1");
+    expect(entries[0].metadata).toMatchObject({ type: "geofence_exit" });
   });
 
-  it("uses system as actorId when no driver_id or source", async () => {
+  it("uses system as actorId when the event names no actor", async () => {
     const { listener, audit, handlers } = buildListener();
     await listener.onApplicationBootstrap();
     await handlers.get("tm.*.job.status.changed")!(

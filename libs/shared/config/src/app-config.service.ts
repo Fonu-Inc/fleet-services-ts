@@ -146,7 +146,7 @@ export class AppConfigService {
 
   get dispatch() {
     return {
-      serviceUrl: this.config.get<string>("DISPATCH_SERVICE_URL", "http://localhost:3005"),
+      serviceUrl: this.config.get<string>("DISPATCH_SERVICE_URL", "http://dispatch-service:3005"),
     };
   }
 
@@ -171,11 +171,11 @@ export class AppConfigService {
     return {
       trackingServiceUrl: this.config.get<string>(
         "TRACKING_SERVICE_URL",
-        "http://tracking-service:3003",
+        "http://tracking-service:3004",
       ),
       notificationServiceUrl: this.config.get<string>(
         "NOTIFICATION_SERVICE_URL",
-        "http://notification-service:3004",
+        "http://notification-service:3003",
       ),
       // How far back the overview counts an alert as recent.
       alertThresholdHours: this.config.get<number>(
@@ -616,10 +616,10 @@ export class AppConfigService {
       // variable must not leave a decision being made on stale, self-reported
       // numbers.
       fleetServiceUrl: this.config.get<string>("FLEET_SERVICE_URL", "http://fleet-service:3002"),
-      trackingServiceUrl: this.config.get<string>("TRACKING_SERVICE_URL", "http://tracking-service:3003"),
+      trackingServiceUrl: this.config.get<string>("TRACKING_SERVICE_URL", "http://tracking-service:3004"),
       // Where onboarding OTP text messages are sent. In-cluster by default for
       // the same reason as the addresses above.
-      notificationServiceUrl: this.config.get<string>("NOTIFICATION_SERVICE_URL", "http://notification-service:3004"),
+      notificationServiceUrl: this.config.get<string>("NOTIFICATION_SERVICE_URL", "http://notification-service:3003"),
       // How long an abandoned application survives before it is erased. Longer
       // than the draft lifetime on purpose: the link stopping and the data
       // being gone must not be the same moment, or support has no window to
