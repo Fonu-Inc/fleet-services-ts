@@ -389,6 +389,26 @@ describe("the installation sweep", () => {
     expect((await h.orders.findById("past"))?.installerId ?? null).toBeNull();
   });
 
+  it("tells platform staff once an order is left with nobody who can take it, and why", async () => {
+    const raised: Array<{ subject: string; body: string; context?: Record<string, unknown> }> = [];
+    const alerts = { raise: async (alert: (typeof raised)[number]) => { raised.push(alert); } };
+    await h.installers.save(installer("ada", { capabilities: ["sim_installation_activation"] }));
+    await h.orders.save(order("kano", { state: "Kano" }));
+    await h.orders.save(order("lagos"));
+    const service = new InstallerAssignmentService(h.installers, h.orders, undefined, undefined, alerts as never);
+
+    await service.reportUnassigned((await h.orders.findById("kano"))!);
+    await service.reportUnassigned((await h.orders.findById("lagos"))!);
+
+    expect(raised).toHaveLength(2);
+    expect(raised[0]).toMatchObject({ context: { reason: "no_installer_in_area" } });
+    expect(raised[0].body).toContain("covers Kano with the skills");
+
+    await h.installers.save(installer("bola"));
+    await service.reportUnassigned((await h.orders.findById("lagos"))!);
+    expect(raised).toHaveLength(2);
+  });
+
   it("does not assign over a date the admin changed after the sweep read the order", async () => {
     await h.installers.save(installer("ada"));
     await h.orders.save(order("o1", { scheduledDate: day("2026-09-30") }));

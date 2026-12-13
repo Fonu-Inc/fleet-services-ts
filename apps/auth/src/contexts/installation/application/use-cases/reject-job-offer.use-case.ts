@@ -56,8 +56,10 @@ export class RejectJobOfferUseCase {
   private async offerAgain(order: StoredInstallationOrder, now: Date): Promise<void> {
     const rejecters = await this.orders.findOfferRejections([order.id]);
     const assign = await this.assignment.assigner();
-    const next = await assign(order, now, new Set(rejecters.map((r) => r.installerId)));
+    const excluded = new Set(rejecters.map((r) => r.installerId));
+    const next = await assign(order, now, excluded);
     this.logger.log(`installation_offer_rejected:${order.orderNumber}:next=${next?.installer.id ?? 'unassigned'}`);
     if (next) await this.notifier.notify(assignedNotice(next.order, now), now);
+    else await this.assignment.reportUnassigned(order, excluded);
   }
 }

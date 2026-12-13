@@ -1,8 +1,8 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { DEFAULT_MAX_ACTIVE_JOBS } from '@auth/installation/domain/installer';
-import { chooseInstaller } from '@auth/installation/domain/assign-installer';
-import { assignOrder } from '@auth/installation/domain/installation-order';
+import { chooseInstaller, waitlistAttention, type WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
+import { INSTALLATION_SLOT_LABELS, assignOrder } from '@auth/installation/domain/installation-order';
 import {
   INSTALLATION_ORDER_REPOSITORY,
   type InstallationOrderRepository,
@@ -16,6 +16,7 @@ import {
 } from '@auth/installation/domain/installer.repository';
 import { tallyJobs } from '../use-cases/support/installer-admin.support';
 import { INSTALLER_POOL, forPartner, type InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
+import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 
 export type Assignment = { order: StoredInstallationOrder; installer: StoredInstaller };
 
@@ -38,6 +39,12 @@ export function rejectersByOrder(rejections: StoredOfferRejection[]): Map<string
   return byOrder;
 }
 
+const UNASSIGNED_REASON: Record<WaitlistAttentionReason, (state: string) => string> = {
+  no_ready_installer: () => 'none of the installers it is routed to has finished signing up or verification.',
+  no_installer_in_area: (state) => `no installer it is routed to covers ${state} with the skills the job needs.`,
+  no_free_installer: () => 'every installer who could take it is at their job limit, unavailable on that day, or turned it down.',
+};
+
 /** Loads who can take work and how busy they are, once per booking or sweep. */
 @Injectable()
 export class InstallerAssignmentService {
@@ -48,6 +55,7 @@ export class InstallerAssignmentService {
     // this provider in the running application.
     @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
+    @Optional() @Inject(PlatformAlertPublisher) private readonly alerts?: PlatformAlertPublisher,
   ) {}
 
   /**
@@ -55,16 +63,42 @@ export class InstallerAssignmentService {
    * a lock, so concurrent bookings and sweeps on other pods cannot overfill anyone.
    */
   async assigner(): Promise<InstallerAssigner> {
+    const { candidates, load, maxActiveJobs } = await this.snapshot();
+    return async (order, now, excluded = new Set()) =>
+      this.assign(order, now, await this.routed(candidates, order), load, maxActiveJobs, new Set(excluded));
+  }
+
+  /**
+   * Tells platform staff about an order nobody can take, and why. Called where an
+   * order first becomes stuck (booking, a rejection), never by the sweep, so it
+   * is said once rather than every minute.
+   */
+  async reportUnassigned(order: StoredInstallationOrder, excluded: ReadonlySet<string> = new Set()): Promise<void> {
+    if (!this.alerts) return;
+    const { candidates, load, maxActiveJobs } = await this.snapshot();
+    const reason = waitlistAttention(await this.routed(candidates, order), order, load, excluded, maxActiveJobs);
+    if (!reason) return;
+    const day = `${order.scheduledDate.toISOString().slice(0, 10)} (${INSTALLATION_SLOT_LABELS[order.timeSlot]})`;
+    await this.alerts.raise({
+      alertType: 'installation_issues',
+      severity: 'high',
+      subject: `Installation ${order.orderNumber} has no installer`,
+      body: `${order.orderNumber} for ${day} could not be assigned: ${UNASSIGNED_REASON[reason](order.state)} Assign one from the installation waitlist.`,
+      context: { orderId: order.id, orderNumber: order.orderNumber, tenantId: order.tenantId, reason },
+    });
+  }
+
+  private async snapshot() {
     const active = await this.installers.findActive();
     const candidates = this.pool ? await this.pool.eligible(active) : active;
     const tallies = tallyJobs(await this.orders.countByInstaller(candidates.map((c) => c.id)));
     const load = new Map([...tallies].map(([id, tally]) => [id, tally.active]));
     const maxActiveJobs = this.config?.fleet.installerMaxScheduledJobs ?? DEFAULT_MAX_ACTIVE_JOBS;
+    return { candidates, load, maxActiveJobs };
+  }
 
-    return async (order, now, excluded = new Set()) => {
-      const pool = this.pool ? forPartner(candidates, await this.pool.partnerOfOrder(order.id)) : candidates;
-      return this.assign(order, now, pool, load, maxActiveJobs, new Set(excluded));
-    };
+  private async routed(candidates: StoredInstaller[], order: StoredInstallationOrder) {
+    return this.pool ? forPartner(candidates, await this.pool.partnerOfOrder(order.id)) : candidates;
   }
 
   /**

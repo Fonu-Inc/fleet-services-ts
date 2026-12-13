@@ -154,6 +154,7 @@ export class ScheduleInstallationUseCase {
     // for a customer to log in and do until an installation is booked.
     const setupLink = await this.issueSetupLink.execute(application);
     if (assignment) await this.notifier.notify(assignedNotice(order, now));
+    else await this.assignment.reportUnassigned(order);
 
     this.logger.log(
       `installation_scheduled:${order.orderNumber}:installer=${installer?.id ?? 'unassigned'}`,
