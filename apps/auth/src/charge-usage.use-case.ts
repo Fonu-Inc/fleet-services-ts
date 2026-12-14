@@ -40,11 +40,7 @@ export class InsufficientWalletBalanceError extends Error {
   }
 }
 
-/**
- * One wallet funds every channel, so the ledger category is what separates
- * communications spend from data-bundle spend on a screen. The channel maps
- * onto it directly rather than being stored twice.
- */
+// One wallet funds every channel; the ledger category is what tells comms spend from bundle spend.
 const CHANNEL_CATEGORY: Record<CommunicationChannel, WalletLedgerCategory> = {
   sms: 'sms',
   whatsapp: 'whatsapp',
@@ -82,11 +78,7 @@ export type ChargeResult = {
 
 type AllowanceClaim = { covered: number; restore: () => Promise<void> };
 
-/**
- * The usage item a channel draws its monthly allowance from. A plan that
- * includes 1,000 messages covers SMS and WhatsApp from the same pool, because
- * the plan sells "messages" rather than one allowance per channel.
- */
+/** The allowance pool a channel draws from: SMS and WhatsApp share "messages". */
 const CHANNEL_USAGE_ITEM: Record<CommunicationChannel, UsageItem> = {
   sms: 'messages',
   whatsapp: 'messages',
@@ -101,12 +93,8 @@ export function allowanceMonth(at: Date): string {
 }
 
 /**
- * Charges a tenant for usage, before the usage happens.
- *
- * The wallet is prepaid, so the charge has to be able to refuse. Charging after
- * a message is sent cannot refuse anything: the money is already spent and the
- * tenant overspends by whatever was in flight. Callers must treat a refusal as
- * "do not send".
+ * Charges a tenant for usage before it happens. The wallet is prepaid, so the
+ * charge must be able to refuse; callers treat a refusal as "do not send".
  */
 @Injectable()
 export class ChargeUsageUseCase {
@@ -132,17 +120,14 @@ export class ChargeUsageUseCase {
     const original = await this.ledger.findByIdempotencyKey(command.tenantId, idempotencyKey);
     if (original) return this.replayOf(original, command.quantity);
 
-    // Throws when the channel is disabled or has no rate, which is the refusal
-    // path for a switched-off channel: no rate, no send.
+    // No rate, no send: throws for a disabled or unpriced channel.
     const priced = await this.rates.price(
       command.channel,
       command.quantity,
       command.occurredAt ?? new Date(),
     );
 
-    // The plan's included allowance is consumed first, and only what it does
-    // not cover reaches the wallet. A plan selling 1,000 messages means the
-    // first thousand are already paid for in the subscription.
+    // The plan's allowance is consumed first; only the rest reaches the wallet.
     const allowance = await this.consumeAllowance(command, priced.quantity);
     const chargeable = priced.quantity - allowance.covered;
 
@@ -154,8 +139,7 @@ export class ChargeUsageUseCase {
     const debited = await this.debitOrRestore(command, allowance, {
       category: CHANNEL_CATEGORY[command.channel],
       quantity: chargeable,
-      // The rate at the moment of use, copied onto the line. A later repricing
-      // cannot change what this charge was.
+      // Copied onto the line so a later repricing cannot change this charge.
       unitRateKobo: priced.unitRateKobo,
       reason: command.reason,
       reference,
@@ -178,10 +162,7 @@ export class ChargeUsageUseCase {
     };
   }
 
-  /**
-   * A zero-amount ledger entry under the usage key, so a redelivery finds the
-   * charge already settled and does not consume the allowance a second time.
-   */
+  /** A zero-amount entry under the usage key, so a redelivery does not consume the allowance twice. */
   private async recordAllowanceCover(
     command: ChargeUsageCommand,
     allowance: AllowanceClaim,
@@ -242,11 +223,7 @@ export class ChargeUsageUseCase {
     };
   }
 
-  /**
-   * The limit check and the debit, with the allowance given back when either
-   * refuses. Without that, a tenant who cannot pay loses allowance for a send
-   * that never happens.
-   */
+  /** The limit check and the debit; the allowance is given back when either refuses. */
   private async debitOrRestore(
     command: ChargeUsageCommand,
     allowance: AllowanceClaim,
@@ -283,12 +260,7 @@ export class ChargeUsageUseCase {
     }
   }
 
-  /**
-   * How much of this usage the plan already covers.
-   *
-   * A tenant with no plan entitlements configured gets no allowance rather than
-   * an error: the charge still works, it is simply all billable.
-   */
+  /** How much of this usage the plan covers. No entitlements means none, not an error. */
   private async consumeAllowance(
     command: ChargeUsageCommand,
     quantity: number,

@@ -46,10 +46,7 @@ export type RecordActivityCommand = {
   actorName?: string | null;
   actorEmail?: string | null;
   tenantName?: string | null;
-  /**
-   * The caller's address. Recorded into metadata, which the hash chain covers,
-   * because unlike a name it cannot be re-derived from anything else.
-   */
+  /** The caller's address, recorded into hash-chained metadata because it cannot be re-derived. */
   ipAddress?: string | null;
   /** Recorded into metadata like the address; taken from the request when not given. */
   userAgent?: string | null;
@@ -74,13 +71,7 @@ const SYSTEM_VIEWER_ROLES = new Set<string>([
   Role.SYSTEM_ADMIN,
 ]);
 
-/**
- * Actions written whatever the audit-logging setting says.
- *
- * Switching audit logging off is itself an administrative act. If that act
- * went unrecorded, the trail could be closed behind someone with no evidence
- * that it ever happened.
- */
+// Written whatever the audit setting says: turning logging off must itself leave a trace.
 const ALWAYS_LOGGED_ACTIONS = new Set<string>(["system.settings.updated"]);
 
 /** Settings are read per write, so the answer is held briefly. */
@@ -119,8 +110,7 @@ export class ActivityLogService {
   ) {}
 
   async record(command: RecordActivityCommand): Promise<ActivityLogEntry> {
-    // Taken from the request the caller is already inside, so no controller
-    // has to remember to pass it. Explicit wins where one is given.
+    // From the current request unless the caller passes one explicitly.
     const context = currentRequestContext();
     const ipAddress = command.ipAddress ?? context?.ipAddress ?? null;
     const userAgent = command.userAgent ?? context?.userAgent ?? null;
@@ -159,12 +149,7 @@ export class ActivityLogService {
     return named;
   }
 
-  /**
-   * Captured at write time rather than joined later: an audit row has to name
-   * the actor and tenant as they were. Most writers (events from fleet and the
-   * Go services, direct auth writes) only know the ids, so the names are
-   * resolved here for every one of them.
-   */
+  /** Names are captured at write time so a row shows the actor and tenant as they were; most writers only know ids. */
   private async withNameSnapshots(entry: ActivityLogEntry): Promise<ActivityLogEntry> {
     const needsActor = !entry.actorName || !entry.actorEmail;
     const [actor, tenantName] = await Promise.all([
@@ -199,11 +184,7 @@ export class ActivityLogService {
     );
   }
 
-  /**
-   * Whether this action should be written. Returns the entry to the caller
-   * either way: a caller that reads the id back must not break because an
-   * administrator turned logging off.
-   */
+  /** Whether this action should be written. The caller gets an entry back either way. */
   private async auditLoggingEnabled(action: string): Promise<boolean> {
     if (ALWAYS_LOGGED_ACTIONS.has(action)) return true;
 
@@ -240,12 +221,7 @@ export class ActivityLogService {
     });
   }
 
-  /**
-   * The tenant's organisation name, cached briefly.
-   *
-   * Every audit write would otherwise be a second query, and a tenant is
-   * renamed about as often as it is created.
-   */
+  /** The tenant's organisation name, cached so each audit write is not a second query. */
   private async tenantNameFor(tenantId: string): Promise<string | null> {
     if (tenantId === SYSTEM_TENANT_ID) return SYSTEM_TENANT_LABEL;
 
@@ -291,12 +267,7 @@ export class ActivityLogService {
     return this.repository.query(SYSTEM_TENANT_ID, filters);
   }
 
-  /**
-   * Recomputes the caller's own chain. Scoped to the actor's tenant, never a
-   * tenant they name, so this cannot be used to probe another tenant's log.
-   * Restricted to the tenant's own admin: the answer says whether their records
-   * were altered, which is not something every viewer role needs.
-   */
+  /** Recomputes the caller's own tenant chain, never a named one; the tenant's own admin only. */
   async verifyChainForAccessToken(accessToken: string): Promise<ChainVerification> {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
     if (actor.tenantId === SYSTEM_TENANT_ID) {
