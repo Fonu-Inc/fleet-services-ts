@@ -23,9 +23,7 @@ export class DuplicateSimIccidError extends Error {
   }
 }
 
-export type SimStatus = (typeof SIM_STATUSES)[number];
 export type SimCarrier = (typeof SIM_CARRIERS)[number];
-export type SimPlan = (typeof SIM_PLANS)[number];
 
 export type StoredSim = {
   id: string;
