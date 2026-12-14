@@ -5,7 +5,13 @@ import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import { DECORATORS } from "@nestjs/swagger";
 import { getSchemaPath } from "@nestjs/swagger";
 import { OnboardingApplicationsController } from "../../../apps/auth/src/onboarding-applications.controller";
+import { OnboardingApplicationVehiclesController } from "../../../apps/auth/src/onboarding-application-vehicles.controller";
+import { OnboardingApplicationDevicesController } from "../../../apps/auth/src/onboarding-application-devices.controller";
+import { OnboardingApplicationPaymentController } from "../../../apps/auth/src/onboarding-application-payment.controller";
+import { OnboardingApplicationDocumentsController } from "../../../apps/auth/src/onboarding-application-documents.controller";
+import { OnboardingApplicationVerificationController } from "../../../apps/auth/src/onboarding-application-verification.controller";
 import { SystemOnboardingApplicationsController } from "../../../apps/auth/src/system-onboarding-applications.controller";
+import { SystemOnboardingDecisionsController } from "../../../apps/auth/src/system-onboarding-decisions.controller";
 import { InstallationController } from "../../../apps/auth/src/installation.controller";
 import { SystemInstallationOrdersController } from "../../../apps/auth/src/system-installation-orders.controller";
 import {
@@ -16,9 +22,19 @@ import {
 type Documented = { type?: unknown; schema?: unknown; content?: unknown };
 type Controller = { name: string; prototype: object };
 
-const CONTROLLERS: Controller[] = [
+const APPLICANT_CONTROLLERS: Controller[] = [
   OnboardingApplicationsController,
+  OnboardingApplicationVehiclesController,
+  OnboardingApplicationDevicesController,
+  OnboardingApplicationPaymentController,
+  OnboardingApplicationDocumentsController,
+  OnboardingApplicationVerificationController,
+];
+
+const CONTROLLERS: Controller[] = [
+  ...APPLICANT_CONTROLLERS,
   SystemOnboardingApplicationsController,
+  SystemOnboardingDecisionsController,
   InstallationController,
   SystemInstallationOrdersController,
 ];
@@ -45,13 +61,18 @@ function responseOf(controller: Controller, name: string, status: string): Docum
   return responses((controller.prototype as Record<string, object>)[name])[status];
 }
 
+function applicantResponse(name: string, status: string): Documented | undefined {
+  const owner = APPLICANT_CONTROLLERS.find((controller) => name in controller.prototype);
+  return owner && responseOf(owner, name, status);
+}
+
 function refs(response: Documented | undefined): string[] {
   const oneOf = (response?.schema as { oneOf?: Array<{ $ref: string }> } | undefined)?.oneOf ?? [];
   return oneOf.map((entry) => entry.$ref);
 }
 
 describe("Onboarding and installation OpenAPI contract", () => {
-  it("covers every route on the four controllers", () => {
+  it("covers every route on the onboarding and installation controllers", () => {
     expect(ROUTES.length).toBeGreaterThanOrEqual(46);
   });
 
@@ -74,7 +95,7 @@ describe("Onboarding and installation OpenAPI contract", () => {
   it.each(["importApplicationVehicles", "signIndemnityAgreement", "upload"])(
     "%s documents the multer 413",
     (name) => {
-      expect(hasBody(responseOf(OnboardingApplicationsController, name, "413"))).toBe(true);
+      expect(hasBody(applicantResponse(name, "413"))).toBe(true);
     },
   );
 
@@ -83,8 +104,8 @@ describe("Onboarding and installation OpenAPI contract", () => {
   });
 
   it("documents the refused charge as a 402 and the missing provider as a 503", () => {
-    expect(hasBody(responseOf(OnboardingApplicationsController, "pay", "402"))).toBe(true);
-    expect(hasBody(responseOf(OnboardingApplicationsController, "pay", "503"))).toBe(true);
+    expect(hasBody(applicantResponse("pay", "402"))).toBe(true);
+    expect(hasBody(applicantResponse("pay", "503"))).toBe(true);
   });
 
   it.each(["status", "confirmInstallation"])("installation %s documents the 401 and the disabled account", (name) => {
@@ -93,20 +114,20 @@ describe("Onboarding and installation OpenAPI contract", () => {
   });
 
   it("documents the submit incomplete body", () => {
-    expect(responseOf(OnboardingApplicationsController, "submit", "400")?.type).toBe(
+    expect(applicantResponse("submit", "400")?.type).toBe(
       OnboardingIncompleteErrorBody,
     );
   });
 
   it.each(["create", "update", "upload"])("%s documents the duplicate identity 409", (name) => {
-    expect(refs(responseOf(OnboardingApplicationsController, name, "409"))).toContain(
+    expect(refs(applicantResponse(name, "409"))).toContain(
       getSchemaPath(DuplicateIdentityErrorBody),
     );
   });
 
   it("documents the IP rate limit on every applicant route", () => {
-    for (const [, name] of routes(OnboardingApplicationsController)) {
-      expect(hasBody(responseOf(OnboardingApplicationsController, name, "429"))).toBe(true);
+    for (const [, name] of APPLICANT_CONTROLLERS.flatMap(routes)) {
+      expect(hasBody(applicantResponse(name, "429"))).toBe(true);
     }
   });
 });

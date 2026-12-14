@@ -161,7 +161,7 @@ describe("Tenant status guards", () => {
 
 describe("Tenant status audit", () => {
   it("writes the reason into the audit metadata", async () => {
-    const { SystemTenantsController } = await import("../../../apps/auth/src/system-tenants.controller");
+    const { SystemTenantAccountController } = await import("../../../apps/auth/src/system-tenant-account.controller");
     const record = vi.fn(async () => {});
     const self = {
       extractBearerToken: () => "tok",
@@ -169,7 +169,7 @@ describe("Tenant status audit", () => {
       tryRecordActivityFromAccessToken: record,
     };
 
-    await SystemTenantsController.prototype.updateSystemTenantStatus.call(
+    await SystemTenantAccountController.prototype.updateSystemTenantStatus.call(
       self,
       "t1",
       { status: "suspended", reason: REASON },

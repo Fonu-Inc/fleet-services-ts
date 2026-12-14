@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { describe, expect, it } from "vitest";
 import { HttpException } from "@nestjs/common";
-import { OnboardingApplicationsController } from "../../../apps/auth/src/onboarding-applications.controller";
+import { OnboardingApplicationPaymentController } from "../../../apps/auth/src/onboarding-application-payment.controller";
 import { SystemOnboardingApplicationsController } from "../../../apps/auth/src/system-onboarding-applications.controller";
 import { InstallationController } from "../../../apps/auth/src/installation.controller";
 import {
@@ -44,7 +44,7 @@ describe("Onboarding and installation error statuses", () => {
     [new ChargeRefusedError(), 402],
     [new PaymentProviderUnavailableError(), 503],
   ])("payment answers %s with %i", async (error, status) => {
-    const controller = withDeps(OnboardingApplicationsController, {
+    const controller = withDeps(OnboardingApplicationPaymentController, {
       startPayment: failing(error),
       appConfig: { payment: { demoMode: false } },
     });

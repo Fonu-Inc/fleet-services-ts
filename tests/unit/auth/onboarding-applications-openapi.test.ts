@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { describe, expect, it } from "vitest";
 import { DECORATORS } from "@nestjs/swagger";
 import { OnboardingApplicationsController } from "../../../apps/auth/src/onboarding-applications.controller";
+import { OnboardingApplicationVerificationController } from "../../../apps/auth/src/onboarding-application-verification.controller";
 import {
   CreatedOnboardingApplicationResponse,
   M2mPlansResponse,
@@ -15,10 +16,13 @@ import {
   VerificationResendTooSoonSchema,
 } from "../../../apps/auth/src/dto/onboarding-application-response.dto";
 
-type Handler = keyof OnboardingApplicationsController;
+type Handler = keyof OnboardingApplicationsController | keyof OnboardingApplicationVerificationController;
 
 function handler(name: Handler) {
-  return OnboardingApplicationsController.prototype[name] as object;
+  const owner = [OnboardingApplicationsController, OnboardingApplicationVerificationController].find(
+    (controller) => name in controller.prototype,
+  )?.prototype as object;
+  return (owner as Record<string, object>)[name];
 }
 
 function responses(name: Handler): Record<string, { type?: unknown }> {
