@@ -18,10 +18,7 @@ export type AccessOptions = {
   permissions: Type<PermissionSource>;
 };
 
-/**
- * Installs the portal rule on every route of the service. Spread into the
- * service's root module, so the resolver and reporter can use its providers.
- */
+// Spread into the root module so the resolver and reporter can use its providers.
 export function accessProviders(options: AccessOptions): Provider[] {
   return [
     { provide: CALLER_AUDIENCE, useClass: options.callers },

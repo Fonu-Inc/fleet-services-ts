@@ -1,4 +1,4 @@
-import type { PermissionKey, TenantResource } from "./catalog";
+import { tenantPermission, type PermissionKey, type TenantResource } from "./catalog";
 
 export const ROOT_FEATURES = ["owner_operator", "enterprise"] as const;
 export type RootFeature = (typeof ROOT_FEATURES)[number];
@@ -132,11 +132,7 @@ export function evaluateFeatures(flags: readonly FeatureFlagState[], subject: Fe
   return new Set(flags.map((flag) => flag.featureKey).filter((key) => on(key, new Set())));
 }
 
-/**
- * Permissions whose feature applies to this account type and is off. A
- * feature that does not sit under the account type removes nothing: what
- * that type may do is still the role's business.
- */
+/** Permissions whose feature sits under this account type and is off; other features remove nothing. */
 export function permissionsSwitchedOff(
   flags: readonly FeatureFlagState[],
   enabled: ReadonlySet<string>,
@@ -153,8 +149,8 @@ export function permissionsSwitchedOff(
   for (const feature of FEATURE_CATALOG) {
     if (!feature.resources || enabled.has(feature.key) || !underRoot(feature.key)) continue;
     for (const resource of feature.resources) {
-      if (!feature.readWhileOff) off.add(`tenant.${resource}.read` as PermissionKey);
-      off.add(`tenant.${resource}.manage` as PermissionKey);
+      if (!feature.readWhileOff) off.add(tenantPermission(resource, "read"));
+      off.add(tenantPermission(resource, "manage"));
     }
   }
   return off;
@@ -165,8 +161,8 @@ export function featureGatedPermissions(): Set<PermissionKey> {
   const gated = new Set<PermissionKey>();
   for (const feature of FEATURE_CATALOG) {
     for (const resource of feature.resources ?? []) {
-      gated.add(`tenant.${resource}.read` as PermissionKey);
-      gated.add(`tenant.${resource}.manage` as PermissionKey);
+      gated.add(tenantPermission(resource, "read"));
+      gated.add(tenantPermission(resource, "manage"));
     }
   }
   return gated;

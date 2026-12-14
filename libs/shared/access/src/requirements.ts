@@ -33,9 +33,13 @@ export const SignedIn = () => SetMetadata(REQUIREMENT_KEY, { kind: "signed-in" }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+function actionFor(method: string): "read" | "manage" {
+  return READ_METHODS.has(method.toUpperCase()) ? "read" : "manage";
+}
+
 /** The permissions a request needs under a requirement. Empty means none. */
 export function neededPermissions(requirement: Requirement, method: string): PermissionKey[] {
-  const action = READ_METHODS.has(method.toUpperCase()) ? "read" : "manage";
+  const action = actionFor(method);
   switch (requirement.kind) {
     case "permissions":
       return requirement.permissions;
@@ -50,7 +54,7 @@ export function neededPermissions(requirement: Requirement, method: string): Per
 /** Whether held permissions meet a requirement for this method. Null held means none. */
 export function requirementMet(requirement: Requirement, method: string, held: readonly PermissionKey[] | null): boolean {
   if (requirement.kind === "any-resource") {
-    const action = READ_METHODS.has(method.toUpperCase()) ? "read" : "manage";
+    const action = actionFor(method);
     return held !== null && requirement.resources.some((resource) => held.includes(`${resource}.${action}` as PermissionKey));
   }
   const needed = neededPermissions(requirement, method);

@@ -24,12 +24,8 @@ import {
 } from "./portals";
 
 /**
- * The one rule every route passes through: it must say who it serves, and
- * the caller must be one of them. Anything else answers as a missing route.
- *
- * Until enforcement is switched on it refuses nothing, and only records what
- * it would have refused, so a caller the declarations missed shows up in the
- * logs instead of breaking.
+ * Every route must say who it serves and the caller must be one of them; anything else answers as a missing route.
+ * Until enforced it only logs, so a caller the declarations missed shows up in the logs instead of breaking.
  */
 @Injectable()
 export class PortalGuard implements CanActivate {
@@ -50,8 +46,7 @@ export class PortalGuard implements CanActivate {
 
     const caller = await this.callers.resolve(req);
     if (caller !== "unverified" && audiences?.includes(caller)) return true;
-    // 401 is what tells a portal to refresh an expired token; answering it
-    // with 404 would sign the user out instead.
+    // 401 makes a portal refresh an expired token; 404 would sign the user out.
     if (caller === "unverified" && this.enforce) {
       throw new UnauthorizedException("missing or invalid authorization");
     }
@@ -66,8 +61,7 @@ export class PortalGuard implements CanActivate {
     this.logger.warn(
       `route_refused:${refusal.reason}:${refusal.method} ${refusal.path}:caller=${caller}:ip=${refusal.ip}:enforced=${this.enforce}`,
     );
-    // Only real refusals count toward IP blocking: while enforcement is off, a
-    // gap in the declarations would otherwise block legitimate users.
+    // While unenforced, a declaration gap must not get legitimate users IP-blocked.
     if (this.enforce) this.reporter.report(refusal);
   }
 

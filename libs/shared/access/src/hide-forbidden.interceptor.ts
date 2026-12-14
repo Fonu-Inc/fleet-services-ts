@@ -12,11 +12,7 @@ import { PortalGuard } from "./portal.guard";
 
 const SPOKEN_REFUSALS = new Set(["account_type_disabled", "invites_disabled"]);
 
-/**
- * A refusal decided deep inside a handler answers as a missing route too, so
- * no "you are not allowed" message tells a caller something is there. 401 is
- * left alone: it means the token needs refreshing, and the portals rely on it.
- */
+/** A 403 from inside a handler answers as a missing route too, so nothing reveals the route exists. */
 @Injectable()
 export class HideForbiddenInterceptor implements NestInterceptor {
   constructor(

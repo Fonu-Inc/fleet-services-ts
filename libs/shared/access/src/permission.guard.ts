@@ -27,12 +27,8 @@ export const PERMISSION_SOURCE = Symbol("PERMISSION_SOURCE");
 export const PERMISSION_ENFORCEMENT = Symbol("PERMISSION_ENFORCEMENT");
 
 /**
- * Every route a user reaches needs a permission, and the user must hold it
- * now. Code checks permissions, never roles. Public routes and routes only
- * services call are outside it: a service is admitted by the route's own
- * list of callers.
- *
- * Runs after the portal rule, and like it only records until enforced.
+ * Every user-facing route needs a permission the user holds now; code checks permissions, never roles.
+ * Public and service-only routes are outside it. Like the portal rule, it only records until enforced.
  */
 @Injectable()
 export class PermissionGuard implements CanActivate {
@@ -46,35 +42,20 @@ export class PermissionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== "http") return true;
-    const audiences = this.reflector.getAllAndOverride<Audience[] | undefined>(PORTALS_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const audiences = this.metadata<Audience[]>(context, PORTALS_KEY);
     if (!audiences || audiences.includes("public") || audiences.every((a) => a === "service")) return true;
 
     const req = context.switchToHttp().getRequest<RequestLike & { user?: { service?: string } }>();
     if (await this.source.sessionEnded?.(req)) {
       throw new UnauthorizedException({ message: "This account type is not available right now.", code: "account_type_disabled" });
     }
-    if (await this.source.refusedOutright?.(req)) {
-      this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
-      throw routeNotFound(req);
-    }
-    const feature = this.reflector.getAllAndOverride<string | undefined>(FEATURE_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    if (await this.source.refusedOutright?.(req)) throw await this.refuseOutright(req);
+    const feature = this.metadata<string>(context, FEATURE_KEY);
     if (feature && this.source.featuresOf) {
       const features = await this.source.featuresOf(req);
-      if (features && !features.includes(feature)) {
-        this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
-        throw routeNotFound(req);
-      }
+      if (features && !features.includes(feature)) throw await this.refuseOutright(req);
     }
-    const requirement = this.reflector.getAllAndOverride<Requirement | undefined>(REQUIREMENT_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const requirement = this.metadata<Requirement>(context, REQUIREMENT_KEY);
     if (requirement && requirementMet(requirement, req.method, await this.source.permissionsOf(req))) {
       return true;
     }
@@ -82,5 +63,15 @@ export class PermissionGuard implements CanActivate {
     this.portals.refuse(req, await this.callers.resolve(req), requirement ? "missing_permission" : "undeclared_permission");
     if (this.enforce) throw routeNotFound(req);
     return true;
+  }
+
+  // Refused whatever the enforcement mode.
+  private async refuseOutright(req: RequestLike): Promise<Error> {
+    this.portals.refuse(req, await this.callers.resolve(req), "missing_permission");
+    return routeNotFound(req);
+  }
+
+  private metadata<T>(context: ExecutionContext, key: string): T | undefined {
+    return this.reflector.getAllAndOverride<T | undefined>(key, [context.getHandler(), context.getClass()]);
   }
 }

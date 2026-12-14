@@ -1,12 +1,6 @@
 import type { Portal } from "@shared/identity";
 
-/**
- * Every permission the platform has. Defined here and nowhere else: nobody
- * creates one at runtime. Each belongs to exactly one portal, which is what
- * stops a tenant role from ever holding an admin-portal permission.
- *
- * A resource has two actions: read, and manage (anything that changes it).
- */
+// The only place permissions are defined. One portal each, so a tenant role can never hold an admin permission.
 export type PermissionPortal = Portal;
 
 const TENANT_RESOURCES = {
@@ -84,6 +78,10 @@ export type PermissionKey =
   | `installer.${InstallerResource}.${PermissionAction}`;
 
 export type PermissionEntry = { key: PermissionKey; portal: PermissionPortal; description: string };
+
+export function tenantPermission(resource: TenantResource, action: PermissionAction): PermissionKey {
+  return `tenant.${resource}.${action}`;
+}
 
 function entries(portal: PermissionPortal, resources: Record<string, string>): PermissionEntry[] {
   return Object.entries(resources).flatMap(([resource, what]) => [

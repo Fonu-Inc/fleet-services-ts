@@ -1,4 +1,5 @@
 import axios from "axios";
+import { attempt } from "@shared/errors";
 import type { EventBus } from "@shared/eventbus";
 import type { Portal, ServiceCaller } from "@shared/identity";
 import type { PermissionKey } from "./catalog";
@@ -30,11 +31,7 @@ const NO_USER_TTL_MS = 10_000;
 const UNREACHABLE_BACKOFF_MS = 5_000;
 const USER_NOT_FOUND_TEXT = "user not found";
 
-/**
- * Asks auth what a user may do right now, so a suspension or a role change
- * applies on the user's next request instead of when their token expires.
- * Cached briefly, and dropped the moment auth says the user changed.
- */
+/** Asks auth what a user may do now, so a suspension applies on the next request rather than at token expiry. */
 export class AccessClient {
   private readonly cache = new Map<string, { access: RemoteAccess | null; at: number }>();
   private readonly inFlight = new Map<string, Promise<RemoteAccess | null | undefined>>();
@@ -45,7 +42,6 @@ export class AccessClient {
     private readonly caller: ServiceCaller,
   ) {}
 
-  /** Keeps the cache honest across every running instance. */
   async listen(bus: EventBus): Promise<void> {
     await bus.subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
       if (changedForEveryone(event)) {
@@ -63,10 +59,7 @@ export class AccessClient {
     });
   }
 
-  /**
-   * The user's access, null when auth knows no such user, or undefined when
-   * auth could not be asked — which is not the same as suspended.
-   */
+  /** Null when auth knows no such user; undefined when auth could not be asked, which is not suspended. */
   async get(userId: string): Promise<RemoteAccess | null | undefined> {
     const cached = this.cache.get(userId);
     if (cached && Date.now() - cached.at < (cached.access ? CACHE_TTL_MS : NO_USER_TTL_MS)) {
@@ -88,17 +81,17 @@ export class AccessClient {
   private async fetch(userId: string, stale: RemoteAccess | null | undefined, current: () => boolean): Promise<RemoteAccess | null | undefined> {
     const headers = this.caller.headers("auth");
     if (!headers) return stale;
-    try {
-      const response = await axios.get<{ data?: RemoteAccess; message?: unknown }>(
+    const result = await attempt(() =>
+      axios.get<{ data?: RemoteAccess; message?: unknown }>(
         `${this.authUrl}/auth/internal/access/${encodeURIComponent(userId)}`,
         { headers, timeout: 2000, validateStatus: () => true },
-      );
-      if (response.status === 404 && isUserNotFound(response.data)) return this.remember(userId, null, current);
-      if (response.status !== 200 || !response.data?.data) return this.failed(userId, stale);
-      return this.remember(userId, response.data.data, current);
-    } catch {
-      return this.failed(userId, stale);
-    }
+      ),
+    );
+    if (!result.ok) return this.failed(userId, stale);
+    const response = result.value;
+    if (response.status === 404 && isUserNotFound(response.data)) return this.remember(userId, null, current);
+    if (response.status !== 200 || !response.data?.data) return this.failed(userId, stale);
+    return this.remember(userId, response.data.data, current);
   }
 
   private failed(userId: string, stale: RemoteAccess | null | undefined): RemoteAccess | null | undefined {
