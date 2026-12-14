@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { attempt, errorMessage, orFallback } from '@shared/errors';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { FLEET_SETUP_REQUEST_PORT, type FleetSetupRequestPort } from '@auth/device-stock/domain/fleet-setup-request.port';
 import { FLEET_STOCK_PORT, type FleetStockPort } from '@auth/device-stock/domain/fleet-stock.port';
@@ -35,20 +36,22 @@ export class FleetSyncRetries {
   /** Never throws: the caller's commit already stands. */
   async run(call: FleetSyncCall): Promise<void> {
     if (call.kind === 'release-units' && !call.deviceIds.length) return;
-    const outcome = await this.attempt(call);
+    const outcome = await this.trySend(call);
     if (outcome === 'sent' || outcome === 'dropped') return;
     this.logger.warn(`fleet_sync_queued:${call.kind}:${outcome}`);
     if (!this.enabled) return;
-    try {
-      const em = (await getAuthOrm(this.config.db)).em.fork();
-      await em.execute(
-        `insert into fleet_sync_retries (id, call, attempts, last_error, next_attempt_at)
-         values (?, ?::jsonb, 1, ?, now() + interval '1 minute')`,
-        [randomUUID(), JSON.stringify(call), outcome],
-      );
-    } catch (error) {
-      this.logger.error(`fleet_sync_queue_failed:${call.kind}:${JSON.stringify(call)}:${message(error)}`);
-    }
+    await orFallback(
+      async () => {
+        const em = (await getAuthOrm(this.config.db)).em.fork();
+        await em.execute(
+          `insert into fleet_sync_retries (id, call, attempts, last_error, next_attempt_at)
+           values (?, ?::jsonb, 1, ?, now() + interval '1 minute')`,
+          [randomUUID(), JSON.stringify(call), outcome],
+        );
+      },
+      undefined,
+      (error) => this.logger.error(`fleet_sync_queue_failed:${call.kind}:${JSON.stringify(call)}:${errorMessage(error)}`),
+    );
   }
 
   async sweep(limit = 20): Promise<number> {
@@ -61,7 +64,7 @@ export class FleetSyncRetries {
         [limit],
       );
       for (const row of rows) {
-        const outcome = await this.attempt(row.call);
+        const outcome = await this.trySend(row.call);
         if (outcome === 'sent' || outcome === 'dropped') {
           await tx.execute('delete from fleet_sync_retries where id = ?', [row.id]);
           continue;
@@ -82,17 +85,15 @@ export class FleetSyncRetries {
   }
 
   /** 'sent', 'dropped', or the error to retry on. */
-  private async attempt(call: FleetSyncCall): Promise<string> {
-    try {
-      await this.send(call);
-      return 'sent';
-    } catch (error) {
-      if (error instanceof ConflictException || error instanceof NotFoundException || error instanceof FleetDeviceRefusedError) {
-        this.logger.warn(`fleet_sync_dropped:${call.kind}:${message(error)}`);
-        return 'dropped';
-      }
-      return message(error) || 'failed';
+  private async trySend(call: FleetSyncCall): Promise<string> {
+    const sent = await attempt(() => this.send(call));
+    if (sent.ok) return 'sent';
+    const { error } = sent;
+    if (error instanceof ConflictException || error instanceof NotFoundException || error instanceof FleetDeviceRefusedError) {
+      this.logger.warn(`fleet_sync_dropped:${call.kind}:${errorMessage(error)}`);
+      return 'dropped';
     }
+    return errorMessage(error) || 'failed';
   }
 
   private send(call: FleetSyncCall): Promise<void> {
@@ -105,8 +106,4 @@ export class FleetSyncRetries {
         return this.installation.advanceSetupRequest(call.tenantId, call.requestId, call.step, call.note);
     }
   }
-}
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
 }

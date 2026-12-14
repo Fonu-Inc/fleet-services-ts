@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
+import { attempt } from '@shared/errors';
 import {
   PaymentGatewayError,
   type PaymentCallback,
@@ -73,9 +74,8 @@ export class PaystackGateway implements PaymentGateway {
       return { reference: request.reference, authorizationUrl: null, provider: this.name };
     }
 
-    const baseUrl = this.config.payment.paystackBaseUrl.replace(/\/+$/, '');
     const { data } = await axios.post<PaystackInitializeResponse>(
-      `${baseUrl}/transaction/initialize`,
+      `${this.baseUrl()}/transaction/initialize`,
       {
         email: request.customerEmail,
         amount: request.amountKobo,
@@ -83,13 +83,7 @@ export class PaystackGateway implements PaymentGateway {
         ...(request.redirectUrl ? { callback_url: request.redirectUrl } : {}),
         metadata: request.metadata ?? {},
       },
-      {
-        headers: {
-          Authorization: `Bearer ${this.config.payment.paystackSecretKey}`,
-          'Content-Type': 'application/json',
-        },
-        validateStatus: () => true,
-      },
+      { headers: this.headers(true), validateStatus: () => true },
     );
 
     if (!data?.status || !data.data) {
@@ -104,11 +98,16 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async refund(reference: string, amountKobo?: number): Promise<RefundResult> {
-    if (!this.isConfigured()) {
-      throw new PaymentGatewayError(this.name, 'Paystack is not configured');
-    }
-
-    const data = await this.postRefund(reference, amountKobo);
+    this.assertConfigured();
+    const { data } = await this.reach(
+      () =>
+        axios.post<PaystackRefundResponse>(
+          `${this.baseUrl()}/refund`,
+          { transaction: reference, ...(amountKobo ? { amount: amountKobo } : {}) },
+          { headers: this.headers(true), timeout: REFUND_TIMEOUT_MS, validateStatus: () => true },
+        ),
+      '. Check the transaction on Paystack before retrying.',
+    );
 
     if (!data?.status) {
       throw new PaymentGatewayError(this.name, data?.message ?? 'Paystack refused the refund');
@@ -121,55 +120,30 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async getRefundStatus(reference: string): Promise<RefundLookup> {
-    if (!this.isConfigured()) {
-      throw new PaymentGatewayError(this.name, 'Paystack is not configured');
-    }
-    const baseUrl = this.config.payment.paystackBaseUrl.replace(/\/+$/, '');
-    let response: { status: number; data: PaystackRefundLookupResponse | undefined };
-    try {
-      response = await axios.get<PaystackRefundLookupResponse>(
-        `${baseUrl}/refund/${encodeURIComponent(reference)}`,
-        {
-          headers: { Authorization: `Bearer ${this.config.payment.paystackSecretKey}` },
-          timeout: REFUND_TIMEOUT_MS,
-          validateStatus: () => true,
-        },
-      );
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new PaymentGatewayError(this.name, `Paystack did not answer (${reason})`);
-    }
+    this.assertConfigured();
+    const response = await this.reach(() =>
+      axios.get<PaystackRefundLookupResponse | undefined>(`${this.baseUrl()}/refund/${encodeURIComponent(reference)}`, this.getOptions()),
+    );
     return this.toLookup(response.status, response.data);
   }
 
   async verifyCharge(reference: string): Promise<ChargeVerification> {
-    if (!this.isConfigured()) {
-      throw new PaymentGatewayError(this.name, 'Paystack is not configured');
-    }
-    const baseUrl = this.config.payment.paystackBaseUrl.replace(/\/+$/, '');
-    let response: { status: number; data: PaystackVerifyResponse | undefined };
-    try {
-      response = await axios.get<PaystackVerifyResponse>(
-        `${baseUrl}/transaction/verify/${encodeURIComponent(reference)}`,
-        {
-          headers: { Authorization: `Bearer ${this.config.payment.paystackSecretKey}` },
-          timeout: REFUND_TIMEOUT_MS,
-          validateStatus: () => true,
-        },
-      );
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new PaymentGatewayError(this.name, `Paystack did not answer (${reason})`);
-    }
+    this.assertConfigured();
+    const response = await this.reach(() =>
+      axios.get<PaystackVerifyResponse | undefined>(
+        `${this.baseUrl()}/transaction/verify/${encodeURIComponent(reference)}`,
+        this.getOptions(),
+      ),
+    );
     const unpaid = { paid: false, amountKobo: null, currency: null, channel: null };
-    if (response.status === 404) return { ...unpaid, unpaidStatus:'missing' };
+    if (response.status === 404) return { ...unpaid, unpaidStatus: 'missing' };
     const body = response.data;
     if (response.status >= 400 || !body?.status) {
       throw new PaymentGatewayError(this.name, body?.message ?? `Paystack answered ${response.status}`);
     }
     const data = body.data;
-    if (data?.status === 'failed') return { ...unpaid, unpaidStatus:'failed' };
-    if (data?.status === 'abandoned') return { ...unpaid, unpaidStatus:'abandoned' };
+    if (data?.status === 'failed') return { ...unpaid, unpaidStatus: 'failed' };
+    if (data?.status === 'abandoned') return { ...unpaid, unpaidStatus: 'abandoned' };
     if (data?.status !== 'success') return unpaid;
     return {
       paid: true,
@@ -192,26 +166,29 @@ export class PaystackGateway implements PaymentGateway {
     };
   }
 
-  private async postRefund(reference: string, amountKobo?: number): Promise<PaystackRefundResponse | undefined> {
-    const baseUrl = this.config.payment.paystackBaseUrl.replace(/\/+$/, '');
-    try {
-      const { data } = await axios.post<PaystackRefundResponse>(
-        `${baseUrl}/refund`,
-        { transaction: reference, ...(amountKobo ? { amount: amountKobo } : {}) },
-        {
-          headers: {
-            Authorization: `Bearer ${this.config.payment.paystackSecretKey}`,
-            'Content-Type': 'application/json',
-          },
-          timeout: REFUND_TIMEOUT_MS,
-          validateStatus: () => true,
-        },
-      );
-      return data;
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'unknown error';
-      throw new PaymentGatewayError(this.name, `Paystack did not answer (${reason}). Check the transaction on Paystack before retrying.`);
-    }
+  private assertConfigured(): void {
+    if (!this.isConfigured()) throw new PaymentGatewayError(this.name, 'Paystack is not configured');
+  }
+
+  private baseUrl(): string {
+    return this.config.payment.paystackBaseUrl.replace(/\/+$/, '');
+  }
+
+  private headers(json = false): Record<string, string> {
+    const authorization = { Authorization: `Bearer ${this.config.payment.paystackSecretKey}` };
+    return json ? { ...authorization, 'Content-Type': 'application/json' } : authorization;
+  }
+
+  private getOptions() {
+    return { headers: this.headers(), timeout: REFUND_TIMEOUT_MS, validateStatus: () => true };
+  }
+
+  /** Any HTTP answer comes back to be judged; only a request that got none becomes a gateway error. */
+  private async reach<T>(send: () => Promise<T>, advice = ''): Promise<T> {
+    const sent = await attempt(send);
+    if (sent.ok) return sent.value;
+    const reason = sent.error instanceof Error ? sent.error.message : 'unknown error';
+    throw new PaymentGatewayError(this.name, `Paystack did not answer (${reason})${advice}`);
   }
 
   verifyCallbackSignature(rawBody: string | Buffer, signature: string | undefined): boolean {

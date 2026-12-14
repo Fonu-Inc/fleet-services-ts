@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { lagosToday } from '@shared/devices';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { chooseInstaller } from '@auth/installation/domain/assign-installer';
 import {
@@ -182,12 +183,14 @@ export class StockInstallationService {
     const order = await this.orders.findById(orderId);
     if (order?.status === 'unassigned') {
       // If the slot filled concurrently, the existing installation sweep retries the unassigned job.
-      try {
-        const assigned = await (await this.assignment.assigner())(order, new Date());
-        if (assigned) await this.notifier.notify(assignedNotice(assigned.order, new Date()));
-      } catch (error) {
-        this.logger.warn(`stock_installation_assignment_pending:${orderId}:${error instanceof Error ? error.message : 'unknown'}`);
-      }
+      await orFallback(
+        async () => {
+          const assigned = await (await this.assignment.assigner())(order, new Date());
+          if (assigned) await this.notifier.notify(assignedNotice(assigned.order, new Date()));
+        },
+        undefined,
+        (error) => this.logger.warn(`stock_installation_assignment_pending:${orderId}:${errorMessage(error)}`),
+      );
     }
     return { id: orderId, status: (await this.orders.findById(orderId))?.status ?? 'unassigned' };
   }

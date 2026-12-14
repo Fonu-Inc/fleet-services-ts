@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
 import { AppConfigService } from '@shared/config';
@@ -490,31 +491,26 @@ export class DeviceStockWaitlistService {
       await this.recordUninvoiced();
       if (this.gateway.isConfigured() && !this.gateway.demo) {
         for(const {reference} of await this.repo.abandonedCandidates()) {
-          try {
+          await orFallback(async () => {
             const verified=await this.gateway.verifyCharge(reference);
             if(verified.paid) await this.confirmOnboarding.execute(reference,true,verified);
             else if(verified.unpaidStatus==='failed'||verified.unpaidStatus==='abandoned'||verified.unpaidStatus==='missing') {
               await this.confirmOnboarding.execute(reference,false,verified);
             }
-          } catch (error) {
-            this.logger.warn(`stock_checkout_verification_failed:${reference}:${String(error)}`);
-          }
+          }, undefined, error=>this.logger.warn(`stock_checkout_verification_failed:${reference}:${String(error)}`));
         }
       }
     });
   }
   async assignPending() {
     for(const id of await this.repo.pendingAutomaticAssignments()) {
-      try {
+      await orFallback(async () => {
         const {tenantId,moved,failed}=await this.repo.autoAssign(id);
         if(failed) this.logger.warn(`stock_auto_assignment_needs_review:${id}:${failed}`);
-        // Binding to a specific installation unit is separate from assigning
-        // the device to its tenant. Scheduling can bind it if no job exists yet.
+        // Binding to an installation unit is separate; scheduling binds it if no job exists yet.
         if(moved.length && (await this.repo.row(id)).application_id) await this.installations.autoBindUnits(tenantId,null,moved)
           .catch(e=>this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
-      } catch(error) {
-        this.logger.warn(`stock_auto_assignment_retry:${id}:${String(error)}`);
-      }
+      }, undefined, error=>this.logger.warn(`stock_auto_assignment_retry:${id}:${String(error)}`));
     }
   }
   /** Stock jobs use two independent, retryable notification-service handoffs. */
@@ -540,7 +536,7 @@ export class DeviceStockWaitlistService {
         const column = channel === 'email' ? 'stock_email_notice_key' : 'stock_sms_notice_key';
         if (job[column] === job.notice_key) return;
         const recipient = channel === 'email' ? job.email : job.phone_number;
-        try {
+        await orFallback(async () => {
           const eventId = createHash('sha256').update(`stock-installation:${job.id}:${job.notice_key}:${channel}`).digest('hex');
           await publisher.publish({
             tenantId:SYSTEM_TENANT_ID, recipient, channel, notificationType:'job_assigned',
@@ -548,9 +544,7 @@ export class DeviceStockWaitlistService {
           }, eventId);
           await this.repo.atomic(tx => tx.execute(`update installation_orders set ${column} = ?
             where id = ? and installer_id || ':' || extract(epoch from assigned_at)::text = ?`, [job.notice_key, job.id, job.notice_key]));
-        } catch (error) {
-          this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`);
-        }
+        }, undefined, error => this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`));
       }));
     }
   }

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { AppConfigService } from '@shared/config';
+import { on, rethrowAs } from '@shared/errors';
 import {
   getAuthOrm,
   SystemDeviceModelRecord,
@@ -44,8 +45,9 @@ export class MikroDeviceModelCatalogRepository implements DeviceModelCatalogRepo
   async save(model: StoredSystemDeviceModel): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    try {
-      await em.upsert(SystemDeviceModelRecord, {
+    // A concurrent catalog write can win after the use case's precheck.
+    await rethrowAs(
+      () => em.upsert(SystemDeviceModelRecord, {
         id: model.id,
         manufacturer: model.manufacturer,
         model: model.model,
@@ -61,14 +63,9 @@ export class MikroDeviceModelCatalogRepository implements DeviceModelCatalogRepo
         createdByUserId: model.createdByUserId,
         createdAt: model.createdAt,
         updatedAt: model.updatedAt,
-      });
-    } catch (error) {
-      // A concurrent catalog write can win after the use case's precheck.
-      if (error instanceof UniqueConstraintViolationException) {
-        throw new SystemDeviceModelConflictError();
-      }
-      throw error;
-    }
+      }),
+      [on(UniqueConstraintViolationException, () => new SystemDeviceModelConflictError())],
+    );
   }
 
   async findById(id: string): Promise<StoredSystemDeviceModel | null> {

@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UniqueConstraintViolationException, raw, type FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { AppConfigService } from '@shared/config';
+import { on, rethrowAs } from '@shared/errors';
 import { nextCalendarDay } from '@shared/devices';
 import {
   getAuthOrm,
@@ -618,12 +619,10 @@ export class MikroInstallationOrderRepository
   async saveAssignment(assignment: StoredDeviceAssignment): Promise<void> {
     const em = await this.em();
     const { id, ...fields } = assignment;
-    try {
-      await em.nativeUpdate(InstallationDeviceAssignmentRecord, { id }, fields);
-    } catch (error) {
-      if (error instanceof UniqueConstraintViolationException) throw new DeviceAlreadyBoundError();
-      throw error;
-    }
+    await rethrowAs(
+      () => em.nativeUpdate(InstallationDeviceAssignmentRecord, { id }, fields),
+      [on(UniqueConstraintViolationException, () => new DeviceAlreadyBoundError())],
+    );
   }
 
   async deleteForApplication(applicationId: string): Promise<void> {

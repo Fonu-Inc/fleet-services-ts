@@ -1,6 +1,7 @@
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { on, rethrowAs } from '@shared/errors';
 import {
   getAuthOrm,
   IotSimRecord,
@@ -147,12 +148,10 @@ export class MikroSimRepository implements SimRepository {
   async save(sim: StoredSim): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    try {
-      await em.upsert(IotSimRecord, { ...sim });
-    } catch (error) {
-      if (error instanceof UniqueConstraintViolationException) throw new DuplicateSimIccidError(sim.iccid);
-      throw error;
-    }
+    await rethrowAs(
+      () => em.upsert(IotSimRecord, { ...sim }),
+      [on(UniqueConstraintViolationException, () => new DuplicateSimIccidError(sim.iccid))],
+    );
   }
 
   async delete(id: string): Promise<void> {

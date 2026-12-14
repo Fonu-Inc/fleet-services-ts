@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { errorMessage, orFallback } from '@shared/errors';
 import { emailButton, emailLayout, emailList, emailMeta, emailParagraph, MailerService } from '@shared/mailer';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -179,24 +180,21 @@ export class OnboardingStockHoldService {
   /** Waitlisted paid units take new stock before any unpaid offer; pending refunds are retried. */
   async fillWaitlisted() {
     for (const row of await this.repo.waitingShortfalls()) {
-      try {
-        if (row.status === 'refund_pending') {
-          await this.creditRefunds(row.applicationId);
-          continue;
-        }
-        const filled = await this.repo.transaction(row.applicationId, async (tx) => {
-          const [got] = await this.repo.fill(tx, row.applicationId, row.paymentReference, [{
-            requestId: row.requestId, modelId: row.modelId, manufacturer: row.manufacturer, model: row.model, quantity: row.short, replacement: false,
-          }]);
-          const left = row.short - (got?.got ?? 0);
-          if (left < row.short) await this.repo.setShortfall(tx, row.id, left, left ? 'waitlist' : 'resolved');
-          return left === 0;
-        });
-        if (filled) await this.notifyFilled(row).catch((error) => this.warn('filled_notice', error));
-      } catch (error) {
-        this.warn(`fill:${row.id}`, error);
-      }
+      await orFallback(() => this.fillOne(row), undefined, (error) => this.warn(`fill:${row.id}`, error));
     }
+  }
+
+  private async fillOne(row: Shortfall) {
+    if (row.status === 'refund_pending') return this.creditRefunds(row.applicationId);
+    const filled = await this.repo.transaction(row.applicationId, async (tx) => {
+      const [got] = await this.repo.fill(tx, row.applicationId, row.paymentReference, [{
+        requestId: row.requestId, modelId: row.modelId, manufacturer: row.manufacturer, model: row.model, quantity: row.short, replacement: false,
+      }]);
+      const left = row.short - (got?.got ?? 0);
+      if (left < row.short) await this.repo.setShortfall(tx, row.id, left, left ? 'waitlist' : 'resolved');
+      return left === 0;
+    });
+    if (filled) await this.notifyFilled(row).catch((error) => this.warn('filled_notice', error));
   }
 
   private async creditRefunds(applicationId: string) {
@@ -204,21 +202,25 @@ export class OnboardingStockHoldService {
     const application = await this.applications.findById(applicationId);
     if (!application?.tenantId) return;
     for (const row of (await this.repo.applicationShortfalls(applicationId)).filter((s) => s.status === 'refund_pending' && s.refundKobo)) {
-      try {
-        await this.wallet.ensure(application.tenantId);
-        const credited = await this.wallet.credit(application.tenantId, row.refundKobo!, {
-          category: 'refund',
-          quantity: row.short,
-          unitRateKobo: Math.floor(row.refundKobo! / row.short),
-          reason: `Refund: ${devices(row.short)} (${row.manufacturer} ${row.model}) out of stock for application ${application.reference}`,
-          reference: row.paymentReference,
-          idempotencyKey: `onboarding-shortfall:${row.id}`,
-        });
-        if (!credited.ok) throw new Error('wallet refused the credit');
-        await this.repo.transaction(applicationId, (tx) => this.repo.setShortfall(tx, row.id, row.short, 'refunded'));
-      } catch (error) {
-        this.warn(`refund:${row.id}`, error);
-      }
+      const tenantId = application.tenantId;
+      const wallet = this.wallet;
+      await orFallback(
+        async () => {
+          await wallet.ensure(tenantId);
+          const credited = await wallet.credit(tenantId, row.refundKobo!, {
+            category: 'refund',
+            quantity: row.short,
+            unitRateKobo: Math.floor(row.refundKobo! / row.short),
+            reason: `Refund: ${devices(row.short)} (${row.manufacturer} ${row.model}) out of stock for application ${application.reference}`,
+            reference: row.paymentReference,
+            idempotencyKey: `onboarding-shortfall:${row.id}`,
+          });
+          if (!credited.ok) throw new Error('wallet refused the credit');
+          await this.repo.transaction(applicationId, (tx) => this.repo.setShortfall(tx, row.id, row.short, 'refunded'));
+        },
+        undefined,
+        (error) => this.warn(`refund:${row.id}`, error),
+      );
     }
     for (const reference of new Set((await this.repo.applicationShortfalls(applicationId)).map((s) => s.paymentReference))) {
       // Nothing allocated and all of it back in the wallet: the order is void, so the applicant can pick and pay again.
@@ -306,6 +308,6 @@ export class OnboardingStockHoldService {
   }
 
   private warn(step: string, error: unknown) {
-    this.logger.warn(`onboarding_stock_${step}_failed:${error instanceof Error ? error.message : 'unknown'}`);
+    this.logger.warn(`onboarding_stock_${step}_failed:${errorMessage(error)}`);
   }
 }

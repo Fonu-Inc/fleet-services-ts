@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { errorMessage } from '@shared/errors';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -78,7 +79,8 @@ export class InstallationVerificationSweep implements OnApplicationBootstrap, On
       for (const [tenant, ids] of byTenant) {
         // Keep requests small so provisioning cannot block the whole pass.
         for (const id of ids) {
-          await this.fleet.beginVerification(tenant, [id], true).catch(() => null);
+          await this.fleet.beginVerification(tenant, [id], true)
+            .catch((error) => this.logger.warn(`installation_verification_retry_failed:${id}:${errorMessage(error)}`));
         }
       }
       if (rows.length) cursor = rows[rows.length - 1].assignment_id;

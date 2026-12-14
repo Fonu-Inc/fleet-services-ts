@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ConflictException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { tableExists } from '@shared/db';
 import { isLuhnValid } from '@shared/devices';
@@ -17,6 +18,8 @@ const chunks = <T>(list:T[], size:number) => Array.from({length:Math.ceil(list.l
 
 @Injectable()
 export class ManufacturerStockImportService {
+  private readonly logger = new Logger(ManufacturerStockImportService.name);
+
   constructor(
     @Inject(DeviceStockWaitlistRepository) private readonly stock:DeviceStockWaitlistRepository,
     @Inject(FLEET_STOCK_PORT) private readonly fleet:FleetStockPort,
@@ -96,7 +99,8 @@ export class ManufacturerStockImportService {
           if(outcome.created!==batch.length) throw new ConflictException('Device registrations changed. Run the preview again.');
         }
       } catch (error) {
-        if(createdModel&&!added) await this.catalog.deleteById(createdModel).catch(()=>undefined);
+        if(createdModel&&!added) await this.catalog.deleteById(createdModel)
+          .catch(cleanup=>this.logger.warn(`manufacturer_stock_model_orphaned:${createdModel}:${errorMessage(cleanup)}`));
         throw error;
       }
     }
@@ -118,17 +122,13 @@ export class ManufacturerStockImportService {
   private async createModel(input:ManufacturerStockGroup, actorId:string) {
     const now=new Date();
     const id=randomUUID();
-    try {
-      await this.catalog.save({id,manufacturer:input.manufacturer,model:input.model,deviceType:null,protocolType:input.protocolType,
+    await rethrowAs(
+      () => this.catalog.save({id,manufacturer:input.manufacturer,model:input.model,deviceType:null,protocolType:input.protocolType,
         defaultPort:input.defaultPort,supportedFeatures:input.supportedFeatures,status:input.status,
         configurationInstructions:input.configurationInstructions,smsCommands:[],wiringNotes:null,diagramUrls:[],
-        createdByUserId:actorId,createdAt:now,updatedAt:now});
-    } catch (error) {
-      if (error instanceof SystemDeviceModelConflictError) {
-        throw new ConflictException('A matching catalog model was just created. Run the preview again to import as a restock.');
-      }
-      throw error;
-    }
+        createdByUserId:actorId,createdAt:now,updatedAt:now}),
+      [on(SystemDeviceModelConflictError, () => new ConflictException('A matching catalog model was just created. Run the preview again to import as a restock.'))],
+    );
     return id;
   }
 }

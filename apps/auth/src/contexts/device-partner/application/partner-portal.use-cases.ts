@@ -146,7 +146,8 @@ export class PartnerPortalUseCases {
     const key = `system/device-partners/${partner.id}/logo-${Date.now()}${image.extension}`;
     await this.storage.putObject({ key, body: image.buffer, contentType: image.mimeType, visibility: 'private' });
     await this.repo.savePartner({ ...partner, profile: { ...partner.profile, logoKey: key }, updatedAt: new Date() });
-    if (partner.profile.logoKey) await this.storage.deleteObject(partner.profile.logoKey, 'private').catch(() => undefined);
+    const previous = partner.profile.logoKey;
+    if (previous) await this.storage.deleteObject(previous, 'private').catch(() => this.logger.warn(`partner_logo_orphaned:${previous}`));
     return this.profileView(partner.id);
   }
 
