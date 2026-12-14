@@ -2,6 +2,7 @@ import { ConflictException, NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
 import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from "@shared/rbac";
 import { MaintenanceController } from "../../../apps/fleet/src/maintenance.controller";
+import type { DownloadResponse } from "../../../apps/fleet/src/base.controller";
 import { GeofencesController } from "../../../apps/fleet/src/geofences.controller";
 import { GeofenceZoneNotFoundError } from "../../../apps/fleet/src/geofence-zones.use-case";
 import { MaintenanceRecordsUseCase } from "../../../apps/fleet/src/maintenance-records.use-case";
@@ -93,7 +94,7 @@ function maintenance() {
 
 const vehicleIdsOf = (result: unknown) => (result as { data: Array<{ vehicleId: string }> }).data.map((row) => row.vehicleId);
 
-async function exported(run: (res: unknown) => Promise<unknown>) {
+async function exported(run: (res: DownloadResponse) => Promise<unknown>) {
   let body = "";
   await run({ setHeader: vi.fn(), send: (text: string) => (body = text) });
   return body;
