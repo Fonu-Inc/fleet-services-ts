@@ -10,6 +10,7 @@ import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { ONBOARDING_IN_PROGRESS } from "@shared/http";
 import { SYSTEM_TENANT_ID, type ServiceCaller, createServiceCaller } from "@shared/identity";
+import { errorMessage, orFallback } from "@shared/errors";
 
 /**
  * Refuses device additions with 409 onboarding_in_progress while the tenant's
@@ -35,15 +36,12 @@ export class OnboardingSettledGuard implements CanActivate {
   private async isPending(tenantId: string): Promise<boolean> {
     const headers = this.caller.headers("auth", { tenantId });
     if (!headers) return false;
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: { pending?: boolean } }>(
         `${this.config.auth.serviceUrl}/auth/internal/onboarding-gate`,
         { headers, timeout: 2000, validateStatus: () => true },
       );
       return response.status === 200 && response.data?.data?.pending === true;
-    } catch (error) {
-      this.logger.warn(`onboarding_gate_failed:${error instanceof Error ? error.message : "unknown"}`);
-      return false;
-    }
+    }, false, (error) => this.logger.warn(`onboarding_gate_failed:${errorMessage(error)}`));
   }
 }

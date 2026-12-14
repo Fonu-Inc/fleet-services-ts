@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type DailyDriving = {
   vehicleId: string;
@@ -51,7 +52,7 @@ export class HttpDailyDrivingReader {
   }
 
   private async readChunk(baseUrl: string, headers: Record<string, string>, vehicleIds: string[], days: number): Promise<DailyDriving[]> {
-    try {
+    return orFallback(async () => {
       const res = await axios.get<{ data?: Row[] | null }>(`${baseUrl}/tracking/insights/daily`, {
         headers,
         params: { vehicle_ids: vehicleIds.join(","), days },
@@ -71,9 +72,6 @@ export class HttpDailyDrivingReader {
         trips: r.trips,
         nightTrips: r.night_trips,
       }));
-    } catch (error) {
-      this.logger.warn(`daily driving read failed: ${(error as Error).message}`);
-      return [];
-    }
+    }, [], (error) => this.logger.warn(`daily driving read failed: ${errorMessage(error)}`));
   }
 }

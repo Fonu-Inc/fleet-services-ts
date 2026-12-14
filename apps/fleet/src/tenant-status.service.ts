@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, verifiedHandler, type BusHandler, type EventBus } from "@shared/eventbus";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type CachedStatus = {
   active: boolean;
@@ -111,7 +112,7 @@ export class TenantStatusService implements OnApplicationBootstrap {
 
   /** Returns null when auth could not be reached, which is not the same as inactive. */
   private async askAuth(accessToken: string): Promise<boolean | null> {
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: { active?: boolean } }>(
         `${this.config.auth.serviceUrl}/auth/tenant-status`,
         {
@@ -124,11 +125,6 @@ export class TenantStatusService implements OnApplicationBootstrap {
       if (response.status === 401) return false;
       if (response.status !== 200) return null;
       return response.data?.data?.active !== false;
-    } catch (error) {
-      this.logger.warn(
-        `tenant_status_lookup_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`tenant_status_lookup_failed:${errorMessage(error)}`));
   }
 }

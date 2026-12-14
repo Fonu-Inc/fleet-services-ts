@@ -12,6 +12,7 @@ import {
   type DriverLicenceReminderRepository,
 } from "./driver-licence-reminders.repository";
 import { lagosDayOffset, lagosToday } from "./utils/lagos-date";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const LICENCE_REMINDER_LOCK_ID = 8_246_113_070_077;
@@ -120,13 +121,11 @@ export class DriverLicenceRemindersService implements OnApplicationBootstrap, On
   async sendDue(now = new Date()): Promise<number> {
     let sent = 0;
     for (const reminder of (await this.reminders.findArmed()).filter((r) => isLicenceReminderDue(r, now))) {
-      try {
+      await orFallback(async () => {
         await this.mail(reminder, now);
         await this.reminders.markSent(reminder.tenantId, reminder.driverId, reminder.licenseExpiryDate);
         sent += 1;
-      } catch (error) {
-        this.logger.warn(`driver_licence_reminder_failed:${reminder.tenantId}:${reminder.driverId}:${(error as Error).message}`);
-      }
+      }, undefined, (error) => this.logger.warn(`driver_licence_reminder_failed:${reminder.tenantId}:${reminder.driverId}:${errorMessage(error)}`));
     }
     return sent;
   }

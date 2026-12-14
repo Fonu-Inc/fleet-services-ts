@@ -6,6 +6,7 @@ import type {
   VehiclePosition,
   VehiclePositionsReader,
 } from "../domain/ports/vehicle-positions-reader.port";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const REQUEST_TIMEOUT_MS = 5_000;
 
@@ -62,7 +63,7 @@ export class HttpVehiclePositionsReader implements VehiclePositionsReader {
       return [];
     }
 
-    try {
+    return orFallback(async () => {
       const baseUrl = this.config.overview.trackingServiceUrl.replace(/\/+$/, "");
       const res = await axios.get<LatestLocationEnvelope>(`${baseUrl}/tracking/vehicles`, {
         headers,
@@ -76,9 +77,6 @@ export class HttpVehiclePositionsReader implements VehiclePositionsReader {
       }
 
       return toVehiclePositions(res.data.data);
-    } catch (err) {
-      this.logger.warn(`tracking read failed: ${(err as Error).message}; degrading to no positions`);
-      return [];
-    }
+    }, [], (error) => this.logger.warn(`tracking read failed: ${errorMessage(error)}; degrading to no positions`));
   }
 }

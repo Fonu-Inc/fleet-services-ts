@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type QuotaResource =
   | "vehicles"
@@ -84,7 +85,7 @@ export class EntitlementReaderService {
     const headers = this.caller.headers("auth", { tenantId, legacyRole: "OWNER_OPERATOR" });
     if (!headers) return undefined;
 
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: TenantEntitlements | null }>(
         `${this.config.auth.serviceUrl}/auth/internal/usage/entitlements`,
         {
@@ -96,11 +97,6 @@ export class EntitlementReaderService {
 
       if (response.status !== 200) return undefined;
       return response.data?.data ?? null;
-    } catch (error) {
-      this.logger.warn(
-        `entitlement_lookup_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return undefined;
-    }
+    }, undefined, (error) => this.logger.warn(`entitlement_lookup_failed:${errorMessage(error)}`));
   }
 }

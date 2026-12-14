@@ -11,6 +11,7 @@ import type {
 } from "../domain/ports/dispatch-jobs-reader.port";
 import { EMPTY_ACTIVE_JOBS_MAP } from "../domain/ports/dispatch-jobs-reader.port";
 import { SharedRead } from "../../../../utils/shared-read";
+import { errorMessage, orFallback } from "@shared/errors";
 
 // Reports, rosters and rankings each page every job out of dispatch; ten seconds of reuse keeps that one read per tenant.
 const JOB_LIST_TTL_MS = 10_000;
@@ -145,7 +146,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       return { count: res.data.data.length, totalPages: res.data.meta?.totalPages };
     };
 
-    try {
+    return orFallback(async () => {
       const first = await fetchPage(1);
       if (!first) return null;
       const knownTotal = first.totalPages;
@@ -162,16 +163,13 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
         this.logger.warn(`dispatch read stopped at ${MAX_JOBS_PAGES} pages (${jobs.size} jobs)`);
       }
       return [...jobs.values()];
-    } catch (err) {
-      this.logger.warn(`dispatch read failed: ${(err as Error).message}; degrading to empty jobs`);
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`dispatch read failed: ${errorMessage(error)}; degrading to empty jobs`));
   }
 
   async pageJobs(tenantId: string, filters: DispatchJobFilters, limit: number): Promise<{ jobs: DispatchJob[]; total: number } | null> {
     const headers = this.caller.headers("dispatch", { tenantId, legacyRole: "DISPATCHER" });
     if (!headers) return null;
-    try {
+    return orFallback(async () => {
       const res = await axios.get<DispatchJobEnvelope>(`${this.baseUrl()}/dispatch/jobs`, {
         params: { ...this.filterParams(filters), page: 1, limit, enrich: "false" },
         headers,
@@ -184,10 +182,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       }
       const jobs = res.data.data.map((j) => this.toDomain(j));
       return { jobs, total: res.data.meta?.total ?? jobs.length };
-    } catch (err) {
-      this.logger.warn(`dispatch page read failed: ${(err as Error).message}`);
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`dispatch page read failed: ${errorMessage(error)}`));
   }
 
   private filterParams(filters?: DispatchJobFilters): Record<string, string> {
@@ -203,17 +198,14 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
   async getJob(tenantId: string, jobId: string): Promise<DispatchJob | null> {
     const headers = this.caller.headers("dispatch", { tenantId, legacyRole: "DISPATCHER" });
     if (!headers || !jobId) return null;
-    try {
+    return orFallback(async () => {
       const res = await axios.get<{ data?: DispatchJobApi | null }>(
         `${this.baseUrl()}/dispatch/jobs/${encodeURIComponent(jobId)}`,
         { headers, timeout: REQUEST_TIMEOUT_MS, validateStatus: () => true },
       );
       if (res.status < 200 || res.status >= 300 || !res.data?.data) return null;
       return this.toDomain(res.data.data);
-    } catch (err) {
-      this.logger.warn(`dispatch job read failed: ${(err as Error).message}`);
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`dispatch job read failed: ${errorMessage(error)}`));
   }
 
   async listActiveJobsMap(tenantId: string): Promise<DispatchActiveJobsMap> {
@@ -223,7 +215,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
       return EMPTY_ACTIVE_JOBS_MAP;
     }
 
-    try {
+    return orFallback(async () => {
       const res = await axios.get<DispatchActiveJobsMapEnvelope>(`${this.baseUrl()}/dispatch/jobs/map`, {
         headers,
         timeout: REQUEST_TIMEOUT_MS,
@@ -254,10 +246,7 @@ export class HttpDispatchJobsReader implements DispatchJobsReader {
           dropoffs: payload.counts?.dropoffs ?? 0,
         },
       };
-    } catch (err) {
-      this.logger.warn(`dispatch map read failed: ${(err as Error).message}; degrading to an empty map`);
-      return EMPTY_ACTIVE_JOBS_MAP;
-    }
+    }, EMPTY_ACTIVE_JOBS_MAP, (error) => this.logger.warn(`dispatch map read failed: ${errorMessage(error)}; degrading to an empty map`));
   }
 
   private toWaypoint(

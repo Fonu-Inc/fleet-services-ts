@@ -6,6 +6,7 @@ import type {
   DeviceVerificationEventPublisher,
   VerificationFailureNotice,
 } from "../domain/ports/device-verification-event.publisher";
+import { errorMessage, orFallback } from "@shared/errors";
 
 @Injectable()
 export class EventBusDeviceVerificationEventPublisher implements DeviceVerificationEventPublisher {
@@ -31,7 +32,7 @@ export class EventBusDeviceVerificationEventPublisher implements DeviceVerificat
     extra: Record<string, string>,
   ): Promise<void> {
     const type = `device.verification.${outcome}`;
-    try {
+    await orFallback(async () => {
       await this.eventBus.publish(`tm.${device.tenantId}.${type}`, {
         id: this.runtime.generateId(),
         type,
@@ -47,8 +48,6 @@ export class EventBusDeviceVerificationEventPublisher implements DeviceVerificat
           ...extra,
         },
       });
-    } catch (error) {
-      this.logger.warn(`device_verification_publish_failed:${device.tenantId}:${device.id}:${(error as Error).message}`);
-    }
+    }, undefined, (error) => this.logger.warn(`device_verification_publish_failed:${device.tenantId}:${device.id}:${errorMessage(error)}`));
   }
 }

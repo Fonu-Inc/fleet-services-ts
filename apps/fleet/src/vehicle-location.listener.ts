@@ -12,6 +12,7 @@ import {
   type GeoPoint,
   type VehiclePositionRepository,
 } from "./contexts/fleet/tracking/domain/vehicle-position.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 @Injectable()
 export class VehicleLocationListener implements OnApplicationBootstrap {
@@ -73,7 +74,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     timestamp: number,
     alarm: unknown,
   ): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.violations.onFix({
         tenantId,
         vehicleId,
@@ -84,14 +85,12 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
         at: new Date(Number.isFinite(timestamp) ? timestamp : Date.now()),
         alarm,
       });
-    } catch (error) {
-      this.logger.warn(`violation_evaluation_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`violation_evaluation_failed:${vehicleId}:${errorMessage(error)}`));
   }
 
   /** A fall in fuel faster than the tenant's threshold raises a fuel_drop alert. */
   private async evaluateFuel(tenantId: string, vehicleId: string, levelPercent: number, timestamp: number): Promise<void> {
-    try {
+    await orFallback(async () => {
       const drop = await this.fuel.onReading(tenantId, vehicleId, levelPercent, new Date(Number.isFinite(timestamp) ? timestamp : Date.now()));
       if (!drop) return;
       await this.bus.publish(`tm.${tenantId}.alert.triggered`, {
@@ -110,9 +109,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
           drop_percent: drop.dropPercent,
         },
       });
-    } catch (error) {
-      this.logger.warn(`fuel_evaluation_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`fuel_evaluation_failed:${vehicleId}:${errorMessage(error)}`));
   }
 
   /** A failed write must not stop zone evaluation or the live counts; false only when a newer fix is already stored. */
@@ -124,15 +121,10 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     timestamp: number,
     readings: { fuelLevelPercent: number | null; odometerKm: number | null },
   ): Promise<boolean> {
-    try {
+    return orFallback(async () => {
       const recordedAt = new Date(Number.isFinite(timestamp) ? timestamp : Date.now());
       return await this.positions.record({ tenantId, vehicleId, deviceId, point, recordedAt, ...readings });
-    } catch (error) {
-      this.logger.warn(
-        `position_record_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return true;
-    }
+    }, true, (error) => this.logger.warn(`position_record_failed:${vehicleId}:${errorMessage(error)}`));
   }
 
   /**
@@ -148,7 +140,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     speedKph: number | null,
     timestamp: number,
   ): Promise<void> {
-    try {
+    await orFallback(async () => {
       const at = Number.isFinite(timestamp) ? new Date(timestamp) : undefined;
       const alerts = await this.geofenceEvaluator.evaluate({ tenantId, vehicleId, point, speedKph, at });
       // Occupancy is still tracked so zones stay accurate; only the alerts stop while geofencing is off.
@@ -169,11 +161,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
           },
         });
       }
-    } catch (error) {
-      this.logger.warn(
-        `geofence_evaluation_failed:${vehicleId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`geofence_evaluation_failed:${vehicleId}:${errorMessage(error)}`));
   }
 }
 

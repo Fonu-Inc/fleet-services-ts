@@ -7,6 +7,7 @@ import type {
   DeviceCatalogModel,
   DeviceCatalogPort,
 } from "../domain/ports/device-catalog.port";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type CatalogModelResponse = {
   manufacturer?: string;
@@ -83,7 +84,7 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
     const headers = this.caller.headers("auth", { tenantId: this.config.fleet.defaultTenant, legacyRole: "OWNER_OPERATOR" });
     if (!headers) return null;
 
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: { models?: CatalogModelResponse[] } }>(
         `${this.config.auth.serviceUrl}/auth/internal/device-catalog/models`,
         {
@@ -97,12 +98,7 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
       return (response.data?.data?.models ?? [])
         .map((entry) => this.toModel(entry))
         .filter((entry): entry is DeviceCatalogModel => entry !== null);
-    } catch (error) {
-      this.logger.warn(
-        `device_catalog_fetch_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`device_catalog_fetch_failed:${errorMessage(error)}`));
   }
 
   private toModel(entry: CatalogModelResponse): DeviceCatalogModel | null {

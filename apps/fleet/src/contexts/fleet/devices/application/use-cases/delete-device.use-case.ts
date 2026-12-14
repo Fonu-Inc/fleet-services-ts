@@ -11,6 +11,7 @@ import {
 } from "../../domain/ports/traccar-device.port";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { emitDeviceIdentity } from "./device-identity-emit";
+import { errorMessage, orFallback } from "@shared/errors";
 
 @Injectable()
 export class DeleteDeviceUseCase {
@@ -50,11 +51,9 @@ export class DeleteDeviceUseCase {
     if (!traccarDeviceId) {
       return;
     }
-    try {
+    // best-effort: a stale Traccar record is reconciled out-of-band, never blocks delete.
+    await orFallback(async () => {
       await this.traccar.deregister(traccarDeviceId);
-    } catch (error) {
-      // best-effort: a stale Traccar record is reconciled out-of-band, never blocks delete.
-      this.logger.warn(`traccar_deregister_failed:${traccarDeviceId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`traccar_deregister_failed:${traccarDeviceId}:${errorMessage(error)}`));
   }
 }

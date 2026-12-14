@@ -31,6 +31,7 @@ import {
   type LiveStatusCounts,
   type LiveVehicleStatus,
 } from "./contexts/fleet/tracking/domain/live-status";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const ACTIVE_JOBS_REFRESH_MS = 30_000;
 const PUBLISHER_LEASE_KEY = "fleet:live-counts-publisher";
@@ -165,18 +166,13 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     if (this.jobsRefreshing.has(tenantId) || Date.now() - last < ACTIVE_JOBS_REFRESH_MS) return;
     this.jobsRefreshing.add(tenantId);
     await this.seedVehicles(tenantId);
-    try {
+    await orFallback(async () => {
       const jobs = activeJobByVehicle(await this.dispatchJobs.listJobs(tenantId, ACTIVE_JOBS_FILTER));
       this.jobsRefreshedAt.set(tenantId, Date.now());
       this.setActiveJobs(tenantId, new Set(jobs.keys()));
       this.publishJobChanges(tenantId, jobs);
-    } catch (error) {
-      this.logger.warn(
-        `tracking_counts_jobs_refresh_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    } finally {
-      this.jobsRefreshing.delete(tenantId);
-    }
+    }, undefined, (error) => this.logger.warn(`tracking_counts_jobs_refresh_failed:${tenantId}:${errorMessage(error)}`));
+    this.jobsRefreshing.delete(tenantId);
   }
 
   /**
@@ -185,7 +181,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
    * and drops never-reported ones that no longer exist.
    */
   private async seedVehicles(tenantId: string): Promise<void> {
-    try {
+    await orFallback(async () => {
       const registered = await this.vehicleList.listIdsAndOwnersByTenant(tenantId);
       const ids = new Set(registered.map((vehicle) => vehicle.id));
       const tenantVehicles = this.vehiclesOf(tenantId);
@@ -200,11 +196,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         if (tracked) tracked.ownerOperatorId = vehicle.ownerOperatorId;
       }
       this.seeded.add(tenantId);
-    } catch (error) {
-      this.logger.warn(
-        `tracking_counts_vehicles_seed_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`tracking_counts_vehicles_seed_failed:${tenantId}:${errorMessage(error)}`));
   }
 
   private async seedUnseen(tenantId: string, ids: string[]): Promise<void> {
@@ -329,7 +321,9 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   }
 
   private async publishEvent(subject: string, type: string, tenantId: string, data: unknown): Promise<void> {
-    try {
+    // A missed counter refresh is not worth failing ingest over; the next
+    // change republishes, and the snapshot endpoint is authoritative anyway.
+    await orFallback(async () => {
       await this.bus.publish(subject, {
         id: randomUUID(),
         type,
@@ -338,13 +332,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         tenant_id: tenantId,
         data: data as Record<string, unknown>,
       });
-    } catch (error) {
-      // A missed counter refresh is not worth failing ingest over; the next
-      // change republishes, and the snapshot endpoint is authoritative anyway.
-      this.logger.warn(
-        `tracking_counts_publish_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`tracking_counts_publish_failed:${tenantId}:${errorMessage(error)}`));
   }
 
   private vehiclesOf(tenantId: string): Map<string, TrackedVehicle> {

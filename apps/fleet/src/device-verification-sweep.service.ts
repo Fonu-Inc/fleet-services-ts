@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { ExpireDeviceVerificationsUseCase } from "./contexts/fleet/devices/application/use-cases/expire-device-verifications.use-case";
+import { errorMessage, orFallback } from "@shared/errors";
 
 /**
  * Turns a closed waiting window into a failed verification.
@@ -38,12 +39,8 @@ export class DeviceVerificationSweepService
   }
 
   private async run(): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.expire.execute();
-    } catch (error) {
-      this.logger.warn(
-        `device_verification_sweep_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`device_verification_sweep_failed:${errorMessage(error)}`));
   }
 }

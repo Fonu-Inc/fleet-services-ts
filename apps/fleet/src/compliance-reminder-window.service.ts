@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
 import { EVENT_BUS, type EventBus, type EventEnvelope } from "@shared/eventbus";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export const DEFAULT_COMPLIANCE_REMINDER_DAYS = 7;
 const SYSTEM_SETTINGS_CHANGED_SUBJECT = "tm.system.settings.changed";
@@ -24,15 +25,11 @@ export class ComplianceReminderWindowService implements OnApplicationBootstrap {
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.bus.subscribeEveryInstance?.(SYSTEM_SETTINGS_CHANGED_SUBJECT, (envelope) =>
         this.apply(envelope),
       );
-    } catch (error) {
-      this.logger.warn(
-        `compliance_reminder_window_subscribe_failed:${(error as Error).message}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`compliance_reminder_window_subscribe_failed:${errorMessage(error)}`));
   }
 
   private async apply(envelope: EventEnvelope): Promise<void> {

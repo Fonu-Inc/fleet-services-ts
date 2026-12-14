@@ -11,6 +11,7 @@ import {
   type HoldCounts,
   type TenantHoldRepository,
 } from "../domain/tenant-hold.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type TenantHoldRequestCause = "manual" | "non_payment";
 
@@ -66,7 +67,7 @@ export class TenantHoldUseCases {
   // A broker outage must not undo a hold that is already written; tracking
   // heals from its periodic snapshot.
   private async announce(device: HeldDevice): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.identity.publish({
         tenant_id: device.tenantId,
         device_id: device.id,
@@ -78,8 +79,6 @@ export class TenantHoldUseCases {
         suspended: device.cause !== null,
         suspension_cause: device.cause,
       });
-    } catch (error) {
-      this.logger.warn(`device_hold_event_failed:${device.id}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`device_hold_event_failed:${device.id}:${errorMessage(error)}`));
   }
 }

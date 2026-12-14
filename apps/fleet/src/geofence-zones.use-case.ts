@@ -14,6 +14,7 @@ import {
   ZONE_OCCUPANCY_REPOSITORY,
   type ZoneOccupancyRepository,
 } from "./contexts/fleet/tracking/domain/zone-occupancy.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export class GeofenceZoneNotFoundError extends Error {}
 
@@ -211,10 +212,8 @@ export class GeofenceZonesUseCase {
 
   /** The zone is already saved; a failed sync is corrected by the next fixes, so it only warns. */
   private async syncOccupancy(tenantId: string, zoneId: string): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.occupancy.syncZone(tenantId, zoneId);
-    } catch (error) {
-      this.logger.warn(`zone_occupancy_sync_failed:${zoneId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`zone_occupancy_sync_failed:${zoneId}:${errorMessage(error)}`));
   }
 }

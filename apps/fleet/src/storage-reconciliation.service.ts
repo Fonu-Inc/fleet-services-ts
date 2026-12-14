@@ -8,6 +8,7 @@ import {
 import { AppConfigService } from "@shared/config";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
 import { StorageReporterService } from "./storage-reporter.service";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FIRST_SWEEP_DELAY_MS = 7 * 60 * 1000;
@@ -71,14 +72,10 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
         );
 
       for (const row of rows) {
-        try {
+        // One tenant failing must not stop the rest being corrected.
+        await orFallback(async () => {
           await this.reporter.reconcile(row.tenant_id, Number(row.bytes));
-        } catch (error) {
-          // One tenant failing must not stop the rest being corrected.
-          this.logger.warn(
-            `storage_reconcile_tenant_failed:${row.tenant_id}:${error instanceof Error ? error.message : "unknown"}`,
-          );
-        }
+        }, undefined, (error) => this.logger.warn(`storage_reconcile_tenant_failed:${row.tenant_id}:${errorMessage(error)}`));
       }
 
       this.logger.log(`storage_reconciled:tenants=${rows.length}`);

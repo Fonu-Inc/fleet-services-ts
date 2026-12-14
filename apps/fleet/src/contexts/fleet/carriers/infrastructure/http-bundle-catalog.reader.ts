@@ -4,6 +4,7 @@ import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
 import type { BundleCatalog, Carrier, DataBundle } from "../domain/entities/carrier.entity";
 import type { BundleCatalogReader } from "../domain/ports/bundle-catalog-reader.port";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type AuthCarrier = { id?: string; name?: string; displayName?: string; active?: boolean };
 
@@ -62,17 +63,14 @@ export class HttpBundleCatalogReader implements BundleCatalogReader {
     const headers = this.caller.headers("auth");
     if (!headers) return null;
 
-    try {
+    return orFallback(async () => {
       const response = await axios.get<AuthCatalogResponse>(
         `${this.config.auth.serviceUrl}/auth/internal/bundle-catalog`,
         { headers, timeout: 3000, validateStatus: () => true },
       );
       if (response.status !== 200) return null;
       return this.toCatalog(response.data);
-    } catch (error) {
-      this.logger.warn(`bundle_catalog_fetch_failed:${error instanceof Error ? error.message : "unknown"}`);
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`bundle_catalog_fetch_failed:${errorMessage(error)}`));
   }
 
   private toCatalog(body: AuthCatalogResponse): BundleCatalog | null {

@@ -5,6 +5,7 @@ import { RoadSpeedEvaluatorService } from "./contexts/fleet/tracking/application
 import { RouteDeviationService } from "./contexts/fleet/tracking/application/route-deviation.service";
 import type { RoadMatchedFix } from "./contexts/fleet/tracking/domain/road-matched-fix";
 import { busVerifier } from "./verified-bus-handler";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type Alert = { type: string; severity: string; jobId?: string; details: Record<string, unknown> };
 
@@ -33,12 +34,10 @@ export class RoadMatchListener implements OnApplicationBootstrap {
   }
 
   private async apply(rule: string, fix: RoadMatchedFix, run: () => Promise<Alert | null>): Promise<void> {
-    try {
+    await orFallback(async () => {
       const alert = await run();
       if (alert) await this.publish(fix, alert);
-    } catch (error) {
-      this.logger.warn(`${rule}_failed:${fix.vehicleId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`${rule}_failed:${fix.vehicleId}:${errorMessage(error)}`));
   }
 
   private async publish(fix: RoadMatchedFix, alert: Alert): Promise<void> {

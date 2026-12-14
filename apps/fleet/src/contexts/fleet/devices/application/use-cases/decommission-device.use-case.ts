@@ -12,6 +12,7 @@ import {
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { emitDeviceIdentity } from "./device-identity-emit";
 import { detachFromVehicle } from "./suspend-device.use-cases";
+import { errorMessage, orFallback } from "@shared/errors";
 
 /**
  * Retires a device permanently, on the platform's instruction. Tenants can
@@ -50,11 +51,9 @@ export class DecommissionDeviceUseCase {
 
   private async deregisterFromTraccar(traccarDeviceId: string | null): Promise<void> {
     if (!traccarDeviceId) return;
-    try {
+    // A stale Traccar record never blocks decommissioning.
+    await orFallback(async () => {
       await this.traccar.deregister(traccarDeviceId);
-    } catch (error) {
-      // A stale Traccar record never blocks decommissioning.
-      this.logger.warn(`traccar_deregister_failed:${traccarDeviceId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`traccar_deregister_failed:${traccarDeviceId}:${errorMessage(error)}`));
   }
 }

@@ -3,6 +3,7 @@ import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
 import type { RecentChat, RecentChatsReader } from "../domain/ports/recent-chats-reader.port";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const REQUEST_TIMEOUT_MS = 5_000;
 
@@ -37,7 +38,7 @@ export class HttpRecentChatsReader implements RecentChatsReader {
       return [];
     }
 
-    try {
+    return orFallback(async () => {
       const baseUrl = this.config.overview.notificationServiceUrl.replace(/\/+$/, "");
       const res = await axios.get<ConversationEnvelope>(`${baseUrl}/notify/whatsapp/conversations`, {
         headers,
@@ -56,10 +57,7 @@ export class HttpRecentChatsReader implements RecentChatsReader {
         .map((conversation) => this.toDomain(conversation))
         .sort((a, b) => Date.parse(b.lastMessageAt) - Date.parse(a.lastMessageAt))
         .slice(0, limit);
-    } catch (err) {
-      this.logger.warn(`chat read failed: ${(err as Error).message}; degrading to no chats`);
-      return [];
-    }
+    }, [], (error) => this.logger.warn(`chat read failed: ${errorMessage(error)}; degrading to no chats`));
   }
 
   private toDomain(conversation: ConversationApi): RecentChat {

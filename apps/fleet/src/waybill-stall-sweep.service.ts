@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from "@nestjs/common";
 import { ExpireStalledWaybillsUseCase } from "./contexts/fleet/waybills/application/use-cases/expire-stalled-waybills.use-case";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -35,12 +36,8 @@ export class WaybillStallSweepService implements OnApplicationBootstrap, OnAppli
   }
 
   private async run(): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.expire.execute();
-    } catch (error) {
-      this.logger.warn(
-        `waybill_stall_sweep_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`waybill_stall_sweep_failed:${errorMessage(error)}`));
   }
 }

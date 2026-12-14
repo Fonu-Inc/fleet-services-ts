@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type NotificationRecipient = { id?: string; email?: string | null; role?: string; preferences?: Record<string, boolean> };
 
@@ -29,16 +30,13 @@ export class NotificationPreferencesReader {
   async recipients(tenantId: string, roles?: string[]): Promise<NotificationRecipient[]> {
     const headers = this.caller.headers("auth", { tenantId, legacyRole: "OWNER_OPERATOR" });
     if (!headers) return [];
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: NotificationRecipient[] }>(
         `${this.config.auth.serviceUrl}/auth/internal/notification-recipients`,
         { headers, timeout: 3000, validateStatus: () => true, params: roles ? { roles: roles.join(",") } : undefined },
       );
       if (response.status !== 200) return [];
       return response.data?.data ?? [];
-    } catch (error) {
-      this.logger.warn(`notification_preferences_lookup_failed:${error instanceof Error ? error.message : "unknown"}`);
-      return [];
-    }
+    }, [], (error) => this.logger.warn(`notification_preferences_lookup_failed:${errorMessage(error)}`));
   }
 }

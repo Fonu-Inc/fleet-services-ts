@@ -9,6 +9,7 @@ import { ACTIVE_JOB_STATUSES } from "../../dispatch/domain/active-job-statuses";
 import { PLANNED_ROUTE_REPOSITORY, type PlannedRouteRepository } from "../domain/planned-route.repository";
 import type { RoadMatchedFix } from "../domain/road-matched-fix";
 import type { GeoPoint } from "../domain/vehicle-position.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type JobStatusChange = {
   tenantId: string;
@@ -66,14 +67,13 @@ export class RouteDeviationService {
    */
   async syncJob(change: JobStatusChange): Promise<void> {
     await this.routes.removeJob(change.tenantId, change.jobId);
-    if (!change.vehicleId || !ACTIVE_JOB_STATUSES.has(change.newStatus)) return;
+    const { vehicleId } = change;
+    if (!vehicleId || !ACTIVE_JOB_STATUSES.has(change.newStatus)) return;
 
-    try {
+    await orFallback(async () => {
       const line = await this.plannedLine(change.tenantId, change.jobId);
-      if (line.length >= 2) await this.routes.replace(change.tenantId, change.vehicleId, change.jobId, line);
-    } catch (error) {
-      this.logger.warn(`planned_route_unavailable:${change.jobId}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+      if (line.length >= 2) await this.routes.replace(change.tenantId, vehicleId, change.jobId, line);
+    }, undefined, (error) => this.logger.warn(`planned_route_unavailable:${change.jobId}:${errorMessage(error)}`));
   }
 
   private async plannedLine(tenantId: string, jobId: string): Promise<GeoPoint[]> {

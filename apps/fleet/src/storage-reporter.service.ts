@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import axios from "axios";
 import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export class StorageQuotaExceededError extends Error {}
 
@@ -36,15 +37,11 @@ export class StorageReporterService {
 
   /** Records a deletion. Always permitted, so a failure is logged, not raised. */
   async recordDeletion(tenantId: string, bytes: number): Promise<void> {
-    try {
+    // The file is already gone. Failing the delete would leave the caller
+    // unable to remove it at all, and the subtotal is recomputable.
+    await orFallback(async () => {
       await this.report(tenantId, -Math.abs(bytes), "delete");
-    } catch (error) {
-      // The file is already gone. Failing the delete would leave the caller
-      // unable to remove it at all, and the subtotal is recomputable.
-      this.logger.warn(
-        `storage_delete_report_failed:${tenantId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`storage_delete_report_failed:${tenantId}:${errorMessage(error)}`));
   }
 
   /**

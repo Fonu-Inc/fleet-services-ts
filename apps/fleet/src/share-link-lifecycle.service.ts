@@ -12,6 +12,7 @@ import {
   type ShareLinkRepository,
 } from "./contexts/fleet/tracking/domain/share-link.repository";
 import { busVerifier } from "./verified-bus-handler";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type JobStatusChangedEvent = {
   job_id?: string;
@@ -66,16 +67,11 @@ export class ShareLinkLifecycleService implements OnApplicationBootstrap, OnAppl
     const status = payload?.new_status?.trim().toLowerCase();
     if (!tenantId || !jobId || !status || !TERMINAL_JOB_STATUSES.includes(status)) return 0;
 
-    try {
+    return orFallback(async () => {
       const revoked = await this.links.revokeForJob(tenantId, jobId, new Date());
       if (revoked > 0) this.logger.log(`share_links_revoked:${jobId}:${revoked}`);
       return revoked;
-    } catch (error) {
-      this.logger.warn(
-        `share_link_revoke_failed:${jobId}:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return 0;
-    }
+    }, 0, (error) => this.logger.warn(`share_link_revoke_failed:${jobId}:${errorMessage(error)}`));
   }
 
   /**
@@ -88,16 +84,11 @@ export class ShareLinkLifecycleService implements OnApplicationBootstrap, OnAppl
   async reap(now = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - REAP_AFTER_HOURS * 60 * 60 * 1000);
 
-    try {
+    return orFallback(async () => {
       const expired = await this.links.findExpired(cutoff, REAP_BATCH);
       for (const link of expired) await this.links.deleteById(link.id);
       if (expired.length > 0) this.logger.log(`share_links_reaped:${expired.length}`);
       return expired.length;
-    } catch (error) {
-      this.logger.warn(
-        `share_link_reap_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-      return 0;
-    }
+    }, 0, (error) => this.logger.warn(`share_link_reap_failed:${errorMessage(error)}`));
   }
 }

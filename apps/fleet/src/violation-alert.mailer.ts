@@ -4,6 +4,7 @@ import { emailButton, emailDetails, emailLayout, emailParagraph, MailerService }
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { NotificationPreferencesReader } from "./notification-preferences.reader";
 import { lagosClock, type Violation, type ViolationRule } from "./violations.domain";
+import { errorMessage, orFallback } from "@shared/errors";
 
 /** Who hears about a violation by email: the people push and SMS alerts already go to. */
 const ALERT_ROLES = ["OWNER_OPERATOR", "ENTERPRISE_ADMIN", "OPERATIONS_MANAGER", "DISPATCHER"];
@@ -22,7 +23,7 @@ export class ViolationAlertMailer {
 
   /** Never throws: a failed email must not undo the violation or stop the other channels. */
   async send(rule: ViolationRule, violation: Violation): Promise<void> {
-    try {
+    await orFallback(async () => {
       const recipients = (await this.preferences.recipients(rule.tenantId, ALERT_ROLES))
         .filter((r) => r.email && r.preferences?.incidentAlerts !== false);
       if (recipients.length === 0) return;
@@ -52,9 +53,7 @@ export class ViolationAlertMailer {
       for (const result of results) {
         if (result.status === "rejected") this.logger.warn(`violation_email_failed:${violation.id}:${(result.reason as Error)?.message ?? "unknown"}`);
       }
-    } catch (error) {
-      this.logger.warn(`violation_email_failed:${violation.id}:${error instanceof Error ? error.message : "unknown"}`);
-    }
+    }, undefined, (error) => this.logger.warn(`violation_email_failed:${violation.id}:${errorMessage(error)}`));
   }
 }
 
