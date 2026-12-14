@@ -11,14 +11,7 @@ export const ONBOARDING_STAGES = [
 ] as const;
 export type OnboardingStage = (typeof ONBOARDING_STAGES)[number];
 
-/**
- * Where an onboarding has reached, as distinct from what was decided about it.
- *
- * `status` answers "did we accept this application"; the stage answers "how far
- * along is this customer". They were one column while the flow ended at
- * approval. They cannot stay one now that approval is the middle of the
- * journey rather than the end of it.
- */
+/** How far along the customer is, as distinct from `status`, which records what was decided. */
 export const STAGE_ORDER: Record<OnboardingStage, number> = {
   application: 0,
   provisioning: 1,
@@ -29,15 +22,7 @@ export const STAGE_ORDER: Record<OnboardingStage, number> = {
   fleet_ready: 6,
 };
 
-/**
- * Stages only ever move forward, one step at a time.
- *
- * A skipped stage is a bug that is invisible afterwards: an onboarding sitting
- * in `installation` with no payment recorded looks identical to one that was
- * paid for. Refusing the jump is what keeps the trail honest. The one
- * exception is approval with stock in hand, which passes provisioning in the
- * same write.
- */
+/** Stages move forward one step at a time, so a skipped stage cannot hide; approval with stock in hand passes provisioning in the same write. */
 export function canAdvanceTo(
   current: OnboardingStage,
   next: OnboardingStage,
@@ -79,12 +64,7 @@ export function stageProgress(current: OnboardingStage): StageProgress[] {
   }));
 }
 
-/**
- * The label the admin queue shows beside the stage.
- *
- * Derived rather than stored: a status that is written separately from the
- * thing it describes is a status that eventually disagrees with it.
- */
+/** The label the admin queue shows beside the stage, derived so it cannot disagree with it. */
 export function stageStatusLabel(
   stage: OnboardingStage,
   status: OnboardingApplicationStatus,

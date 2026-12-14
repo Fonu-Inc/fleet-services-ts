@@ -38,12 +38,7 @@ import {
 } from '../use-cases/decide-onboarding-application.use-cases';
 import { REVIEWABLE_STATUSES } from '../use-cases/review-onboarding-application.use-cases';
 
-/**
- * Turns a finished verification into the application's decision.
- *
- * Repeatable: a hand-back that failed half way is retried by the sweep, and a
- * second call must reach the same place as the first.
- */
+/** Turns a finished verification into the application's decision. Repeatable: the sweep retries a hand-back that failed half way. */
 @Injectable()
 export class OnboardingKycListener implements KycResultListener {
   readonly subjectType = 'onboarding_application' as const;
@@ -105,8 +100,7 @@ export class OnboardingKycListener implements KycResultListener {
       ...results.map((result) => asStoredResult(application.id, result)),
     ]);
 
-    // A person has already opened it (reviewing one document moves it to under_review): the results are
-    // their evidence and the decision is theirs, so nothing is approved or rejected under them.
+    // A person already opened it (a document review moves it to under_review), so the decision is theirs.
     if (application.status !== 'submitted') {
       await this.recordDecision(application.id, 'left to the reviewer');
       return;

@@ -10,8 +10,7 @@ import {
   type OnboardingVehicleType,
 } from './onboarding-application.repository';
 
-// Nested DTO validation does not fire under BodyOrDataPipe, so these functions
-// are the enforcement point, not the decorators on the DTO.
+// Nested DTO validation does not fire under BodyOrDataPipe, so these functions are the enforcement point.
 export class OnboardingValidationError extends Error {
   constructor(
     readonly field: string,
@@ -93,11 +92,7 @@ export function validateBusinessEmail(value: unknown): string {
   return email;
 }
 
-/**
- * Nigerian mobile numbers only, normalised to E.164. A letter anywhere in the
- * input is rejected outright rather than stripped: silently dropping it turns a
- * typo into a valid number belonging to somebody else.
- */
+/** Nigerian mobile numbers only, normalised to E.164. A letter is rejected, not stripped, so a typo never becomes someone else's number. */
 export function validateNigerianPhone(value: unknown, field: string): string {
   const raw = String(value ?? '').trim();
   if (/\p{L}/u.test(raw)) {
@@ -406,11 +401,7 @@ function assertLength(
   }
 }
 
-/**
- * The same address rules under the field the form actually has. Reporting a
- * bad billing email as businessEmail puts the error on the wrong input, since
- * the client binds messages by field.
- */
+/** Address rules reported under the field the form has, since the client binds messages by field. */
 export function validateBillingEmail(value: unknown): string {
   return underField(() => validateBusinessEmail(value), 'billingEmail', 'Business email', 'Billing email');
 }

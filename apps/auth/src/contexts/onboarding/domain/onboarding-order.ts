@@ -3,12 +3,7 @@ import type { StoredM2mLicensePlan } from './m2m-license-plan.repository';
 import { computeTotals, koboToNgn } from './quotation-totals';
 import { cycleTerms, type BillingCycle } from './billing-cycle';
 
-/**
- * What installing one device costs when no price has been set.
- *
- * The live figure is a billing setting; this is only the starting value and
- * the fallback for an install that has not been seeded.
- */
+/** Default cost of installing one device; the live figure is a billing setting. */
 export const DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN = 15_000;
 
 /** One SIM for a new Telecom Master number, collected at the MTN service centre. */
@@ -53,13 +48,7 @@ export type OnboardingOrderSummary = {
   renewalPerDeviceNgn: number;
 };
 
-/**
- * Prices an application using the billable device quantity provided by the server.
- *
- * The client sends a selection, never a total. Everything charged is computed
- * here from the plan and the billable quantity, so a tampered
- * request buys nothing.
- */
+/** Prices an application from the plan and the server-side billable quantity; the client sends a selection, never a total. */
 export function buildOrderSummary(
   plan: StoredM2mLicensePlan,
   deviceCount: number,

@@ -127,8 +127,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     const document: StoredOnboardingApplicationDocument = {
       id: existing?.id ?? this.idGenerator.generate(),
       applicationId: application.id,
-      // Ownership is stamped at approval. Documents stay in the platform's own
-      // storage prefix for life, so this column is the only owner record.
+      // Stamped at approval: files stay in the platform prefix, so this column is the only owner record.
       tenantId: existing?.tenantId ?? null,
       vehicleId,
       documentType,
@@ -190,9 +189,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
       await this.applications.save({ ...application, updatedAt: new Date() });
     }
 
-    // The conflict check must see the row just saved; a conflict throws and the
-    // applicant is told which detail clashes. The view reads do not depend on
-    // it, so they run alongside rather than after.
+    // The conflict check must see the row just saved; the view reads do not, so they run alongside.
     const [, , view] = await Promise.all([
       enforceIdentityClaims(this.identityClaims, this.applications, application),
       touchApplication(this.applications, application),
@@ -208,10 +205,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     };
   }
 
-  /**
-   * Runs the vehicle check again on the licence already filed, after the typed
-   * details changed. Null when the vehicle has no licence or nothing checks it.
-   */
+  /** Re-runs the vehicle check on the filed licence after the typed details changed; null when there is nothing to check. */
   async recheckVehicle(
     application: StoredOnboardingApplication,
     vehicle: StoredOnboardingApplicationVehicle,
@@ -259,11 +253,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     }
   }
 
-  /**
-   * A per-vehicle document must name its vehicle; an application-wide one must
-   * not. Without both halves a licence could be filed against the application
-   * and pass a gate that is counting licences per vehicle.
-   */
+  /** A per-vehicle document must name its vehicle and an application-wide one must not, so licences are counted per vehicle. */
   private async resolveVehicle(
     applicationId: string,
     documentType: OnboardingDocumentType,

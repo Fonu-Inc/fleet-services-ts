@@ -7,12 +7,7 @@ import type {
   StoredOnboardingApplicationVehicle,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 
-/**
- * The document whose identifiers the application also states.
- *
- * A utility bill or a request letter has nothing to contradict, and reading
- * one would put OCR in front of a decision it could not change.
- */
+/** The document whose identifiers the application also states; other documents have nothing to contradict. */
 const DOCUMENT_WORTH_READING: Record<
   StoredOnboardingApplication['applicantType'],
   OnboardingDocumentType
@@ -21,13 +16,7 @@ const DOCUMENT_WORTH_READING: Record<
   owner_operator: 'identification_card',
 };
 
-/**
- * What kyc should check for this application, and nothing it cannot.
- *
- * Only identifiers the applicant actually supplied are asked about. A blank
- * field produces no result, which the engine reads as an unanswered check
- * rather than a pass.
- */
+/** What kyc should check: only identifiers the applicant supplied, since a blank field reads as unanswered, not passed. */
 export function onboardingVerificationRequest(
   application: StoredOnboardingApplication,
   documents: readonly StoredOnboardingApplicationDocument[],
@@ -77,10 +66,7 @@ export function onboardingVerificationRequest(
   };
 }
 
-/**
- * Vehicles the applicant filed a licence for. A vehicle with no licence has
- * nothing to check yet, and the submit gate already refuses one.
- */
+/** Vehicles with a licence filed; one without has nothing to check, and the submit gate refuses it anyway. */
 export function licensedVehicles(
   documents: readonly StoredOnboardingApplicationDocument[],
   vehicles: readonly StoredOnboardingApplicationVehicle[],

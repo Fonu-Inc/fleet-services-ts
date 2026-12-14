@@ -44,21 +44,9 @@ const FIRST_SWEEP_DELAY_MS = 10 * 60 * 1000;
 const BATCH_SIZE = 100;
 
 /**
- * Erases applications nobody came back to.
- *
- * An abandoned application holds a verified email and phone, a business
- * address, a contact person's name, uploaded identity documents and a
- * signature image, for a business that never became a customer. Refusing the
- * link at the end of the draft lifetime stops the applicant using it; it does
- * not stop the data sitting there. This is what removes it.
- *
- * The retention window is deliberately longer than the draft lifetime, so
- * "your link expired" and "your application is gone" are not the same moment
- * and support still has a window to recover one.
- *
- * Only applications the applicant could still have acted on are swept.
- * Submitted, approved and rejected applications are business records with
- * their own retention rules and are never touched here.
+ * Erases drafts nobody came back to: their personal data and documents belong to a business that never became a customer.
+ * The retention window is longer than the draft lifetime, so support can still recover one after the link expires.
+ * Only applications the applicant could still have acted on are swept; decided ones are business records.
  */
 @Injectable()
 export class AbandonedApplicationSweepService
@@ -92,8 +80,7 @@ export class AbandonedApplicationSweepService
   onApplicationBootstrap(): void {
     if (this.config.persistence.backend !== 'mikro-orm') return;
 
-    // Not at the instant of boot: a rolling deploy would otherwise have every
-    // replica sweep the same applications at once.
+    // Not at boot: a rolling deploy would otherwise have every replica sweep the same rows at once.
     this.firstRun = setTimeout(
       () =>
         sweepSafely(this.logger, 'abandoned_application', () => this.run()),
@@ -168,8 +155,7 @@ export class AbandonedApplicationSweepService
     }
 
     await this.agreements.deleteSignatureByApplicationId(application.id);
-    // Claims go with the application: an erased application must stop blocking
-    // whoever legitimately holds those details next.
+    // An erased application must stop blocking whoever legitimately holds those details next.
     await this.identityClaims.deleteForApplication(application.id);
     await this.organizationNames?.release({ kind: 'application', id: application.id });
     await this.verificationResults.deleteForApplication(application.id);

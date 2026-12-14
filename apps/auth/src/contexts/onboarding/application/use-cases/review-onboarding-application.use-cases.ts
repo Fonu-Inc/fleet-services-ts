@@ -98,9 +98,7 @@ function summarize(application: StoredOnboardingApplication) {
     },
     status: application.status,
     stage: application.stage,
-    // The queue shows a stage and a label beside it. The label is derived from
-    // the pair rather than stored, so it cannot drift from the stage it
-    // describes.
+    // Derived from stage and status rather than stored, so it cannot drift.
     stageStatus: stageStatusLabel(application.stage, application.status),
     emailVerified: application.emailVerifiedAt !== null,
     phoneVerified: application.phoneVerifiedAt !== null,
@@ -109,9 +107,7 @@ function summarize(application: StoredOnboardingApplication) {
     reviewedAt: application.reviewedAt?.toISOString() ?? null,
     decisionReason: application.decisionReason,
     tenantId: application.tenantId,
-    // Whether the setup link reached them. Null before an approval, `failed`
-    // when the last send was rejected, which is what puts the retry row on the
-    // review screen.
+    // Null before approval; `failed` puts the retry row on the review screen.
     setupLink: {
       status: application.setupLinkStatus,
       sentAt: application.setupLinkSentAt?.toISOString() ?? null,
@@ -270,8 +266,7 @@ export class GetOnboardingApplicationForReviewUseCase {
           quantity: request.quantity,
           useCase: request.useCase,
         })),
-        // What each registry answered, so a reviewer looking at an application
-        // the checks could not settle sees why without leaving the screen.
+        // What each registry answered, so a reviewer sees why the checks could not settle it.
         verifications: verifications.map((result) => ({
           check: result.check,
           verdict: result.verdict,
@@ -295,8 +290,7 @@ export class GetOnboardingApplicationForReviewUseCase {
             vehicleId: document.vehicleId,
             // Set when an upload-time KYC check decides this document; the reviewer verifies it on KYC Review instead.
             kycCheck: kycChecks.get(document.id) ?? null,
-            // Short-lived and generated per request: these are identity
-            // documents, so no durable link to them is ever handed out.
+            // Short-lived and per request: no durable link to an identity document is handed out.
             downloadUrl: await this.presign(document),
           })),
         ),
@@ -327,10 +321,7 @@ export class ApplicationDocumentLinkUnavailableError extends Error {
   }
 }
 
-/**
- * One fresh, short-lived link for a single review document. The detail response
- * presigns every document; the viewer only needs the one the reviewer opened.
- */
+/** One fresh, short-lived link for the single review document the reviewer opened. */
 @Injectable()
 export class GetOnboardingApplicationDocumentLinkUseCase {
   constructor(
@@ -501,8 +492,7 @@ export class GetOnboardingReviewSummaryUseCase {
       data: {
         total: Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0),
         notSubmitted: countOf('draft'),
-        // Submitted and under review are both waiting on the platform; the
-        // screen makes no distinction between them.
+        // Submitted and under review both wait on the platform; the screen does not tell them apart.
         pendingReview: countOf('submitted', 'under_review'),
         approved: countOf('approved'),
         rejected: countOf('rejected'),
