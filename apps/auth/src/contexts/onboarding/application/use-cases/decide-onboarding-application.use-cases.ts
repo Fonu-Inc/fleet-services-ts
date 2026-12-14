@@ -77,13 +77,7 @@ import { ApplicationTelecomMasterUseCases } from '@auth/sims/application/use-cas
 // Matches the existing tenant bootstrap invite window.
 const SETUP_LINK_TTL_MS = 72 * 60 * 60 * 1000;
 
-/**
- * Who a decision is attributed to when nobody made it by hand.
- *
- * Recorded as an actor rather than left null so the audit trail always answers
- * "who decided this", and an automated approval is visibly distinguishable
- * from an administrator's.
- */
+/** Who an automated decision is attributed to, so the audit trail always names a decider. */
 export const SYSTEM_DECISION_ACTOR_ID = 'system';
 
 export class ApplicationDocumentsIncompleteError extends Error {
@@ -208,14 +202,7 @@ export class ApproveOnboardingApplicationUseCase {
     return this.approve(application, actor.id);
   }
 
-  /**
-   * Approval reached by the registry checks rather than by a reviewer.
-   *
-   * The per-document review is skipped because nobody performed one: the
-   * evidence is the stored verification results, not a reviewer's ticks. The
-   * email-in-use re-check is not skipped, because that race is the same
-   * whoever decides.
-   */
+  /** Approval reached by the registry checks: no per-document review, but the email-in-use re-check still runs. */
   async executeAsSystem(applicationId: string) {
     const application = await this.applications.findById(applicationId);
     if (!application) throw new ApplicationNotFoundError();
@@ -230,8 +217,7 @@ export class ApproveOnboardingApplicationUseCase {
     application: StoredOnboardingApplication,
     actorId: string,
   ) {
-    // Re-checked at the decision, not only at draft time: an address can be
-    // claimed by another route while an application sits in the queue.
+    // Re-checked here: an address can be claimed by another route while the application is queued.
     const [existingUser, deviceRequests, stock] = await Promise.all([
       this.users.findByEmail(application.businessEmail, 'tenant'),
       this.applications.findDeviceRequestsByApplicationId(application.id),
@@ -241,12 +227,10 @@ export class ApproveOnboardingApplicationUseCase {
     await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
 
     const requested = requestedDeviceCount(deviceRequests);
-    // Don't silently increase the order above the quantity the applicant already
-    // accepted when disclosing a shortage at submission.
+    // Never above the quantity the applicant accepted when a shortage was disclosed at submission.
     const confirmed = deviceRequests.length === 1 ? deviceRequests[0]?.confirmedAvailableQuantity : null;
     const target = Math.min(requested, stock.availableQuantity, confirmed ?? requested);
-    // Persist the durable application before taking stock. Open checkout only
-    // after confirming Fleet actually allocated a billable unit.
+    // Saved before taking stock; checkout opens only once Fleet allocated a billable unit.
     const stage = stock.tracked ? 'provisioning' : 'payment';
     assertStageAdvance(application.stage, stage);
 
@@ -288,14 +272,12 @@ export class ApproveOnboardingApplicationUseCase {
         msisdn: approved.telecomMasterMsisdn ?? null,
       });
     }
-    // Straight to payment skips the provisioning step that would otherwise send this.
-    // Not awaited: the SMTP round trip is the slowest step, and a failed or interrupted send stays owed to the payment-notice retry sweep.
+    // Not awaited: SMTP is the slowest step, and a failed send stays owed to the payment-notice retry sweep.
     if (approved.stage === 'payment' && (reserved == null || reserved > 0)) void this.paymentNotices.paymentOpened(approved, now);
 
     return {
       status: true,
-      // No setup link yet: the account is created when an installation is
-      // booked, which is the first moment there is anything to log in and see.
+      // No setup link yet: the account is created when an installation is booked.
       message: approved.stage === 'payment'
         ? 'Application approved, awaiting payment'
         : 'Application approved, awaiting inventory availability',
@@ -342,9 +324,7 @@ export class ApproveOnboardingApplicationUseCase {
         businessAddress: settings.branding.address,
         organizationType: application.applicantType,
       },
-      // Nobody chose a plan for this tenant: the applicant selects and pays for
-      // one after setting their password, and activation records what they paid
-      // for. An empty plan code here is the honest state, not a placeholder.
+      // Empty on purpose: the applicant picks and pays for a plan after setting their password.
       subscription: { planCode: '', billingCycle: 'monthly' },
       deviceProvisioning: {
         provisionNow: false,
@@ -364,8 +344,7 @@ export class ApproveOnboardingApplicationUseCase {
       updatedAt: now,
     });
 
-    // Ownership of the paperwork moves by column. The files themselves stay in
-    // the platform's storage prefix for life.
+    // Ownership moves by column; the files stay in the platform storage prefix.
     await this.applications.assignDocumentsToTenant(application.id, tenantId);
 
     const approved: StoredOnboardingApplication = {
@@ -382,12 +361,7 @@ export class ApproveOnboardingApplicationUseCase {
     return approved;
   }
 
-  /**
-   * Self-serve tenants get the same trial an admin-created tenant gets from
-   * its plan. The licence an applicant buys carries no trial; the starter
-   * subscription plan, which every new tenant begins on, does. See
-   * TrialDaysResolver for the order the length is decided in.
-   */
+  /** Self-serve tenants get the starter plan trial an admin-created tenant gets; see TrialDaysResolver. */
   private async startTrial(tenantId: string, now: Date): Promise<void> {
     const starter = await this.subscriptionPlans.findByTier('starter');
     const trialDays = await this.trialDaysResolver.resolve(starter);
@@ -610,8 +584,7 @@ export class ResendOnboardingSetupLinkUseCase {
       application.businessEmail,
     );
     const now = new Date();
-    // Rotated rather than re-sent: a copy of the previous email must stop
-    // working the moment a new link is issued.
+    // Rotated rather than re-sent, so a copy of the previous email stops working.
     const token = this.idGenerator.generate();
 
     await this.invites.save({
@@ -653,14 +626,8 @@ export class ResendOnboardingSetupLinkUseCase {
 }
 
 /**
- * Sends the setup link and records what happened.
- *
- * A failed send must not fail the approval: the decision has been made and
- * written, and the operator can resend. Recording the failure is what puts it
- * on the screen instead of losing it in a log line.
- *
- * "sent" means the transport accepted the message. There is no bounce
- * feedback, so a message accepted and rejected downstream still reads as sent.
+ * Sends the setup link and records the outcome on the application so a failure shows on screen.
+ * A failed send never fails the approval. "sent" only means the transport accepted it.
  */
 async function deliverSetupLink(
   applications: OnboardingApplicationRepository,

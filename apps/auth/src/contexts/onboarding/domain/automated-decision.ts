@@ -17,13 +17,7 @@ export type AutomatedDecision = {
   reason: string;
 };
 
-/**
- * What each applicant type must clear before a machine may approve it.
- *
- * An owner operator supplies two documents, so their whole case rests on the
- * vehicle record and their own identity. An enterprise applicant additionally
- * has a company to check against CAC and FIRS.
- */
+/** What each applicant type must clear before a machine may approve it; enterprises also face CAC and FIRS. */
 export const REQUIRED_CHECKS_BY_APPLICANT_TYPE: Record<
   OnboardingApplicantType,
   readonly KybVerificationCheck[]
@@ -37,29 +31,13 @@ export const REQUIRED_CHECKS_BY_APPLICANT_TYPE: Record<
 };
 
 /**
- * Decides an application from the registry answers alone.
- *
- * Three principles, in order:
- *
- * A contradiction is a rejection. A registry saying the RC number belongs to
- * another company is a stronger signal than anything else on the application.
- *
- * Silence is never consent. A vendor that is down, out of credit or
- * unconfigured produces `unavailable`, and that goes to a human — approving on
- * an unanswered check is how an automated gate becomes a rubber stamp.
- *
- * A machine only approves what it actually checked. A missing check is not a
- * pass; it is the reason a person has to look.
+ * Decides an application from the registry answers alone: a contradiction rejects, an
+ * `unavailable` check goes to a person, and only checks that actually passed can approve.
  */
 export function decideAutomatically(
   applicantType: OnboardingApplicantType,
   results: KybCheckResult[],
-  /**
-   * Where an uploaded document plainly states something other than what was
-   * typed. These can only hold an approval back, never cause a rejection:
-   * production OCR on Nigerian paperwork is not accurate enough to end an
-   * application on, but it is accurate enough to be worth a person's look.
-   */
+  /** Where a document plainly contradicts what was typed. OCR is not reliable enough to reject on, so these only hold an approval back. */
   documentContradictions: string[] = [],
 ): AutomatedDecision {
   const contradicted = results.filter(
@@ -112,9 +90,7 @@ export function decideAutomatically(
   };
 }
 
-// A fleet has one vehicle check per licence, so a reviewer has to be told which
-// plate the answer is about. Other references are identification numbers and
-// stay out of a reason that can be shown to the applicant.
+// Plates name which vehicle an answer is about; other references are ID numbers kept out of applicant-visible reasons.
 function describeCheck(result: KybCheckResult): string {
   return result.check === 'vehicle_registration'
     ? `${checkLabel(result.check)} (${result.reference})`

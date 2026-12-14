@@ -21,14 +21,7 @@ export const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 export const VERIFICATION_MAX_SENDS_PER_HOUR = 5;
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
-/**
- * How long an unsubmitted application survives without being touched.
- *
- * Measured from the last activity rather than from creation, so an applicant
- * gathering documents over several weeks does not lose the work, while an
- * abandoned draft holding a verified email and a business address does not sit
- * there indefinitely.
- */
+/** How long an unsubmitted application survives untouched, measured from its last activity. */
 export const DRAFT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class ApplicationNotFoundError extends Error {
@@ -64,10 +57,7 @@ export function generateVerificationCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');
 }
 
-/**
- * Codes are compared by hash so a stored value never reveals the code, and
- * through timingSafeEqual so a wrong code cannot be narrowed digit by digit.
- */
+/** Hashed and compared with timingSafeEqual, so a stored value never reveals the code and a guess cannot be narrowed. */
 export function verificationCodeMatches(code: string, codeHash: string): boolean {
   const candidate = Buffer.from(hashApplicationToken(code), 'hex');
   const expected = Buffer.from(codeHash, 'hex');
@@ -112,11 +102,7 @@ export function assertApplicationEditable(
 
 type LatestPayment = Pick<StoredOnboardingPayment, 'status'> | null;
 
-/**
- * Device requests stay open after approval until the order is paid, so an
- * applicant can pick another model or quantity at the payment gate. A refunded
- * order counts as unpaid. Everything else on the application stays locked.
- */
+/** Device requests stay editable until the order is paid (a refunded order counts as unpaid); the rest is locked after approval. */
 export function canEditDeviceRequests(application: StoredOnboardingApplication, latestPayment: LatestPayment): boolean {
   if (isApplicationEditable(application)) return true;
   return application.status === 'approved' && application.stage === 'payment' && latestPayment?.status !== 'paid';
@@ -126,11 +112,7 @@ export function assertDeviceRequestsEditable(application: StoredOnboardingApplic
   if (!canEditDeviceRequests(application, latestPayment)) throw new ApplicationNotEditableError(application.status);
 }
 
-/**
- * The billing email is set and verified on the Payment step, after approval,
- * so it stays open until the stage moves past payment. A paid payment closes
- * it too: the stage advance is a separate write and can lag behind.
- */
+/** Open until the stage moves past payment, or a paid payment exists (the stage write can lag). */
 export function isBillingEmailChangeable(
   application: StoredOnboardingApplication,
   latestPayment: LatestPayment,
@@ -189,13 +171,7 @@ export function missingDocumentTypes(
   );
 }
 
-/**
- * Vehicles still waiting on a per-vehicle document.
- *
- * A vehicle with no licence on file is as incomplete as a missing
- * application-wide document, and the applicant cannot tell which vehicle is
- * short without being told which one.
- */
+/** Vehicles still waiting on a per-vehicle document, so the applicant is told which one is short. */
 export function vehiclesMissingDocuments(
   applicantType: OnboardingApplicantType,
   vehicles: StoredOnboardingApplicationVehicle[],
@@ -224,10 +200,7 @@ export function vehiclesMissingDocuments(
   );
 }
 
-/**
- * Devices cannot outnumber vehicles: every device is fitted to one vehicle, so
- * a request beyond the fleet submitted has nowhere to go at installation.
- */
+/** Every device is fitted to one vehicle, so devices cannot outnumber vehicles. */
 export function requestedDeviceCount(
   requests: StoredOnboardingDeviceRequest[],
 ): number {

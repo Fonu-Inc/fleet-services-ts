@@ -12,13 +12,7 @@ export const ONBOARDING_PAYMENT_STATUSES = [
 export type OnboardingPaymentStatus =
   (typeof ONBOARDING_PAYMENT_STATUSES)[number];
 
-/**
- * Money taken for an application, before any tenant exists to bill.
- *
- * Separate from the tenant subscription records: this is a one-off charge for
- * a licence and an installation, paid by somebody who does not yet have an
- * account, and the reference is what ties a provider callback back to it.
- */
+/** A one-off charge for an application, paid before any tenant account exists; the reference ties the provider callback back to it. */
 export type StoredOnboardingPayment = {
   id: string;
   applicationId: string;

@@ -220,8 +220,7 @@ export class CreateApplicationPaymentUseCase {
       throw new ApplicationNotPayableError('This application is closed and can no longer be paid for');
     }
     if (!demo) {
-      // The receipt has to reach somebody. Verified here rather than trusted
-      // from the form, because this is the last point before money moves.
+      // Verified here, not trusted from the form: this is the last point before money moves.
       if (!application.billingEmail || application.billingEmailVerifiedAt === null) {
         throw new BillingEmailNotVerifiedError();
       }
@@ -250,8 +249,7 @@ export class CreateApplicationPaymentUseCase {
     if (summary.deviceCount === 0) {
       throw new ApplicationNotPayableError('No devices are available to pay for yet');
     }
-    // Existing checkout clients review the quantity on their order and do not
-    // send a quantity field. Clients that do send it get a stale-quote guard.
+    // Older checkout clients send no quantity; those that do get a stale-quote guard.
     if (input.expectedDeviceCount !== undefined && input.expectedDeviceCount !== summary.deviceCount) {
       throw new ApplicationNotPayableError('Available device quantity changed. Refresh and review the quotation before paying.');
     }
@@ -322,8 +320,7 @@ export class CreateApplicationPaymentUseCase {
       return pending;
     });
     if (demo) return this.respond(payment.reference,null,'demo',summary);
-    // Initialization can time out after the provider has accepted the reference.
-    // Retain the hold until the provider proves that this attempt cannot pay.
+    // Initialisation can time out after the provider accepted the reference, so the hold stays until this attempt provably cannot pay.
     const charge=await this.initiateCharge({reference:payment.reference,amountKobo,customerEmail:payment.billingEmail,
       redirectUrl,metadata:{applicationId:application.id,kind:'onboarding'}});
     await this.payments.setAuthorizationUrl(payment.id,charge.authorizationUrl);
@@ -361,12 +358,10 @@ export class CreateApplicationPaymentUseCase {
       id: this.idGenerator.generate(),
       applicationId: application.id,
       tenantId: application.tenantId,
-      // Prefixed by application rather than tenant: no tenant exists yet, and
-      // the callback has to find its way back to an application.
+      // Prefixed by application: no tenant exists yet, and the callback has to find the application.
       reference: `FPA-${application.reference}-${randomBytes(6).toString('hex')}`,
       provider,
-      // Recorded from the summary, never from the request: the client chooses
-      // a plan, it does not get to name a price.
+      // From the summary, never the request: the client picks a plan, not a price.
       amountKobo,
       authorizationUrl: null,
       billingEmail: application.billingEmail ?? application.businessEmail,
@@ -440,13 +435,7 @@ export class ConfirmApplicationPaymentUseCase {
     @Optional() @Inject(OnboardingStockHoldService) private readonly holds?: OnboardingStockHoldService,
   ) {}
 
-  /**
-   * Acts on a callback the gateway has already proven genuine.
-   *
-   * Idempotent: providers retry, and a second delivery of the same successful
-   * callback must not advance the stage twice or look like a second payment.
-   * A retry after a failed advance finishes the advance for the paid row.
-   */
+  /** Acts on a callback the gateway already proved genuine. Idempotent: a retried callback never advances twice or counts as a second payment. */
   async execute(reference: string, succeeded: boolean, paid?: PaidAmount): Promise<void> {
     const payment = await this.payments.findByReference(reference);
     if (!payment) return;
@@ -515,11 +504,7 @@ export class ConfirmApplicationPaymentUseCase {
     this.logger.log(`onboarding_payment_confirmed:${reference}`);
   }
 
-  /**
-   * Units are claimed here, after the money is in. A payer who lost the race
-   * keeps the payment and gets a shortfall to choose from; an allocation error
-   * leaves the payment paid and is retried on the next confirmation or verify.
-   */
+  /** Claims units after the money is in. An allocation error leaves the payment paid and is retried on the next confirmation or verify. */
   private async allocate(payment: StoredOnboardingPayment): Promise<boolean> {
     const holds = this.holds;
     const lines = holds?.paidLines(payment);

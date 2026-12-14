@@ -21,8 +21,7 @@ export const UPLOADABLE_DOCUMENT_TYPES: readonly OnboardingDocumentType[] =
     (type) => !SYSTEM_GENERATED_DOCUMENT_TYPES.includes(type),
   );
 
-// The two applicant types submit different paperwork. One map keyed by type is
-// what stops the submit gate drifting from the upload screen.
+// One map keyed by applicant type keeps the submit gate and the upload screen in step.
 export const REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
   OnboardingApplicantType,
   readonly OnboardingDocumentType[]
@@ -41,10 +40,7 @@ export const REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
 /** An existing MTN customer owes only the request letter, whatever their type. */
 export const RETURNING_CUSTOMER_DOCUMENTS: readonly OnboardingDocumentType[] = ['customer_request_letter'];
 
-/**
- * What an applicant may upload: everything required plus proof of ownership
- * and vehicle licences, which are no longer required but still reviewed when given.
- */
+/** What an applicant may upload: everything required plus optional proof of ownership and vehicle licences. */
 export const ACCEPTED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
   OnboardingApplicantType,
   readonly OnboardingDocumentType[]
@@ -53,11 +49,7 @@ export const ACCEPTED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
   owner_operator: [...REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE.owner_operator, 'proof_of_ownership', 'vehicle_license'],
 };
 
-/**
- * Document types supplied once per vehicle rather than once per application.
- * A licence belongs to a vehicle, so the submit gate counts them against the
- * vehicles on the application, not against a single slot.
- */
+/** Document types supplied once per vehicle, so the submit gate counts them against the vehicles. */
 export const PER_VEHICLE_DOCUMENT_TYPES: readonly OnboardingDocumentType[] = [
   'vehicle_license',
 ];
@@ -96,9 +88,7 @@ export const ONBOARDING_DOCUMENT_STATUSES = [
 export type OnboardingDocumentStatus =
   (typeof ONBOARDING_DOCUMENT_STATUSES)[number];
 
-// The billing address is verified the same way as the business one, through
-// the same codes table, because it is the same problem: an address nobody
-// proved reaches the customer.
+// Verified through the same codes table as the business address: an unproven address may not reach the customer.
 export const ONBOARDING_VERIFICATION_CHANNELS = [
   'email',
   'sms',
@@ -128,11 +118,7 @@ export type StoredOnboardingApplication = {
   lga?: string | null;
   city: string;
   state: string;
-  /**
-   * Registry identifiers the automated checks run against. They are optional
-   * because the application form does not yet collect them; an application
-   * without them cannot be decided automatically and falls to manual review.
-   */
+  /** Registry identifiers for the automated checks; without them the application falls to manual review. */
   rcNumber: string | null;
   taxIdentificationNumber: string | null;
   identificationType: OnboardingIdentificationType | null;
@@ -158,13 +144,7 @@ export type StoredOnboardingApplication = {
   reviewedAt: Date | null;
   decisionReason: string | null;
   tenantId: string | null;
-  /**
-   * What happened to the setup link the last time it was sent.
-   *
-   * `sent` means the mail transport accepted it, which is not the same as the
-   * recipient receiving it — there is no bounce feedback, so a link that is
-   * accepted and then rejected downstream still reads as sent.
-   */
+  /** The last setup-link send; `sent` means the transport accepted it (there is no bounce feedback). */
   setupLinkStatus: OnboardingSetupLinkStatus | null;
   setupLinkSentAt: Date | null;
   setupLinkError: string | null;
@@ -247,8 +227,7 @@ export type StoredOnboardingApplicationDocument = {
   applicationId: string;
   /** Set for per-vehicle document types, null for application-wide ones. */
   vehicleId: string | null;
-  // Set when the application is approved. The bytes never move out of the
-  // platform's own prefix, so this column is what says whose document it is.
+  // Set at approval: the bytes stay in the platform prefix, so this column says whose document it is.
   tenantId: string | null;
   documentType: OnboardingDocumentType;
   documentName: string;
@@ -305,18 +284,14 @@ export interface OnboardingApplicationRepository {
   findLiveByBusinessEmail(
     businessEmail: string,
   ): Promise<StoredOnboardingApplication | null>;
-  /** The review queue, newest first, drafts included so staff see an onboarding from its first save. */
   /** Non-draft applications per status. */
   countForReview(filters: OnboardingReviewCountFilters): Promise<Partial<Record<OnboardingApplicationStatus, number>>>;
+  /** The review queue, newest first, drafts included so staff see an onboarding from its first save. */
   findForReview(filters?: OnboardingApplicationQueueFilters): Promise<{
     items: StoredOnboardingApplication[];
     total: number;
   }>;
-  /**
-   * Applications the applicant walked away from: still theirs to edit, and not
-   * touched since `lastActivityBefore`. Batched, because a sweep that loads
-   * every abandoned application at once is the one that falls over first.
-   */
+  /** Editable applications untouched since `lastActivityBefore`, batched for the retention sweep. */
   findAbandoned(
     lastActivityBefore: Date,
     limit: number,
@@ -427,10 +402,7 @@ export const ONBOARDING_APPLICATION_REPOSITORY = Symbol(
   'ONBOARDING_APPLICATION_REPOSITORY',
 );
 
-/**
- * A draft is still the applicant's, so the review queue leaves it out unless
- * the reviewer asks for drafts by status.
- */
+/** A draft is still the applicant's, so the review queue leaves it out unless asked for by status. */
 export function inReviewQueue(
   status: OnboardingApplicationStatus,
   wanted?: OnboardingApplicationStatus,
