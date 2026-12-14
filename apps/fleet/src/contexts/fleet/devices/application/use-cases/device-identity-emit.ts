@@ -1,8 +1,12 @@
+import { Logger } from "@nestjs/common";
+import { errorMessage, orFallback } from "@shared/errors";
 import type { Device } from "../../domain/entities/device.entity";
 import type {
   DeviceIdentityAction,
   DeviceIdentityEventPublisher,
 } from "../../domain/ports/device-identity-event.publisher";
+
+const logger = new Logger("DeviceIdentityEmit");
 
 /**
  * Best-effort identity emit: a broker outage must never fail the device
@@ -15,8 +19,8 @@ export async function emitDeviceIdentity(
 ): Promise<void> {
   // A stock-offer reservation is not a suspension.
   const suspension = device.holdCause === "stock_offer" ? null : device.holdCause;
-  try {
-    await publisher.publish({
+  await orFallback(
+    () => publisher.publish({
       tenant_id: device.tenantId,
       device_id: device.id,
       imei: device.imei,
@@ -26,8 +30,8 @@ export async function emitDeviceIdentity(
       action,
       suspended: suspension !== null,
       suspension_cause: suspension,
-    });
-  } catch {
-    // swallow — identity propagation is eventually reconciled, not transactional.
-  }
+    }),
+    undefined,
+    (error) => logger.warn(`device_identity_publish_failed:${device.id}:${errorMessage(error)}`),
+  );
 }

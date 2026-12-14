@@ -1,4 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { errorMessage, orFallback } from "@shared/errors";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { TRACCAR_TRIPS_PROVIDER, type TraccarTripsProvider } from "../../domain/ports/traccar-trips.port";
 
@@ -15,6 +16,8 @@ export type VehicleTrip = {
 
 @Injectable()
 export class ListVehicleTripsUseCase {
+  private readonly logger = new Logger(ListVehicleTripsUseCase.name);
+
   constructor(
     @Inject(DEVICE_REPOSITORY) private readonly deviceRepository: DeviceRepository,
     @Inject(TRACCAR_TRIPS_PROVIDER) private readonly tripsProvider: TraccarTripsProvider,
@@ -35,12 +38,11 @@ export class ListVehicleTripsUseCase {
     ));
     if (from >= to) return [];
 
-    let trips;
-    try {
-      trips = await this.tripsProvider.getTrips(traccarDeviceId, from, to);
-    } catch {
-      return [];
-    }
+    const trips = await orFallback(
+      () => this.tripsProvider.getTrips(traccarDeviceId, from, to),
+      [],
+      (error) => this.logger.warn(`traccar_trips_read_failed:${traccarDeviceId}:${errorMessage(error)}`),
+    );
 
     return trips
       .map((trip) => ({
