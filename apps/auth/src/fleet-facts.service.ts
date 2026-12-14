@@ -4,25 +4,11 @@ import { AppConfigService } from '@shared/config';
 import { errorMessage, orFallback } from '@shared/errors';
 import { type ServiceCaller, createServiceCaller } from '@shared/identity';
 
-/**
- * Identifiers the platform will put into a URL path.
- *
- * Every id below arrives from a request — a path parameter or a request body —
- * and is interpolated into a call carrying a cross-tenant platform-admin
- * token. Without this, `../../` in an id walks out of the intended route and
- * reaches any internal fleet endpoint with those privileges.
- *
- * Validation and encoding both, deliberately. Encoding alone would neutralise
- * traversal, but a value outside this shape is not an id we issued and there
- * is nothing useful to do with it but refuse.
- */
+// Ids from requests go into URLs called with a cross-tenant admin token, so `../` must never pass.
+// Validated as well as encoded: a value outside this shape is not an id we issued.
 const SAFE_PATH_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/**
- * Nest's unmatched-route fallback names the path it could not match, and this
- * service calls fleet on an internal URL the caller never sees. Forwarding that
- * message verbatim hands the service topology to anyone who sends a bad id.
- */
+// Nest's unmatched-route message names fleet's internal URL; forwarding it would leak the topology.
 const ROUTE_FALLBACK = /^Cannot (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /i;
 
 function isRouteFallback(raw: string | undefined): boolean {
@@ -46,13 +32,7 @@ export type TenantHoldResult = ({ ok: true } & TenantHoldCounts) | { ok: false; 
 
 const UNREACHABLE = { ok: false, status: 503, message: 'The device service could not be reached' } as const;
 
-/**
- * Facts auth needs from fleet to make a decision.
- *
- * Fleet owns vehicles, so fleet counts them. Reading fleet's tables from here
- * would put the same number in two places and let them disagree, which is the
- * coupling this platform has been removing.
- */
+/** Facts auth needs from fleet. Fleet owns these records, so auth asks rather than reading fleet's tables. */
 @Injectable()
 export class FleetFactsService {
   private readonly logger = new Logger(FleetFactsService.name);
@@ -65,13 +45,7 @@ export class FleetFactsService {
     this.caller = createServiceCaller(config, 'auth');
   }
 
-  /**
-   * Active vehicles a tenant holds right now.
-   *
-   * Returns null when fleet cannot be reached. The caller must treat that as
-   * "unknown" and refuse to decide, rather than as zero: approving a promotion
-   * on a count of zero would approve one that has no justification.
-   */
+  /** Active vehicles a tenant holds. Null when fleet is unreachable: callers must refuse to decide, not read it as zero. */
   async activeVehicleCount(tenantId: string): Promise<number | null> {
     const headers = this.caller.headers('fleet', { tenantId, legacyRole: 'OWNER_OPERATOR' });
     if (!headers) return null;
@@ -92,14 +66,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Suspends or reinstates a device fleet owns.
-   *
-   * The rule — releasing the vehicle, remembering where the device was —
-   * belongs to fleet, so the platform asks rather than writing the columns
-   * itself. A copy of that rule here would be a second definition of what
-   * suspension means.
-   */
+  /** Suspends, reinstates or decommissions a device; what that means is fleet's rule, so fleet applies it. */
   async actOnDevice(
     deviceId: string,
     action: PlatformDeviceAction,
@@ -320,10 +287,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * A 404 naming no device is fleet missing the route, or refusing the caller
-   * as one: the device service is at fault, not the device.
-   */
+  /** A 404 naming no device is fleet missing the route: the device service is at fault, not the device. */
   private deviceActionRefusal(
     deviceId: string,
     action: PlatformDeviceAction,
@@ -337,13 +301,7 @@ export class FleetFactsService {
     return { ok: false, status, message: safeDownstreamMessage(raw, 'The device service refused the change') };
   }
 
-  /**
-   * A tenant's vehicles, drivers or devices for the platform admin drawer.
-   *
-   * Fleet owns them, so fleet lists them. Returns null when fleet cannot be
-   * reached, which the caller shows as unavailable rather than as an empty
-   * fleet — those mean very different things on a review screen.
-   */
+  /** A tenant's vehicles, drivers or devices for the admin drawer. Null when fleet is unreachable, shown as unavailable, not empty. */
   async tenantResource(
     tenantId: string,
     resource: 'vehicles' | 'drivers' | 'devices',
@@ -372,10 +330,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * The registration plate for each of a tenant's vehicle ids. Null when fleet cannot be
-   * reached, so a screen shows no plate rather than a wrong one.
-   */
+  /** The plate for each vehicle id. Null when fleet is unreachable, so a screen shows no plate rather than a wrong one. */
   async vehicleLabels(tenantId: string, vehicleIds: string[]): Promise<Map<string, string> | null> {
     if (vehicleIds.length === 0) return new Map();
     if (!isSafePathId(tenantId)) return null;
@@ -403,11 +358,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Every row of a tenant's vehicles, drivers or devices, for the data export.
-   * Null when fleet cannot be reached: an export must fail rather than ship a
-   * file that is quietly missing a whole table.
-   */
+  /** Every row of a tenant's vehicles, drivers or devices for the data export. Null when unreachable: the export must fail, not ship short. */
   async tenantExportTable(
     tenantId: string,
     scope: 'vehicles' | 'drivers' | 'devices',
@@ -429,12 +380,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * The named devices, as long as this tenant holds them. A device held by
-   * another tenant is left out, which is how the caller knows it is not theirs.
-   *
-   * Null when fleet cannot be reached.
-   */
+  /** The named devices this tenant holds; another tenant's are left out. Null when fleet is unreachable. */
   tenantDevicesByIds(tenantId: string, deviceIds: string[]): Promise<Array<Record<string, unknown>> | null> {
     const ids = deviceIds.filter(isSafePathId);
     if (!isSafePathId(tenantId)) return Promise.resolve(null);
@@ -464,10 +410,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Ids of the devices a tenant holds that are on no vehicle, not on hold and still fittable.
-   * Null when fleet cannot be reached.
-   */
+  /** Ids of the tenant's devices on no vehicle, not on hold and still fittable. Null when fleet is unreachable. */
   async tenantUnfittedDeviceIds(tenantId: string): Promise<string[] | null> {
     if (!isSafePathId(tenantId)) return null;
 
@@ -485,12 +428,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Whether the named devices a tenant holds are reporting.
-   *
-   * Null when fleet could not be asked. The caller must not read that as every
-   * device being silent: one closes an onboarding, the other stalls it.
-   */
+  /** Whether the tenant's named devices are reporting. Null when fleet could not be asked, which is not "all silent". */
   async tenantConnectivity(tenantId: string, deviceIds: string[]): Promise<{
     total: number;
     reporting: number;
@@ -527,10 +465,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Opens verification on the named devices a tenant holds, skipping any
-   * already waiting or verified. Null when fleet could not be asked.
-   */
+  /** Opens verification on the tenant's named devices, skipping any already waiting or verified. Null when fleet could not be asked. */
   async beginDeviceVerification(
     tenantId: string,
     deviceIds: string[],
@@ -555,10 +490,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * Puts a fitted unit into the customer's fleet: the vehicle, created once per
-   * registration, and the device assigned to it.
-   */
+  /** Puts a fitted unit into the customer's fleet: the vehicle (once per registration) and the device on it. */
   async handOverInstalledUnit(
     tenantId: string,
     unit: { deviceId: string; vehicle: Record<string, unknown> },
@@ -586,14 +518,6 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * A snapshot of one record, for a support ticket's auto-attached context.
-   *
-   * Null when fleet cannot be reached or the record does not exist. The
-   * caller treats that as "no context" and lets the ticket be raised anyway —
-   * refusing to log a fault because the record could not be read is exactly
-   * backwards when the fault may be that the record is unreachable.
-   */
   /** Platform status changes on a setup request; fleet owns the row. */
   async changeSetupRequest(
     tenantId: string,
@@ -615,13 +539,12 @@ export class FleetFactsService {
     });
   }
 
+  /** One record for a support ticket's context. Null when unreachable or missing; the ticket is raised anyway. */
   async contextSnapshot(
     tenantId: string,
     resource: 'device' | 'vehicle',
     recordId: string,
   ): Promise<Record<string, unknown> | null> {
-    // Refused rather than encoded away: an id outside this shape is not one we
-    // issued, and the caller treats a null as "no context", which is correct.
     if (!isSafePathId(tenantId) || !isSafePathId(recordId)) return null;
 
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
@@ -641,10 +564,8 @@ export class FleetFactsService {
       return response.data?.data ?? null;
     });
   }
-  /**
-   * Holds a tenant's devices, vehicles and share links without detaching
-   * anything. Counts are what this call newly held, so a repeat reports zero.
-   */
+
+  /** Holds a tenant's devices, vehicles and share links without detaching anything. Counts are newly held only. */
   async suspendTenantAssets(
     tenantId: string,
     body: { cause: 'manual' | 'non_payment'; reason: string; actor: { id: string; name: string } },
@@ -687,10 +608,7 @@ export class FleetFactsService {
     });
   }
 
-  /**
-   * What a suspension would hold, per tenant, in one call. Null when fleet
-   * could not be asked, which the caller shows as unknown rather than zero.
-   */
+  /** What a suspension would hold, per tenant. Null when fleet could not be asked: unknown, not zero. */
   async previewTenantHold(tenantIds: string[]): Promise<Map<string, TenantHoldCounts> | null> {
     const ids = tenantIds.filter(isSafePathId);
     if (ids.length === 0) return new Map();
