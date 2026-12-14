@@ -13,14 +13,7 @@ export type KybFieldComparison = KybCheckResult['fields'][number];
 // One import for an adapter's whole vocabulary.
 export { unavailable } from '../../domain/kyc';
 
-/**
- * Compares a registry answer with what the applicant typed.
- *
- * Names are compared loosely on purpose: a registry holds "ARNE LOGISTICS
- * LIMITED" where an applicant typed "Arne Logistics Ltd", and treating that as
- * a mismatch would reject the businesses that did nothing wrong. Numbers are
- * compared exactly, because there is no honest variation in an RC number.
- */
+/** Loose on purpose: "ARNE LOGISTICS LIMITED" and "Arne Logistics Ltd" are the same business. */
 export function compareName(
   name: string,
   expected: string,
@@ -77,13 +70,7 @@ export function compareExact(
 }
 
 
-/**
- * A verdict from the comparisons.
- *
- * Every compared field has to agree. A registry that answered with a different
- * owner is a contradiction, not a partial pass — the whole point of asking is
- * that one disagreeing field is the fraud signal.
- */
+/** Every compared field has to agree: one disagreeing field is the fraud signal. */
 export function verdictFrom(
   fields: KybFieldComparison[],
 ): 'match' | 'mismatch' {
@@ -146,11 +133,7 @@ export type HttpOutcome =
   | { kind: 'ok'; body: unknown }
   | { kind: 'failed'; reason: KycProviderFailure };
 
-/**
- * A JSON request that fails as a value rather than as an exception.
- *
- * Mapped, not thrown: the caller must tell a timeout it should count from a 400 it should not.
- */
+/** Fails as a value, not an exception: the caller must tell a timeout from a 400. */
 export async function requestJson(
   url: string,
   init: RequestInit,

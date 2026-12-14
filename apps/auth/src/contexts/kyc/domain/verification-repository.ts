@@ -39,18 +39,11 @@ export interface KycVerificationRepository {
     subjectType: KycSubjectType,
     subjectId: string,
   ): Promise<KycVerification | null>;
-  /**
-   * Leases due rows to this caller. The database picks them with
-   * `for update skip locked`, so two pods never run the same verification and a
-   * crashed pod's rows return once the lease expires.
-   */
+  /** `for update skip locked`: two pods never run the same row, and a crashed pod's rows return when the lease expires. */
   claimDue(now: Date, limit: number, leaseMs: number): Promise<KycVerification[]>;
   /** The same claim for one named row, used by the fire-and-forget first attempt. */
   claim(id: string, now: Date, leaseMs: number): Promise<KycVerification | null>;
-  /**
-   * Every write carries the lease it was claimed under: a runner whose lease
-   * expired changed nothing and must stop.
-   */
+  /** Every write carries its lease: a runner whose lease expired changes nothing. */
   update(
     id: string,
     update: KycVerificationUpdate,

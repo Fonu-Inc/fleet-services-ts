@@ -19,12 +19,7 @@ export function readExtractedField(
   return entry.value;
 }
 
-/**
- * Where a document plainly says something other than the form did.
- *
- * Only identifiers, and only exactly: names on Nigerian paperwork vary in ways
- * OCR cannot judge, so comparing them would invent contradictions.
- */
+/** Identifiers only, compared exactly: names on Nigerian paperwork vary in ways OCR cannot judge. */
 export function findDocumentContradictions(
   claims: readonly KycDocumentClaim[],
   extractions: readonly DocumentExtraction[],
@@ -44,8 +39,7 @@ export function findDocumentContradictions(
         continue;
       }
 
-      // Masked here, once: the row, the GET response and any log built from it
-      // must never hold the full numbers.
+      // Masked once here: the row, the API response and any log must never hold the full numbers.
       contradictions.push(
         `${field} reads ${maskIdentifier(read.value)} on the document, not ${maskIdentifier(claimed)}`,
       );

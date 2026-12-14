@@ -186,14 +186,7 @@ export type KycCheckSupport = {
   complete: readonly KybVerificationCheck[];
 };
 
-/**
- * What the answers so far add up to.
- *
- * A contradiction holds an approval back but never softens a refusal: a
- * registry mismatch still fails. Silence never approves — an unanswered check
- * retries while it can still be asked, and only a spent schedule, a missing
- * input or a contradiction sends it to a person.
- */
+/** Silence never approves, and a contradiction holds an approval back but never softens a refusal. */
 export function assessVerification(
   verification: KycVerification,
   results: readonly KycStoredCheckResult[],

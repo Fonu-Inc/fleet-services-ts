@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { orFallback } from '@shared/errors';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import { findDocumentContradictions, readExtractedField } from '../domain/document-check';
 import {
@@ -10,15 +11,10 @@ import {
 } from '../domain/document-extraction';
 import {
   KYB_VERIFICATION,
-  type CacRegistrationQuery,
-  type IdentityQuery,
   type KybCheckResult,
   type KybVerification,
   type KybVerificationCheck,
-  type TaxIdentificationQuery,
-  type VehicleRegistrationQuery,
   unavailable,
-  KYC_IDENTIFICATION_TYPES,
 } from '../domain/kyc';
 import {
   KYC_LEASE_MS,
@@ -27,7 +23,6 @@ import {
   type CheckFailureReason,
   type KycFinalState,
   type KycStoredCheckResult,
-  type KycCheckSupport,
   type KycSubjectType,
   type KycVerification,
   type KycVerificationRequest,
@@ -42,12 +37,8 @@ import {
   type KycVerificationRepository,
 } from '../domain/verification-repository';
 import { type Clock, KYC_CLOCK, systemClock } from './circuit-breaker';
+import { checkSupport, checkTargetsFor, type CheckTarget } from './kyc-check-targets';
 import { KycResultListeners } from './kyc-result-listeners';
-
-type CheckTarget = {
-  reference: string;
-  run(): Promise<KybCheckResult>;
-};
 
 /** Column widths from Migration20261208120000: a value wider than its column fails every attempt. */
 const SUMMARY_MAX_LENGTH = 300;
@@ -74,14 +65,7 @@ export class KycVerifications {
     this.clock = clock ?? systemClock;
   }
 
-  /**
-   * The row for this request, starting one if there is none.
-   *
-   * An explicit key is a replay: that row answers, whatever state it reached.
-   * Without one, a subject gets one verification at a time, and a finished one
-   * is never reopened — a resubmitted application needs its own checks, not the
-   * verdict from before it was changed.
-   */
+  /** An explicit key replays its row; otherwise one live verification per subject, and a finished one is never reopened. */
   async start(
     request: KycVerificationRequest,
     key?: string,
@@ -147,10 +131,7 @@ export class KycVerifications {
     if (claimed) await this.run(claimed);
   }
 
-  /**
-   * One attempt. Never throws: a failed attempt gives its lease back with the
-   * retry delay, and the lease expiry only recovers a pod that died.
-   */
+  /** Never throws: a failed attempt gives its lease back with the retry delay. */
   async run(claimed: KycVerification): Promise<KycVerification> {
     const lease = claimed.leaseUntil;
     // Not claimed means nothing may be written: the claim is the permission.
@@ -161,8 +142,7 @@ export class KycVerifications {
     let verification = claimed;
     let step: AttemptStep = 'claim';
     try {
-      // Attempts are counted at the claim, so a row that keeps failing before it
-      // concludes still runs out, and a person decides it instead of a loop.
+      // Counted at the claim, so a row that keeps failing still runs out and goes to a person.
       if (verification.attempts > KYC_MAX_ATTEMPTS) {
         this.logger.warn(
           `kyc_verification_attempts_spent:${verification.id}:state=${verification.state}:attempts=${verification.attempts}`,
@@ -193,11 +173,7 @@ export class KycVerifications {
     }
   }
 
-  /**
-   * Back to the sweep after the retry delay. Holding the lease would stall the
-   * row for the whole lease; releasing it bare would re-run a failing row, and
-   * its paid registry call, on every tick.
-   */
+  /** Releases with the retry delay: holding the lease stalls the row, releasing bare re-buys the registry call every tick. */
   private async releaseAfterFailure(
     verification: KycVerification,
     lease: Date,
@@ -205,22 +181,22 @@ export class KycVerifications {
     const delay =
       retryDelayMinutes(verification.attempts) ??
       KYC_RETRY_DELAYS_MINUTES[KYC_RETRY_DELAYS_MINUTES.length - 1];
-    try {
-      const released = await this.repository.update(
-        verification.id,
-        {
-          leaseUntil: null,
-          nextAttemptAt: new Date(this.clock.now() + delay * 60_000),
-        },
-        this.now(),
-        lease,
-      );
-      return released ?? verification;
-    } catch (error) {
+    const released = await orFallback(
+      () =>
+        this.repository.update(
+          verification.id,
+          {
+            leaseUntil: null,
+            nextAttemptAt: new Date(this.clock.now() + delay * 60_000),
+          },
+          this.now(),
+          lease,
+        ),
+      null,
       // Most likely the database itself; the lease expiry is the backstop.
-      this.logger.warn(`kyc_release_failed:${verification.id}:${errorName(error)}`);
-      return verification;
-    }
+      (error) => this.logger.warn(`kyc_release_failed:${verification.id}:${errorName(error)}`),
+    );
+    return released ?? verification;
   }
 
   private get leaseMs(): number {
@@ -244,22 +220,18 @@ export class KycVerifications {
     const document = verification.identificationDocument;
     if (!document) return verification;
 
-    let extraction: DocumentExtraction | null = null;
-    try {
-      const bytes = await this.storage.getObject(document.fileKey, 'private');
-      extraction = await this.extractor.extract({
-        documentId: document.documentId,
-        documentType: document.documentType,
-        mimeType: document.mimeType,
-        bytes,
-      });
-    } catch (error) {
-      // The extractor maps its own failures to an outcome, so this is the storage read.
-      // Only the error class: the message can carry the file key.
-      this.logger.warn(
-        `kyc_document_fetch_failed:${verification.id}:${errorName(error)}`,
-      );
-    }
+    const extraction = await orFallback<DocumentExtraction, null>(
+      async () =>
+        this.extractor.extract({
+          documentId: document.documentId,
+          documentType: document.documentType,
+          mimeType: document.mimeType,
+          bytes: await this.storage.getObject(document.fileKey, 'private'),
+        }),
+      null,
+      // Storage read only (the extractor maps its own failures); the error class only, the message can carry the file key.
+      (error) => this.logger.warn(`kyc_document_fetch_failed:${verification.id}:${errorName(error)}`),
+    );
 
     if (!extraction || extraction.outcome === 'unavailable') {
       return this.saveReading(verification, { ocrOutcome: 'unavailable' }, lease);
@@ -354,35 +326,6 @@ export class KycVerifications {
     return saved;
   }
 
-  /** What could still be asked, and what already has an answer for every reference. */
-  private support(
-    verification: KycVerification,
-    results: readonly KycStoredCheckResult[],
-  ): KycCheckSupport {
-    const referencesFor = (check: KybVerificationCheck) =>
-      this.targetsFor(verification, check).map((target) => target.reference);
-
-    return {
-      askable: verification.checks.filter(
-        (check) => referencesFor(check).length > 0,
-      ),
-      complete: verification.checks.filter((check) => {
-        const references = referencesFor(check);
-        return (
-          references.length > 0 &&
-          references.every((reference) =>
-            results.some(
-              (result) =>
-                result.check === check &&
-                result.reference === reference &&
-                result.verdict !== 'unavailable',
-            ),
-          )
-        );
-      }),
-    };
-  }
-
   /** Only the targets still unanswered are asked again; a clear answer is never re-bought. */
   private async runChecks(
     verification: KycVerification,
@@ -395,7 +338,7 @@ export class KycVerifications {
       const answered = existing.filter(
         (result) => result.check === check && result.verdict !== 'unavailable',
       );
-      const targets = this.targetsFor(verification, check).filter(
+      const targets = checkTargetsFor(this.registries, verification, check).filter(
         (target) =>
           !answered.some((result) => result.reference === target.reference),
       );
@@ -424,88 +367,17 @@ export class KycVerifications {
     return this.repository.resultsFor(verification.id);
   }
 
-  private targetsFor(
-    verification: KycVerification,
-    check: KybVerificationCheck,
-  ): CheckTarget[] {
-    switch (check) {
-      case 'cac_registration': {
-        const rcNumber = verification.rcNumber;
-        const organizationName = verification.organizationName;
-        if (!rcNumber || !organizationName) return [];
-        const query: CacRegistrationQuery = { rcNumber, organizationName };
-        return [
-          {
-            reference: rcNumber,
-            run: () => this.registries.verifyCacRegistration(query),
-          },
-        ];
-      }
-      case 'tax_identification': {
-        const taxIdentificationNumber = verification.taxIdentificationNumber;
-        const organizationName = verification.organizationName;
-        if (!taxIdentificationNumber || !organizationName) return [];
-        const query: TaxIdentificationQuery = {
-          taxIdentificationNumber,
-          organizationName,
-        };
-        return [
-          {
-            reference: taxIdentificationNumber,
-            run: () => this.registries.verifyTaxIdentification(query),
-          },
-        ];
-      }
-      case 'identity': {
-        const identifier = verification.identificationNumber;
-        const identificationType = KYC_IDENTIFICATION_TYPES.find(
-          (type) => type === verification.identificationType,
-        );
-        if (!identifier || !identificationType) return [];
-        const query: IdentityQuery = {
-          identificationType,
-          identificationNumber: identifier.value,
-          contactFullName: verification.contactFullName ?? '',
-        };
-        return [
-          {
-            reference: identifier.value,
-            run: () => this.registries.verifyIdentity(query),
-          },
-        ];
-      }
-      case 'vehicle_registration':
-        return verification.vehicles.map((vehicle) => {
-          const query: VehicleRegistrationQuery = {
-            registrationNumber: vehicle.registrationNumber,
-            chassisNumber: vehicle.chassisNumber,
-            expectedOwnerName: vehicle.expectedOwnerName,
-          };
-          return {
-            reference: vehicle.registrationNumber,
-            run: () => this.registries.verifyVehicleRegistration(query),
-          };
-        });
-    }
-  }
-
   private async callRegistry(
     verification: KycVerification,
     check: KybVerificationCheck,
     target: CheckTarget,
   ): Promise<KycStoredCheckResult> {
-    let result: KybCheckResult;
-    try {
-      result = await target.run();
-    } catch {
-      // A throw here is a bug in an adapter, not an answer: it counts as no answer.
-      result = unavailable(
-        check,
-        target.reference,
-        'none',
-        'No registry could answer this check.',
-      );
-    }
+    // A throw here is a bug in an adapter, not an answer: it counts as no answer.
+    const result = await orFallback<KybCheckResult, KybCheckResult>(
+      () => target.run(),
+      unavailable(check, target.reference, 'none', 'No registry could answer this check.'),
+      (error) => this.logger.warn(`kyc_registry_threw:${verification.id}:${check}:${errorName(error)}`),
+    );
 
     return {
       id: randomUUID(),
@@ -566,7 +438,7 @@ export class KycVerifications {
     const assessment = assessVerification(
       verification,
       results,
-      this.support(verification, results),
+      checkSupport(this.registries, verification, results),
     );
     if (assessment.kind === 'final') {
       return this.finish(verification, assessment.state, lease);
@@ -619,19 +491,14 @@ export class KycVerifications {
     lease: Date,
   ): Promise<KycVerification> {
     const now = this.now();
-    let delivered = false;
-    try {
-      delivered = await this.listeners.deliver(
-        saved,
-        await this.repository.resultsFor(saved.id),
-      );
-    } catch (error) {
-      this.logger.warn(`kyc_delivery_failed:${saved.id}:${errorName(error)}`);
-    }
+    const delivered = await orFallback(
+      async () => this.listeners.deliver(saved, await this.repository.resultsFor(saved.id)),
+      false,
+      (error) => this.logger.warn(`kyc_delivery_failed:${saved.id}:${errorName(error)}`),
+    );
 
     if (!delivered) {
-      // Left undelivered so a listener added later still receives it, but backed
-      // off: a subject nobody listens for must not be reclaimed every tick.
+      // Left undelivered for a listener added later, but backed off so it is not reclaimed every tick.
       this.logger.warn(
         `kyc_not_delivered:${saved.id}:${saved.subjectType}:${saved.state}`,
       );

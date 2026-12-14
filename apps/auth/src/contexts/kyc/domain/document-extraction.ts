@@ -41,10 +41,7 @@ export type KycDocumentType = (typeof KYC_DOCUMENT_TYPES)[number];
 export type ExtractedField = {
   field: ExtractionField;
   value: string | null;
-  /**
-   * 0 to 1. A field the two passes disagreed on scores 0, which is what keeps
-   * a flaky read out of an automated decision.
-   */
+  /** 0 to 1; a field the two passes disagreed on scores 0. */
   confidence: number;
 };
 
@@ -75,19 +72,7 @@ export type DocumentToExtract = {
   bytes: Buffer;
 };
 
-/**
- * Reads the fields off an uploaded document.
- *
- * This is the fallback for what no registry can answer — a utility bill, a
- * request letter, a signature card. Production accuracy on real Nigerian
- * paperwork runs well below what the vendors advertise, so an extraction is
- * never authoritative on its own: it can contradict a registry answer, or
- * support one, but a decision is never made on it alone.
- *
- * The result is a derived record. The stored file is the legal artifact and is
- * never altered by extraction, so a disputed read can always be re-run against
- * the original.
- */
+/** Never authoritative alone: it can support or contradict a registry answer, and never alters the stored file. */
 export interface DocumentExtractor {
   extract(document: DocumentToExtract): Promise<DocumentExtraction>;
 }

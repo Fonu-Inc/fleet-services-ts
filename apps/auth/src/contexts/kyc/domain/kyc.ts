@@ -28,10 +28,7 @@ export type KybCheckResult = {
   reference: string;
   /** Short reason, shown to a reviewer. Never the raw vendor payload. */
   summary: string;
-  /**
-   * Fields the registry returned that were compared, and whether each agreed.
-   * This is what a reviewer reads when a verdict has to be argued with.
-   */
+  /** Fields the registry returned that were compared, and whether each agreed. */
   fields: { name: string; expected: string | null; actual: string | null; matched: boolean }[];
   /** Named so a disputed decision can be traced to who answered it. */
   provider: string;
@@ -80,17 +77,7 @@ export type KycCheckArgs =
   | [check: 'identity', query: IdentityQuery]
   | [check: 'vehicle_registration', query: VehicleRegistrationQuery];
 
-/**
- * A registry the platform can ask about a business, a person or a vehicle.
- *
- * One port over several vendors on purpose: no single Nigerian provider covers
- * CAC, FIRS and FRSC, so the adapter that answers a given check is a
- * deployment decision rather than something the decision logic should know.
- *
- * An implementation never throws for a failed check. A vendor being down is an
- * `unavailable` verdict, which routes the application to a human, and is not
- * the same thing as a registry saying no.
- */
+/** One port over several vendors; never throws for a failed check: an outage is an `unavailable` verdict. */
 export interface KybVerification {
   verifyCacRegistration(
     query: CacRegistrationQuery,

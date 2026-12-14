@@ -14,19 +14,7 @@ import {
 // Kong cuts requests at 30 s; this plus the 10 s registry call must fit under it.
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/**
- * The self-hosted RapidOCR service.
- *
- * Self-hosted rather than a cloud vendor because the documents are CAC
- * certificates, government IDs and utility bills: keeping them inside our own
- * infrastructure is the point, not a cost saving.
- *
- * Only a projected doc-extractor token is accepted, so there is no static secret to rotate.
- *
- * An unreachable service returns an empty extraction rather than throwing. An
- * extraction can only contradict a registry answer or support one, so its
- * absence must leave a decision exactly where it would have been without it.
- */
+/** The self-hosted RapidOCR service, so identity documents stay in our infrastructure. An outage returns an empty extraction, never a throw. */
 @Injectable()
 export class HttpDocumentExtractor implements DocumentExtractor {
   private readonly logger = new Logger(HttpDocumentExtractor.name);
@@ -133,9 +121,7 @@ export class HttpDocumentExtractor implements DocumentExtractor {
       confidence?: unknown;
     };
 
-    // A field name this service does not recognise is dropped rather than
-    // carried: the decision logic matches on the known set, and an unknown
-    // name would sit in the record looking like evidence of something.
+    // Unknown field names are dropped: they would sit in the record looking like evidence.
     if (
       typeof candidate.field !== 'string' ||
       !(EXTRACTION_FIELDS as readonly string[]).includes(candidate.field)

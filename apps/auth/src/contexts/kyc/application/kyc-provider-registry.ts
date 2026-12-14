@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { maskIdentifier } from '../domain/masking';
 import type {
   CacRegistrationQuery,
@@ -156,12 +157,11 @@ export class KycProviderRegistry implements KybVerification {
 
   /** An adapter must not throw: a thrown trial would never release, so it counts as a failure. */
   private async call(provider: KycProvider, args: KycCheckArgs): Promise<KycProviderOutcome> {
-    try {
-      return await provider.verify(...args);
-    } catch {
-      this.logger.warn(`kyc_provider_threw:${provider.name}:${args[0]}`);
-      return { kind: 'failed', reason: 'network' };
-    }
+    return orFallback<KycProviderOutcome, KycProviderOutcome>(
+      () => provider.verify(...args),
+      { kind: 'failed', reason: 'network' },
+      () => this.logger.warn(`kyc_provider_threw:${provider.name}:${args[0]}`),
+    );
   }
 
   /** Only a change is audited: the first call just establishes the lead. */
@@ -205,22 +205,21 @@ export class KycProviderRegistry implements KybVerification {
     return to > from ? `breaker_open:${previous}` : `breaker_closed:${previous}`;
   }
 
-  /** Swallowed and logged: the trail must never fail an applicant's check. */
+  /** Logged, never thrown: the trail must never fail an applicant's check. */
   private async audit(
     context: KycCallContext,
     entry: Omit<KycAuditLog, 'verificationId' | 'subjectType' | 'subjectId'>,
   ): Promise<void> {
-    try {
-      await this.deps.audit.append({
-        ...entry,
-        verificationId: context.verificationId ?? null,
-        subjectType: context.subjectType ?? null,
-        subjectId: context.subjectId ?? null,
-      });
-    } catch {
-      this.logger.warn(
-        `kyc_audit_write_failed:${entry.event}:${entry.provider}:${entry.check ?? 'none'}`,
-      );
-    }
+    await orFallback(
+      () =>
+        this.deps.audit.append({
+          ...entry,
+          verificationId: context.verificationId ?? null,
+          subjectType: context.subjectType ?? null,
+          subjectId: context.subjectId ?? null,
+        }),
+      undefined,
+      () => this.logger.warn(`kyc_audit_write_failed:${entry.event}:${entry.provider}:${entry.check ?? 'none'}`),
+    );
   }
 }
