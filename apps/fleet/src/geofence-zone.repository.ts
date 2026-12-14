@@ -2,18 +2,6 @@ export type GeofenceZoneStatus = "ACTIVE" | "ARCHIVED";
 
 export type GeoCoordinate = [number, number];
 
-export type GeofenceCenter = { latitude: number; longitude: number };
-
-export type GeofenceSpeedLimit = { enabled: boolean; limitKph: number | null };
-
-export type GeofenceSchedule = {
-  enabled: boolean;
-  timezone: string | null;
-  days: string[];
-  startTime: string | null;
-  endTime: string | null;
-};
-
 export type StoredGeofenceZone = {
   id: string;
   tenantId: string;

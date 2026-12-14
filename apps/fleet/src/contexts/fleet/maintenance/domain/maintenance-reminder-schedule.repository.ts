@@ -1,5 +1,4 @@
 export const REMINDER_LEAD_DAY_OPTIONS = [7, 14, 30, 60, 90] as const;
-export type ReminderLeadDays = (typeof REMINDER_LEAD_DAY_OPTIONS)[number];
 
 export type MaintenanceReminderSchedule = {
   id: string;

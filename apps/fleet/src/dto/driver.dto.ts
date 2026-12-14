@@ -11,7 +11,6 @@ import {
   IsString,
   MaxLength,
   MinLength,
-  ValidateNested,
 } from "class-validator";
 import {
   DRIVER_COMMUNICATION_PREFERENCES,
@@ -92,61 +91,6 @@ export class UpdateDriverContactChannelsDto {
   @IsOptional()
   @IsString()
   voiceNumber?: string | null;
-}
-
-export class DriverImportItemDto {
-  @IsOptional()
-  @IsString()
-  name?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(50)
-  firstName?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(50)
-  lastName?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  phone?: string;
-
-  @IsOptional()
-  @IsEmail()
-  email?: string;
-
-  @IsString()
-  licenseNumber!: string;
-
-  @IsOptional()
-  @IsISO8601()
-  licenseExpiryDate?: string;
-
-  @IsOptional()
-  @IsIn(DRIVER_STATUS_INPUTS)
-  status?: "active" | "available" | "offline" | "suspended" | "inactive";
-
-  @IsOptional()
-  @IsIn(DRIVER_COMMUNICATION_PREFERENCES)
-  communicationPreference?: "whatsapp" | "sms" | "email" | "voice";
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => UpdateDriverContactChannelsDto)
-  contactChannels?: UpdateDriverContactChannelsDto;
-}
-
-export class BulkImportDriversDto {
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => DriverImportItemDto)
-  items!: DriverImportItemDto[];
 }
 
 export class DriverListQueryDto extends PaginationQueryDto {

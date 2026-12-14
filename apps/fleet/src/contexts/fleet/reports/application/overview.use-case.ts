@@ -73,8 +73,6 @@ type ActivityItem = {
   description: string | null;
 };
 
-export type OverviewResponse = ReturnType<OverviewUseCase["build"]> extends Promise<infer T> ? T : never;
-
 @Injectable()
 export class OverviewUseCase {
   private readonly cache = new Map<string, { value: unknown; expiresAt: number }>();

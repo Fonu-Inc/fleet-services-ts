@@ -39,10 +39,6 @@ export class VehicleCapacityError extends Error {
   }
 }
 
-export function isVehicleCapacityUnit(value: unknown): value is VehicleCapacityUnit {
-  return typeof value === "string" && (VEHICLE_CAPACITY_UNITS as readonly string[]).includes(value);
-}
-
 export function normalizeCapacityUnit(value: unknown): VehicleCapacityUnit {
   if (value === null || value === undefined || value === "") return DEFAULT_CAPACITY_UNIT;
   const candidate = String(value).trim().toLowerCase().replace("³", "3");

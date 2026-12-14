@@ -14,6 +14,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { MAX_STOCK_IMPORT_ROWS } from '../contexts/fleet/devices/domain/platform-stock-import';
 import {
   DEVICE_LIFECYCLE_STATUSES,
   DEVICE_PROTOCOLS,
@@ -139,10 +140,10 @@ export class PlatformStockRowDto {
 
 /** Devices to register as platform stock. */
 export class PlatformStockImportDto {
-  @ApiProperty({ type: [PlatformStockRowDto], maxItems: 20000 })
+  @ApiProperty({ type: [PlatformStockRowDto], maxItems: MAX_STOCK_IMPORT_ROWS })
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(20000)
+  @ArrayMaxSize(MAX_STOCK_IMPORT_ROWS)
   @ValidateNested({ each: true })
   @Type(() => PlatformStockRowDto)
   rows!: PlatformStockRowDto[];

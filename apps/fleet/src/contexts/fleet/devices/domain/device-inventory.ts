@@ -33,10 +33,6 @@ export const DEVICE_STATUS_FILTERS = [
 
 export type DeviceStatusFilter = (typeof DEVICE_STATUS_FILTERS)[number];
 
-export function isDeviceStatusFilter(value: string): value is DeviceStatusFilter {
-  return (DEVICE_STATUS_FILTERS as readonly string[]).includes(value);
-}
-
 /**
  * Registered here means registered *with the telemetry platform*, not the
  * `registered` lifecycle state. A device the platform has not accepted cannot

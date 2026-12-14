@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from "@nestjs
 import { Transform, Type } from "class-transformer";
 import { PaginationQueryDto } from "@shared/pagination";
 import {
-  IsArray,
   IsIn,
   IsISO8601,
   IsInt,
@@ -14,7 +13,6 @@ import {
   MaxLength,
   Min,
   MinLength,
-  ValidateNested,
 } from "class-validator";
 import {
   DEVICE_LIFECYCLE_STATUSES,
@@ -282,66 +280,6 @@ export class DeviceListQueryDto extends PaginationQueryDto {
   @Transform(({ value }) => (typeof value === "string" ? value.split(",").map((v) => v.trim()).filter(Boolean) : value))
   @IsIn(LAST_SEEN_BUCKETS, { each: true })
   lastSeenBucket?: Array<typeof LAST_SEEN_BUCKETS[number]>;
-}
-
-export class VehicleImportItemDto {
-  @IsOptional()
-  @IsString()
-  plateNumber?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(20)
-  registrationNumber?: string;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(17)
-  @MaxLength(17)
-  vin?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  make?: string;
-
-  @IsString()
-  model!: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1990)
-  @Max(new Date().getFullYear() + 1)
-  year?: number;
-
-  @IsOptional()
-  @IsIn(FLEET_VEHICLE_TYPES)
-  type?: "truck" | "van" | "trailer";
-
-  @IsOptional()
-  @IsIn(FLEET_FUEL_TYPES)
-  fuelType?: typeof FLEET_FUEL_TYPES[number];
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  capacity?: number;
-
-  @IsOptional()
-  @IsIn(FLEET_ASSET_STATUSES)
-  status?: "active" | "inactive";
-}
-
-export class BulkImportVehiclesDto {
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => VehicleImportItemDto)
-  items!: VehicleImportItemDto[];
 }
 
 export class VehicleListQueryDto extends PaginationQueryDto {
