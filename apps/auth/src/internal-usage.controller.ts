@@ -1,3 +1,4 @@
+import { on, rethrowAs } from '@shared/errors';
 import {
   BadRequestException,
   Body,
@@ -45,6 +46,14 @@ import { RecordStorageDto } from './dto/record-storage.dto';
 import { ReconcileStorageDto } from './dto/reconcile-storage.dto';
 import { Portals } from '@shared/access';
 import { FeatureFlagsService } from './feature-flags.service';
+
+const chargeRules = [
+  // 402, not 400: the request was well formed and the tenant has no money; callers must tell a bug from a business outcome.
+  on(InsufficientWalletBalanceError, (e) => new HttpException(e.message, HttpStatus.PAYMENT_REQUIRED)),
+  on(ChargeReferenceRequiredError, (e) => new BadRequestException(e.message)),
+  on(ChannelDisabledError, (e) => new ForbiddenException(e.message)),
+  on(RateNotConfiguredError, (e) => new BadRequestException(e.message)),
+];
 
 /**
  * Service-to-service only. Hidden from the public API documentation because no
@@ -129,14 +138,9 @@ export class InternalUsageController extends BaseAuthController {
     // never allowed to store. deltaBytes is negative on delete, and a delete is
     // always permitted.
     if (payload.deltaBytes > 0) {
-      try {
-        await this.storage.assertRoomFor(tenantId, payload.deltaBytes);
-      } catch (error) {
-        if (error instanceof StorageQuotaExceededError) {
-          throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-        }
-        throw error;
-      }
+      await rethrowAs(() => this.storage.assertRoomFor(tenantId, payload.deltaBytes), [
+        on(StorageQuotaExceededError, (e) => new HttpException(e.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+      ]);
     }
 
     await this.storage.record(tenantId, payload.source as StorageSource, payload.deltaBytes);
@@ -200,29 +204,18 @@ export class InternalUsageController extends BaseAuthController {
     const tenantId = await this.callers.tenantFor(headers, ['notification']);
     if (!tenantId) throw new UnauthorizedException('Invalid service token');
 
-    try {
-      const result = await this.chargeUsage.execute({
-        tenantId: tenantId,
-        channel: payload.channel as CommunicationChannel,
-        quantity: payload.quantity,
-        reason: payload.reason,
-        reference: payload.reference,
-        occurredAt: payload.occurredAt ? new Date(payload.occurredAt) : undefined,
-      });
-      return { status: true, message: 'success', data: result };
-    } catch (error) {
-      // 402 rather than 400: the request was well formed and the tenant simply
-      // has no money. The caller must be able to tell those apart, because one
-      // is a bug and the other is a business outcome.
-      if (error instanceof InsufficientWalletBalanceError) {
-        throw new HttpException(error.message, HttpStatus.PAYMENT_REQUIRED);
-      }
-      if (error instanceof ChargeReferenceRequiredError) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof ChannelDisabledError) throw new ForbiddenException(error.message);
-      if (error instanceof RateNotConfiguredError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    const result = await rethrowAs(
+      () =>
+        this.chargeUsage.execute({
+          tenantId,
+          channel: payload.channel as CommunicationChannel,
+          quantity: payload.quantity,
+          reason: payload.reason,
+          reference: payload.reference,
+          occurredAt: payload.occurredAt ? new Date(payload.occurredAt) : undefined,
+        }),
+      chargeRules,
+    );
+    return { status: true, message: 'success', data: result };
   }
 }

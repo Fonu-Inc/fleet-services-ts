@@ -1,3 +1,4 @@
+import { on, rethrowAs } from '@shared/errors';
 import { Body, Controller, Headers, Inject, NotFoundException, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Portals } from '@shared/access';
@@ -92,15 +93,9 @@ export class InstallerAuthController extends BaseAuthController {
   }
 
   // Refusing a correct password with a 403 would confirm it for any account.
-  private async asMissingRoute<T>(path: string, step: () => Promise<T>): Promise<T> {
-    try {
-      return await step();
-    } catch (error) {
-      if (error instanceof ForbiddenError || error instanceof EmailNotVerifiedError) {
-        throw new NotFoundException(`Cannot POST ${path}`);
-      }
-      throw error;
-    }
+  private asMissingRoute<T>(path: string, step: () => Promise<T>): Promise<T> {
+    const missing = () => new NotFoundException(`Cannot POST ${path}`);
+    return rethrowAs(step, [on(ForbiddenError, missing), on(EmailNotVerifiedError, missing)]);
   }
 
   /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */

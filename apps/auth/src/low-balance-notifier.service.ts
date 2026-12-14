@@ -1,3 +1,4 @@
+import { errorMessage, orFallback } from '@shared/errors';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import {
@@ -28,7 +29,8 @@ export class LowBalanceNotifierService {
   async afterDebit(tenantId: string, balanceBeforeKobo: number | null, balanceAfterKobo: number | null): Promise<void> {
     if (balanceBeforeKobo === null || balanceAfterKobo === null) return;
 
-    try {
+    // A warning that cannot be sent must not fail the charge that triggered it: the money already moved.
+    await orFallback(async () => {
       const wallet = await this.wallets.findByTenantId(tenantId);
       if (!wallet) return;
 
@@ -52,12 +54,6 @@ export class LowBalanceNotifierService {
       });
 
       this.logger.warn(`wallet_${after}:${tenantId}:${balanceAfterKobo}`);
-    } catch (error) {
-      // A warning that cannot be sent must not fail the charge that triggered
-      // it. The money already moved.
-      this.logger.warn(
-        `low_balance_notify_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`low_balance_notify_failed:${tenantId}:${errorMessage(error)}`));
   }
 }

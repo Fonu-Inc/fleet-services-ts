@@ -1,3 +1,4 @@
+import { on, rethrowAs } from '@shared/errors';
 import {
   BadRequestException,
   Body,
@@ -17,7 +18,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { rethrowActorError } from './base.controller';
+import { actorRules } from './base.controller';
 import { ApiErrorResponse } from './dto/api-error.dto';
 import {
   CancelInstallationDto,
@@ -56,6 +57,18 @@ const Disabled = () =>
   );
 
 const OTHER_PORTAL = 'a caller outside the tenant portal, or a disabled account, gets "Cannot <METHOD> <path>"';
+
+const installationOrderRules = [
+  ...actorRules,
+  on(NoInstallationOrderError, (e) => new NotFoundException(e.message)),
+  on(OnboardingValidationError, (e) => new BadRequestException(e.message)),
+  on(InstallationNotConfirmableError, (e) => new ConflictException(e.message)),
+  on(InstallationNotCancellableError, (e) => new ConflictException(e.message)),
+  on(InstallationNotCompletedError, (e) => new ConflictException(e.message)),
+  on(FeedbackAlreadySubmittedError, (e) => new ConflictException(e.message)),
+  on(InstallationJobConflictError, (e) => new ConflictException(e.message)),
+  on(InvalidInstallationDateError, (e) => new BadRequestException(e.message)),
+];
 
 /**
  * The customer's view of their own installation, once they have an account.
@@ -169,30 +182,7 @@ export class InstallationController {
     return token;
   }
 
-  private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      rethrowActorError(error);
-      if (error instanceof NoInstallationOrderError) {
-        throw new NotFoundException(error.message);
-      }
-      if (error instanceof OnboardingValidationError) {
-        throw new BadRequestException(error.message);
-      }
-      if (
-        error instanceof InstallationNotConfirmableError ||
-        error instanceof InstallationNotCancellableError ||
-        error instanceof InstallationNotCompletedError ||
-        error instanceof FeedbackAlreadySubmittedError ||
-        error instanceof InstallationJobConflictError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof InvalidInstallationDateError) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+  private run<T>(fn: () => Promise<T>): Promise<T> {
+    return rethrowAs(fn, installationOrderRules);
   }
 }
