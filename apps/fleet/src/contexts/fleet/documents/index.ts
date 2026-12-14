@@ -1,4 +1,4 @@
-export { Document } from "./domain/document.entity";
+export { DOCUMENT_ENTITY_TYPES, DOCUMENT_TYPES, Document } from "./domain/document.entity";
 export type { DocumentType, EntityType, DocumentProps } from "./domain/document.entity";
 export { DOCUMENT_REPOSITORY } from "./domain/document.repository";
 export type { DocumentRepository } from "./domain/document.repository";

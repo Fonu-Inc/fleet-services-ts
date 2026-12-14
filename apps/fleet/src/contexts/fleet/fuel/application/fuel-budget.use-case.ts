@@ -3,8 +3,9 @@ import { randomUUID } from "crypto";
 import { AppConfigService } from "@shared/config";
 import { FUEL_RECORD_REPOSITORY, type FuelRecordRepository } from "../domain/repositories/fuel-record.repository";
 import { getFleetOrm, FleetFuelBudgetRecord } from "../../shared/infrastructure/persistence/fleet-orm";
+import { FUEL_BUDGET_PERIODS, type BudgetPeriodType } from "../domain/fuel-budget-period";
 
-export type BudgetPeriodType = "daily" | "weekly" | "monthly";
+export type { BudgetPeriodType };
 
 const FLEET_SCOPE = "";
 const DAY_MS = 86_400_000;
@@ -149,9 +150,7 @@ export class FuelBudgetUseCase {
       id: record.id,
       vehicleId: record.vehicleId,
       scope: record.vehicleId === FLEET_SCOPE ? "fleet" : "vehicle",
-      periodType: (["daily", "weekly", "monthly"].includes(record.periodType)
-        ? record.periodType
-        : "monthly") as BudgetPeriodType,
+      periodType: FUEL_BUDGET_PERIODS.find((period) => period === record.periodType) ?? "monthly",
       amountNgn: Number(record.amountNgn),
     };
   }

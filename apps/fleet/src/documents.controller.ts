@@ -40,6 +40,8 @@ import {
   DocumentRejectedByScannerError,
   EntityType,
   DocumentType,
+  DOCUMENT_ENTITY_TYPES,
+  DOCUMENT_TYPES,
 } from "./contexts/fleet/documents";
 import {
   DocumentResponse,
@@ -92,9 +94,9 @@ export class DocumentsController extends BaseFleetController {
   @ApiConsumes("multipart/form-data")
   @ApiBody({ schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } } })
   @ApiOperation({ summary: "Upload document — J01" })
-  @ApiQuery({ name: "entityType", required: true, enum: ["job", "vehicle", "driver"] })
+  @ApiQuery({ name: "entityType", required: true, enum: DOCUMENT_ENTITY_TYPES })
   @ApiQuery({ name: "entityId", required: true, type: String })
-  @ApiQuery({ name: "docType", required: true, enum: ["pod", "invoice", "permit", "other"] })
+  @ApiQuery({ name: "docType", required: true, enum: DOCUMENT_TYPES })
   @ApiCreatedResponse({ type: DocumentResponse })
   async uploadDocument(
     @UploadedFile() file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
@@ -103,10 +105,8 @@ export class DocumentsController extends BaseFleetController {
     @Query("docType") docType: string,
     @Req() req: FleetRequestContext,
   ): Promise<DocumentResponse> {
-    const validEntityTypes: EntityType[] = ["job", "vehicle", "driver"];
-    const validDocTypes: DocumentType[] = ["pod", "invoice", "permit", "other"];
-    if (!validEntityTypes.includes(entityType as EntityType)) throw new BadRequestException("invalid entityType");
-    if (!validDocTypes.includes(docType as DocumentType)) throw new BadRequestException("invalid docType");
+    if (!DOCUMENT_ENTITY_TYPES.includes(entityType as EntityType)) throw new BadRequestException("invalid entityType");
+    if (!DOCUMENT_TYPES.includes(docType as DocumentType)) throw new BadRequestException("invalid docType");
     if (!file) throw new BadRequestException("file is required");
 
     const tenantId = this.tenantIdFromRequest(req);
@@ -143,7 +143,7 @@ export class DocumentsController extends BaseFleetController {
   @Get()
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List documents for an entity — J01" })
-  @ApiQuery({ name: "entityType", required: true, enum: ["job", "vehicle", "driver"] })
+  @ApiQuery({ name: "entityType", required: true, enum: DOCUMENT_ENTITY_TYPES })
   @ApiQuery({ name: "entityId", required: true, type: String })
   @ApiOkResponse({ type: DocumentListResponse })
   async listDocuments(

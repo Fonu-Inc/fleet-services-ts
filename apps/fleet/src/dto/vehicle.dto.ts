@@ -26,13 +26,13 @@ import { FLEET_ASSET_STATUSES } from "../contexts/fleet/shared/domain/fleet-stat
 import { DRIVER_STATUS_INPUTS } from "../contexts/fleet/drivers/domain/entities/driver.entity";
 import {
   FLEET_FUEL_TYPES,
+  FLEET_VEHICLE_TYPES,
   MAX_ENGINE_CAPACITY_CC,
   VEHICLE_PURCHASE_TYPES,
   type VehiclePurchaseType,
 } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_CAPACITY_UNITS } from "../contexts/fleet/vehicles/domain/vehicle-capacity";
 
-const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
 
 export class CreateVehicleDto {
   /** Legacy vehicle identifier accepted for backward compatibility */
@@ -358,7 +358,7 @@ export class VehicleListQueryDto extends PaginationQueryDto {
   assigned?: string;
 
   @IsOptional()
-  @IsIn(["truck", "van", "trailer"])
+  @IsIn(FLEET_VEHICLE_TYPES)
   type?: string;
 
   @IsOptional()

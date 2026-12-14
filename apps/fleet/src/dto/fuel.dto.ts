@@ -1,9 +1,9 @@
 import { PartialType } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsIn, IsISO8601, IsNumber, IsOptional, IsPositive, IsString, Min } from "class-validator";
+import { FUEL_BUDGET_PERIODS } from "../contexts/fleet/fuel/domain/fuel-budget-period";
+import { FLEET_FUEL_TYPES } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
 
-const FUEL_BUDGET_PERIODS = ["daily", "weekly", "monthly"] as const;
-const FUEL_TYPES = ["diesel", "petrol", "ev", "hybrid"] as const;
 
 export class RecordFuelDto {
   /** Vehicle id. Optional when vehicleRegistration is supplied instead. */
@@ -30,8 +30,8 @@ export class RecordFuelDto {
   vehicleType?: string | null;
 
   @IsOptional()
-  @IsIn(FUEL_TYPES)
-  fuelType?: typeof FUEL_TYPES[number] | null;
+  @IsIn(FLEET_FUEL_TYPES)
+  fuelType?: typeof FLEET_FUEL_TYPES[number] | null;
 
   @IsNumber()
   @IsPositive()
@@ -60,8 +60,8 @@ export class FuelListQueryDto {
   query?: string;
 
   @IsOptional()
-  @IsIn(FUEL_TYPES)
-  fuelType?: typeof FUEL_TYPES[number];
+  @IsIn(FLEET_FUEL_TYPES)
+  fuelType?: typeof FLEET_FUEL_TYPES[number];
 
   @IsOptional()
   @Type(() => Number)
@@ -116,7 +116,7 @@ export class FuelThresholdDto {
 
 export class FuelMetricsQueryDto {
   @IsOptional()
-  @IsIn(["daily", "weekly", "monthly"])
+  @IsIn(FUEL_BUDGET_PERIODS)
   period?: "daily" | "weekly" | "monthly";
 
   @IsOptional()

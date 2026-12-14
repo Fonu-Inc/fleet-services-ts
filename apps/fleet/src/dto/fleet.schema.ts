@@ -17,6 +17,12 @@ import {
   type BehaviorSeverity,
 } from "../contexts/fleet/drivers/domain/driver-behavior";
 import { FATIGUE_RISK_LEVELS, type FatigueRiskLevel } from "../contexts/fleet/drivers/domain/driver-fatigue";
+import { ALERT_SEVERITIES, ALERT_STATUSES } from "../contexts/fleet/alerts/domain/alert.entity";
+import { DOCUMENT_ENTITY_TYPES, DOCUMENT_TYPES } from "../contexts/fleet/documents/domain/document.entity";
+import { FUEL_BUDGET_PERIODS, type BudgetPeriodType } from "../contexts/fleet/fuel/domain/fuel-budget-period";
+import { FLEET_ASSET_STATUSES } from "../contexts/fleet/shared/domain/fleet-status";
+import { FLEET_FUEL_TYPES, FLEET_VEHICLE_TYPES } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import { MAINTENANCE_RECORD_PRIORITIES, MAINTENANCE_RECORD_STATUSES } from "../maintenance-record.repository";
 
 export class VehicleGpsDeviceSchema {
   @ApiProperty()
@@ -349,15 +355,15 @@ export class VehicleSchema {
   model!: string;
   @ApiProperty({ nullable: true })
   year!: number | null;
-  @ApiProperty({ enum: ["truck", "van", "trailer"], nullable: true })
+  @ApiProperty({ enum: FLEET_VEHICLE_TYPES, nullable: true })
   type!: "truck" | "van" | "trailer" | null;
-  @ApiPropertyOptional({ enum: ["diesel", "petrol", "ev", "hybrid"], nullable: true })
+  @ApiPropertyOptional({ enum: FLEET_FUEL_TYPES, nullable: true })
   fuelType?: "diesel" | "petrol" | "ev" | "hybrid" | null;
   @ApiProperty({ nullable: true })
   capacity!: number | null;
   @ApiProperty()
   tenantId!: string;
-  @ApiProperty({ enum: ["active", "inactive", "maintenance", "decommissioned"] })
+  @ApiProperty({ enum: FLEET_ASSET_STATUSES })
   status!: "active" | "inactive" | "maintenance" | "decommissioned";
   @ApiProperty({ nullable: true })
   assignedDriverId!: string | null;
@@ -713,7 +719,7 @@ export class GeofenceAlertFeedItemSchema {
   type!: string;
   @ApiProperty({ enum: ["entry", "exit", "dwell", "speeding"] })
   direction!: string;
-  @ApiProperty({ enum: ["low", "medium", "high", "critical"] })
+  @ApiProperty({ enum: ALERT_SEVERITIES })
   severity!: string;
   @ApiProperty({ type: String, nullable: true })
   vehicleId!: string | null;
@@ -1042,10 +1048,10 @@ export class AlertSchema {
   @ApiProperty()
   type!: string;
 
-  @ApiProperty({ enum: ["low", "medium", "high", "critical"] })
+  @ApiProperty({ enum: ALERT_SEVERITIES })
   severity!: string;
 
-  @ApiProperty({ enum: ["open", "acknowledged", "resolved", "escalated"] })
+  @ApiProperty({ enum: ALERT_STATUSES })
   status!: string;
 
   @ApiProperty({ nullable: true })
@@ -1168,9 +1174,9 @@ export class DeliveryMetricsResponse extends StandardApiResponse<DeliveryMetrics
 export class DocumentSchema {
   @ApiProperty() id!: string;
   @ApiProperty() tenantId!: string;
-  @ApiProperty({ enum: ["job", "vehicle", "driver"] }) entityType!: string;
+  @ApiProperty({ enum: DOCUMENT_ENTITY_TYPES }) entityType!: string;
   @ApiProperty() entityId!: string;
-  @ApiProperty({ enum: ["pod", "invoice", "permit", "other"] }) docType!: string;
+  @ApiProperty({ enum: DOCUMENT_TYPES }) docType!: string;
   @ApiProperty() filename!: string;
   @ApiProperty() contentType!: string;
   @ApiProperty() sizeBytes!: number;
@@ -1289,7 +1295,7 @@ export class FuelBudgetSchema {
   @ApiProperty() id!: string;
   @ApiProperty() vehicleId!: string;
   @ApiProperty({ enum: ["vehicle", "fleet"] }) scope!: "vehicle" | "fleet";
-  @ApiProperty({ enum: ["daily", "weekly", "monthly"] }) periodType!: "daily" | "weekly" | "monthly";
+  @ApiProperty({ enum: FUEL_BUDGET_PERIODS }) periodType!: BudgetPeriodType;
   @ApiProperty() amountNgn!: number;
 }
 
@@ -1305,7 +1311,7 @@ export class FuelBudgetResponse extends StandardApiResponse<FuelBudgetSchema> {
 
 export class FuelBudgetVsActualRowSchema {
   @ApiProperty() vehicleId!: string;
-  @ApiProperty({ enum: ["daily", "weekly", "monthly"] }) periodType!: "daily" | "weekly" | "monthly";
+  @ApiProperty({ enum: FUEL_BUDGET_PERIODS }) periodType!: BudgetPeriodType;
   @ApiProperty() budgetedNgn!: number;
   @ApiProperty() actualNgn!: number;
   @ApiProperty() variance!: number;
@@ -1607,9 +1613,9 @@ export class MaintenanceRecordSchema {
   @ApiProperty() maintenanceType!: string;
   @ApiProperty({ nullable: true }) serviceCategory!: string | null;
   @ApiProperty({ nullable: true }) description!: string | null;
-  @ApiProperty({ enum: ["scheduled", "in_progress", "completed", "cancelled"] })
+  @ApiProperty({ enum: MAINTENANCE_RECORD_STATUSES })
   status!: "scheduled" | "in_progress" | "completed" | "cancelled";
-  @ApiProperty({ enum: ["low", "medium", "high", "critical"] })
+  @ApiProperty({ enum: MAINTENANCE_RECORD_PRIORITIES })
   priority!: "low" | "medium" | "high" | "critical";
   @ApiProperty({ nullable: true }) scheduledDate!: string | null;
   @ApiProperty({ nullable: true }) completedDate!: string | null;

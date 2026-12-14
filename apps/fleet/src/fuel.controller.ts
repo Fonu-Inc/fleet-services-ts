@@ -75,6 +75,8 @@ import { toCsv } from "./utils/csv";
 import { exportAmount, exportDateTime, humanize } from "./utils/export-format";
 import { on, rethrowAs } from "@shared/errors";
 import { anyErrorAsBadRequest } from "./fleet-error-rules";
+import { FLEET_FUEL_TYPES } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import { FUEL_BUDGET_PERIODS } from "./contexts/fleet/fuel";
 
 const fuelRecordRules = [on(FuelRecordNotFoundError, (error) => new NotFoundException(error.message))];
 
@@ -123,7 +125,7 @@ export class FuelController extends BaseFleetController {
       "Supports the search box and the filter panel: free text across registration, driver and station, plus fuel type, litre range, total range and date range.",
   })
   @ApiQuery({ name: "query", required: false, type: String })
-  @ApiQuery({ name: "fuelType", required: false, enum: ["diesel", "petrol", "ev", "hybrid"] })
+  @ApiQuery({ name: "fuelType", required: false, enum: FLEET_FUEL_TYPES })
   @ApiQuery({ name: "litresFrom", required: false, type: Number })
   @ApiQuery({ name: "litresTo", required: false, type: Number })
   @ApiQuery({ name: "totalFrom", required: false, type: Number })
@@ -384,7 +386,7 @@ export class FuelController extends BaseFleetController {
   @Get("metrics")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Fuel consumption chart — N04" })
-  @ApiQuery({ name: "period", required: false, enum: ["daily", "weekly", "monthly"] })
+  @ApiQuery({ name: "period", required: false, enum: FUEL_BUDGET_PERIODS })
   @ApiQuery({ name: "from", required: false, type: String })
   @ApiQuery({ name: "to", required: false, type: String })
   @ApiOkResponse({ type: FuelConsumptionResponse })
@@ -423,7 +425,7 @@ export class FuelController extends BaseFleetController {
     description: "Takes the same filters as /fuel/transactions and exports exactly the rows that list shows.",
   })
   @ApiQuery({ name: "query", required: false, type: String })
-  @ApiQuery({ name: "fuelType", required: false, enum: ["diesel", "petrol", "ev", "hybrid"] })
+  @ApiQuery({ name: "fuelType", required: false, enum: FLEET_FUEL_TYPES })
   @ApiQuery({ name: "litresFrom", required: false, type: Number })
   @ApiQuery({ name: "litresTo", required: false, type: Number })
   @ApiQuery({ name: "totalFrom", required: false, type: Number })

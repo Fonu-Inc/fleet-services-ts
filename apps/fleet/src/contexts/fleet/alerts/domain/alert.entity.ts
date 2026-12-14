@@ -1,5 +1,7 @@
-export type AlertStatus = "open" | "acknowledged" | "resolved" | "escalated";
-export type AlertSeverity = "low" | "medium" | "high" | "critical";
+export const ALERT_STATUSES = ["open", "acknowledged", "resolved", "escalated"] as const;
+export type AlertStatus = (typeof ALERT_STATUSES)[number];
+export const ALERT_SEVERITIES = ["low", "medium", "high", "critical"] as const;
+export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
 
 export type AlertProps = {
   id: string;

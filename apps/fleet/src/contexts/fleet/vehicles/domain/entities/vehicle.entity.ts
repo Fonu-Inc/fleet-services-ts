@@ -12,7 +12,8 @@ export type VehicleGpsDevice = {
   installedAt: string;
 };
 
-export type FleetVehicleType = "truck" | "van" | "trailer";
+export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
+export type FleetVehicleType = (typeof FLEET_VEHICLE_TYPES)[number];
 
 export const FLEET_FUEL_TYPES = ["diesel", "petrol", "ev", "hybrid"] as const;
 export type FleetFuelType = typeof FLEET_FUEL_TYPES[number];
@@ -106,8 +107,8 @@ export class Vehicle {
         throw new Error(`year must be between 1990 and ${maxYear}`);
       }
     }
-    if (props.type !== null && props.type !== undefined && !["truck", "van", "trailer"].includes(props.type)) {
-      throw new Error("type must be one of: truck, van, trailer");
+    if (props.type !== null && props.type !== undefined && !(FLEET_VEHICLE_TYPES as readonly string[]).includes(props.type)) {
+      throw new Error(`type must be one of: ${FLEET_VEHICLE_TYPES.join(", ")}`);
     }
     if (props.fuelType !== null && props.fuelType !== undefined && !isFleetFuelType(props.fuelType)) {
       throw new Error(`fuelType must be one of: ${FLEET_FUEL_TYPES.join(", ")}`);

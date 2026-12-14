@@ -62,7 +62,7 @@ import { DriverMessageDispatchError } from "./contexts/fleet/drivers/infrastruct
 import { buildLicense, DriverDetailUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-detail.use-case";
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { DriverFatigueUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-fatigue.use-case";
-import type { StoredBehaviorEvent } from "./contexts/fleet/drivers/domain/driver-behavior";
+import { BEHAVIOR_SEVERITIES, type StoredBehaviorEvent } from "./contexts/fleet/drivers/domain/driver-behavior";
 import {
   buildDriverCsvExport,
   buildDriverCsvTemplate,
@@ -717,7 +717,7 @@ export class DriversController extends BaseFleetController {
     description: "Telemetry-derived events with speed and severity, plus the critical counter on the tab.",
   })
   @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiQuery({ name: "severity", required: false, enum: ["low", "medium", "high", "critical"] })
+  @ApiQuery({ name: "severity", required: false, enum: BEHAVIOR_SEVERITIES })
   @ApiQuery({ name: "driverId", required: false, type: String })
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiOkResponse({ type: BehaviorEventListResponse })

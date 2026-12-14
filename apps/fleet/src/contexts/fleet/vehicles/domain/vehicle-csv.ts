@@ -14,9 +14,8 @@ import {
   VehicleCapacityError,
   type VehicleCapacityUnit,
 } from "./vehicle-capacity";
-import { FLEET_FUEL_TYPES, MAX_ENGINE_CAPACITY_CC, VEHICLE_PURCHASE_TYPES } from "./entities/vehicle.entity";
+import { FLEET_FUEL_TYPES, FLEET_VEHICLE_TYPES, MAX_ENGINE_CAPACITY_CC, VEHICLE_PURCHASE_TYPES } from "./entities/vehicle.entity";
 
-export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
 
 export type VehicleCsvRow = {
   registrationNumber: string;

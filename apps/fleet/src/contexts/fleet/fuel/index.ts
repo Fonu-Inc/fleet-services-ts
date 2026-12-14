@@ -17,6 +17,7 @@ export type { FuelRecordOutput } from "./application/fuel-record-output";
 export { FuelMetricsUseCase } from "./application/fuel-metrics.use-case";
 export type { MetricsPeriod, ConsumptionBucket, FuelTypeBreakdown, VehicleEfficiency } from "./application/fuel-metrics.use-case";
 export { FuelBudgetUseCase } from "./application/fuel-budget.use-case";
+export { FUEL_BUDGET_PERIODS } from "./domain/fuel-budget-period";
 export type { BudgetPeriodType, FuelBudgetView, BudgetVsActualRow } from "./application/fuel-budget.use-case";
 export { InMemoryFuelRecordRepository } from "./infrastructure/in-memory-fuel-record.repository";
 export { InMemoryFuelThresholdRepository } from "./infrastructure/in-memory-fuel-threshold.repository";

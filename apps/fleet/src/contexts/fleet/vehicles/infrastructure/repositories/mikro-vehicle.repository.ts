@@ -12,6 +12,7 @@ import {
   VehicleRecord,
   getFleetOrm,
 } from "../../../shared/infrastructure/persistence/fleet-orm";
+import { isFleetAssetStatus } from "../../../shared/domain/fleet-status";
 
 // Id breaks ties between rows created in the same instant, so pages never overlap.
 const LIST_ORDER = { createdAt: "asc", id: "asc" } as const;
@@ -214,9 +215,7 @@ export class MikroVehicleRepository implements VehicleRepository {
       engineCapacityCc: record.engineCapacityCc ?? null,
       purchaseType: isVehiclePurchaseType(record.purchaseType) ? record.purchaseType : null,
       tenantId: record.tenantId,
-      status: (["active", "inactive", "maintenance", "decommissioned"].includes(record.status)
-        ? record.status
-        : "active") as import("../../../shared/domain/fleet-status").FleetAssetStatus,
+      status: isFleetAssetStatus(record.status) ? record.status : "active",
       assignedDriverId: record.assignedDriverId ?? null,
       ownerOperatorId: record.ownerOperatorId ?? null,
       gpsDevice:

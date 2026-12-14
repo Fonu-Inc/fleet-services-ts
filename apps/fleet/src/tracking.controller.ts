@@ -10,9 +10,7 @@ import {
   ShareVehicleLocationUseCase,
 } from "./contexts/fleet/tracking/application/share-location.use-cases";
 import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
-import type { AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
-
-const ALERT_STATUSES = ["open", "acknowledged", "resolved", "escalated"] as const satisfies readonly AlertStatus[];
+import { ALERT_STATUSES, type AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
 import {
   VEHICLE_REPOSITORY,
   type VehicleRepository,

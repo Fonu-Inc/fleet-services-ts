@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import { CreateVehicleUseCase } from "../../../vehicles/application/use-cases/create-vehicle.use-case";
-import type { FleetVehicleType } from "../../../vehicles/domain/entities/vehicle.entity";
+import { FLEET_VEHICLE_TYPES, type FleetVehicleType } from "../../../vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../../vehicles/domain/repositories/vehicle.repository";
 import { DEVICE_IDENTITY_EVENT_PUBLISHER, type DeviceIdentityEventPublisher } from "../../domain/ports/device-identity-event.publisher";
 import { emitDeviceIdentity } from "./device-identity-emit";
@@ -24,7 +24,6 @@ export type OnboardedVehicle = {
   chassisNumber?: string | null;
 };
 
-const FLEET_VEHICLE_TYPES: readonly FleetVehicleType[] = ["truck", "van", "trailer"];
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/i;
 
 function vehicleType(value?: string | null): FleetVehicleType | undefined {

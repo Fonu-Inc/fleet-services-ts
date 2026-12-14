@@ -43,6 +43,7 @@ import { FleetFuelReportUseCase } from "./fleet-fuel-report.use-case";
 import { FleetComplianceAuditUseCase } from "./fleet-compliance-audit.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource, Requires } from "@shared/access";
+import { BEHAVIOR_SEVERITIES } from "./contexts/fleet/drivers/domain/driver-behavior";
 
 const AUDIT_READER_ROLES: Role[] = [Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER];
 
@@ -154,7 +155,7 @@ export class AnalyticsController extends BaseFleetController {
   @ApiOperation({ summary: "Behavior events", description: "Alert/behavior event list with filters for the given period." })
   @ApiQuery({ name: "period_days", required: false, enum: [...ANALYTICS_PERIOD_DAYS], type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })
-  @ApiQuery({ name: "severity", required: false, enum: ["low", "medium", "high", "critical"] })
+  @ApiQuery({ name: "severity", required: false, enum: BEHAVIOR_SEVERITIES })
   @ApiOkResponse({ description: "Events array", type: AnalyticsEventListResponse })
   async getAnalyticsEvents(
     @Query("period_days") periodDays: string,

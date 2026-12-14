@@ -26,7 +26,7 @@ import {
   AlertNotFoundError,
   GetAlertStatsUseCase,
 } from "./contexts/fleet/alerts";
-import { Alert as FleetAlert, AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
+import { ALERT_STATUSES, Alert as FleetAlert, AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
 import { AlertStatsResponse, AlertResponse, AlertListResponse } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
@@ -72,7 +72,7 @@ export class AlertsController extends BaseFleetController {
   @Get()
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
   @ApiOperation({ summary: "List alerts — H04" })
-  @ApiQuery({ name: "status", required: false, enum: ["open", "acknowledged", "resolved", "escalated"] })
+  @ApiQuery({ name: "status", required: false, enum: ALERT_STATUSES })
   @ApiQuery({ name: "type", required: false, type: String })
   @ApiQuery({ name: "vehicleId", required: false, type: String })
   @ApiQuery({ name: "limit", required: false, type: Number, description: "Newest first; default and maximum 200" })

@@ -56,6 +56,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { rethrowAs } from "@shared/errors";
 import { notFoundAs } from "./fleet-error-rules";
+import { MAINTENANCE_RECORD_PRIORITIES } from "./maintenance-record.repository";
 
 const profileRules = notFoundAs(MaintenanceProfileNotFoundError, "Maintenance profile not found");
 const recordRules = notFoundAs(MaintenanceRecordNotFoundError, "Maintenance record not found");
@@ -219,7 +220,7 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "List maintenance records" })
   @ApiQuery({ name: "vehicleId", required: false, type: String })
   @ApiQuery({ name: "status", required: false, enum: ["scheduled", "in_progress", "completed", "cancelled", "overdue"] })
-  @ApiQuery({ name: "priority", required: false, enum: ["low", "medium", "high", "critical"] })
+  @ApiQuery({ name: "priority", required: false, enum: MAINTENANCE_RECORD_PRIORITIES })
   @ApiQuery({ name: "maintenanceType", required: false, type: String })
   @ApiQuery({ name: "search", required: false, type: String, description: "Matches the vehicle registration or plate, type, service category, description or technician." })
   @ApiQuery({ name: "costMin", required: false, type: Number })
@@ -273,7 +274,7 @@ export class MaintenanceController extends BaseFleetController {
   })
   @ApiQuery({ name: "vehicleId", required: false, type: String })
   @ApiQuery({ name: "status", required: false, enum: ["scheduled", "in_progress", "completed", "cancelled", "overdue"] })
-  @ApiQuery({ name: "priority", required: false, enum: ["low", "medium", "high", "critical"] })
+  @ApiQuery({ name: "priority", required: false, enum: MAINTENANCE_RECORD_PRIORITIES })
   @ApiQuery({ name: "maintenanceType", required: false, type: String })
   @ApiQuery({ name: "search", required: false, type: String })
   @ApiQuery({ name: "costMin", required: false, type: Number })

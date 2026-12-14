@@ -1,5 +1,7 @@
-export type DocumentType = "pod" | "invoice" | "permit" | "other";
-export type EntityType = "job" | "vehicle" | "driver";
+export const DOCUMENT_TYPES = ["pod", "invoice", "permit", "other"] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const DOCUMENT_ENTITY_TYPES = ["job", "vehicle", "driver"] as const;
+export type EntityType = (typeof DOCUMENT_ENTITY_TYPES)[number];
 
 export type DocumentProps = {
   id: string;

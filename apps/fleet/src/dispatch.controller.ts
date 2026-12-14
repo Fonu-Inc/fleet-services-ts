@@ -28,6 +28,7 @@ import { DispatchSearchResponse, RecommendDriversResponse, RecommendVehiclesResp
 import { RecommendDriversQueryDto, RecommendVehiclesQueryDto, DispatchSearchQueryDto } from "./dto/vehicle.dto";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { FLEET_VEHICLE_TYPES } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
 
 @ApiTags("Dispatch")
 @Portals("tenant")
@@ -91,7 +92,7 @@ export class DispatchController extends BaseFleetController {
   @ApiQuery({ name: "requiredCapacity", required: false, type: Number, description: "Cargo weight in tonnes. Prefer requiredWeightKg." })
   @ApiQuery({ name: "requiredWeightKg", required: false, type: Number, description: "Cargo weight in kg; wins over requiredCapacity." })
   @ApiQuery({ name: "requiredVolumeM3", required: false, type: Number, description: "Cargo volume in m³, scored against the vehicle's volume capacity." })
-  @ApiQuery({ name: "vehicleType", required: false, enum: ["truck", "van", "trailer"] })
+  @ApiQuery({ name: "vehicleType", required: false, enum: FLEET_VEHICLE_TYPES })
   @ApiQuery({ name: "pickupLat", required: false, type: Number })
   @ApiQuery({ name: "pickupLng", required: false, type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })

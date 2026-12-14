@@ -114,6 +114,8 @@ import {
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
 import { parseUploadedCsv } from "./fleet-error-rules";
 import { errorMessage, orFallback } from "@shared/errors";
+import { FLEET_VEHICLE_TYPES } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import { FLEET_ASSET_STATUSES } from "./contexts/fleet/shared/domain/fleet-status";
 
 function isCoordinate({ lat, lng }: { lat: number; lng: number }): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -243,9 +245,9 @@ export class VehiclesController extends BaseFleetController {
     description: "Epic C (US-C01, US-C04, US-C06): list/search/filter fleet vehicles.",
   })
   @ApiQuery({ name: "query", required: false, type: String })
-  @ApiQuery({ name: "status", required: false, enum: ["active", "inactive", "maintenance", "decommissioned"] })
+  @ApiQuery({ name: "status", required: false, enum: FLEET_ASSET_STATUSES })
   @ApiQuery({ name: "assigned", required: false, enum: ["true", "false"] })
-  @ApiQuery({ name: "type", required: false, enum: ["truck", "van", "trailer"] })
+  @ApiQuery({ name: "type", required: false, enum: FLEET_VEHICLE_TYPES })
   @ApiQuery({ name: "yearFrom", required: false, type: Number })
   @ApiQuery({ name: "yearTo", required: false, type: Number })
   @ApiQuery({ name: "ids", required: false, type: String, description: "Comma-separated vehicle ids, at most 100." })
