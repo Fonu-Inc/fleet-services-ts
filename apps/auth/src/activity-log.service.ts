@@ -1,4 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { errorMessage, orFallback } from "@shared/errors";
 import { randomUUID } from "node:crypto";
 import { Role } from "@shared/rbac";
 import {
@@ -100,6 +101,7 @@ const NO_ACTOR: ActorSnapshot = { name: null, email: null };
 @Injectable()
 export class ActivityLogService {
   private auditSetting: { enabled: boolean; expiresAt: number } | null = null;
+  private readonly logger = new Logger(ActivityLogService.name);
   private readonly tenantNames = new Map<string, { name: string | null; expiresAt: number }>();
   private readonly actors = new Map<string, { snapshot: ActorSnapshot; expiresAt: number }>();
 
@@ -184,15 +186,17 @@ export class ActivityLogService {
     const cached = this.actors.get(actorId);
     if (cached && cached.expiresAt > Date.now()) return cached.snapshot;
 
-    try {
-      const user = await this.userRepository.findById(actorId);
-      const snapshot = { name: user?.profile?.fullName ?? null, email: user?.email ?? null };
-      this.actors.set(actorId, { snapshot, expiresAt: Date.now() + ACTOR_NAME_TTL_MS });
-      return snapshot;
-    } catch {
-      // A missing name must not stop the entry being written.
-      return NO_ACTOR;
-    }
+    // A missing name must not stop the entry being written.
+    return orFallback(
+      async () => {
+        const user = await this.userRepository.findById(actorId);
+        const snapshot = { name: user?.profile?.fullName ?? null, email: user?.email ?? null };
+        this.actors.set(actorId, { snapshot, expiresAt: Date.now() + ACTOR_NAME_TTL_MS });
+        return snapshot;
+      },
+      NO_ACTOR,
+      (error) => this.logger.warn(`activity_actor_lookup_failed:${actorId}:${errorMessage(error)}`),
+    );
   }
 
   /**
@@ -208,15 +212,17 @@ export class ActivityLogService {
       return this.auditSetting.enabled;
     }
 
-    try {
-      const settings = await this.systemSettings.get();
-      const enabled = settings?.security?.auditLogging ?? true;
-      this.auditSetting = { enabled, expiresAt: now + AUDIT_SETTING_TTL_MS };
-      return enabled;
-    } catch {
-      // Unreadable settings must not silence the trail.
-      return true;
-    }
+    // Unreadable settings must not silence the trail.
+    return orFallback(
+      async () => {
+        const settings = await this.systemSettings.get();
+        const enabled = settings?.security?.auditLogging ?? true;
+        this.auditSetting = { enabled, expiresAt: now + AUDIT_SETTING_TTL_MS };
+        return enabled;
+      },
+      true,
+      (error) => this.logger.warn(`audit_setting_read_failed:${errorMessage(error)}`),
+    );
   }
 
   async recordFromAccessToken(
@@ -246,14 +252,15 @@ export class ActivityLogService {
     const cached = this.tenantNames.get(tenantId);
     if (cached && cached.expiresAt > Date.now()) return cached.name;
 
-    try {
-      const name = await this.tenantNameReader.organizationNameFor(tenantId);
-      this.tenantNames.set(tenantId, { name, expiresAt: Date.now() + TENANT_NAME_TTL_MS });
-      return name;
-    } catch {
-      // A missing name must not stop the entry being written.
-      return null;
-    }
+    return orFallback(
+      async () => {
+        const name = await this.tenantNameReader.organizationNameFor(tenantId);
+        this.tenantNames.set(tenantId, { name, expiresAt: Date.now() + TENANT_NAME_TTL_MS });
+        return name;
+      },
+      null,
+      (error) => this.logger.warn(`activity_tenant_name_lookup_failed:${tenantId}:${errorMessage(error)}`),
+    );
   }
 
   async queryForAccessToken(accessToken: string, filters: ActivityLogQuery): Promise<ActivityLogEntry[]> {

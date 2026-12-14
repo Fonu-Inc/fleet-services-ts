@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { EntitlementService } from './entitlement.service';
 import {
@@ -294,7 +295,8 @@ export class ChargeUsageUseCase {
   ): Promise<AllowanceClaim> {
     const none: AllowanceClaim = { covered: 0, restore: async () => {} };
     const item = CHANNEL_USAGE_ITEM[command.channel];
-    try {
+    // Charging everything is the safe fallback: giving away free units on a lookup failure is not.
+    return orFallback(async (): Promise<AllowanceClaim> => {
       const planCode =
         command.planCode ?? (await this.onboarding.findByTenantId(command.tenantId))?.subscription?.planCode;
       if (!planCode) return none;
@@ -314,10 +316,6 @@ export class ChargeUsageUseCase {
         restore: () =>
           this.planEntitlements.releaseAllowance(command.tenantId, item, month, result.covered),
       };
-    } catch {
-      // No entitlements for this plan. Charging everything is the safe
-      // fallback: giving away free units on a lookup failure is not.
-      return none;
-    }
+    }, none, (error) => this.logger.warn(`usage_allowance_lookup_failed:${command.tenantId}:${errorMessage(error)}`));
   }
 }

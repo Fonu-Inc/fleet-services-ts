@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { errorMessage, orFallback } from '@shared/errors';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
@@ -61,10 +62,6 @@ const lagosHourFormat = new Intl.DateTimeFormat('en-GB', {
 
 function lagosHour(at: Date): number {
   return Number(lagosHourFormat.format(at));
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'unknown';
 }
 
 @Injectable()
@@ -128,13 +125,8 @@ export class EnforcementSweepService implements OnApplicationBootstrap, OnApplic
     return { restored, resumed, daily };
   }
 
-  private async guarded<T>(step: string, fallback: T, work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      this.logger.error(`enforcement_${step}_failed:${errorText(error)}`);
-      return fallback;
-    }
+  private guarded<T>(step: string, fallback: T, work: () => Promise<T>): Promise<T> {
+    return orFallback(work, fallback, (error) => this.logger.error(`enforcement_${step}_failed:${errorMessage(error)}`));
   }
 
   private async restoreSafetyNet(): Promise<number> {
@@ -197,7 +189,7 @@ export class EnforcementSweepService implements OnApplicationBootstrap, OnApplic
       await this.audit.run({ runDate: today, ...stats });
       return { ran: true, ...stats };
     } catch (error) {
-      await this.runs.fail(runId, errorText(error));
+      await this.runs.fail(runId, errorMessage(error));
       throw error;
     }
   }

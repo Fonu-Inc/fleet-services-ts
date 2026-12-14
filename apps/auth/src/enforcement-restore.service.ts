@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -49,26 +50,26 @@ export class EnforcementRestoreService {
 
   /** Never throws: a payment callback must not fail because of enforcement. */
   async onPaymentSettled(tenantId: string, trigger: RestoreTrigger): Promise<void> {
-    try {
-      await this.settleArrears(tenantId);
-      await this.restoreIfClear(tenantId, trigger);
-    } catch (error) {
-      this.logger.error(
-        `enforcement_restore_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      async () => {
+        await this.settleArrears(tenantId);
+        await this.restoreIfClear(tenantId, trigger);
+      },
+      undefined,
+      (error) => this.logger.error(`enforcement_restore_failed:${tenantId}:${errorMessage(error)}`),
+    );
   }
 
   async onApplicationPaymentSettled(reference: string): Promise<void> {
-    try {
-      const payment = await this.payments.findByReference(reference);
-      const application = payment ? await this.applications.findById(payment.applicationId) : null;
-      if (application?.tenantId) await this.onPaymentSettled(application.tenantId, 'invoice_paid');
-    } catch (error) {
-      this.logger.error(
-        `enforcement_restore_lookup_failed:${reference}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      async () => {
+        const payment = await this.payments.findByReference(reference);
+        const application = payment ? await this.applications.findById(payment.applicationId) : null;
+        if (application?.tenantId) await this.onPaymentSettled(application.tenantId, 'invoice_paid');
+      },
+      undefined,
+      (error) => this.logger.error(`enforcement_restore_lookup_failed:${reference}:${errorMessage(error)}`),
+    );
   }
 
   async settleArrears(tenantId: string): Promise<number> {
@@ -122,9 +123,7 @@ export class EnforcementRestoreService {
       return 'paid';
     } catch (error) {
       if (error instanceof InsufficientWalletBalanceError) return 'stop';
-      this.logger.warn(
-        `arrear_retry_failed:${arrear.reference}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
+      this.logger.warn(`arrear_retry_failed:${arrear.reference}:${errorMessage(error)}`);
       return 'open';
     }
   }
