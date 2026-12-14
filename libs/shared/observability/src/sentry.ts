@@ -11,10 +11,7 @@ function isSentryEnabled(config: AppConfigService) {
 }
 
 export function initializeSentry(config: AppConfigService) {
-  if (!isSentryEnabled(config)) {
-    return false;
-  }
-
+  if (!isSentryEnabled(config)) return false;
   Sentry.init({
     dsn: config.sentry.dsn,
     environment: config.sentry.environment,
@@ -24,10 +21,7 @@ export function initializeSentry(config: AppConfigService) {
 }
 
 export function registerSentryProcessHandlers() {
-  if (processHandlersRegistered) {
-    return;
-  }
-
+  if (processHandlersRegistered) return;
   processHandlersRegistered = true;
 
   process.on("unhandledRejection", (reason) => {
@@ -40,10 +34,7 @@ export function registerSentryProcessHandlers() {
   });
 }
 
-/**
- * Reports, then answers in the response contract. Capturing is a no-op until
- * initializeSentry has run, so this is safe to register everywhere.
- */
+/** Reports, then answers in the response contract; capturing is a no-op until initializeSentry runs. */
 @Catch()
 export class SentryExceptionFilter extends ApiExceptionFilter {
   constructor(
@@ -70,9 +61,7 @@ export class SentryExceptionFilter extends ApiExceptionFilter {
   }
 
   private getHttpContext(host: ArgumentsHost) {
-    if (host.getType<string>() !== "http") {
-      return null;
-    }
+    if (host.getType<string>() !== "http") return null;
 
     const request = host.switchToHttp().getRequest<{
       method?: string;

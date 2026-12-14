@@ -34,11 +34,7 @@ export class ServerErrorBurst {
   }
 }
 
-/**
- * The global filter's 5xx hook: raises the platform `system_errors` alert on a
- * burst. Publishes the same alert.raised event auth's PlatformAlertPublisher
- * does, so the notification service routes it by the admin's alert settings.
- */
+/** The global filter's 5xx hook: on a burst, publishes the same alert.raised event as auth's PlatformAlertPublisher. */
 export function systemErrorAlerts(bus: EventBus, serviceName: string, burst = new ServerErrorBurst()) {
   const logger = new Logger("SystemErrorAlerts");
   return (exception: unknown) => {
