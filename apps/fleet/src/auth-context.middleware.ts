@@ -73,13 +73,8 @@ export class AuthContextMiddleware implements NestMiddleware {
     this.services = createServiceTokenVerifier(config, "fleet");
   }
 
-  // Deliberately writes the 401 response directly (res.status().json()) and
-  // returns without calling next(), rather than throwing. NestMiddleware in
-  // Express mode runs outside Nest's exception-filter pipeline (guards,
-  // interceptors, controllers) — a thrown HttpException here is not
-  // reliably caught, and was observed to hang requests instead of
-  // responding, since Express has no matching error-handling middleware
-  // registered to catch it.
+  // Writes refusals directly instead of throwing: Express middleware runs outside
+  // Nest's exception filters, so a thrown HttpException here can hang the request.
   async use(req: MutableFleetRequest, res: MiddlewareResponse, next: MiddlewareNext): Promise<void> {
     const user = (await this.serviceCaller(req.headers)) ?? (await this.currentUser(req.headers.authorization));
     if (user === NO_ACCESS) {

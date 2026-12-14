@@ -61,10 +61,8 @@ export class UpdateDriverUseCase {
         email: command.email,
         licenseNumber: command.licenseNumber,
         licenseExpiryDate: command.licenseExpiryDate,
-        // tenantId is never taken from the command — it's only used above to
-        // scope the lookup. Passing it through here would let a caller
-        // reassign this driver into their own tenant (see vehicles' update
-        // use-case for the same class of bug, fixed the same way).
+        // tenantId only scopes the lookup above; passing it through would let a
+        // caller move this driver into their own tenant.
         status: normalizeDriverStatus(command.status),
         communicationPreference: command.communicationPreference,
       })

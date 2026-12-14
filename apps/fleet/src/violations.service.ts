@@ -166,8 +166,6 @@ export class ViolationsService {
     @Optional() @Inject(ViolationAlertMailer) private readonly mailer?: ViolationAlertMailer,
   ) {}
 
-  // ─── Rules ──────────────────────────────────────────────────────────────────
-
   async listRules(tenantId: string, entity?: RuleEntity, owned: Owned = null) {
     const subjects = owned ? { vehicleIds: [...owned.vehicles], driverIds: [...owned.drivers] } : undefined;
     const [rules, counts] = await Promise.all([
@@ -198,8 +196,6 @@ export class ViolationsService {
     await this.repo.deleteRule(tenantId, id);
     this.rulesCache.delete(tenantId);
   }
-
-  // ─── Violations ─────────────────────────────────────────────────────────────
 
   async setStatus(tenantId: string, id: string, status: ViolationStatus, owned: Owned) {
     const existing = await this.repo.findViolation(tenantId, id);
@@ -276,8 +272,6 @@ export class ViolationsService {
       itemsMeta: { total: page.total, page: query.page, limit: query.limit, totalPages: Math.ceil(page.total / query.limit) },
     };
   }
-
-  // ─── Engine ─────────────────────────────────────────────────────────────────
 
   /** One GPS fix: speeding and restricted-hours rules, plus any harsh-driving alarm the tracker sent. */
   async onFix(fix: Fix): Promise<void> {
