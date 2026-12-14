@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/errors';
 import {
   Inject,
   Injectable,
@@ -98,7 +99,7 @@ export class EmailDigestService implements OnApplicationBootstrap, OnApplication
         });
         sent++;
       } catch (error) {
-        this.logger.warn(`email_digest_failed:${subscriber.id}:${error instanceof Error ? error.message : 'unknown'}`);
+        this.logger.warn(`email_digest_failed:${subscriber.id}:${errorMessage(error)}`);
       }
     }
     await connection.execute(`insert into auth_email_digest_runs (day, sent_count, ran_at) values (?, ?, now()) on conflict (day) do nothing`, [window.day, sent], 'run');

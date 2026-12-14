@@ -1,19 +1,19 @@
+import { on, rethrowAs } from '@shared/errors';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { EmailTakenError } from './contexts/auth/session';
 import { DevicePartnerNotFoundError, DevicePartnerStateError } from './contexts/device-partner/domain/device-partner';
-import { mapped as installationMapped } from './installation-http';
+import { installationRules } from './installation-http';
+
+const devicePartnerRules = [
+  on(DevicePartnerNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DevicePartnerStateError, (e) => new ConflictException(e.message)),
+  on(EmailTakenError, (e) => new ConflictException(e.message)),
+  ...installationRules,
+];
 
 /** Device partner errors as HTTP answers, on top of the installation ones. */
 export function mapped<T>(work: () => Promise<T>): Promise<T> {
-  return installationMapped(async () => {
-    try {
-      return await work();
-    } catch (error) {
-      if (error instanceof DevicePartnerNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof DevicePartnerStateError || error instanceof EmailTakenError) throw new ConflictException(error.message);
-      throw error;
-    }
-  });
+  return rethrowAs(work, devicePartnerRules);
 }
 
 export function oneOf<T extends string>(field: string, value: string | undefined, allowed: readonly T[]): T | undefined {

@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/errors';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { addDaysToDate } from '@auth/onboarding/domain/invoice-dates';
 import {
@@ -205,7 +206,7 @@ export class EnforcementNoticeService {
         await this.notifier.send({ ...body, to });
         sent += 1;
       } catch (failure) {
-        error = failure instanceof Error ? failure.message : 'unknown';
+        error = errorMessage(failure);
       }
     }
     return { sent, error };

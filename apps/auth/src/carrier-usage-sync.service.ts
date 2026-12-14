@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/errors';
 import {
   Inject,
   Injectable,
@@ -64,7 +65,7 @@ export class CarrierUsageSyncService implements OnApplicationBootstrap, OnApplic
           const readings = await feed.usage(batch.map((a) => a.mobileNumber));
           recorded += await this.recordUsage.execute(batch, readings, now);
         } catch (error) {
-          this.logger.warn(`carrier_usage_feed_failed:${feed.carrierId}:${(error as Error).message}`);
+          this.logger.warn(`carrier_usage_feed_failed:${feed.carrierId}:${errorMessage(error)}`);
         }
       }
     }

@@ -1,3 +1,4 @@
+import { errorMessage, orFallback } from '@shared/errors';
 import { randomUUID } from 'node:crypto';
 import {
   Body,
@@ -77,7 +78,8 @@ export class SubmitContactEnquiryUseCase {
       this.logger.warn(`contact_enquiry_no_support_email:${enquiry.id}`);
       return { id: enquiry.id };
     }
-    try {
+    // The enquiry is stored; a failed email must not lose it or fail the visitor.
+    await orFallback(async () => {
       await this.mailer.send({
         to,
         subject: SUBJECT,
@@ -91,10 +93,7 @@ export class SubmitContactEnquiryUseCase {
         },
       });
       await connection.execute(`update contact_enquiries set emailed_at = now() where id = ?`, [enquiry.id]);
-    } catch (error) {
-      // The enquiry is stored; a failed email must not lose it or fail the visitor.
-      this.logger.error(`contact_enquiry_email_failed:${enquiry.id}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    }, undefined, (error) => this.logger.error(`contact_enquiry_email_failed:${enquiry.id}:${errorMessage(error)}`));
     return { id: enquiry.id };
   }
 }

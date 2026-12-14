@@ -1,3 +1,4 @@
+import { errorMessage, orFallback } from '@shared/errors';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   TOKEN_SERVICE,
@@ -46,17 +47,15 @@ export class DeleteKycDocumentUseCase {
     // The bytes go too. Removing only the record leaves the object in the
     // bucket for ever: the tenant sees the file disappear and keeps paying for
     // it, and the storage total never comes back down.
-    try {
-      await this.objectStorage.deleteObject(doc.fileKey);
-      await this.storageQuota.record(actor.tenantId, 'kyc', -doc.fileSize);
-    } catch (error) {
-      // The record is already gone, so the caller's delete succeeded. The
-      // subtotal is recomputable, and failing here would leave them unable to
-      // remove the document at all.
-      this.logger.warn(
-        `kyc_object_delete_failed:${docId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    // The record is already gone, so the delete succeeded; the subtotal is recomputable.
+    await orFallback(
+      async () => {
+        await this.objectStorage.deleteObject(doc.fileKey);
+        await this.storageQuota.record(actor.tenantId, 'kyc', -doc.fileSize);
+      },
+      undefined,
+      (error) => this.logger.warn(`kyc_object_delete_failed:${docId}:${errorMessage(error)}`),
+    );
 
     return { status: true, message: 'success', data: null };
   }

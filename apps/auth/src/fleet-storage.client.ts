@@ -1,3 +1,4 @@
+import { errorMessage, orFallback } from '@shared/errors';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
@@ -28,7 +29,7 @@ export class FleetStorageClient {
     const headers = this.caller.headers('fleet', { tenantId, legacyRole: 'OWNER_OPERATOR' });
     if (!headers) return null;
 
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: { categories?: FleetStorageCategory[] } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/storage-usage`,
         { headers, timeout: 3000, validateStatus: () => true },
@@ -39,9 +40,6 @@ export class FleetStorageClient {
         return null;
       }
       return categories.filter((c) => (FLEET_STORAGE_KEYS as readonly string[]).includes(c.key));
-    } catch (error) {
-      this.logger.warn(`fleet_storage_usage_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    }, null, (error) => this.logger.warn(`fleet_storage_usage_failed:${tenantId}:${errorMessage(error)}`));
   }
 }

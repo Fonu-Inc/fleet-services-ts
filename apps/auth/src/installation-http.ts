@@ -2,12 +2,12 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { on, rethrowAs, type ErrorRule } from '@shared/errors';
 import { ForbiddenError, InvalidCredentialsError } from './contexts/auth/session';
 import { InvalidAccessTokenError } from './contexts/auth/session/domain/errors/invalid-access-token.error';
 import { OnboardingValidationError } from './contexts/onboarding/domain/onboarding-application.validation';
@@ -52,38 +52,32 @@ export function bearer(authorization?: string): string {
   return token;
 }
 
-const REFUSALS: Array<[new (...args: never[]) => Error, new (message?: string) => HttpException]> = [
-  [OnboardingValidationError, BadRequestException],
-  [InvalidInstallerPhotoError, BadRequestException],
-  [InvalidEvidenceError, BadRequestException],
-  [InvalidInstallationDateError, BadRequestException],
-  [InvalidRejectionReasonError, BadRequestException],
-  [FleetDeviceRefusedError, UnprocessableEntityException],
-  [InstallationJobNotFoundError, NotFoundException],
-  [InstallerNotFoundError, NotFoundException],
-  [InstallerStateError, ConflictException],
-  [InstallerNotificationNotFoundError, NotFoundException],
-  [DeviceSetupRequestNotFoundError, NotFoundException],
-  [InstallationJobClosedError, ConflictException],
-  [InstallationJobConflictError, ConflictException],
-  [InvalidInstallationTransitionError, ConflictException],
-  [DeviceSetupRequestNotInProgressError, ConflictException],
-  [InvalidStageTransitionError, ConflictException],
-  [FleetUnavailableError, ServiceUnavailableException],
-  [ForbiddenError, ForbiddenException],
-  [InvalidAccessTokenError, UnauthorizedException],
-  [InvalidCredentialsError, UnauthorizedException],
+export const installationRules: readonly ErrorRule[] = [
+  on(OnboardingValidationError, (e) => new BadRequestException(e.message)),
+  on(InvalidInstallerPhotoError, (e) => new BadRequestException(e.message)),
+  on(InvalidEvidenceError, (e) => new BadRequestException(e.message)),
+  on(InvalidInstallationDateError, (e) => new BadRequestException(e.message)),
+  on(InvalidRejectionReasonError, (e) => new BadRequestException(e.message)),
+  on(FleetDeviceRefusedError, (e) => new UnprocessableEntityException(e.message)),
+  on(InstallationJobNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InstallerNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InstallerStateError, (e) => new ConflictException(e.message)),
+  on(InstallerNotificationNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DeviceSetupRequestNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InstallationJobClosedError, (e) => new ConflictException(e.message)),
+  on(InstallationJobConflictError, (e) => new ConflictException(e.message)),
+  on(InvalidInstallationTransitionError, (e) => new ConflictException(e.message)),
+  on(DeviceSetupRequestNotInProgressError, (e) => new ConflictException(e.message)),
+  on(InvalidStageTransitionError, (e) => new ConflictException(e.message)),
+  on(FleetUnavailableError, (e) => new ServiceUnavailableException(e.message)),
+  on(ForbiddenError, (e) => new ForbiddenException(e.message)),
+  on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message)),
+  on(InvalidCredentialsError, (e) => new UnauthorizedException(e.message)),
 ];
 
 /** Installation domain errors as HTTP answers. */
-export async function mapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    const refusal = REFUSALS.find(([type]) => error instanceof type);
-    if (refusal) throw new refusal[1]((error as Error).message);
-    throw error;
-  }
+export function mapped<T>(work: () => Promise<T>): Promise<T> {
+  return rethrowAs(work, installationRules);
 }
 
 export const ok = (data: unknown, message = 'success') => ({ status: true, message, data });

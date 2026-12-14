@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/errors';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ACCESS_CHANGED_SUBJECT, FEATURE_CATALOG, evaluateFeatures, isRootFeature, requiredSwitches, type FeatureFlagState } from '@shared/access';
@@ -120,7 +121,7 @@ export class FeatureFlagsService implements OnModuleInit {
       const rows = await this.repository.list();
       this.snapshot = { flags: rows.map(toState), version: versionOf(rows), expiresAt: Date.now() + CACHE_TTL_MS };
     } catch (error) {
-      this.logger.warn(`flags_load_failed:${error instanceof Error ? error.message : 'unknown'}`);
+      this.logger.warn(`flags_load_failed:${errorMessage(error)}`);
       // Fails closed: the last copy if there is one, otherwise every flag off.
       this.snapshot = this.snapshot
         ? { ...this.snapshot, expiresAt: Date.now() + 5_000 }

@@ -1,3 +1,4 @@
+import { errorMessage } from '@shared/errors';
 import { randomUUID } from 'node:crypto';
 import {
   Inject,
@@ -109,9 +110,7 @@ export class ComplianceReminderListener
         };
         await this.bus.publish(`tm.${tenantId}.notification.send`, signNotification(secret, envelope));
       } catch (error) {
-        this.logger.warn(
-          `compliance_reminder_send_failed:tenant=${tenantId}:${(error as Error).message}`,
-        );
+        this.logger.warn(`compliance_reminder_send_failed:tenant=${tenantId}:${errorMessage(error)}`);
       }
     }
 

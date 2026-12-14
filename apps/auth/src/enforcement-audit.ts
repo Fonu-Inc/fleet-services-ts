@@ -1,3 +1,4 @@
+import { errorMessage, orFallback } from '@shared/errors';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import {
@@ -109,12 +110,10 @@ export class EnforcementAudit {
     metadata: Record<string, unknown> & { summary: string },
   ): Promise<void> {
     const { summary, ...rest } = metadata;
-    try {
-      await this.audit.record(ENFORCEMENT_AUDIT_ACTOR, { action, entityType, entityId, summary, metadata: rest });
-    } catch (error) {
-      this.logger.warn(
-        `enforcement_audit_failed:${action}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      () => this.audit.record(ENFORCEMENT_AUDIT_ACTOR, { action, entityType, entityId, summary, metadata: rest }),
+      undefined,
+      (error) => this.logger.warn(`enforcement_audit_failed:${action}:${errorMessage(error)}`),
+    );
   }
 }
