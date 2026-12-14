@@ -39,7 +39,7 @@ import { InvalidAccessTokenError } from './contexts/auth/session';
 import { SpendingLimitExceededError } from './spending-limit.service';
 import { TopUpAmountOutOfRangeError } from './topup-wallet.use-case';
 import { ListWalletLedgerUseCase } from './list-wallet-ledger.use-case';
-import { WALLET_LEDGER_CATEGORIES } from './wallet-ledger.repository';
+import { WALLET_LEDGER_CATEGORIES, type WalletLedgerCategory, type WalletLedgerDirection } from './wallet-ledger.repository';
 import { DisableAutoTopupUseCase } from './disable-auto-topup.use-case';
 import { DisableSpendingLimitUseCase } from './disable-spending-limit.use-case';
 import {
@@ -96,6 +96,8 @@ import { SaveSpendingLimitUseCase } from './save-spending-limit.use-case';
 import { TopupWalletUseCase } from './topup-wallet.use-case';
 import { OnboardingSettledGuard } from './onboarding-gate';
 
+const LEDGER_DIRECTIONS: WalletLedgerDirection[] = ['debit', 'credit'];
+
 const invalidTokenRules = [on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message))];
 
 const topUpRules = [...accessTokenRules, on(TopUpAmountOutOfRangeError, (e) => new BadRequestException(e.message))];
@@ -121,7 +123,7 @@ function sendAttachment(res: Response | undefined, file: ExportedFile): Streamab
 
 function ledgerFilters(query: WalletLedgerQueryDto) {
   return {
-    category: query.category as never,
+    category: query.category as WalletLedgerCategory | undefined,
     direction: query.direction,
     from: query.from ? new Date(query.from) : undefined,
     to: query.to ? new Date(query.to) : undefined,
@@ -313,7 +315,7 @@ export class DataBundlesController extends BaseAuthController {
       'Every movement on the wallet, newest first. Each line carries the balance after it applied and the rate that was charged at the time, so a later rate change cannot re-price history.',
   })
   @ApiQuery({ name: 'category', required: false, enum: WALLET_LEDGER_CATEGORIES })
-  @ApiQuery({ name: 'direction', required: false, enum: ['debit', 'credit'] })
+  @ApiQuery({ name: 'direction', required: false, enum: LEDGER_DIRECTIONS })
   @ApiQuery({ name: 'from', required: false, description: 'ISO 8601 instant, inclusive' })
   @ApiQuery({ name: 'to', required: false, description: 'ISO 8601 instant, inclusive' })
   @ApiQuery({ name: 'page', required: false, type: Number })
@@ -333,7 +335,7 @@ export class DataBundlesController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: "Export the caller's wallet ledger as CSV, newest first, at most 10,000 lines" })
   @ApiQuery({ name: 'category', required: false, enum: WALLET_LEDGER_CATEGORIES })
-  @ApiQuery({ name: 'direction', required: false, enum: ['debit', 'credit'] })
+  @ApiQuery({ name: 'direction', required: false, enum: LEDGER_DIRECTIONS })
   @ApiQuery({ name: 'from', required: false, description: 'ISO 8601 instant, inclusive' })
   @ApiQuery({ name: 'to', required: false, description: 'ISO 8601 instant, inclusive' })
   @ApiOkResponse({ description: 'CSV file', schema: { type: 'string', format: 'binary' } })

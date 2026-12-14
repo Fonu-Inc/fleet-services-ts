@@ -8,6 +8,7 @@ import type {
 import {
   withNormalizedKey,
   type StoredWalletLedgerEntry,
+  type WalletLedgerDirection,
   type WalletLedgerDraft,
 } from './wallet-ledger.repository';
 import {
@@ -111,7 +112,7 @@ export class InMemoryTenantWalletRepository implements TenantWalletRepository {
 
   private record(
     tenantId: string,
-    direction: 'debit' | 'credit',
+    direction: WalletLedgerDirection,
     amountKobo: number,
     balanceAfterKobo: number,
     entry: WalletLedgerDraft,
