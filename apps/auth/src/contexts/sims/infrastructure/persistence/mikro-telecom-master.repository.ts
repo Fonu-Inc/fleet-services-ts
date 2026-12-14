@@ -100,7 +100,7 @@ export class MikroTelecomMasterRepository implements TelecomMasterRepository {
   async save(request: StoredTelecomMasterRequest): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    await em.upsert(TelecomMasterRequestRecord, request as unknown as TelecomMasterRequestRecord);
+    await em.upsert(TelecomMasterRequestRecord, request);
     em.clear();
   }
 
@@ -117,7 +117,7 @@ export class MikroTelecomMasterRepository implements TelecomMasterRepository {
   async appendEvent(event: StoredTelecomMasterEvent): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    await em.upsert(TelecomMasterEventRecord, event as unknown as TelecomMasterEventRecord);
+    await em.upsert(TelecomMasterEventRecord, event);
     em.clear();
   }
 }

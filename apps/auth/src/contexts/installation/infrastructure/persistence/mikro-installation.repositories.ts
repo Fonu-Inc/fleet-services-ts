@@ -745,9 +745,9 @@ export class MikroJobIssueRecorder extends MikroBase implements JobIssueRecorder
         transitionFields(issue.order),
       );
       if (moved === 0) return false;
-      await tx.insert(SupportTicketRecord, issue.ticket as unknown as SupportTicketRecord);
+      await tx.insert(SupportTicketRecord, issue.ticket);
       if (issue.attachment) {
-        await tx.insert(SupportTicketAttachmentRecord, issue.attachment as unknown as SupportTicketAttachmentRecord);
+        await tx.insert(SupportTicketAttachmentRecord, issue.attachment);
       }
       return true;
     });
