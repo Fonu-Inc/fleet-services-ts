@@ -9,6 +9,7 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from '../auth/session';
 import { resolveActorUser } from '../auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from '../auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '../auth/session/domain/ports/user-repository.port';
+import { connectionTo } from './mail-server-connection';
 import { MAILBOX_READER, type MailboxReader } from './mailbox-reader.port';
 import { MAILBOX_REPOSITORY, type MailboxRepository } from './mailbox.repository';
 import { StorageQuotaService } from '../../storage-quota.service';
@@ -54,13 +55,7 @@ export class DownloadAttachmentUseCase {
     if (!stored) throw new AttachmentNotFoundError();
 
     const bytes = await this.reader.fetchAttachment({
-      connection: {
-        host: stored.imap.host,
-        port: stored.imap.port,
-        username: stored.imap.username,
-        password: this.cipher.decrypt(stored.imap.passwordCiphertext),
-        secure: stored.imap.secure,
-      },
+      connection: connectionTo(stored.imap, this.cipher),
       folder: message.folder,
       uid: message.uid,
       index,

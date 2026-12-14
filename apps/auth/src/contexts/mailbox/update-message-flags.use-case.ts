@@ -8,6 +8,7 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from '../auth/session';
 import { resolveActorUser } from '../auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from '../auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '../auth/session/domain/ports/user-repository.port';
+import { connectionTo } from './mail-server-connection';
 import { MAILBOX_FLAGS_WRITER, type FlagChanges, type MailboxFlagsWriter } from './mailbox-flags-writer.port';
 import { MAILBOX_REPOSITORY, type MailboxRepository } from './mailbox.repository';
 import { MailboxNotConnectedError } from './send-mail.use-case';
@@ -57,13 +58,7 @@ export class UpdateMessageFlagsUseCase {
     };
 
     await this.writer.setFlags(
-      {
-        host: stored.imap.host,
-        port: stored.imap.port,
-        username: stored.imap.username,
-        password: this.cipher.decrypt(stored.imap.passwordCiphertext),
-        secure: stored.imap.secure,
-      },
+      connectionTo(stored.imap, this.cipher),
       message.folder,
       message.uid,
       changes,

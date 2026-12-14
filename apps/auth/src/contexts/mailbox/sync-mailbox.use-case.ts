@@ -13,6 +13,7 @@ import {
   summariseThread,
   type MailMessage,
 } from './mailbox.domain';
+import { connectionTo } from './mail-server-connection';
 import { MAILBOX_READER, type MailboxReader } from './mailbox-reader.port';
 import { MAILBOX_REPOSITORY, type MailboxRepository } from './mailbox.repository';
 
@@ -55,13 +56,7 @@ export class SyncMailboxUseCase {
     const stored = await this.credentials.findByTenant(tenantId);
     if (!stored) return { tenantId, folders: [], failed: [] };
 
-    const folders = await this.reader.discoverFolders({
-      host: stored.imap.host,
-      port: stored.imap.port,
-      username: stored.imap.username,
-      password: this.cipher.decrypt(stored.imap.passwordCiphertext),
-      secure: stored.imap.secure,
-    });
+    const folders = await this.reader.discoverFolders(connectionTo(stored.imap, this.cipher));
 
     const wanted = [folders.inbox, folders.sent, folders.trash].filter(
       (folder): folder is string => Boolean(folder),
@@ -95,13 +90,7 @@ export class SyncMailboxUseCase {
     let fetched;
     try {
       fetched = await this.reader.fetchMessages({
-        connection: {
-          host: stored.imap.host,
-          port: stored.imap.port,
-          username: stored.imap.username,
-          password: this.cipher.decrypt(stored.imap.passwordCiphertext),
-          secure: stored.imap.secure,
-        },
+        connection: connectionTo(stored.imap, this.cipher),
         folder,
         sinceUid,
         limit: MESSAGES_PER_SYNC,

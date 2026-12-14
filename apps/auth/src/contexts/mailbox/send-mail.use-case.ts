@@ -6,6 +6,7 @@ import {
   type MailCredentialsRepository,
 } from '../../mail-credentials.repository';
 import type { MailAddress } from './mailbox.domain';
+import { connectionTo } from './mail-server-connection';
 import { MAILBOX_READER, type MailboxReader } from './mailbox-reader.port';
 import { MAILBOX_SENDER, type MailboxSender, type OutgoingAttachment } from './mailbox-sender.port';
 import { MAILBOX_REPOSITORY, type MailboxRepository } from './mailbox.repository';
@@ -65,26 +66,14 @@ export class SendMailUseCase {
 
     const thread = await this.resolveReplyHeaders(command);
 
-    const imapConnection = {
-      host: stored.imap.host,
-      port: stored.imap.port,
-      username: stored.imap.username,
-      password: this.cipher.decrypt(stored.imap.passwordCiphertext),
-      secure: stored.imap.secure,
-    };
+    const imapConnection = connectionTo(stored.imap, this.cipher);
     const folders = await this.reader.discoverFolders(imapConnection);
 
     // Generated up front so the delivered message and its Sent copy share one identity.
     const messageId = `<${randomUUID()}@${stored.emailAddress.split('@')[1] ?? 'truckmoov'}>`;
 
     const outcome = await this.sender.send({
-      smtp: {
-        host: stored.smtp.host,
-        port: stored.smtp.port,
-        username: stored.smtp.username,
-        password: this.cipher.decrypt(stored.smtp.passwordCiphertext),
-        secure: stored.smtp.secure,
-      },
+      smtp: connectionTo(stored.smtp, this.cipher),
       imap: imapConnection,
       sentFolder: folders.sent ?? SENT_FOLDER_OF_LAST_RESORT,
       from: { address: stored.emailAddress, name: stored.displayName },
