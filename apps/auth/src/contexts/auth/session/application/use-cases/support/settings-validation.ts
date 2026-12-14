@@ -18,26 +18,9 @@ export function assertValidTimezone(timezone: string): void {
   // The default for a tenant with no saved settings; supportedValuesOf omits it on some Node versions.
   if (timezone === "UTC") return;
 
-  // `Intl.supportedValuesOf` is available in modern Node runtimes.
-  // Fallback keeps behavior deterministic when that API is unavailable.
-  const supportedValuesOf = (
-    Intl as Intl.DateTimeFormatOptions & {
-      supportedValuesOf?: (value: string) => string[];
-    }
-  ).supportedValuesOf;
-
-  if (typeof supportedValuesOf === "function") {
-    const supported = supportedValuesOf("timeZone");
-    if (!supported.includes(timezone)) {
-      throw new InvalidSettingsError(`Invalid timezone: ${timezone}`);
-    }
-    return;
-  }
-
-  try {
-    // This throws RangeError for invalid timezone names.
-    Intl.DateTimeFormat("en-US", { timeZone: timezone }).format(new Date());
-  } catch {
+  // Typed by hand: the es2021 lib predates Intl.supportedValuesOf, which Node 22 has.
+  const { supportedValuesOf } = Intl as unknown as { supportedValuesOf: (key: "timeZone") => string[] };
+  if (!supportedValuesOf("timeZone").includes(timezone)) {
     throw new InvalidSettingsError(`Invalid timezone: ${timezone}`);
   }
 }

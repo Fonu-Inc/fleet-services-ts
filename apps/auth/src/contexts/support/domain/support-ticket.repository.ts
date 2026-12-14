@@ -9,11 +9,6 @@ export const SUPPORT_TICKET_STATUSES = [
 ] as const;
 export type SupportTicketStatus = (typeof SUPPORT_TICKET_STATUSES)[number];
 
-/** Only platform staff may set these. */
-export const SYSTEM_ONLY_TICKET_STATUSES: readonly SupportTicketStatus[] = [
-  'escalated',
-];
-
 /** Escalated is left out: only the escalate route records who the ticket went to. */
 export const STATUS_ROUTE_TICKET_STATUSES = SUPPORT_TICKET_STATUSES.filter(
   (status) => status !== 'escalated',

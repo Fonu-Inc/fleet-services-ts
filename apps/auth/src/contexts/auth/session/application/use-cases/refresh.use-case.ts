@@ -57,21 +57,18 @@ export class RefreshUseCase {
       await this.sessionStore.deleteByRefreshToken(refreshToken);
       throw new ForbiddenError("This account has been disabled");
     }
-    // Registration hands out a session before the address is verified. Without
-    // this the holder renews it indefinitely and never has to open the email.
+    // Registration issues a session before verification; without this it renews forever unverified.
     if (storedUser.emailVerificationToken) {
       await this.sessionStore.deleteByRefreshToken(refreshToken);
       throw new EmailNotVerifiedError();
     }
-    // Login already refuses these accounts; without this a session opened
-    // before that change would keep renewing into platform-level tokens.
+    // Login refuses these accounts; a session opened before that change must not keep renewing.
     if (holdsMisplacedSystemRole(storedUser)) {
       await this.sessionStore.deleteByRefreshToken(refreshToken);
       throw new ForbiddenError("This session can no longer be renewed");
     }
 
-    // The account as it is now, not as it was at login: a role or tenant
-    // change reaches the next token instead of waiting for a fresh sign-in.
+    // The account as it is now, so a role or tenant change reaches the next token.
     const current = AuthUser.create({
       id: storedUser.id,
       email: storedUser.email,
@@ -87,9 +84,7 @@ export class RefreshUseCase {
       throw new AccountTypeDisabledError();
     }
 
-    // Rotate on every use: the old refresh token is invalidated and a new
-    // one issued, so a leaked/replayed token has a single-use window
-    // instead of being valid indefinitely.
+    // Rotated on every use, so a leaked token has a single-use window.
     const newRefreshToken = this.tokenService.issueRefreshToken(current);
     const continued =
       (live && (await this.sessionStore.rotate(refreshToken, newRefreshToken, current))) ||
@@ -104,12 +99,7 @@ export class RefreshUseCase {
     };
   }
 
-  /**
-   * The user of a spent token presented again within the grace window, so
-   * tabs racing to refresh all stay signed in. Later than that, only someone
-   * who kept a copy replays it, holder or thief, and there is no telling which:
-   * the whole session ends and both have to sign in again.
-   */
+  /** Within the grace window racing tabs stay signed in; after it a replay ends the whole session. */
   private async spentWithinGrace(refreshToken: string): Promise<AuthUser | null> {
     const spent = await this.sessionStore.findSpent(refreshToken);
     if (!spent) return null;
@@ -119,13 +109,7 @@ export class RefreshUseCase {
     throw new InvalidRefreshTokenError("refresh_reused");
   }
 
-  /**
-   * Enforces the idle timeout an administrator configured.
-   *
-   * Measured from the previous refresh, which is the last time this session
-   * was used. The session is destroyed rather than merely refused, so a token
-   * that has already timed out cannot be retried later.
-   */
+  /** Measured from the previous refresh; a timed-out session is destroyed so its token cannot be retried. */
   private async assertNotIdleTooLong(refreshToken: string, tenantId: string): Promise<void> {
     const timeoutMinutes = await this.policy.idleTimeoutMinutes(tenantId);
     if (timeoutMinutes === null) return;

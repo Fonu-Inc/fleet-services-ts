@@ -17,12 +17,7 @@ export type VerificationEmail = {
 };
 
 export interface AuthNotifier {
-  /**
-   * Invite for somebody joining a tenant. Always resolves to the tenant app.
-   * There is deliberately no shared "send an invite" method taking a base URL:
-   * a use case cannot send a link to the wrong app if the method it calls only
-   * knows one.
-   */
+  /** Always the tenant app: one method per app, so a use case cannot send a link to the wrong one. */
   sendTenantInviteEmail(input: InviteEmail): Promise<void>;
   /** Invite for a platform administrator. Always resolves to the admin app. */
   sendPlatformInviteEmail(input: InviteEmail): Promise<void>;

@@ -63,17 +63,11 @@ export class RegisterInvitedUseCase {
     const entity = InviteGate.entityOfInvite(invite.role, invite.tenantId, await this.organizationTypes?.of(invite.tenantId));
     if (entity) await this.inviteGate?.assertOpen(entity);
 
-    // ENTERPRISE_ADMIN is not refused here: tenants cannot invite it (see
-    // INVITABLE_ROLES), and the system's own setup link for a new enterprise
-    // tenant's first admin is exactly such an invite.
-    // Re-checked here, not only when the invite was issued: invites created
-    // before tenants lost the ability to grant system roles are still pending.
+    // Re-checked here: pending invites can predate tenants losing the ability to grant system roles. ENTERPRISE_ADMIN is allowed for the system's first-admin link.
     if (holdsMisplacedSystemRole({ role: invite.role, tenantId: invite.tenantId })) {
       throw new ForbiddenError("This invitation cannot be accepted");
     }
-    // Pending invites can predate the rule: no owner operator outside their own
-    // organisation, nobody into an organisation of an unknown type. Every
-    // first-admin link is issued after the tenant's onboarding record exists.
+    // Pending invites can predate the owner-operator and unknown-type rules.
     if (this.organizationTypes && hasNoTenantAccess(invite.role, await this.organizationTypes.of(invite.tenantId))) {
       throw new ForbiddenError("This invitation cannot be accepted");
     }
@@ -88,8 +82,7 @@ export class RegisterInvitedUseCase {
 
     await this.userRepo.save({
       id,
-      // The invite email is authoritative. Clients should not be able to swap
-      // it during onboarding by posting a different value in the request body.
+      // The invite email is authoritative; the request body cannot swap it.
       email: invite.email,
       passwordHash,
       role,

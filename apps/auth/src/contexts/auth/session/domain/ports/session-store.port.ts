@@ -11,11 +11,7 @@ export interface SessionStore {
   save(refreshToken: string, user: AuthUser): Promise<void>;
   /** The session's user; null for a token unknown, revoked or already spent. */
   getByRefreshToken(refreshToken: string): Promise<AuthUser | null>;
-  /**
-   * Spends oldToken and continues its session under newToken. The spent token
-   * is kept, so presenting it again is recognised as reuse. False when
-   * oldToken was already spent, e.g. by a concurrent refresh.
-   */
+  /** Spends oldToken (kept, so reuse is recognised) and continues under newToken; false when already spent. */
   rotate(oldToken: string, newToken: string, user: AuthUser): Promise<boolean>;
   /** When and for whom this token was rotated away; null if it never was. */
   findSpent(refreshToken: string): Promise<{ spentAt: Date; user: AuthUser } | null>;
@@ -23,10 +19,7 @@ export interface SessionStore {
   branch(spentToken: string, newToken: string, user: AuthUser): Promise<boolean>;
   /** Ends the whole session the token belongs to, every token of it. */
   revokeFamily(refreshToken: string): Promise<void>;
-  /**
-   * When this session was last used. Refresh rotates the token, so this is the
-   * moment of the previous refresh and therefore how long it has been idle.
-   */
+  /** The previous refresh, since refresh rotates the token: how long the session has been idle. */
   lastActiveAt(refreshToken: string): Promise<Date | null>;
   deleteByRefreshToken(refreshToken: string): Promise<void>;
   deleteAllForUser(userId: string): Promise<void>;

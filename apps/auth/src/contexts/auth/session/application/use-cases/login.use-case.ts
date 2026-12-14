@@ -84,14 +84,7 @@ export class LoginUseCase {
     return user;
   }
 
-  /**
-   * Each login admits only its own people.
-   *
-   * The tenant login refuses every system role and installers, including
-   * one held somewhere it should not be. The system and installer logins
-   * each require their role in the system tenant: checking the role alone
-   * would let an account that was wrongly given it inside a tenant through.
-   */
+  /** Each login admits only its own people; system and installer roles must be held in the system tenant. */
   admits(user: AuthUser, audience: LoginAudience): boolean {
     if (audience === 'tenant') {
       return !isSystemRole(user.role) && !isBackOfficeRole(user.role) && !INSTALLER_PORTAL_ROLES.includes(user.role);
