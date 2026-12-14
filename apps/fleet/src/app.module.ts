@@ -169,6 +169,7 @@ import { EventBusWaybillExtractionQueue } from "./contexts/fleet/waybills/infras
 import { InMemoryWaybillRepository } from "./contexts/fleet/waybills/infrastructure/repositories/in-memory-waybill.repository";
 import { MikroWaybillRepository } from "./contexts/fleet/waybills/infrastructure/repositories/mikro-waybill.repository";
 import { DevicesController } from "./devices.controller";
+import { DeviceRecordController } from "./device-record.controller";
 import { DeviceSetupRequestsController } from "./device-setup-requests.controller";
 import { CarriersController } from "./carriers.controller";
 import { DataBundlesController } from "./data-bundles.controller";
@@ -393,6 +394,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     VehiclesController,
     VehicleRecordController,
     DevicesController,
+    DeviceRecordController,
     DeviceInstallationController,
     InstallerDevicesController,
     WaybillsController,
@@ -1046,6 +1048,7 @@ export class AppModule implements NestModule {
         VehiclesController,
         VehicleRecordController,
         DevicesController,
+        DeviceRecordController,
         DeviceInstallationController,
         InstallerDevicesController,
         WaybillsController,
