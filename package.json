@@ -14,7 +14,7 @@
     "start:auth:prod": "node dist/apps/auth/src/main.js",
     "start:fleet:prod": "node dist/apps/fleet/src/main.js",
     "lint": "tsc --noEmit && eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "lint:auth": "eslint apps/auth libs/shared tests/interface/auth tests/unit/auth",
     "lint:fleet": "eslint apps/fleet libs/shared tests/interface/fleet tests/unit/fleet",
     "lint:realtime": "eslint apps/realtime libs/shared tests/unit/realtime",
