@@ -16,15 +16,6 @@ export type InvoiceSeries = (typeof INVOICE_SERIES)[number];
 /** Platform-issued series are not per tenant, so they share one scope key. */
 export const PLATFORM_SCOPE = 'system';
 
-export type StoredInvoiceSequence = {
-  series: InvoiceSeries;
-  /** Tenant id for a tenant-issued series, or `PLATFORM_SCOPE`. */
-  scope: string;
-  /** The number appears in the invoice number, so each year counts separately. */
-  year: number;
-  nextValue: number;
-};
-
 export interface InvoiceNumberRepository {
   /**
    * Takes the next number in one series and returns it.

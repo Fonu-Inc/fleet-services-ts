@@ -27,7 +27,6 @@ import {
   type TenantOnboardingRepository,
 } from './tenant-onboarding.repository';
 
-export class InvalidPaymentGatewayError extends Error {}
 export class PlanNotFoundError extends Error {}
 export class InvalidPlanPriceError extends Error {}
 export class PlanChangeNotAllowedError extends Error {}

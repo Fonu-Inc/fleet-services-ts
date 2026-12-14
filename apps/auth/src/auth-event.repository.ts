@@ -75,15 +75,3 @@ export interface AuthEventRepository {
 }
 
 export const AUTH_EVENT_REPOSITORY = Symbol('AUTH_EVENT_REPOSITORY');
-
-export function isAuthEventType(value: string): value is AuthEventType {
-  return AUTH_EVENT_TYPES.includes(value as AuthEventType);
-}
-
-export function isAuthEventStatus(value: string): value is AuthEventStatus {
-  return AUTH_EVENT_STATUSES.includes(value as AuthEventStatus);
-}
-
-export function isAuthFailureReason(value: string): value is AuthFailureReason {
-  return AUTH_FAILURE_REASONS.includes(value as AuthFailureReason);
-}

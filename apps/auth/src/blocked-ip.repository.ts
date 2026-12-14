@@ -49,7 +49,3 @@ export interface BlockedIpRepository {
 }
 
 export const BLOCKED_IP_REPOSITORY = Symbol('BLOCKED_IP_REPOSITORY');
-
-export function isBlockType(value: string): value is BlockType {
-  return BLOCK_TYPES.includes(value as BlockType);
-}
