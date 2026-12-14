@@ -37,9 +37,11 @@ import {
   ApiBearerAuth,
   ApiOperation,
 } from '@nestjs/swagger';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
+import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { TenantSeatLimitReachedError, CheckTenantSeatLimitUseCase } from './check-tenant-seat-limit.use-case';
 import {
@@ -66,7 +68,7 @@ import {
   InvalidResetTokenError,
   LogoutUseCase,
   GetHealthUseCase,
-  InvalidCredentialsError,
+  InvalidAccessTokenError,
 } from './contexts/auth/session';
 import { Portals, Requires, SignedIn } from '@shared/access';
 import {
@@ -113,6 +115,33 @@ const MEDIA_TYPES = {
   webp: { mimeType: 'image/webp', extension: '.webp' },
   pdf: { mimeType: 'application/pdf', extension: '.pdf' },
 } as const;
+
+const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
+const inviteNotFoundRule = on(InviteNotFoundError, (e) => new NotFoundException(e.message));
+const invalidResetTokenRule = on(InvalidResetTokenError, (e) => new BadRequestException(e.message));
+const invalidVerificationTokenRule = on(InvalidVerificationTokenError, (e) => new BadRequestException(e.message));
+
+const userRules = [...accessTokenRules, on(UserNotFoundError, (e) => new NotFoundException(e.message))];
+
+const inviteRules = [
+  invalidTokenRule,
+  on(EmailTakenError, (e) => new ConflictException(e.message)),
+  on(TenantSeatLimitReachedError, (e) => new ConflictException(e.message)),
+  on(ForbiddenError, (e) => new ForbiddenException(e.message)),
+];
+
+const registerInvitedRules = [
+  inviteNotFoundRule,
+  on(EmailTakenError, (e) => new ConflictException(e.message)),
+  on(ForbiddenError, (e) => new ForbiddenException(e.message)),
+  on(FullNameRequiredError, (e) => new BadRequestException({ message: e.message, field: 'fullName' })),
+];
+
+const completeProfileRules = [
+  on(TokenBelongsToInviteError, (e) => new ConflictException(e.message)),
+  invalidVerificationTokenRule,
+];
+
 @ApiTags('Auth')
 @Portals('tenant')
 @SignedIn()
@@ -153,11 +182,7 @@ export class AuthController extends BaseAuthController {
   async health(): Promise<HealthResponse> {
     try {
       const data = await this.getHealthUseCase.execute();
-      return {
-        status: true,
-        message: 'success',
-        data,
-      };
+      return { status: true, message: 'success', data };
     } catch {
       throw new ServiceUnavailableException('Database unavailable');
     }
@@ -198,8 +223,7 @@ export class AuthController extends BaseAuthController {
     },
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
 
     // The tenant comes from the verified token. Without one the upload has no
     // owner: nobody is charged for the bytes and nothing stops a caller filling
@@ -278,7 +302,7 @@ export class AuthController extends BaseAuthController {
   /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */
   private recordSignInLater(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
     void this.signedIn(session, origin, secondFactor).catch((error: unknown) =>
-      this.logger.warn(`sign_in_record_failed:${(error as Error).message}`));
+      this.logger.warn(`sign_in_record_failed:${errorMessage(error)}`));
   }
 
   private async signedIn(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
@@ -297,7 +321,7 @@ export class AuthController extends BaseAuthController {
     });
   }
 
-  /** Authenticate a system account with email and password */
+  /** Exchange a refresh token for a new session */
 
   @Portals('public')
   @Post('refresh')
@@ -345,7 +369,7 @@ export class AuthController extends BaseAuthController {
     return result as unknown as AuthResponse;
   }
 
-  /** Change password for an authenticated system account */
+  /** The signed-in user */
 
   @Portals('tenant', 'admin', 'installer')
   @Get('me')
@@ -353,20 +377,7 @@ export class AuthController extends BaseAuthController {
   async me(
     @Headers('authorization') authorization?: string,
   ): Promise<MeResponse> {
-    try {
-      return (await this.getMeUseCase.execute(
-        authorization,
-      )) as unknown as Promise<MeResponse>;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) {
-        throw new ForbiddenException(error.message);
-      }
-      if (error instanceof UserNotFoundError) {
-        throw new NotFoundException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => this.getMeUseCase.execute(authorization), userRules) as unknown as Promise<MeResponse>;
   }
 
   /** Enterprise admin invites a user via email */
@@ -378,10 +389,8 @@ export class AuthController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: InviteUserDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(async () => {
       await this.checkTenantSeatLimitUseCase.ensureSeatAvailable(accessToken);
       const result = await this.inviteUserUseCase.execute({
         email: payload.email,
@@ -398,31 +407,16 @@ export class AuthController extends BaseAuthController {
         metadata: { email: payload.email, role: payload.role },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof EmailTakenError)
-        throw new ConflictException(error.message);
-      if (error instanceof TenantSeatLimitReachedError)
-        throw new ConflictException(error.message);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      throw error;
-    }
+    }, inviteRules);
   }
 
-  /** Super admin creates a system admin account */
+  /** Check that an invitation link is still valid */
 
   @Portals('public')
   @Get('invite/validate')
   @ApiOkResponse({ type: ValidateInviteResponse })
   async validateInvite(@Query() query: ValidateInviteDto) {
-    try {
-      return await this.validateInviteUseCase.execute(query.token);
-    } catch (error) {
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.validateInviteUseCase.execute(query.token), [inviteNotFoundRule]);
   }
 
   /** Register from an invitation link */
@@ -433,7 +427,7 @@ export class AuthController extends BaseAuthController {
   async registerInvited(
     @Body(BodyOrDataPipe) payload: RegisterInvitedDto,
   ): Promise<AuthResponse> {
-    try {
+    return rethrowAs(async () => {
       const result = await this.registerInvitedUseCase.execute(payload);
       await this.tryRecordActivity({
         tenantId: result.user.tenantId,
@@ -447,17 +441,7 @@ export class AuthController extends BaseAuthController {
         metadata: { email: result.user.email },
       });
       return result as unknown as AuthResponse;
-    } catch (error) {
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof EmailTakenError)
-        throw new ConflictException(error.message);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof FullNameRequiredError)
-        throw new BadRequestException({ message: error.message, field: 'fullName' });
-      throw error;
-    }
+    }, registerInvitedRules);
   }
 
   /** Request a password reset via email or SMS */
@@ -497,19 +481,9 @@ export class AuthController extends BaseAuthController {
   @ApiOkResponse({ description: 'Tenant status' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async getTenantStatus(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      return {
-        status: true,
-        message: 'success',
-        data: await this.getTenantStatusUseCase.execute(accessToken),
-      };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    const data = await rethrowAs(() => this.getTenantStatusUseCase.execute(accessToken), [invalidTokenRule]);
+    return { status: true, message: 'success', data };
   }
 
   /** Request a new email verification link */
@@ -528,13 +502,7 @@ export class AuthController extends BaseAuthController {
   @Post('verify-reset')
   @ApiOkResponse({ type: MessageResponse })
   async verifyReset(@Body(BodyOrDataPipe) payload: VerifyResetDto) {
-    try {
-      return await this.verifyResetUseCase.execute({ token: payload.token });
-    } catch (error) {
-      if (error instanceof InvalidResetTokenError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.verifyResetUseCase.execute({ token: payload.token }), [invalidResetTokenRule]);
   }
 
   /** Verify new-user email token */
@@ -543,10 +511,8 @@ export class AuthController extends BaseAuthController {
   @Post('verify-email')
   @ApiOkResponse({ type: MessageResponse })
   async verifyEmail(@Body(BodyOrDataPipe) payload: VerifyEmailDto) {
-    try {
-      const result = await this.verifyEmailUseCase.execute({
-        token: payload.token,
-      });
+    return rethrowAs(async () => {
+      const result = await this.verifyEmailUseCase.execute({ token: payload.token });
       await this.tryRecordActivity({
         tenantId: result.tenantId,
         service: 'auth',
@@ -559,11 +525,7 @@ export class AuthController extends BaseAuthController {
         metadata: { email: result.email },
       });
       return { message: result.message };
-    } catch (error) {
-      if (error instanceof InvalidVerificationTokenError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [invalidVerificationTokenRule]);
   }
 
   /** Complete invited-user profile (fullName + password) */
@@ -572,7 +534,7 @@ export class AuthController extends BaseAuthController {
   @Post('complete-profile')
   @ApiOkResponse({ type: MessageResponse })
   async completeProfile(@Body(BodyOrDataPipe) payload: CompleteProfileDto) {
-    try {
+    return rethrowAs(async () => {
       const result = await this.completeProfileUseCase.execute(payload);
       await this.tryRecordActivity({
         tenantId: result.tenantId,
@@ -586,13 +548,7 @@ export class AuthController extends BaseAuthController {
         metadata: { email: result.email },
       });
       return { message: result.message };
-    } catch (error) {
-      if (error instanceof TokenBelongsToInviteError)
-        throw new ConflictException(error.message);
-      if (error instanceof InvalidVerificationTokenError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, completeProfileRules);
   }
 
   /** Reset password using a verified token */
@@ -601,7 +557,7 @@ export class AuthController extends BaseAuthController {
   @Post('reset-password')
   @ApiOkResponse({ type: MessageResponse })
   async resetPassword(@Body(BodyOrDataPipe) payload: ResetPasswordDto) {
-    try {
+    return rethrowAs(async () => {
       const result = await this.resetPasswordUseCase.execute(payload);
       if (result.tenantId) {
         await this.tryRecordActivity({
@@ -617,11 +573,7 @@ export class AuthController extends BaseAuthController {
         });
       }
       return { message: result.message };
-    } catch (error) {
-      if (error instanceof InvalidResetTokenError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [invalidResetTokenRule]);
   }
 
   /** Change a user's role (enterprise admin only) */
@@ -633,10 +585,8 @@ export class AuthController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ChangeRoleDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(async () => {
       const result = await this.changeRoleUseCase.execute({
         targetUserId: payload.targetUserId,
         newRole: payload.newRole,
@@ -651,14 +601,7 @@ export class AuthController extends BaseAuthController {
         metadata: { newRole: payload.newRole },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userRules);
   }
 
   /** Logout – invalidate the refresh token (and access token if possible) */
@@ -699,8 +642,6 @@ export class AuthController extends BaseAuthController {
     return result;
   }
 
-  /** Returns current authenticated user's editable profile details */
-
   /**
    * A hash chain nobody recomputes proves nothing, so the check is exposed
    * rather than left to a one-off script. Read-only, and it reads the whole
@@ -721,21 +662,13 @@ export class AuthController extends BaseAuthController {
     description: 'Caller is not permitted to verify activity logs',
   })
   async verifyActivityLog(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      const result = await this.activityLogService.verifyChainForAccessToken(accessToken);
-      return {
-        status: true,
-        message: result.intact ? 'activity chain intact' : 'activity chain broken',
-        data: result,
-      };
-    } catch (error) {
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    const result = await this.withAccessToken(() => this.activityLogService.verifyChainForAccessToken(accessToken));
+    return {
+      status: true,
+      message: result.intact ? 'activity chain intact' : 'activity chain broken',
+      data: result,
+    };
   }
 
   @Requires('tenant.activity.read')
@@ -766,26 +699,19 @@ export class AuthController extends BaseAuthController {
     @Query('actorId') actorId?: string,
     @Query('limit') limit?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      return await this.getActivityLogUseCase.execute(accessToken, {
-        service,
-        entityType,
-        entityId,
-        action,
-        actorId,
-        limit: limit ? parseInt(limit, 10) : undefined,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(
+      () =>
+        this.getActivityLogUseCase.execute(accessToken, {
+          service,
+          entityType,
+          entityId,
+          action,
+          actorId,
+          limit: limit ? parseInt(limit, 10) : undefined,
+        }),
+      userRules,
+    );
   }
 
   private async storeUploadedMedia(
@@ -822,16 +748,10 @@ export class AuthController extends BaseAuthController {
     const key = `${service}/media/${tenantId}/${new Date().toISOString().slice(0, 10)}/${randomUUID()}-${normalizedBaseName}${storedExtension}`;
     const usePublicMediaUrl = this.objectStorageService.hasPublicBaseUrl();
 
-    // Reserved before the bytes are written, so a refused upload leaves nothing
-    // in the bucket to clean up.
-    try {
-      await this.storageQuota.assertRoomFor(tenantId, file.buffer.byteLength);
-    } catch (error) {
-      if (error instanceof StorageQuotaExceededError) {
-        throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-      }
-      throw error;
-    }
+    // Reserved before the bytes are written, so a refused upload leaves nothing in the bucket.
+    await rethrowAs(() => this.storageQuota.assertRoomFor(tenantId, file.buffer.byteLength), [
+      on(StorageQuotaExceededError, (e) => new HttpException(e.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+    ]);
 
     try {
       await this.objectStorageService.putObject({
