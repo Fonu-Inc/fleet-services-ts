@@ -112,7 +112,7 @@ export class RegisterSimsUseCase {
   }
 
   /**
-   * Decommissioned SIMs hold no seat on the plan. A tenant with no plan or no configured
+   * Deactivated SIMs hold no seat on the plan. A tenant with no plan or no configured
    * entitlements is not limited: an absent quota is not a quota of zero.
    */
   private async assertQuotaAllowsMoreSims(tenantId: string, adding: number): Promise<void> {
@@ -121,7 +121,7 @@ export class RegisterSimsUseCase {
     const planCode = onboarding?.subscription?.planCode ?? null;
 
     const { items } = await this.simRepository.findAll({ tenantId, limit: 100_000 });
-    const inUse = items.filter((sim) => sim.status !== 'decommissioned').length;
+    const inUse = items.filter((sim) => sim.status !== 'deactivated').length;
 
     const checked = await attempt(() => this.entitlements.assertTenantQuota(tenantId, planCode, 'sims', inUse + adding - 1));
     if (checked.ok || checked.error instanceof PlanNotEntitledError) return;
