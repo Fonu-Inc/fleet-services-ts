@@ -4,13 +4,7 @@ import type {
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { toApplicationView } from '@auth/onboarding/domain/onboarding-application.support';
 
-/**
- * The application as the applicant sees it, with everything hanging off it.
- *
- * Every screen in the flow reads the same shape, so the reads live here rather
- * than in each use case, where one of them would sooner or later forget a part
- * and return a view that silently disagrees with the others.
- */
+/** The application as the applicant sees it; every screen reads this one shape so none drifts. */
 export async function loadApplicationView(
   applications: OnboardingApplicationRepository,
   application: StoredOnboardingApplication,

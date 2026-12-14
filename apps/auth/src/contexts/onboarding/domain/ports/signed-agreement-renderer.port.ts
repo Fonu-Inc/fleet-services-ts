@@ -13,13 +13,7 @@ export type SignedAgreement = {
   signature: { bytes: Buffer; mimeType: string };
 };
 
-/**
- * Renders the agreement and the mark made on it into one file.
- *
- * The stored signature image and the template row are the evidence; this is
- * the readable copy of them, which is what a customer, a reviewer or a court
- * actually asks for.
- */
+/** Renders the agreement and the signature into one readable file; the stored image and template row are the evidence. */
 export interface SignedAgreementRenderer {
   render(agreement: SignedAgreement): Promise<Buffer>;
 }

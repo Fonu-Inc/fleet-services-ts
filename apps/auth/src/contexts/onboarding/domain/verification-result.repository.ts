@@ -1,12 +1,6 @@
 import type { KybCheckResult } from '@auth/kyc';
 
-/**
- * A registry answer kept against the application it was asked for.
- *
- * An automated decision has to stay arguable months later: which registry was
- * asked, what it said, which fields were compared, and when. Without these
- * rows an approval is a status change nobody can explain.
- */
+/** A registry answer kept against its application, so an automated decision can still be explained months later. */
 export type StoredVerificationResult = KybCheckResult & {
   id: string;
   applicationId: string;

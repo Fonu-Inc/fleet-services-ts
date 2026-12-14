@@ -22,13 +22,7 @@ export class IndemnityTemplateBootstrapService
     private readonly agreements: IndemnityAgreementRepository,
   ) {}
 
-  /**
-   * Publishes a version once and never rewrites it.
-   *
-   * Signatures record the version and the hash of the wording, so editing a
-   * published template in place would break the only evidence of what was
-   * agreed. New wording is a new version.
-   */
+  /** Publishes a version once and never rewrites it: signatures record the version and the hash of its wording. */
   async onApplicationBootstrap(): Promise<void> {
     const { version, title, body } = INDEMNITY_TEMPLATE_V1;
     if (await this.agreements.findTemplateByVersion(version)) return;

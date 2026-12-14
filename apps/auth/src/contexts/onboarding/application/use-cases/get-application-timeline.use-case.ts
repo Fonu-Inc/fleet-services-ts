@@ -27,13 +27,7 @@ export class GetOnboardingApplicationTimelineUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
   ) {}
 
-  /**
-   * Everything that has happened to one application, oldest first.
-   *
-   * Read from the audit trail rather than from a column the screens write to:
-   * a timeline assembled from the record of what happened cannot disagree with
-   * what happened.
-   */
+  /** Everything that happened to one application, oldest first, read from the audit trail so it cannot disagree with what happened. */
   async execute(accessToken: string, applicationId: string) {
     const actor = await ensureSystemActor(accessToken, this.tokenService, this.users, {
       allowedRoles: APPLICATION_REVIEWER_ROLES,

@@ -29,14 +29,9 @@ export class ResumeOnboardingApplicationUseCase {
   ) {}
 
   /**
-   * Emails a fresh link into an open application.
-   *
-   * The answer is the same whether or not an application exists, because a
-   * different answer would turn this into a way to ask which businesses have
-   * applied. The link is only sent to an address that was already verified on
-   * the application, so an unverified address cannot be used to pull a draft
-   * somebody else started. A failed send throws, so the applicant can retry;
-   * the previous link stays valid until a new one has been mailed.
+   * Emails a fresh link into an open application, only to an address already verified on it.
+   * The answer is the same whether or not an application exists, so this cannot reveal who applied.
+   * A failed send throws; the previous link stays valid until a new one has been mailed.
    */
   async execute(businessEmail: unknown) {
     const email = validateBusinessEmail(businessEmail);

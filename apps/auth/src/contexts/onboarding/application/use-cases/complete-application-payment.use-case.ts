@@ -8,13 +8,7 @@ import {
   CreateApplicationPaymentUseCase,
 } from './pay-for-application.use-cases';
 
-/**
- * Demo checkout for an onboarding application.
- *
- * Creates the same pending row as the real flow, then settles it server-side,
- * so the browser never visits a provider. The controller chooses this path
- * only while `PAYMENT_DEMO_MODE` is on.
- */
+/** Demo checkout: creates the same pending row as the real flow and settles it server-side, only while `PAYMENT_DEMO_MODE` is on. */
 @Injectable()
 export class CompleteApplicationPaymentUseCase {
   constructor(

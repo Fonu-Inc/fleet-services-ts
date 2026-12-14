@@ -95,11 +95,7 @@ export class ApplicationPaymentNoticeService {
     );
   }
 
-  /**
-   * The applicant's token is stored only as a hash, so a fresh one is minted for
-   * the link. It replaces the old one only after the mail was accepted: until
-   * then the old link keeps working and the notice stays owed.
-   */
+  /** Mints a fresh token for the link; it replaces the stored hash only once the mail was accepted. */
   private async attemptPaymentOpen(applicationId: string, now: Date, resend: boolean): Promise<PaymentNoticeOutcome> {
     const current = await this.applications.findById(applicationId);
     if (!current || (!resend && current.paymentNotifiedAt)) return 'skipped';

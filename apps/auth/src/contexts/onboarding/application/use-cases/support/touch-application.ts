@@ -3,14 +3,7 @@ import type {
   StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 
-/**
- * Marks the application as worked on.
- *
- * The draft lifetime runs from `updatedAt`, and adding a vehicle or uploading a
- * document does not otherwise write to the application row. Without this, an
- * applicant could spend a month filling the form and still find the draft
- * expired because the last write was to a child table.
- */
+/** Bumps `updatedAt`, which the draft lifetime runs from, when only a child table was written. */
 export async function touchApplication(
   applications: OnboardingApplicationRepository,
   application: StoredOnboardingApplication,

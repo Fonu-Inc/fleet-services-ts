@@ -40,9 +40,7 @@ export class GetOnboardingApplicationUseCase {
     if (application.tokenHash !== presented && application.previousTokenHash !== presented) {
       throw new ApplicationNotFoundError();
     }
-    // An abandoned draft reads as gone rather than as a locked application:
-    // there is nothing the applicant can do with it, and the next step is to
-    // start again, not to ask support to unlock it.
+    // An abandoned draft reads as gone, not locked: the next step is to start again.
     if (isDraftExpired(application)) throw new ApplicationNotFoundError();
     return application;
   }

@@ -10,12 +10,7 @@ export type NewApplicationAlert = {
   automatedOutcome: string;
 };
 
-/**
- * Tells the platform team a customer has applied.
- *
- * The review queue is pull-only without this: an application that the checks
- * could not settle sits there until somebody happens to look.
- */
+/** Tells the platform team a customer has applied, so the review queue is not pull-only. */
 export interface OnboardingAdminNotifier {
   sendNewApplicationAlert(alert: NewApplicationAlert): Promise<void>;
 }

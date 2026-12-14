@@ -26,15 +26,7 @@ export const ONBOARDING_STAGE_SWEEP_LOCK_ID = 8_246_113_070_021;
 type SweepSummary = { advanced: number; remindedSetupLinks: number };
 const EMPTY_SWEEP: SweepSummary = { advanced: 0, remindedSetupLinks: 0 };
 
-/**
- * Daily housekeeping for onboardings that wait on something outside the
- * applicant's hands.
- *
- * Two things stall quietly: an application held at provisioning for device
- * stock that has since arrived, and an installation-stage application whose
- * setup email never went out. The first is advanced; the second is raised to
- * staff each day until someone resends the link.
- */
+/** Daily: advances applications held at provisioning once stock arrives, and alerts staff about setup emails that never went out. */
 @Injectable()
 export class OnboardingStageSweepService
   implements OnApplicationBootstrap, OnApplicationShutdown

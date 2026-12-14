@@ -77,12 +77,7 @@ export class RefundOnboardingPaymentUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
   ) {}
 
-  /**
-   * Asks the provider to send the money back. Idempotent: a refunded payment
-   * answers success without another provider call. A queued refund keeps the
-   * claim and finishes on the provider's callback; a refusal is kept on the
-   * payment so staff can read why and try again.
-   */
+  /** Asks the provider to refund. Idempotent; a queued refund finishes on the callback, and a refusal is kept for staff to retry. */
   async execute(input: { accessToken: string; applicationId: string; paymentId?: string; note?: string }) {
     const actor = await ensureSystemActor(input.accessToken, this.tokenService, this.users, {
       allowedRoles: SYSTEM_MUTATOR_ROLES,

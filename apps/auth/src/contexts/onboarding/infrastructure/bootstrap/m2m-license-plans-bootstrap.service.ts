@@ -50,13 +50,7 @@ export class M2mLicensePlansBootstrapService implements OnApplicationBootstrap {
     private readonly plans: M2mLicensePlanRepository,
   ) {}
 
-  /**
-   * Seeds the catalogue once and then leaves it alone.
-   *
-   * Prices are edited from the platform admin screens, so a boot must never
-   * write over a price somebody changed. The code is the stable identity, which
-   * makes re-runs and concurrent boots converge on one row per plan.
-   */
+  /** Seeds the catalogue once, keyed by code, and never overwrites a price edited in the admin screens. */
   async onApplicationBootstrap(): Promise<void> {
     const now = new Date();
 

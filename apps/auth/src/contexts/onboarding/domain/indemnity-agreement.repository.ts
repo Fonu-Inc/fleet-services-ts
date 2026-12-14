@@ -2,12 +2,7 @@ export const INDEMNITY_SIGNATURE_METHODS = ['drawn', 'uploaded'] as const;
 export type IndemnitySignatureMethod =
   (typeof INDEMNITY_SIGNATURE_METHODS)[number];
 
-/**
- * A version of the indemnity agreement as it was shown to applicants.
- *
- * Templates are added, never edited: an agreement signed against version 1 has
- * to stay readable exactly as it was worded then, whatever legal changes next.
- */
+/** A version of the indemnity agreement as shown to applicants; added, never edited. */
 export type StoredIndemnityTemplate = {
   id: string;
   version: string;

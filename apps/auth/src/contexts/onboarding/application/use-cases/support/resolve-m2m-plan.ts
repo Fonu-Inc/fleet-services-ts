@@ -2,13 +2,7 @@ import { BILLING_CYCLES, type BillingCycle } from '@auth/onboarding/domain/billi
 import type { M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 
-/**
- * The plan code as it will be stored, or null when none was chosen.
- *
- * A code is checked against the live catalogue rather than an enum so a plan
- * can be retired without a deploy, and so an application cannot carry a code
- * that nothing prices at payment.
- */
+/** The plan code to store, or null; checked against the live catalogue so plans retire without a deploy. */
 export async function resolveM2mPlanCode(
   plans: M2mLicensePlanRepository,
   value: unknown,

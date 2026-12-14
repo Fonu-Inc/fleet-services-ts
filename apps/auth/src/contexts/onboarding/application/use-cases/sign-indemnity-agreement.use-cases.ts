@@ -111,10 +111,7 @@ export class SignIndemnityAgreementUseCase {
     const template = await this.agreements.findActiveTemplate();
     if (!template) throw new IndemnityTemplateNotFoundError();
 
-    // The version the applicant read is sent back with the signature. If legal
-    // published a new one while the form was open, the agreement on screen was
-    // not the agreement in force, and signing it would record consent to
-    // wording nobody is bound by.
+    // A template published while the form was open means the applicant read wording nobody is bound by.
     const signedVersion = String(input.templateVersion ?? '').trim();
     if (signedVersion !== template.version) {
       throw new IndemnityTemplateSupersededError(
@@ -204,9 +201,7 @@ export class SignIndemnityAgreementUseCase {
       documentType: 'signed_indemnity_form',
       documentName: `indemnity-agreement-${template.version}.pdf`,
       fileKey: agreementKey,
-      // Hashed like any other document, but never a duplicate signal: two
-      // applicants signing the same template produce different bytes because
-      // the page carries their own name, time and signature.
+      // Hashed, but never a duplicate signal: each signed page carries its own name, time and signature.
       fileHash: createHash('sha256').update(agreementPdf).digest('hex'),
       fileSize: agreementPdf.byteLength,
       mimeType: 'application/pdf',

@@ -148,9 +148,7 @@ export class SendOnboardingVerificationCodeUseCase {
       throw new VerificationSendLimitError();
     }
 
-    // The newest code sent, not the newest live one: a code used up by wrong
-    // attempts is no longer live, and keying on it would let the sender ask
-    // again at once, which is the cooldown being skipped.
+    // The newest code sent, not the newest live one: keying on a live code would let a burned-out code skip the cooldown.
     const latest = await this.applications.findLatestVerificationCode(
       applicationId,
       channel,

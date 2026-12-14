@@ -10,11 +10,8 @@ const OVERLAP_MS = 60_000;
 const FULL_RELOAD_MS = 10 * 60_000;
 
 /**
- * A prefilter for "is this email taken": a "no" is certain, a "yes" is only a
- * maybe and must be confirmed against the database. It is filled from the
- * database at start and topped up with recent rows, so it can trail a new
- * account by up to the refresh interval. Any failure answers "maybe", which
- * sends the caller to the database.
+ * Prefilter for "is this email taken": "no" is certain, "yes" must be confirmed against the database.
+ * It can trail a new account by up to the refresh interval, and any failure answers "maybe".
  */
 @Injectable()
 export class EmailBloomService implements OnModuleInit, OnModuleDestroy {
