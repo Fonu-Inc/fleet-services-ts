@@ -4,8 +4,7 @@ export const INSTALLER_STATUSES = ['invited', 'active', 'suspended'] as const;
 export type InstallerStatus = (typeof INSTALLER_STATUSES)[number];
 
 export const INSTALLER_CAPABILITIES = {
-  // Legacy keys remain supported for existing installer records. New writes
-  // use the explicit service names below so the API is a closed catalogue.
+  // Legacy keys kept for existing installer records; new writes use the service names below.
   device_installation: 'Device installation',
   sim_activation: 'SIM activation',
   device_configuration: 'Device configuration',

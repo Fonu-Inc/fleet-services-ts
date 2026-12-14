@@ -93,9 +93,7 @@ export class ScheduleInstallationUseCase {
       input.applicationToken,
     );
 
-    // The body is checked before the stage, so a malformed request is a 400 at
-    // any stage. Checked the other way round, every body, good or bad, got the
-    // same 409 until the application reached this step, which hid all of them.
+    // The body before the stage, so a malformed request is a 400 at any stage, never a 409.
     const fields = await this.validate(input, application);
     await this.assertBookable(application);
     const tenantId = application.tenantId as string;
@@ -124,8 +122,7 @@ export class ScheduleInstallationUseCase {
     };
 
     await this.orders.save(booked);
-    // Assignment is attempted immediately rather than left to the sweep: the
-    // applicant is shown who is coming.
+    // Assigned now rather than by the sweep, so the applicant is shown who is coming.
     const assignment = await (await this.assignment.assigner())(booked, now);
     const order = assignment?.order ?? booked;
     const installer = assignment?.installer ?? null;
@@ -150,8 +147,7 @@ export class ScheduleInstallationUseCase {
 
     await this.advance(application, now);
 
-    // The account comes into existence here, not at approval: there is nothing
-    // for a customer to log in and do until an installation is booked.
+    // The account is created here, not at approval: there is nothing to log in for until a booking.
     const setupLink = await this.issueSetupLink.execute(application);
     if (assignment) await this.notifier.notify(assignedNotice(order, now));
     else await this.assignment.reportUnassigned(order);

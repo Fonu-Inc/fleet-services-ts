@@ -1,4 +1,3 @@
-// Domain
 export {
   INSTALLATION_ORDER_STATUSES,
   INSTALLATION_ORDER_TRANSITIONS,
@@ -115,7 +114,6 @@ export {
   type InstallerSupportCategory,
 } from "./domain/installer-support";
 
-// Application
 export {
   InstallationNotSchedulableError,
   ScheduleInstallationUseCase,
@@ -172,7 +170,6 @@ export { InstallerNotifier } from "./application/services/installer-notifier.ser
 export { InstallerNotificationsUseCases } from "./application/use-cases/installer-notifications.use-cases";
 export { NotifyDeviceVerificationUseCase } from "./application/use-cases/notify-device-verification.use-case";
 
-// Infrastructure
 export { InstallerAccountsAdapter } from "./infrastructure/accounts/installer-accounts.adapter";
 export { FleetJobDeviceLookup } from "./infrastructure/connectivity/fleet-job-device.lookup";
 export { ObjectStorageInstallerPhotos } from "./infrastructure/storage/object-storage-installer-photos";

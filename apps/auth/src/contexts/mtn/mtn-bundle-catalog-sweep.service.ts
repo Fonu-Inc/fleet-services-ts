@@ -14,13 +14,7 @@ import {
 
 const FIRST_RUN_DELAY_MS = 30_000;
 
-/**
- * Refreshes the MTN bundle prices on a timer.
- *
- * Prices change rarely, so this is deliberately slow and entirely optional:
- * with no `MTN_X_API_KEY` (local, or a deployment that does not use MTN) it
- * does nothing. The admin endpoint remains available for an immediate refresh.
- */
+/** Refreshes MTN bundle prices on a slow timer; does nothing without `MTN_X_API_KEY`. */
 @Injectable()
 export class MtnBundleCatalogSweepService
   implements OnApplicationBootstrap, OnApplicationShutdown
@@ -76,9 +70,7 @@ export class MtnBundleCatalogSweepService
     if (this.running) return null;
     this.running = true;
     try {
-      // The in-process flag only stops overlapping ticks in this pod; the sync
-      // service's advisory lock stops both auth replicas (and an admin
-      // request) from writing the catalogue at the same time.
+      // The flag stops overlapping ticks in this pod; the sync's advisory lock covers other replicas.
       return await this.sync.syncExclusively(now);
     } finally {
       this.running = false;

@@ -257,14 +257,7 @@ export function bookingDay(value: unknown): Date {
 
 export type DeviceAssignmentInput = { deviceIndex: number; vehicleId: string };
 
-/**
- * Every device is fitted to one vehicle, and no vehicle takes two.
- *
- * The count was already bounded when the devices were requested; this is the
- * other half of it, and it is checked here rather than trusted from the screen
- * because a duplicate assignment sends an installer to fit a device with
- * nowhere to go.
- */
+/** Every device is fitted to one vehicle, and no vehicle takes two; never trusted from the screen. */
 export function assertAssignments(
   assignments: DeviceAssignmentInput[],
   deviceCount: number,

@@ -30,14 +30,8 @@ export class IssueSetupLinkUseCase {
   ) {}
 
   /**
-   * Creates the account setup link and emails it.
-   *
-   * Sent when an installation is booked rather than at approval, because that
-   * is the first moment there is anything for the customer to log in and see.
-   *
-   * A failed send never fails the caller: the booking is made and recorded, and
-   * the link can be resent. Recording the failure is what puts it on the admin
-   * screen instead of losing it in a log line.
+   * Emails the account setup link once an installation is booked. A failed send never fails
+   * the booking; it is recorded on the application so the admin screen shows it for a resend.
    */
   async execute(
     application: StoredOnboardingApplication,

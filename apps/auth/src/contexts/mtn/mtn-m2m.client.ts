@@ -63,14 +63,7 @@ export class MtnApiError extends Error {
   }
 }
 
-/**
- * The one client for MTN's M2M product and customer APIs.
- *
- * Every MTN call in the app goes through here — catalogue, eligibility and
- * subscriptions — so the base URL, API-key header, tracing id and error shape
- * cannot drift between callers. It is also the seam to replace when MTN moves
- * from API key to OAuth.
- */
+/** The one client for MTN's M2M APIs, so base URL, API key, tracing id and error shape cannot drift. */
 @Injectable()
 export class MtnM2mClient {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}

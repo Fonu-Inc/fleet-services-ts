@@ -22,16 +22,9 @@ type SweepSummary = { tenants: number; charged: number };
 const EMPTY_SWEEP: SweepSummary = { tenants: 0, charged: 0 };
 
 /**
- * Charges each tenant once a month for their active SIMs.
- *
- * A recurring monthly charge is a different mechanism from a per-event one: it
- * is driven by a clock and a count, not by something happening. The panel
- * described this rate as "per active SIM per month" while labelling it "per
- * message", and only one of those can exist — this is the monthly one.
- *
- * The reference is the wallet idempotency key (via ChargeUsageUseCase), so a repeat sweep in
- * the same month replays the original debit instead of charging again. A
- * Postgres advisory lock keeps the sweep to one replica at a time.
+ * Charges each tenant once a month for their active SIMs. The reference is the wallet
+ * idempotency key, so a repeat sweep in the same month replays the debit instead of charging
+ * again; an advisory lock keeps the sweep to one replica.
  */
 @Injectable()
 export class SimRecurringChargeService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -49,9 +42,7 @@ export class SimRecurringChargeService implements OnApplicationBootstrap, OnAppl
 
   onApplicationBootstrap(): void {
     if (this.config.persistence.backend !== 'mikro-orm') return;
-    // Runs more often than monthly on purpose: the billing month in the
-    // reference is what makes it once-per-month, so a frequent sweep simply
-    // catches tenants whose charge has not landed yet.
+    // More often than monthly on purpose: the month in the reference keeps it once per month.
     this.timer = setInterval(
       () => sweepSafely(this.logger, 'sim_recurring_charge', () => this.run()),
       SWEEP_INTERVAL_MS,

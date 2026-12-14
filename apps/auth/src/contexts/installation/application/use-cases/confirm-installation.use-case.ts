@@ -106,17 +106,8 @@ export class ConfirmInstallationUseCase {
   ) {}
 
   /**
-   * The installer has completed the job; the platform checks whether its
-   * devices are reporting.
-   *
-   * The completion is not the evidence. Every device fitted on this job has to
-   * be reporting before the onboarding closes, because a fleet that looks live
-   * on a screen and is silent on the road is the failure this gate exists to
-   * prevent. Only the job's own devices are checked: others the tenant holds
-   * say nothing about this installation.
-   *
-   * A device that is not reporting is named, so the customer knows which
-   * vehicle to go back to rather than being told the fleet is not ready.
+   * The onboarding closes only once every device fitted on this job reports; the tenant's
+   * other devices say nothing about it. A silent device is named so the customer knows which vehicle.
    */
   async execute(accessToken: string) {
     const actor = await resolveActorUser(
@@ -140,8 +131,7 @@ export class ConfirmInstallationUseCase {
     }
     const answer = await this.connectivity.forDevices(order.tenantId, deviceIds);
     if (!answer) {
-      // Could not ask, which is not the same as every device being silent. The
-      // onboarding waits rather than closing on an answer nobody gave.
+      // Could not ask is not every device being silent: the onboarding waits.
       return this.pending(order, null, 'Connectivity could not be checked.');
     }
 

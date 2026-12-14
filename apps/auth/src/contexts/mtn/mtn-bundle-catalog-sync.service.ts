@@ -31,12 +31,8 @@ export type MtnBundleSyncSummary = {
 };
 
 /**
- * Pulls MTN's M2M product catalogue into the local `bundle_catalog`.
- *
- * The database stays the source of truth for allocations and charging; this
- * only refreshes the MTN-owned rows. Rows are keyed by product id so a second
- * sync updates in place, and a product that disappears from MTN is deactivated
- * rather than deleted because allocations may still reference it.
+ * Pulls MTN's M2M catalogue into `bundle_catalog`, keyed by product id. A product gone from MTN
+ * is deactivated, not deleted, because allocations may still reference it.
  */
 @Injectable()
 export class MtnBundleCatalogSyncService {
@@ -52,9 +48,7 @@ export class MtnBundleCatalogSyncService {
     private readonly bundles: BundleCatalogRepository,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {
-    // An empty env var is not undefined, and `new RegExp('')` matches every
-    // product. Treat blank as unset so a missing config cannot import the
-    // consumer catalogue as M2M bundles.
+    // Blank counts as unset: `new RegExp('')` would import the whole consumer catalogue as M2M.
     const pattern = (config.mtn.productMatch ?? '').trim() || 'm2m|machine';
     try {
       this.productMatch = new RegExp(pattern, 'i');
@@ -119,11 +113,8 @@ export class MtnBundleCatalogSyncService {
       else summary.created += 1;
     }
 
-    // An empty response is far more likely to be an MTN outage than a real
-    // deletion of every product, so only prune after a non-empty read. A
-    // non-empty read that maps nothing is different: it means the filter or
-    // node is wrong, and stale M2M rows must not stay sellable. Deactivation
-    // is reversible — a later sync reactivates a product that comes back.
+    // An empty read is likely an MTN outage, so only a non-empty one prunes; one that maps nothing
+    // still prunes so stale rows stop selling. A later sync reactivates a product that comes back.
     if (products.length > 0) {
       if (seen.size === 0) {
         this.logger.warn(`mtn_bundle_sync:no_m2m_products:${products.length}`);

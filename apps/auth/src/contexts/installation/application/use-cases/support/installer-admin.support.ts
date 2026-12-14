@@ -93,9 +93,7 @@ export function newInstallerDetails(input: InstallerDetailsInput): InstallerDeta
     lastName,
     fullName: installerFullName(firstName, lastName),
     phoneNumber: validateNigerianPhone(input.phoneNumber, 'phoneNumber'),
-    // State/city were introduced after installer records already existed.
-    // When supplied they are strictly validated; older calls derive the home
-    // state from the (also validated) first service area.
+    // Older callers send no state: it falls back to the first service area.
     state: input.state === undefined ? areas[0] : requireState(input.state),
     city: input.city === undefined ? null : requireCity(input.city, null, false),
     serviceAreas: areas,

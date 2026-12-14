@@ -51,8 +51,7 @@ export class InstallerAssignmentService {
   constructor(
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
     @Inject(INSTALLATION_ORDER_REPOSITORY) private readonly orders: InstallationOrderRepository,
-    // Optional only for direct domain/unit construction. Nest always supplies
-    // this provider in the running application.
+    // Optional only for direct construction in tests; Nest always supplies it.
     @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
     @Optional() @Inject(PlatformAlertPublisher) private readonly alerts?: PlatformAlertPublisher,

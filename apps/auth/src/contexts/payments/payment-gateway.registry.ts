@@ -6,22 +6,9 @@ import {
 } from './payment-gateway.port';
 
 /**
- * Decides which provider sent a callback, for the one endpoint they all post to.
- *
- * Identification is by signature, not by header, path or source address:
- *
- *  - a header name is attacker-controlled, so it can suggest which adapter to
- *    try first but can never establish who sent the request;
- *  - the source address is the ingress proxy once traffic passes through Kong,
- *    which would mean trusting a forwarded-for header — client-settable — and
- *    providers rotate their ranges anyway;
- *  - only the provider holding the shared secret can produce a signature that
- *    verifies, so a verifying signature is proof of origin and of the body
- *    being unmodified in one step.
- *
- * The header hint is an optimisation: with it, the usual case is one HMAC. It
- * is never the deciding factor, so a forged or absent header costs a little
- * work and changes no outcome.
+ * Decides which provider sent a callback to the shared endpoint, by signature only: headers and
+ * source addresses are client-settable behind Kong. The signature header only orders which
+ * adapter is tried first, so a forged or absent one costs an extra HMAC and changes no outcome.
  */
 @Injectable()
 export class PaymentGatewayRegistry {

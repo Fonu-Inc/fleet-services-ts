@@ -72,8 +72,7 @@ export class ApproveSystemSimRequestUseCase {
       requestedPlan: request.requestedPlan,
       dataLimitGb: request.requestedDataLimitMb / 1024,
       deviceMappingData: request.deviceMappingData,
-      // The SIMs reach the tenant already activated, on the bundle it paid for,
-      // so approving is the whole activation and there is nothing left pending.
+      // The SIMs arrive activated on the paid bundle, so approval is the whole activation.
       status: 'completed' as const,
       simsActivated: request.numberOfSims,
       simsFailed: 0,

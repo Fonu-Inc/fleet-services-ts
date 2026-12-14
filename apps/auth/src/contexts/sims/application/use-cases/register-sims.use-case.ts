@@ -45,8 +45,7 @@ export class RegisterSimsUseCase {
       throw new ForbiddenError('System actors cannot register SIMs');
     }
 
-    // Checked for the whole batch before any SIM is written, so a registration
-    // that would cross the plan limit is refused rather than half applied.
+    // Checked for the whole batch first, so a registration over the limit is refused, not half applied.
     await this.assertQuotaAllowsMoreSims(actor.tenantId, await this.countNewSims(sims));
 
     const now = new Date();
@@ -106,20 +105,16 @@ export class RegisterSimsUseCase {
     };
   }
 
-  /**
-   * Counts the SIMs a tenant holds, excluding decommissioned ones: a retired
-   * SIM does not occupy a seat on the plan, the same way a decommissioned
-   * vehicle does not.
-   *
-   * A tenant with no plan, no override or no configured entitlements is not limited, rather
-   * than being refused: an absent quota is not a quota of zero.
-   */
   private async countNewSims(sims: SimRegistrationInput[]): Promise<number> {
     const iccids = [...new Set(sims.map((sim) => sim.iccid))];
     const existing = new Set((await this.simRepository.findByIccids(iccids)).map((sim) => sim.iccid));
     return iccids.filter((iccid) => !existing.has(iccid)).length;
   }
 
+  /**
+   * Decommissioned SIMs hold no seat on the plan. A tenant with no plan or no configured
+   * entitlements is not limited: an absent quota is not a quota of zero.
+   */
   private async assertQuotaAllowsMoreSims(tenantId: string, adding: number): Promise<void> {
     if (adding === 0) return;
     const onboarding = await this.onboarding.findByTenantId(tenantId);

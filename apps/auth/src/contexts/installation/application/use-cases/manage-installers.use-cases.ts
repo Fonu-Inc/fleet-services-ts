@@ -72,12 +72,8 @@ export type ReportInstallerInput = { reason?: unknown; details?: unknown };
 export type ListInstallerReportsQuery = { installerId?: string; partnerId?: string; page?: number; limit?: number };
 
 /**
- * What platform admins do from the Installers page: add an installer (which
- * sends their invite), edit them, suspend and reactivate them, and resend an
- * invite that was not taken up.
- *
- * Checks the permission itself, like governance: the route rule only records
- * until enforcement is switched on.
+ * The Installers page: add (with invite), edit, suspend, reactivate, resend an invite.
+ * Checks the permission itself: the route rule only records until enforcement is on.
  */
 @Injectable()
 export class ManageInstallersUseCases {
@@ -92,7 +88,7 @@ export class ManageInstallersUseCases {
     @Inject(TOKEN_SERVICE) private readonly tokens: TokenService,
     @Inject(AccessResolver) private readonly access: AccessResolver,
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
-    // Optional preserves direct use-case tests; Nest always supplies it.
+    // Optional only for direct construction in tests; Nest always supplies it.
     @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(INSTALLER_PROFILES) private readonly profiles?: InstallerProfiles,
     @Optional() @Inject(INSTALLER_REPORTS) private readonly reports?: InstallerReports,

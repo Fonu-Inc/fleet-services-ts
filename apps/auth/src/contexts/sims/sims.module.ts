@@ -157,7 +157,6 @@ export const simsProviders: Provider[] = [
   RegisterSimsUseCase,
   ImportSimsCsvUseCase,
   SubmitSimProvisioningRequestUseCase,
-  // SIM device info listener
   SimDeviceInfoListener,
   EventBusSimChangedEventPublisher,
   { provide: SIM_CHANGED_EVENT_PUBLISHER, useExisting: EventBusSimChangedEventPublisher },
@@ -175,7 +174,6 @@ export const simsProviders: Provider[] = [
   ResolveTelecomMasterRequestUseCase,
   TenantTelecomMasterUseCases,
   ApplicationTelecomMasterUseCases,
-  // SIM inventory use cases
   ListTenantSimsUseCase,
   GetTenantSimUseCase,
   RegisterTenantSimUseCase,
@@ -187,7 +185,6 @@ export const simsProviders: Provider[] = [
   ExportTenantSimsUseCase,
   GetSimImportTemplateUseCase,
   ImportTenantSimsCsvUseCase,
-  // SIM request use cases
   ListTenantSimRequestsUseCase,
   GetTenantSimRequestUseCase,
   SubmitTenantSimRequestUseCase,

@@ -263,8 +263,7 @@ export class DeviceStockWaitlistRepository {
       where r.application_id=? and r.replaces_request_id is null and r.opted_out_at is null
       order by a.created_at,r.id`, [SYSTEM_TENANT_ID, applicationId]);
     if (!requests.length) return null;
-    // An applicant who already joined the waitlist uses the separate
-    // emailed checkout for a live restock offer, never a second hold.
+    // A waitlisted applicant pays through the emailed restock checkout, never a second hold.
     const [other] = await tx.execute<{ active: boolean }[]>(`select exists(
       select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id
       where r.application_id=? and not o.initial_checkout and o.state<>'cancelled') active`, [applicationId]);
@@ -460,13 +459,11 @@ export class DeviceStockWaitlistRepository {
       if (!pending.length) return { tenantId: row.tenant_id, moved: [], failed: 0 };
       let moved: string[] = [];
       if (row.tenant_id !== SYSTEM_TENANT_ID) {
-        // The savepoint lets us persist the fallback after a failed transfer
-        // without committing any part of the failed database write.
+        // The savepoint keeps the fallback while discarding the failed transfer's writes.
         try {
           moved = await tx.transactional(savepoint => this.movePaidUnits(row, pending.map(unit => unit.device_id), null, savepoint));
         } catch (error) {
-          // Integrity failures can require staff intervention. Transport or
-          // other infrastructure errors stay pending for the next worker tick.
+          // Integrity failures (23xxx) go to staff; anything else stays pending for the next tick.
           if (typeof error !== 'object' || error === null || !('code' in error) || !String(error.code).startsWith('23')) throw error;
         }
       }

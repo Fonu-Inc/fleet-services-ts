@@ -68,12 +68,8 @@ export type InstallationOrderDetails = Pick<
 >;
 
 /**
- * Which vehicle each paid-for device is fitted to.
- *
- * Devices are identified by their position on the order rather than by serial:
- * the hardware is allocated at provisioning and the applicant schedules before
- * anybody has touched a specific unit. The fleet device is bound later by a
- * platform admin.
+ * Which vehicle each paid-for device is fitted to, by position on the order: the applicant
+ * schedules before any unit is picked, and the fleet device is bound later.
  */
 export type StoredDeviceAssignment = {
   id: string;

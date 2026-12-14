@@ -254,8 +254,7 @@ export class DeviceStockWaitlistService {
         await tx.execute("update device_stock_offer_payments set state='review',updated_at=now() where reference=?", [reference]);
         return true;
       }
-      // A previous attempt can report success late. Keep the first genuine
-      // successful payment; a second successful attempt goes to billing review.
+      // A late success from an earlier attempt: the first payment stands, a second goes to billing review.
       await tx.execute("update device_stock_offer_payments set state='failed',updated_at=now() where offer_id=? and reference<>? and state in ('starting','pending')", [p.offer_id, reference]);
       await this.repo.markPaid(o.id, tx);
       await tx.execute("update device_stock_offer_payments set state='paid',updated_at=now() where reference=?", [reference]);
@@ -340,8 +339,7 @@ export class DeviceStockWaitlistService {
         plan = { model_id: model.id, reviewed_mix: [{ modelId: model.id, quantity: request.quantity, replacement: false }], wait_for_remainder: false };
       }
       if (!request.requestingEmail) throw new ConflictException('The customer needs a valid email to receive stock offers.');
-      // Check pricing even when everything goes on the waitlist. If there is
-      // no approved plan selection, do not reserve stock that cannot be paid for.
+      // Priced even when all of it is waitlisted: stock that cannot be paid for is never reserved.
       await this.tenantPricing.chargesFor(request.tenantId, 1, tx, confirmedPlanCode);
       await this.repo.allocate(tx);
       const base = {
@@ -428,8 +426,7 @@ export class DeviceStockWaitlistService {
       .catch(error => this.logger.warn(`stock_purchase_invoice_retry:${offer_id}:${String(error)}`));
   }
   private async syncPaidSetup(id: string, tx: StockTx, note = 'Payment verified by provider') {
-    // Ready once the payable offers in this batch are cleared. Waitlisted
-    // units will have a new checkout and are not counted as paid.
+    // Ready once this batch's payable offers clear; waitlisted units get their own checkout later.
     const [ready] = await tx.execute<{ tenant_id: string }[]>(`select f.tenant_id from fleet_device_setup_requests f
       where f.id=? and f.status in ('awaiting_payment','completed') and exists(
         select 1 from device_stock_waitlist r join device_stock_offers o on o.request_id=r.id

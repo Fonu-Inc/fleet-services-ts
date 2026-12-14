@@ -30,8 +30,6 @@ export class ReassignSystemSimUseCase {
 
     sim.tenantId = input.tenantId;
     if (input.deviceId !== undefined) sim.deviceId = input.deviceId;
-    // Assigning to a tenant moves the SIM into the assigned state; clearing the
-    // tenant returns it to the unassigned inventory pool.
     if (input.tenantId) {
       if (sim.status !== 'suspended' && sim.status !== 'deactivated') {
         sim.status = 'assigned';

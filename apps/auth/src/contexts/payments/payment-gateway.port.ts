@@ -1,10 +1,4 @@
-/**
- * What the platform needs from a payment provider, expressed without naming one.
- *
- * Call sites depend on this and never on Paystack. Adding a second provider, or
- * switching at runtime, is then a matter of binding a different adapter rather
- * than editing the use cases that take money.
- */
+/** What the platform needs from a payment provider; call sites depend on this, never on Paystack. */
 export type ChargeRequest = {
   /** Ours, and unique. The provider echoes it back on the webhook. */
   reference: string;
