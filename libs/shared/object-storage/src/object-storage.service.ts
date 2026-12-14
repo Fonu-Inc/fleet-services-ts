@@ -16,6 +16,8 @@ import type {
   PutObjectUrlInput,
 } from "./object-storage.types";
 
+type Visibility = "private" | "public";
+
 @Injectable()
 export class ObjectStorageService {
   private readonly client: S3Client;
@@ -34,64 +36,37 @@ export class ObjectStorageService {
     });
   }
 
-  /**
-   * Removes an object.
-   *
-   * Until this existed, deleting a record left its bytes in the bucket for
-   * ever: the tenant saw the file disappear, the storage bill did not. Deleting
-   * an object that is already gone is not an error, so a repeated delete is
-   * safe.
-   */
-  /**
-   * Total bytes stored under a prefix.
-   *
-   * Used to recompute a subtotal where object storage is the only record of
-   * what was stored. Pages through the listing, because a bucket returns at
-   * most a thousand keys per call and a silent truncation would report a total
-   * that is quietly too low.
-   */
-  async totalBytesUnder(prefix: string, visibility: "private" | "public" = "private"): Promise<number> {
-    const bucket = this.resolveBucket(visibility);
-    let continuationToken: string | undefined;
+  async totalBytesUnder(prefix: string, visibility: Visibility = "private"): Promise<number> {
     let total = 0;
-
-    do {
-      const page = await this.client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: this.buildKey(prefix),
-          ContinuationToken: continuationToken,
-        }),
-      );
-
-      for (const object of page.Contents ?? []) total += object.Size ?? 0;
-      continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
-    } while (continuationToken);
-
+    for await (const object of this.listObjects(prefix, visibility)) total += object.Size ?? 0;
     return total;
   }
 
-  /** Every key under a prefix, without the configured root, paged past the thousand-key limit. */
-  async listKeys(prefix: string, visibility: "private" | "public" = "private"): Promise<string[]> {
-    const bucket = this.resolveBucket(visibility);
+  /** Keys without the configured root. */
+  async listKeys(prefix: string, visibility: Visibility = "private"): Promise<string[]> {
     const root = this.buildKey("");
     const keys: string[] = [];
-    let continuationToken: string | undefined;
+    for await (const object of this.listObjects(prefix, visibility)) {
+      if (object.Key) keys.push(object.Key.startsWith(root) ? object.Key.slice(root.length) : object.Key);
+    }
+    return keys;
+  }
 
+  // Pages past the thousand-key limit, so a listing is never silently truncated.
+  private async *listObjects(prefix: string, visibility: Visibility) {
+    const bucket = this.resolveBucket(visibility);
+    let continuationToken: string | undefined;
     do {
       const page = await this.client.send(
         new ListObjectsV2Command({ Bucket: bucket, Prefix: this.buildKey(prefix), ContinuationToken: continuationToken }),
       );
-      for (const object of page.Contents ?? []) {
-        if (object.Key) keys.push(object.Key.startsWith(root) ? object.Key.slice(root.length) : object.Key);
-      }
+      yield* page.Contents ?? [];
       continuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (continuationToken);
-
-    return keys;
   }
 
-  async deleteObject(key: string, visibility: "private" | "public" = "private"): Promise<void> {
+  /** Deleting an object that is already gone is not an error. */
+  async deleteObject(key: string, visibility: Visibility = "private"): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({
         Bucket: this.resolveBucket(visibility),
@@ -100,17 +75,8 @@ export class ObjectStorageService {
     );
   }
 
-  /**
-   * The stored bytes.
-   *
-   * Buffered rather than streamed: callers read whole documents that are
-   * already bounded at upload, and a stream would push that bound out to every
-   * one of them.
-   */
-  async getObject(
-    key: string,
-    visibility: "private" | "public" = "private",
-  ): Promise<Buffer> {
+  // Buffered: documents are already size-bounded at upload.
+  async getObject(key: string, visibility: Visibility = "private"): Promise<Buffer> {
     const response = await this.client.send(
       new GetObjectCommand({
         Bucket: this.resolveBucket(visibility),
@@ -133,15 +99,9 @@ export class ObjectStorageService {
       Body: input.body,
     };
 
-    if (input.contentType) {
-      command.ContentType = input.contentType;
-    }
-
-    if (visibility === "public") {
-      // Mirror the Fonu upload pattern so the returned stable URL is directly
-      // readable even when the bucket relies on object ACLs for public access.
-      command.ACL = "public-read";
-    }
+    if (input.contentType) command.ContentType = input.contentType;
+    // Readable at its stable URL even when the bucket relies on object ACLs.
+    if (visibility === "public") command.ACL = "public-read";
 
     await this.client.send(new PutObjectCommand(command));
 
@@ -174,10 +134,7 @@ export class ObjectStorageService {
   }
 
   publicUrl(key: string): string | null {
-    if (!this.config.publicBaseUrl) {
-      return null;
-    }
-
+    if (!this.config.publicBaseUrl) return null;
     const baseUrl = this.config.publicBaseUrl.replace(/\/+$/, "");
     return `${baseUrl}/${this.buildKey(key)}`;
   }
@@ -190,18 +147,10 @@ export class ObjectStorageService {
     const normalizedKey = key.replace(/^\/+/, "");
     const prefix = (this.config.prefix ?? "").replace(/^\/+|\/+$/g, "");
 
-    if (!prefix) {
-      return normalizedKey;
-    }
-
-    return `${prefix}/${normalizedKey}`;
+    return prefix ? `${prefix}/${normalizedKey}` : normalizedKey;
   }
 
-  private resolveBucket(visibility: "private" | "public" = "private"): string {
-    if (visibility === "public") {
-      return this.config.publicBucket || this.config.bucket;
-    }
-
-    return this.config.bucket;
+  private resolveBucket(visibility: Visibility = "private"): string {
+    return visibility === "public" ? this.config.publicBucket || this.config.bucket : this.config.bucket;
   }
 }
