@@ -157,9 +157,7 @@ export class AiGatewayService {
 
       const latencyMs = Date.now() - startedAt;
       if (response.status < 200 || response.status >= 300) {
-        const message = response.data?.error?.message ?? `OpenRouter returned ${response.status}`;
-        await this.record(request, provider.provider, model, null, latencyMs, false, message, prompt, settings);
-        throw new Error(message);
+        throw new Error(response.data?.error?.message ?? `OpenRouter returned ${response.status}`);
       }
 
       const content = response.data?.choices?.[0]?.message?.content ?? '';
