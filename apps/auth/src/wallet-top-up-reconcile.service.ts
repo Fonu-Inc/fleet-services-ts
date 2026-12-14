@@ -12,6 +12,7 @@ import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/a
 import { PAYMENT_GATEWAY, type PaymentGateway } from './contexts/payments';
 import { SettleWalletTopUpUseCase } from './settle-wallet-top-up.use-case';
 import { WALLET_TOP_UP_REPOSITORY, type WalletTopUpRepository } from './wallet-top-up.repository';
+import { errorMessage } from '@shared/errors';
 
 export const WALLET_TOP_UP_RECONCILE_LOCK_ID = 8_246_113_070_021;
 const INTERVAL_MS = 10 * 60 * 1000;
@@ -62,7 +63,7 @@ export class WalletTopUpReconcileService implements OnApplicationBootstrap, OnAp
           failed += 1;
         }
       } catch (error) {
-        this.logger.warn(`wallet_top_up_reconcile_failed:${topUp.id}:${(error as Error).message}`);
+        this.logger.warn(`wallet_top_up_reconcile_failed:${topUp.id}:${errorMessage(error)}`);
       }
     }
     if (stale.length) this.logger.log(`wallet_top_up_reconcile:checked=${stale.length}:credited=${credited}:failed=${failed}`);

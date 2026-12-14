@@ -31,6 +31,7 @@ import {
   type StoredTenantPriceChange,
   type SubscriptionLifecycleRepository,
 } from './subscription-lifecycle.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 type Mail = {
   tenantId: string;
@@ -147,19 +148,19 @@ export class SubscriptionNoticeService {
 
   /** A PDF that fails to render must not stop the receipt. */
   private async invoicePdf(receipt: LicenceReceipt): Promise<MailAttachment[] | undefined> {
-    if (!receipt.invoice) return undefined;
-    try {
+    const invoice = receipt.invoice;
+    if (!invoice) return undefined;
+    return orFallback(async () => {
       return [
         await invoicePdfAttachment({
-          invoice: receipt.invoice,
+          invoice,
           today: lagosDate(new Date()),
           periodEnd: receipt.renewedPeriodEnd ?? null,
         }),
       ];
-    } catch (error) {
-      this.logger.warn(`invoice_pdf_failed:${receipt.invoice.number}:${error instanceof Error ? error.message : 'unknown'}`);
-      return undefined;
-    }
+    }, undefined, (error) => {
+      this.logger.warn(`invoice_pdf_failed:${invoice.number}:${errorMessage(error)}`);
+    });
   }
 
   /** Never throws: activation must not fail because of the receipt. */
@@ -171,7 +172,7 @@ export class SubscriptionNoticeService {
     periodStart: string;
     periodEnd: string;
   }): Promise<void> {
-    try {
+    await orFallback(async () => {
       const [payment, plan] = await Promise.all([
         this.payments.findPaidForApplication(period.applicationId),
         this.plans.findByCode(period.planCode),
@@ -190,9 +191,9 @@ export class SubscriptionNoticeService {
         periodEnd: period.periodEnd,
         invoice: invoice ?? undefined,
       });
-    } catch (error) {
-      this.logger.warn(`licence_receipt_failed:${period.tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    }, undefined, (error) => {
+      this.logger.warn(`licence_receipt_failed:${period.tenantId}:${errorMessage(error)}`);
+    });
   }
 
   priceIncrease(change: StoredTenantPriceChange, planName: string) {

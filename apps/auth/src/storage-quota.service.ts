@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EntitlementService } from './entitlement.service';
 import {
   BYTES_PER_GB,
@@ -11,6 +11,7 @@ import {
   TENANT_ONBOARDING_REPOSITORY,
   type TenantOnboardingRepository,
 } from './tenant-onboarding.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 /**
  * Whether a tenant has room for more bytes, and what they currently hold.
@@ -21,6 +22,8 @@ import {
  */
 @Injectable()
 export class StorageQuotaService {
+  private readonly logger = new Logger(StorageQuotaService.name);
+
   constructor(
     @Inject(STORAGE_USAGE_REPOSITORY) private readonly usage: StorageUsageRepository,
     @Inject(EntitlementService) private readonly entitlements: EntitlementService,
@@ -83,13 +86,13 @@ export class StorageQuotaService {
     const planCode = onboarding?.subscription?.planCode;
     if (!planCode) return null;
 
-    try {
-      const effective = await this.entitlements.effectiveFor(planCode);
-      const quota = effective.quotas.storage_gb;
-      if (quota === undefined || quota === 'unlimited') return null;
-      return quota;
-    } catch {
-      return null;
-    }
+    return orFallback(
+      async () => {
+        const quota = (await this.entitlements.effectiveFor(planCode)).quotas.storage_gb;
+        return quota === undefined || quota === 'unlimited' ? null : quota;
+      },
+      null,
+      (error) => this.logger.warn(`storage_limit_read_failed:${tenantId}:${errorMessage(error)}`),
+    );
   }
 }

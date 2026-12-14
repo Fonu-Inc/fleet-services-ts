@@ -58,10 +58,10 @@ import { SubscriptionNoticeService } from './subscription-notice.service';
 import { TENANT_SUSPENSION_REPOSITORY, type TenantSuspensionRepository } from './tenant-suspension.repository';
 import { SYSTEM_ENFORCEMENT_ACTOR, TenantSuspensionService } from './tenant-suspension.service';
 import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository } from './tenant-wallet.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export type LifecycleRunSummary = { autoRenewed: number; reminded: number; graceNotices: number; demoted: number };
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
 
 const CARD_CHECKOUT_HOLD_MS = 2 * 60 * 60 * 1000;
 
@@ -119,7 +119,7 @@ export class SubscriptionLifecycleService {
           await this.mail.autoRenewFailed({ tenantId, invoiceId: invoice.id, invoiceNumber: invoice.number, owedKobo: owed, balanceKobo: Math.max(owed - error.shortfallKobo, 0) });
           continue;
         }
-        this.logger.error(`auto_renew_failed:${invoice.number}:${errorText(error)}`);
+        this.logger.error(`auto_renew_failed:${invoice.number}:${errorMessage(error)}`);
       }
     }
     return paid;
@@ -149,7 +149,7 @@ export class SubscriptionLifecycleService {
           await this.demoteForExpiry(tenantId, invoice);
         }
       } catch (error) {
-        this.logger.error(`licence_grace_failed:${invoice.number}:${errorText(error)}`);
+        this.logger.error(`licence_grace_failed:${invoice.number}:${errorMessage(error)}`);
       }
     }
     return sent;
@@ -174,7 +174,7 @@ export class SubscriptionLifecycleService {
         });
         if (outcome === 'sent') sent += 1;
       } catch (error) {
-        this.logger.error(`renewal_reminder_failed:${tenantId}:${errorText(error)}`);
+        this.logger.error(`renewal_reminder_failed:${tenantId}:${errorMessage(error)}`);
       }
     }
     return sent;
@@ -197,7 +197,7 @@ export class SubscriptionLifecycleService {
         await this.mail.priceDemoted(change, await this.planName(change.planCode));
         demoted += 1;
       } catch (error) {
-        this.logger.error(`price_demotion_failed:${change.tenantId}:${errorText(error)}`);
+        this.logger.error(`price_demotion_failed:${change.tenantId}:${errorMessage(error)}`);
       }
     }
     return demoted;
@@ -230,7 +230,7 @@ export class SubscriptionLifecycleService {
         });
         await this.mail.priceIncrease(change, after.name);
       } catch (error) {
-        this.logger.error(`price_change_record_failed:${tenantId}:${errorText(error)}`);
+        this.logger.error(`price_change_record_failed:${tenantId}:${errorMessage(error)}`);
       }
     }
   }
@@ -267,7 +267,7 @@ export class SubscriptionLifecycleService {
   }
 
   private async liftPriceDemotion(tenantId: string, today: string): Promise<void> {
-    try {
+    await orFallback(async () => {
       const stored = await this.suspensions.findOne(tenantId);
       if (!stored || stored.cause !== 'non_payment') return;
       if (await this.lifecycle.hasOverduePriceChange(tenantId, today)) return;
@@ -278,9 +278,9 @@ export class SubscriptionLifecycleService {
       }
       const result = await this.suspension.restore(tenantId, { cause: 'non_payment', actor: SYSTEM_ENFORCEMENT_ACTOR });
       if (result.restored) await this.restore.announce(stored, result.counts, 'subscription');
-    } catch (error) {
-      this.logger.error(`price_demotion_lift_failed:${tenantId}:${errorText(error)}`);
-    }
+    }, undefined, (error) => {
+      this.logger.error(`price_demotion_lift_failed:${tenantId}:${errorMessage(error)}`);
+    });
   }
 
   private async demoteForExpiry(tenantId: string, invoice: InvoiceWithLines): Promise<void> {
@@ -341,11 +341,8 @@ export class SubscriptionLifecycleService {
   }
 
   private async step(name: string, work: () => Promise<number>): Promise<number> {
-    try {
-      return await work();
-    } catch (error) {
-      this.logger.error(`lifecycle_${name}_failed:${errorText(error)}`);
-      return 0;
-    }
+    return orFallback(work, 0, (error) => {
+      this.logger.error(`lifecycle_${name}_failed:${errorMessage(error)}`);
+    });
   }
 }

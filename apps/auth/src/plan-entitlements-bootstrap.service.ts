@@ -9,6 +9,7 @@ import {
   type SubscriptionPlanRepository,
   type SubscriptionPlanTier,
 } from './subscription-plan.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 /**
  * Gives every seeded plan its entitlements on first boot.
@@ -35,15 +36,13 @@ export class PlanEntitlementsBootstrapService implements OnApplicationBootstrap 
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    try {
-      await this.seed();
-    } catch (error) {
+    await orFallback(() => this.seed(), undefined, (error) => {
       // A failure here must not stop the service starting: the rest of auth
       // works, and every charge simply stays fully billable until it is fixed.
       this.logger.error(
-        `plan_entitlement_seed_failed:${error instanceof Error ? error.message : 'unknown'}`,
+        `plan_entitlement_seed_failed:${errorMessage(error)}`,
       );
-    }
+    });
   }
 
   async seed(): Promise<{ seeded: number }> {

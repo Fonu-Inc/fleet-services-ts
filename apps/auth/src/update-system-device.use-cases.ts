@@ -13,6 +13,7 @@ import {
   MAX_REPORTED_STOCK_REJECTIONS,
   type StockImportTotals,
 } from '@auth/device-stock/application/support/system-device-stock-csv';
+import { errorMessage } from '@shared/errors';
 
 export class SystemDeviceWriteRefusedError extends Error {
   constructor(
@@ -94,7 +95,7 @@ export class AssignSystemDevicesUseCase {
     const bound = await this.installations
       .autoBindUnits(tenantId, { id: actor.id, email: actor.email, role: actor.role }, deviceIds)
       .catch((error) => {
-        this.logger.warn(`auto_bind_units_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
+        this.logger.warn(`auto_bind_units_failed:${tenantId}:${errorMessage(error)}`);
         return [];
       });
 

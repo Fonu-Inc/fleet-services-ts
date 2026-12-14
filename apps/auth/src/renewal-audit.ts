@@ -4,6 +4,7 @@ import {
   type BillingAudit,
 } from '@auth/onboarding/domain/ports/billing-audit.port';
 import { ENFORCEMENT_AUDIT_ACTOR } from './enforcement-audit';
+import { errorMessage, orFallback } from '@shared/errors';
 
 type Metadata = Record<string, unknown> & { summary: string };
 
@@ -97,10 +98,8 @@ export class RenewalAudit {
 
   private async record(action: string, entityType: string, entityId: string, metadata: Metadata): Promise<void> {
     const { summary, ...rest } = metadata;
-    try {
-      await this.audit.record(ENFORCEMENT_AUDIT_ACTOR, { action, entityType, entityId, summary, metadata: rest });
-    } catch (error) {
-      this.logger.warn(`renewal_audit_failed:${action}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    await orFallback(() => this.audit.record(ENFORCEMENT_AUDIT_ACTOR, { action, entityType, entityId, summary, metadata: rest }), undefined, (error) => {
+      this.logger.warn(`renewal_audit_failed:${action}:${errorMessage(error)}`);
+    });
   }
 }

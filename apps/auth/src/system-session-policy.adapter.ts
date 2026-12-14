@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional, Logger } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { FeatureFlagsService } from './feature-flags.service';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
@@ -12,6 +12,7 @@ import {
   SYSTEM_SETTINGS_REPOSITORY,
   type SystemSettingsRepository,
 } from './system-settings.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 const CACHE_TTL_MS = 10_000;
 
@@ -25,6 +26,8 @@ const CACHE_TTL_MS = 10_000;
  */
 @Injectable()
 export class SystemSessionPolicyAdapter implements SessionPolicyReader, RegistrationPolicy {
+  private readonly logger = new Logger(SystemSessionPolicyAdapter.name);
+
   private cached: { minutes: number | null; maintenance: boolean; registration: boolean; expiresAt: number } | null = null;
 
   constructor(
@@ -73,18 +76,20 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader, Registra
     const now = Date.now();
     if (this.cached && this.cached.expiresAt > now) return this.cached;
 
-    try {
-      const settings = await this.settings.get();
-      const minutes = settings?.security?.sessionTimeoutMinutes ?? null;
-      this.cached = {
-        minutes: typeof minutes === 'number' && minutes > 0 ? minutes : null,
-        maintenance: settings?.features?.maintenanceMode === true,
-        registration: settings?.features?.allowNewTenantRegistration !== false,
-        expiresAt: now + CACHE_TTL_MS,
-      };
-      return this.cached;
-    } catch {
-      return null;
-    }
+    return orFallback(
+      async () => {
+        const settings = await this.settings.get();
+        const minutes = settings?.security?.sessionTimeoutMinutes ?? null;
+        this.cached = {
+          minutes: typeof minutes === 'number' && minutes > 0 ? minutes : null,
+          maintenance: settings?.features?.maintenanceMode === true,
+          registration: settings?.features?.allowNewTenantRegistration !== false,
+          expiresAt: now + CACHE_TTL_MS,
+        };
+        return this.cached;
+      },
+      null,
+      (error) => this.logger.warn(`system_settings_read_failed:${errorMessage(error)}`),
+    );
   }
 }

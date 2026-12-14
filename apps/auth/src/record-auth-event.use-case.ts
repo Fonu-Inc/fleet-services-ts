@@ -27,6 +27,7 @@ import {
 import { PlatformAlertPublisher } from './platform-alert.publisher';
 import { ActivityLogService } from './activity-log.service';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export type RecordAuthEventCommand = {
   tenantId: string | null;
@@ -73,7 +74,7 @@ export class RecordAuthEventUseCase {
   ) {}
 
   async execute(command: RecordAuthEventCommand): Promise<void> {
-    try {
+    await orFallback(async () => {
       const newIp = await this.isNewSignInIp(command);
       await this.authEvents.save({
         id: this.idGenerator.generate(),
@@ -95,9 +96,9 @@ export class RecordAuthEventUseCase {
       if (countsTowardBlocking(command)) {
         await this.evaluateAutoBlock(command.ipAddress);
       }
-    } catch (error) {
-      this.logger.warn(`auth_event_record_failed:${(error as Error).message}`);
-    }
+    }, undefined, (error) => {
+      this.logger.warn(`auth_event_record_failed:${errorMessage(error)}`);
+    });
   }
 
   /** A successful sign-in from an address this account has not signed in from before. */

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { EVENT_BUS, signNotification, type EventBus } from '@shared/eventbus';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export type TenantNotification = {
   tenantId: string;
@@ -32,13 +33,11 @@ export class TenantNotificationPublisher {
   ) {}
 
   async notify(notification: TenantNotification): Promise<void> {
-    try {
-      await this.publish(notification);
-    } catch (error) {
+    await orFallback(() => this.publish(notification), undefined, (error) => {
       this.logger.warn(
-        `tenant_notification_failed:${notification.tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
+        `tenant_notification_failed:${notification.tenantId}:${errorMessage(error)}`,
       );
-    }
+    });
   }
 
   /** Surfaces broker errors to callers that persist and retry the dispatch. */

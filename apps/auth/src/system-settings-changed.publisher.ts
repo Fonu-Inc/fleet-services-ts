@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import type { SystemSettings } from './system-settings.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export const SYSTEM_SETTINGS_CHANGED_SUBJECT = 'tm.system.settings.changed';
 
@@ -19,7 +20,7 @@ export class SystemSettingsChangedPublisher {
   constructor(@Inject(EVENT_BUS) private readonly eventBus: EventBus) {}
 
   async publish(settings: SystemSettings): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.eventBus.publish(SYSTEM_SETTINGS_CHANGED_SUBJECT, {
         id: randomUUID(),
         type: 'system.settings.changed',
@@ -33,10 +34,10 @@ export class SystemSettingsChangedPublisher {
           timezone: settings.defaults.timezone,
         },
       });
-    } catch (error) {
+    }, undefined, (error) => {
       this.logger.warn(
-        `system_settings_publish_failed:${(error as Error).message}`,
+        `system_settings_publish_failed:${errorMessage(error)}`,
       );
-    }
+    });
   }
 }

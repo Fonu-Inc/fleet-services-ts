@@ -13,6 +13,7 @@ import {
   STORAGE_USAGE_REPOSITORY,
   type StorageUsageRepository,
 } from './storage-usage.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const FIRST_SWEEP_DELAY_MS = 5 * 60 * 1000;
@@ -100,7 +101,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
           // value rather than being zeroed, which would hand the tenant space
           // they are actually using.
           this.logger.warn(
-            `storage_media_reconcile_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
+            `storage_media_reconcile_failed:${tenantId}:${errorMessage(error)}`,
           );
         }
       }
@@ -109,7 +110,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
       return { tenants: tenantIds.size, sources };
     } catch (error) {
       this.logger.error(
-        `storage_reconcile_failed:${error instanceof Error ? error.message : 'unknown'}`,
+        `storage_reconcile_failed:${errorMessage(error)}`,
       );
       return { tenants: 0, sources: 0 };
     } finally {
@@ -151,16 +152,15 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
   /** null when the query failed, so the caller skips that source instead of writing zero. */
   private async sumByTenant(sql: string): Promise<Map<string, number> | null> {
     const orm = await getAuthOrm(this.config.db);
-    try {
+    return orFallback(async () => {
       const rows = await orm.em
         .getConnection()
         .execute<Array<{ tenant_id: string; bytes: string }>>(sql);
       return new Map(rows.map((row) => [row.tenant_id, Number(row.bytes)]));
-    } catch (error) {
+    }, null, (error) => {
       this.logger.warn(
-        `storage_sum_failed:${error instanceof Error ? error.message : 'unknown'}`,
+        `storage_sum_failed:${errorMessage(error)}`,
       );
-      return null;
-    }
+    });
   }
 }

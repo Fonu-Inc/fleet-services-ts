@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
 import { type ServiceCaller, SYSTEM_TENANT_ID, createServiceCaller } from '@shared/identity';
+import { errorMessage, orFallback } from '@shared/errors';
 
 const QUARANTINE_NOT_FOUND_TEXT = 'unrecognised device not found';
 
@@ -58,7 +59,7 @@ export class TrackingGateClient {
   async blockedDevices(): Promise<GateReport | null> {
     const headers = this.caller.headers('tracking', { tenantId: SYSTEM_TENANT_ID, legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: GateReport }>(
         `${this.config.auth.trackingServiceUrl}/tracking/internal/gate/blocked-devices`,
         { headers, timeout: 4000, validateStatus: () => true },
@@ -66,17 +67,16 @@ export class TrackingGateClient {
       const report = response.data?.data;
       if (response.status !== 200 || !Array.isArray(report?.devices)) return null;
       return report;
-    } catch (error) {
-      this.logger.warn(`tracking_gate_read_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    }, null, (error) => {
+      this.logger.warn(`tracking_gate_read_failed:${errorMessage(error)}`);
+    });
   }
 
   /** Null when tracking cannot be asked, which is not the same as no messages. */
   async messageRate(): Promise<GateMessageRate | null> {
     const headers = this.caller.headers('tracking', { tenantId: SYSTEM_TENANT_ID, legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: GateMessageRate }>(
         `${this.config.auth.trackingServiceUrl}/tracking/internal/messages/hourly`,
         { headers, timeout: 4000, validateStatus: () => true },
@@ -84,17 +84,16 @@ export class TrackingGateClient {
       const report = response.data?.data;
       if (response.status !== 200 || !Array.isArray(report?.hours)) return null;
       return report;
-    } catch (error) {
-      this.logger.warn(`tracking_message_rate_read_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    }, null, (error) => {
+      this.logger.warn(`tracking_message_rate_read_failed:${errorMessage(error)}`);
+    });
   }
 
   /** Null when tracking cannot be asked, which is not the same as no unrecognised devices. */
   async quarantinedDevices(): Promise<QuarantinedDevice[] | null> {
     const headers = this.caller.headers('tracking', { tenantId: SYSTEM_TENANT_ID, legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
-    try {
+    return orFallback(async () => {
       const response = await axios.get<{ data?: { devices?: QuarantinedDevice[] } }>(
         `${this.config.auth.trackingServiceUrl}/tracking/internal/quarantine`,
         { headers, timeout: 4000, validateStatus: () => true },
@@ -102,16 +101,15 @@ export class TrackingGateClient {
       const devices = response.data?.data?.devices;
       if (response.status !== 200 || !Array.isArray(devices)) return null;
       return devices;
-    } catch (error) {
-      this.logger.warn(`tracking_quarantine_read_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    }, null, (error) => {
+      this.logger.warn(`tracking_quarantine_read_failed:${errorMessage(error)}`);
+    });
   }
 
   async actOnQuarantined(imei: string, action: QuarantineAction): Promise<QuarantineActionResult> {
     const headers = this.caller.headers('tracking', { tenantId: SYSTEM_TENANT_ID, legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return { ok: false, status: 503, message: 'Tracking cannot be reached right now' };
-    try {
+    return orFallback(async () => {
       const response = await axios.post<{ message?: string; data?: { status?: QuarantinedDevice['status'] } }>(
         `${this.config.auth.trackingServiceUrl}/tracking/internal/quarantine/${encodeURIComponent(imei)}/${action}`,
         undefined,
@@ -125,9 +123,8 @@ export class TrackingGateClient {
         return { ok: false, status: 404, message: 'That device is no longer in the list' };
       }
       return { ok: false, status: 503, message: 'Tracking could not update the device' };
-    } catch (error) {
-      this.logger.warn(`tracking_quarantine_action_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return { ok: false, status: 503, message: 'Tracking cannot be reached right now' };
-    }
+    }, { ok: false, status: 503, message: 'Tracking cannot be reached right now' }, (error) => {
+      this.logger.warn(`tracking_quarantine_action_failed:${errorMessage(error)}`);
+    });
   }
 }

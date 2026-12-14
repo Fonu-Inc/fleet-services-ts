@@ -1,5 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ObjectStorageService } from '@shared/object-storage';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export interface TenantExportFileStore {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
@@ -24,6 +25,8 @@ export class InMemoryTenantExportFileStore implements TenantExportFileStore {
 /** Private bucket only. Nothing here is ever given a public or presigned link. */
 @Injectable()
 export class ObjectStorageTenantExportFileStore implements TenantExportFileStore {
+  private readonly logger = new Logger(ObjectStorageTenantExportFileStore.name);
+
   constructor(@Inject(ObjectStorageService) private readonly storage: ObjectStorageService) {}
 
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
@@ -31,10 +34,10 @@ export class ObjectStorageTenantExportFileStore implements TenantExportFileStore
   }
 
   async get(key: string): Promise<Buffer | null> {
-    try {
-      return await this.storage.getObject(key, 'private');
-    } catch {
-      return null;
-    }
+    return orFallback(
+      () => this.storage.getObject(key, 'private'),
+      null,
+      (error) => this.logger.warn(`tenant_export_file_read_failed:${key}:${errorMessage(error)}`),
+    );
   }
 }

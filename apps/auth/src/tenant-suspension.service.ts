@@ -24,6 +24,7 @@ import {
   type SuspensionCause,
   type TenantSuspensionRepository,
 } from './tenant-suspension.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export type Actor = { id: string; name: string; role: string };
 export type { AssetCounts, SuspensionCause };
@@ -475,7 +476,7 @@ export class TenantSuspensionService {
 
   // A failed announcement must not undo a hold that is already written.
   private async publish(tenantId: string, type: string, actorId: string, data: Record<string, unknown>): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.bus.publish(`tm.${tenantId}.${type}`, {
         id: randomUUID(),
         type,
@@ -485,8 +486,8 @@ export class TenantSuspensionService {
         actor: { id: actorId },
         data,
       });
-    } catch (error) {
-      this.logger.warn(`${type}_publish_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    }, undefined, (error) => {
+      this.logger.warn(`${type}_publish_failed:${tenantId}:${errorMessage(error)}`);
+    });
   }
 }

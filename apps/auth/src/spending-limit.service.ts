@@ -6,6 +6,7 @@ import {
   type SpendingLimitRepository,
   type StoredSpendingLimit,
 } from './spending-limit.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export class SpendingLimitExceededError extends Error {
   constructor(
@@ -61,11 +62,9 @@ export class SpendingLimitService {
   /** Gives a reservation back when the money did not move. */
   async release(reservation: SpendReservation | null): Promise<void> {
     if (!reservation) return;
-    try {
-      await this.repository.releaseSpend(reservation.tenantId, reservation.amountKobo, reservation.windowStartedOn);
-    } catch (error) {
-      this.logger.error(`spending_release_failed:tenant=${reservation.tenantId}:${(error as Error).message}`);
-    }
+    await orFallback(() => this.repository.releaseSpend(reservation.tenantId, reservation.amountKobo, reservation.windowStartedOn), undefined, (error) => {
+      this.logger.error(`spending_release_failed:tenant=${reservation.tenantId}:${errorMessage(error)}`);
+    });
   }
 
   /**
@@ -75,7 +74,7 @@ export class SpendingLimitService {
   async confirm(reservation: SpendReservation | null): Promise<void> {
     if (!reservation) return;
     const { tenantId, windowStartedOn } = reservation;
-    try {
+    await orFallback(async () => {
       const current = await this.repository.findByTenantId(tenantId);
       if (!current?.enabled || current.windowStartedOn !== windowStartedOn) return;
 
@@ -86,9 +85,9 @@ export class SpendingLimitService {
       for (const percentage of crossed) {
         await this.announce(tenantId, percentage, current.spentThisMonthKobo, current.monthlyLimitKobo);
       }
-    } catch (error) {
-      this.logger.error(`spending_record_failed:tenant=${tenantId}:${(error as Error).message}`);
-    }
+    }, undefined, (error) => {
+      this.logger.error(`spending_record_failed:tenant=${tenantId}:${errorMessage(error)}`);
+    });
   }
 
   /**
@@ -124,7 +123,7 @@ export class SpendingLimitService {
     spentKobo: number,
     limitKobo: number,
   ): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.bus.publish(`tm.${tenantId}.spending.limit.reached`, {
         id: randomUUID(),
         type: 'spending.limit.reached',
@@ -138,11 +137,11 @@ export class SpendingLimitService {
           blocked: percentage >= 100,
         },
       });
-    } catch (error) {
+    }, undefined, (error) => {
       this.logger.warn(
-        `spending_limit_announce_failed:tenant=${tenantId}:${(error as Error).message}`,
+        `spending_limit_announce_failed:tenant=${tenantId}:${errorMessage(error)}`,
       );
-    }
+    });
   }
 }
 

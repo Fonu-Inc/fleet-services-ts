@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import type { AlertSeverity, PlatformAlertType } from './platform-alert-settings.repository';
+import { errorMessage, orFallback } from '@shared/errors';
 
 export type RaisedAlert = {
   alertType: PlatformAlertType;
@@ -27,7 +28,7 @@ export class PlatformAlertPublisher {
   constructor(@Inject(EVENT_BUS) private readonly bus: EventBus) {}
 
   async raise(alert: RaisedAlert): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.bus.publish(`tm.${SYSTEM_TENANT_ID}.alert.raised`, {
         id: randomUUID(),
         type: 'alert.raised',
@@ -42,12 +43,12 @@ export class PlatformAlertPublisher {
           context: alert.context ?? {},
         },
       });
-    } catch (error) {
+    }, undefined, (error) => {
       // Never fails the thing that raised it. An alert is a report about work
       // that already happened, and losing the report is better than undoing it.
       this.logger.warn(
-        `alert_publish_failed:${alert.alertType}:${error instanceof Error ? error.message : 'unknown'}`,
+        `alert_publish_failed:${alert.alertType}:${errorMessage(error)}`,
       );
-    }
+    });
   }
 }

@@ -17,6 +17,7 @@ import {
 } from './tenant-termination.repository';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TENANT_ASSET_STORE, type TenantAssetStore } from './tenant-asset-store';
+import { errorMessage, orFallback } from '@shared/errors';
 
 
 export class TenantAlreadyTerminatedError extends Error {
@@ -137,7 +138,7 @@ export class TerminateSystemTenantUseCase {
   }
 
   private async announce(tenantId: string, actorId: string): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.bus.publish(`tm.${tenantId}.tenant.terminated`, {
         id: randomUUID(),
         type: 'tenant.terminated',
@@ -147,13 +148,13 @@ export class TerminateSystemTenantUseCase {
         actor: { id: actorId },
         data: { tenant_id: tenantId, status: 'terminated' },
       });
-    } catch (error) {
+    }, undefined, (error) => {
       // The termination is already written. This only speeds up its reach to
       // services that verify tokens locally.
       this.logger.warn(
-        `tenant_terminated_publish_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
+        `tenant_terminated_publish_failed:${tenantId}:${errorMessage(error)}`,
       );
-    }
+    });
   }
 
   private async recordActivity(
@@ -163,7 +164,7 @@ export class TerminateSystemTenantUseCase {
     usersDisabled: number,
     simsDeactivated: number,
   ): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.activity.record({
         tenantId,
         service: 'auth',
@@ -176,10 +177,10 @@ export class TerminateSystemTenantUseCase {
         // The reason is the point of the record. It is what an auditor reads.
         metadata: { reason, usersDisabled, simsDeactivated },
       });
-    } catch (error) {
+    }, undefined, (error) => {
       this.logger.warn(
-        `tenant_terminated_audit_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
+        `tenant_terminated_audit_failed:${tenantId}:${errorMessage(error)}`,
       );
-    }
+    });
   }
 }

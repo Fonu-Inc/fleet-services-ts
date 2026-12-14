@@ -5,10 +5,12 @@ import {
   Injectable,
   type NestInterceptor,
   SetMetadata,
+  Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { type Observable, tap } from 'rxjs';
 import { ActivityLogService } from './activity-log.service';
+import { errorMessage, orFallback } from '@shared/errors';
 
 type ApplicationActivity = { action: string; summary: string };
 
@@ -27,6 +29,8 @@ type ResponseBody = { data?: { id?: string; automatedDecision?: string } } | und
  */
 @Injectable()
 export class OnboardingActivityInterceptor implements NestInterceptor {
+  private readonly logger = new Logger(OnboardingActivityInterceptor.name);
+
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ActivityLogService) private readonly activityLog: ActivityLogService,
@@ -59,21 +63,23 @@ export class OnboardingActivityInterceptor implements NestInterceptor {
   }
 
   private async record(applicationId: string, action: string, summary: string, actorName: string | null) {
-    try {
-      await this.activityLog.record({
-        tenantId: 'system',
-        service: 'auth',
-        action: `onboarding.application.${action}`,
-        entityType: 'onboarding_application',
-        entityId: applicationId,
-        summary,
-        actorId: null,
-        actorRole: null,
-        actorName,
-        metadata: { applicationId },
-      });
-    } catch {
-      // The trail is a record of the call, never a reason for it to fail.
-    }
+    // The trail is a record of the call, never a reason for it to fail.
+    await orFallback(
+      () =>
+        this.activityLog.record({
+          tenantId: 'system',
+          service: 'auth',
+          action: `onboarding.application.${action}`,
+          entityType: 'onboarding_application',
+          entityId: applicationId,
+          summary,
+          actorId: null,
+          actorRole: null,
+          actorName,
+          metadata: { applicationId },
+        }),
+      undefined,
+      (error) => this.logger.warn(`onboarding_activity_record_failed:${applicationId}:${errorMessage(error)}`),
+    );
   }
 }
