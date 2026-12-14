@@ -9,13 +9,8 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { StandardApiResponse } from './standard-response';
 
-function isStandardApiResponse(
-  value: unknown,
-): value is StandardApiResponse<unknown> {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
+function isStandardApiResponse(value: unknown): value is StandardApiResponse<unknown> {
+  if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;
   return (
     typeof candidate.status === 'boolean' &&
@@ -24,11 +19,7 @@ function isStandardApiResponse(
   );
 }
 
-/**
- * A file is the response, not something to wrap in one. Passing a
- * StreamableFile through the envelope serialises the wrapper object and the
- * caller downloads a class dump instead of the bytes.
- */
+// Wrapping a file would serialise the StreamableFile object instead of sending its bytes.
 function isRawResponse(value: unknown): value is StreamableFile | Buffer {
   return value instanceof StreamableFile || Buffer.isBuffer(value);
 }

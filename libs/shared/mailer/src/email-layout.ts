@@ -89,16 +89,19 @@ export function emailNotice(title: string, html: string): string {
 </tr></table>`;
 }
 
+const alignOf = (index: number, count: number, rightAlignLast: boolean) =>
+  rightAlignLast && index === count - 1 ? 'right' : 'left';
+
 export function emailTable(headers: string[], rows: string, rightAlignLast = false): string {
   const head = headers
-    .map((header, i) => `<th align="${rightAlignLast && i === headers.length - 1 ? 'right' : 'left'}" style="padding:8px 6px;border-bottom:1px solid #E5E5E5;font-size:12px;font-weight:600;color:${MUTED};">${header}</th>`)
+    .map((header, i) => `<th align="${alignOf(i, headers.length, rightAlignLast)}" style="padding:8px 6px;border-bottom:1px solid #E5E5E5;font-size:12px;font-weight:600;color:${MUTED};">${header}</th>`)
     .join('');
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;border-collapse:collapse;font-family:${FONT};font-size:13px;color:#111111;"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 export function emailTableRow(cells: string[], rightAlignLast = false): string {
   return `<tr>${cells
-    .map((cell, i) => `<td align="${rightAlignLast && i === cells.length - 1 ? 'right' : 'left'}" style="padding:8px 6px;border-bottom:1px solid #F0F0F0;">${cell}</td>`)
+    .map((cell, i) => `<td align="${alignOf(i, cells.length, rightAlignLast)}" style="padding:8px 6px;border-bottom:1px solid #F0F0F0;">${cell}</td>`)
     .join('')}</tr>`;
 }
 

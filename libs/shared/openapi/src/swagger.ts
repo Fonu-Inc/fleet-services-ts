@@ -21,7 +21,6 @@ export function setupSwagger(
     .build();
 
   const document = SwaggerModule.createDocument(app, config, { extraModels });
-  // Serve docs under /docs/<service> so Kong can proxy the native Swagger UI path
-  // without breaking Nest's relative asset and init-script URLs.
+  // Per-service path so Kong can proxy Swagger UI without breaking its relative asset URLs.
   SwaggerModule.setup(`docs/${tag}`, app, document);
 }

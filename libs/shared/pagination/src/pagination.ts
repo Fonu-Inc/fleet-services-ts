@@ -30,12 +30,7 @@ export class PaginationMetaSchema {
   @ApiProperty() totalPages!: number;
 }
 
-export type PaginationMeta = {
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-};
+export type PaginationMeta = PaginationMetaSchema;
 
 export type Paginated<T> = { items: T[]; meta: PaginationMeta };
 
@@ -54,11 +49,7 @@ export function paginate<T>(items: readonly T[], query: PaginationQueryDto): Pag
   };
 }
 
-/**
- * `ids=a,b,c` on a list endpoint: only those rows, still paged like the rest of
- * the list. Null when the caller sent none. At most MAX_PAGE_SIZE ids, so one
- * page with `limit=100` always holds every match.
- */
+/** `ids=a,b,c`: null when absent; capped at MAX_PAGE_SIZE so one full page holds every match. */
 export function parseIdsQuery(raw: string | undefined): Set<string> | null {
   if (raw === undefined) return null;
   const ids = new Set(raw.split(",").map((id) => id.trim()).filter(Boolean));

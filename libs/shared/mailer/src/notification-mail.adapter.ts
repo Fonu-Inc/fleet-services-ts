@@ -3,7 +3,7 @@ import { signNotification, type EventBus } from "@shared/eventbus";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { MAX_ATTACHMENT_BYTES, type MailMessage, type MailTransport } from "./mailer.port";
 
-/** Hands the rendered email to the notification service; an unacked publish throws like a failed SMTP send. Bodies may carry reset or invite links, so notification stores only the subject. */
+/** An unacked publish throws like a failed SMTP send. Bodies may carry reset links, so notification stores only the subject. */
 export class NotificationMailAdapter implements MailTransport {
   constructor(
     private readonly bus: EventBus,

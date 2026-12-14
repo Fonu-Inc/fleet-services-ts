@@ -1,11 +1,7 @@
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { STATUS_CODES } from "node:http";
 
-/**
- * The error half of the response contract every TruckMoov service answers
- * with, Go and TS alike. Extra fields an error carries (field, deviceIndex,
- * retryAfterSeconds...) ride alongside.
- */
+/** The error half of the response contract shared with the Go services; extra error fields ride alongside. */
 export type ApiErrorBody = {
   status: false;
   message: string;
