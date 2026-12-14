@@ -1,11 +1,4 @@
-/**
- * One device vocabulary for the whole platform. The installation screen and the
- * platform device list previously offered different sets, so the same device
- * read as "assignable" on one and something else on the other.
- *
- * lifecycle_status is the source of truth. status is a coarser projection kept
- * for the tenant-facing list; it is always derived, never set independently.
- */
+// lifecycle_status is the source of truth; status is a coarser projection, always derived, never set.
 export const DEVICE_LIFECYCLE_STATUSES = [
   "registered",
   "config_pending",
@@ -14,9 +7,7 @@ export const DEVICE_LIFECYCLE_STATUSES = [
   "assignable",
   "assigned",
   "faulty",
-  // Imposed by the platform, not reached by the install workflow. A suspended
-  // device keeps the state it was in so reinstating it does not restart the
-  // installation.
+  // Imposed by the platform; reinstating does not restart the installation.
   "suspended",
   "decommissioned",
 ] as const;
@@ -90,11 +81,7 @@ export const DEVICE_LIFECYCLE_ONLINE: readonly DeviceLifecycleStatus[] = [
   "assigned",
 ];
 
-/**
- * Inverts the projection: which lifecycle states present as this coarse status.
- * Callers filter on lifecycle_status alone, so a row whose derived status
- * column has drifted still lands in the right bucket.
- */
+/** Lifecycle states that present as this coarse status, so filters never trust a drifted status column. */
 export function lifecycleStatusesFor(status: string): DeviceLifecycleStatus[] {
   const wanted = status.trim().toLowerCase();
   return DEVICE_LIFECYCLE_STATUSES.filter(
