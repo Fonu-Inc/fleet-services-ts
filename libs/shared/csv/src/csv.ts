@@ -1,10 +1,3 @@
-/**
- * CSV primitives shared by every import/export in the fleet service.
- *
- * These were copied per context until there were three of them. One copy means
- * the formula guard cannot be present on one export and missing on the next.
- */
-
 export type CsvColumn = {
   header: string;
   required: boolean;
@@ -14,18 +7,14 @@ export type CsvColumn = {
 
 export type CsvRowError = { line: number; message: string };
 
-// A value is whatever a person typed. A spreadsheet reads a leading =, +, -, @
-// or control character as a formula, so it is neutralised with an apostrophe on
-// the way out and stripped again on the way in, which keeps an export
-// importable without changing the stored value. A number is never typed text,
-// so a negative amount stays a number.
+// Spreadsheets run text starting with these as formulas: prefixed with ' on export, stripped on import.
+// Numbers are never prefixed, so a negative amount stays a number.
 const FORMULA_LEAD = /^[=+\-@\t\r]/;
 
 export function escapeCsvValue(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  const raw = value;
-  const text = FORMULA_LEAD.test(raw) ? `'${raw}` : raw;
+  const text = FORMULA_LEAD.test(value) ? `'${value}` : value;
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -104,14 +93,7 @@ export type CsvRecordParseResult<T> = {
   errors: CsvRowError[];
 };
 
-/**
- * Reads a CSV into records keyed by normalised header.
- *
- * Bad rows are collected rather than thrown: a file of two hundred rows with
- * three broken lines should import the other hundred and ninety seven and say
- * which three failed. A missing required column is different — nothing in the
- * file can be trusted then — so that throws.
- */
+/** Bad rows are collected so the rest still import; a missing required column throws, since nothing can be trusted. */
 export function parseCsvRecords<T>(
   content: string,
   columns: readonly CsvColumn[],
