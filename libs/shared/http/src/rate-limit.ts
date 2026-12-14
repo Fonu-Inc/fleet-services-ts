@@ -33,9 +33,7 @@ export class TokenBucketRateLimiter {
     bucket.tokens = Math.min(this.burst, bucket.tokens + elapsed * this.rps);
     bucket.lastRefill = now;
 
-    if (bucket.tokens < 1) {
-      return false;
-    }
+    if (bucket.tokens < 1) return false;
     bucket.tokens--;
     return true;
   }
@@ -48,8 +46,7 @@ export class TokenBucketRateLimiter {
     return Math.max(1, Math.ceil((1 - tokens) / this.rps));
   }
 
-  // A bucket that has refilled is the same as no bucket, so dropping it loses nothing.
-  // The next sweep waits until the map doubles, keeping the cost amortised.
+  // A refilled bucket equals no bucket; the next sweep waits until the map doubles.
   private sweep(now: number): void {
     for (const [key, bucket] of this.buckets) {
       if (bucket.tokens + ((now - bucket.lastRefill) / 1000) * this.rps >= this.burst) this.buckets.delete(key);
@@ -58,14 +55,7 @@ export class TokenBucketRateLimiter {
   }
 }
 
-/**
- * Resolves the rate-limit key from the raw socket peer address only.
- * Deliberately ignores X-Forwarded-For: that header is client-controlled
- * input unless the app explicitly configures Express `trust proxy` (which
- * makes req.ip parse it from trusted hops only) — trusting it directly lets
- * a caller set a different value on every request and bypass the limit
- * entirely.
- */
+// Never raw X-Forwarded-For: a caller could change it per request to dodge the limit. req.ip honours `trust proxy`.
 export function resolveClientIp(req: { ip?: string }): string {
   return req.ip ?? "unknown";
 }

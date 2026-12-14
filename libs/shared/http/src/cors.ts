@@ -14,14 +14,7 @@ export function createCorsOptions(originsEnv?: string): CorsOptions {
 
   return {
     origin: (origin, callback) => {
-      if (!origin) {
-        callback(null, true);
-        return;
-      }
-
-      const allowed =
-        allowedOrigins.includes("*") || allowedOrigins.includes(origin);
-      callback(null, allowed);
+      callback(null, !origin || allowedOrigins.includes("*") || allowedOrigins.includes(origin));
     },
     credentials: true,
     methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
@@ -31,8 +24,7 @@ export function createCorsOptions(originsEnv?: string): CorsOptions {
       "Idempotency-Key",
       "X-Application-Token",
       "x-user-role",
-      // The vehicles list sends the tab it is rendering in this header; see
-      // VEHICLE_TAB_HEADER. A browser cannot send it unless preflight allows it.
+      // VEHICLE_TAB_HEADER from the vehicles list.
       "tabs",
     ],
   };
@@ -40,10 +32,7 @@ export function createCorsOptions(originsEnv?: string): CorsOptions {
 
 function resolveAllowedOrigins(originsEnv?: string) {
   const configuredOrigins = originsEnv?.trim();
-  if (!configuredOrigins) {
-    return DEFAULT_CORS_ORIGINS;
-  }
-
+  if (!configuredOrigins) return DEFAULT_CORS_ORIGINS;
   return configuredOrigins
     .split(",")
     .map((origin) => origin.trim())

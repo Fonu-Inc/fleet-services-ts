@@ -1,3 +1,6 @@
+import { Logger } from "@nestjs/common";
+import { attempt, errorMessage } from "@shared/errors";
+
 export interface EvalRedis {
   eval(...args: any[]): Promise<unknown>;
 }
@@ -8,14 +11,13 @@ const TIMEOUT_MS = 200;
 const COOLDOWN_MS = 30_000;
 
 /**
- * A fixed-window counter shared by every replica through Redis, so the limit holds across pods
- * and restarts. The window is sized so the long-run rate matches the token bucket (burst / rps).
- * It only adds a cap: on any Redis trouble it lets the request through and the per-pod bucket
- * still applies, and it stays out of the way for a while rather than slowing every request.
+ * A fixed-window counter shared by every replica through Redis; the window matches the token bucket's rate.
+ * It only adds a cap: on Redis trouble it lets requests through (the per-pod bucket still applies) and backs off.
  */
 export class SharedWindowLimit {
   readonly windowSeconds: number;
   private downUntil = 0;
+  private readonly logger = new Logger(SharedWindowLimit.name);
 
   constructor(
     private readonly redis: EvalRedis,
@@ -29,15 +31,15 @@ export class SharedWindowLimit {
   /** True when `key` has used up this window's allowance. */
   async exceeded(key: string): Promise<boolean> {
     if (!this.windowSeconds || Date.now() < this.downUntil) return false;
-    try {
-      const count = await Promise.race([
+    const count = await attempt(() =>
+      Promise.race([
         this.redis.eval(COUNT, 1, `${this.prefix}:${key}`, this.windowSeconds),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("redis timeout")), TIMEOUT_MS).unref()),
-      ]);
-      return Number(count) > this.limit;
-    } catch {
-      this.downUntil = Date.now() + COOLDOWN_MS;
-      return false;
-    }
+      ]),
+    );
+    if (count.ok) return Number(count.value) > this.limit;
+    this.downUntil = Date.now() + COOLDOWN_MS;
+    this.logger.warn(`shared_rate_limit_unavailable:${errorMessage(count.error)}`);
+    return false;
   }
 }
