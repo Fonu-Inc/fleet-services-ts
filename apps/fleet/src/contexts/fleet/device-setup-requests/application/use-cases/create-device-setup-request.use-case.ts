@@ -1,4 +1,4 @@
-import { BadRequestException, HttpException, Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { checkDeviceRequestStockInput, parseStockSelections } from "@shared/devices";
 import { requireCity, requireState } from "@shared/nigeria";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
@@ -20,6 +20,8 @@ import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
   type DeviceSetupRequestRepository,
 } from "../../domain/repositories/device-setup-request.repository";
+import { rethrowAs } from "@shared/errors";
+import { setupRequestErrorRules } from "./setup-request-error-rules";
 
 export type CreateDeviceSetupRequestCommand = {
   stockModelId?: string;
@@ -78,7 +80,7 @@ export class CreateDeviceSetupRequestUseCase {
     const referenceNumber = await nextSetupRequestReference((reference) =>
       this.repository.referenceExists(reference),
     );
-    try {
+    return rethrowAs(async () => {
       const request = DeviceSetupRequest.create({
         id: this.runtime.generateId(),
         tenantId,
@@ -112,10 +114,7 @@ export class CreateDeviceSetupRequestUseCase {
         await this.repository.save(request);
       }
       return setupRequestView(request);
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      throw new FleetRuleError((err as Error).message);
-    }
+    }, setupRequestErrorRules);
   }
 
   // Outside the rule try/catch so an auth outage stays a 503, not a 400.

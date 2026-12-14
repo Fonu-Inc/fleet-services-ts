@@ -36,6 +36,7 @@ import {
   type ViolationsRepository,
 } from "./violations.repository";
 import { ViolationAlertMailer } from "./violation-alert.mailer";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export class ViolationRuleNotFoundError extends Error {
   constructor() {
@@ -417,7 +418,7 @@ export class ViolationsService {
     if (!(await this.repo.insertViolation(violation, dedupeKey))) return false;
     if (!rule.notify) return true;
     await this.mailer?.send(rule, violation);
-    try {
+    await orFallback(async () => {
       await this.bus.publish(`tm.${rule.tenantId}.alert.triggered`, {
         id: randomUUID(),
         type: "alert.triggered",
@@ -436,9 +437,7 @@ export class ViolationsService {
           threshold: violation.threshold,
         },
       });
-    } catch (error) {
-      this.logger.warn(`violation_alert_failed:${violation.id}:${(error as Error).message}`);
-    }
+    }, undefined, (error) => this.logger.warn(`violation_alert_failed:${violation.id}:${errorMessage(error)}`));
     return true;
   }
 

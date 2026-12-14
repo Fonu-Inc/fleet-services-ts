@@ -13,6 +13,7 @@ import { NatsLink } from '../nats-link.service';
 import { PlatformMessagingService } from './platform-messaging.service';
 import { NAMESPACE, PERMISSION_READ, ROOM, fail, parseRead, parseSend, type Ack } from './protocol';
 import { TokenBucket } from './token-bucket';
+import { errorMessage, orFallback } from '@shared/errors';
 
 const WINDOW_MS = 10_000;
 const SEND_LIMIT = 10;
@@ -54,7 +55,7 @@ export class PlatformMessagingGateway
   }
 
   async onApplicationBootstrap(): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.link.asBroadcastBus().subscribeEveryInstance?.(ACCESS_CHANGED_SUBJECT, async (event) => {
         if (changedForEveryone(event)) {
           for (const id of [...this.byUser.keys()]) await this.recheck(id);
@@ -63,9 +64,7 @@ export class PlatformMessagingGateway
         const userId = (event.data as { userId?: unknown }).userId;
         if (typeof userId === 'string') await this.recheck(userId);
       });
-    } catch (error) {
-      this.logger.error(`messaging_access_watch_failed:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    }, undefined, (error) => this.logger.error(`messaging_access_watch_failed:${errorMessage(error)}`));
   }
 
   handleConnection(client: Socket): void {
@@ -121,13 +120,11 @@ export class PlatformMessagingGateway
   }
 
   private async handle(client: Socket, kind: Kind, limits: Limits, raw: unknown, ack?: AckFn): Promise<void> {
-    let response: Ack;
-    try {
-      response = await this.run(client, kind, limits, raw);
-    } catch (error) {
-      this.logger.warn(`messaging_event_failed:${kind}:${error instanceof Error ? error.message : 'unknown'}`);
-      response = fail('unavailable');
-    }
+    const response: Ack = await orFallback(
+      () => this.run(client, kind, limits, raw),
+      fail('unavailable'),
+      (error) => this.logger.warn(`messaging_event_failed:${kind}:${errorMessage(error)}`),
+    );
     if (typeof ack === 'function') ack(response);
     if (!response.ok && response.error.code === 'unauthenticated') client.disconnect(true);
   }

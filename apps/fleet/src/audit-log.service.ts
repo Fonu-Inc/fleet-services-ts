@@ -6,6 +6,7 @@ import {
   type AuditLogRepository,
   type ChainVerification,
 } from "./audit-log.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 export type AuditEntityType =
   | "job"
@@ -44,13 +45,9 @@ export class AuditLogService {
    * completed is worse, and the caller has no way to undo it here.
    */
   async record(entry: Omit<AuditEntry, "id">): Promise<void> {
-    try {
+    await orFallback(async () => {
       await this.repository.append({ id: randomUUID(), ...entry });
-    } catch (error) {
-      this.logger.error(
-        `audit_log_append_failed:${entry.entityType}:${entry.action}:${(error as Error).message}`,
-      );
-    }
+    }, undefined, (error) => this.logger.error(`audit_log_append_failed:${entry.entityType}:${entry.action}:${errorMessage(error)}`));
   }
 
   async query(tenantId: string, filters: AuditLogFilters): Promise<AuditEntry[]> {

@@ -4,6 +4,7 @@ import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { randomUUID } from "node:crypto";
 import { AuditLogService, type AuditEntry } from "./audit-log.service";
 import { busVerifier } from "./verified-bus-handler";
+import { errorMessage, orFallback } from "@shared/errors";
 
 @Injectable()
 export class AuditEventListener implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -93,29 +94,25 @@ export class AuditEventListener implements OnApplicationBootstrap, OnApplication
       occurredAt: string;
     },
   ) {
-    try {
-      await this.bus.publish(`tm.${tenantId}.activity.logged`, {
-        id: randomUUID(),
-        type: "activity.logged",
-        version: 1,
-        occurred_at: activity.occurredAt,
-        tenant_id: tenantId,
-        actor: activity.actorId ? { id: activity.actorId, role: activity.actorId === "system" ? "system" : undefined } : undefined,
-        data: {
-          service: activity.service,
-          action: activity.action,
-          entity_type: activity.entityType,
-          entity_id: activity.entityId,
-          summary: activity.summary,
-          metadata: activity.metadata,
-        },
-      });
-    } catch (error) {
-      this.logger.warn("central_activity_publish_failed", {
-        tenantId,
-        action: activity.action,
-        error: (error as Error).message,
-      });
-    }
+    await orFallback(
+      () => this.bus.publish(`tm.${tenantId}.activity.logged`, {
+          id: randomUUID(),
+          type: "activity.logged",
+          version: 1,
+          occurred_at: activity.occurredAt,
+          tenant_id: tenantId,
+          actor: activity.actorId ? { id: activity.actorId, role: activity.actorId === "system" ? "system" : undefined } : undefined,
+          data: {
+            service: activity.service,
+            action: activity.action,
+            entity_type: activity.entityType,
+            entity_id: activity.entityId,
+            summary: activity.summary,
+            metadata: activity.metadata,
+          },
+      }),
+      undefined,
+      (error) => this.logger.warn("central_activity_publish_failed", { tenantId, action: activity.action, error: errorMessage(error) }),
+    );
   }
 }

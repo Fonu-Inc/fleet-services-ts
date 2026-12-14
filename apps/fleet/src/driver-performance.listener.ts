@@ -11,6 +11,7 @@ import {
 } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
 import { calculateDriverPerformance } from "./contexts/fleet/drivers/domain/driver-performance";
 import { busVerifier } from "./verified-bus-handler";
+import { errorMessage, orFallback } from "@shared/errors";
 
 type JobStatusChangedEvent = {
   new_status?: string;
@@ -46,7 +47,9 @@ export class DriverPerformanceListener implements OnModuleInit {
     const driverId = event.assigned_driver_id?.trim();
     if (!tenantId || !driverId) return;
 
-    try {
+    // A score is a nicety on a dashboard; failing here must not break the
+    // job status pipeline that produced the event.
+    await orFallback(async () => {
       const driver = await this.driverRepo.findById(driverId, tenantId);
       if (!driver) return;
 
@@ -62,14 +65,6 @@ export class DriverPerformanceListener implements OnModuleInit {
       await this.driverRepo.save(
         driver.withPerformance(performance.score, performance.jobsScored, new Date().toISOString()),
       );
-    } catch (error) {
-      // A score is a nicety on a dashboard; failing here must not break the
-      // job status pipeline that produced the event.
-      this.logger.warn(
-        `driver performance recalculation failed for driver ${driverId}: ${
-          error instanceof Error ? error.message : "unknown error"
-        }`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`driver performance recalculation failed for driver ${driverId}: ${errorMessage(error)}`));
   }
 }

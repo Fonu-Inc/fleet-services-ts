@@ -45,7 +45,9 @@ export class TenantStatusService implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    try {
+    // Without the subscription the cache TTL is the only mechanism left, so
+    // this is worth a loud line rather than a silent degradation.
+    await orFallback(async () => {
       await this.bus.subscribeEveryInstance?.("tm.*.tenant.suspended", this.verified(async (event) => {
         this.logger.warn(`tenant_suspended:${event.tenant_id}`);
         this.cache.set(event.tenant_id, { active: false, checkedAtMs: Date.now() });
@@ -56,13 +58,7 @@ export class TenantStatusService implements OnApplicationBootstrap {
         // reinstatement with auth instead of trusting the event on its own.
         this.cache.delete(event.tenant_id);
       }));
-    } catch (error) {
-      // Without the subscription the cache TTL is the only mechanism left, so
-      // this is worth a loud line rather than a silent degradation.
-      this.logger.error(
-        `tenant_status_subscribe_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.error(`tenant_status_subscribe_failed:${errorMessage(error)}`));
   }
 
   private verified(handler: BusHandler): BusHandler {

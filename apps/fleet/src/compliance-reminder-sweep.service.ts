@@ -11,6 +11,7 @@ import {
 } from "./compliance-document.repository";
 import { ComplianceReminderWindowService } from "./compliance-reminder-window.service";
 import { lagosDayOffset, lagosToday } from "./utils/lagos-date";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const COMPLIANCE_REMINDER_LOCK_ID = 8_246_113_070_042;
@@ -54,15 +55,12 @@ export class ComplianceReminderSweepService implements OnApplicationBootstrap, O
   }
 
   async run(): Promise<{ tenants: number; documents: number }> {
-    try {
+    return orFallback(async () => {
       if (this.config.persistence.backend !== "mikro-orm") return await this.sweep();
       const orm = await getFleetOrm(this.config.db);
       const result = await runIfLockFree(orm, COMPLIANCE_REMINDER_LOCK_ID, () => this.sweep());
       return result.acquired ? result.value : NOTHING_SENT;
-    } catch (error) {
-      this.logger.error(`compliance_reminder_sweep_failed:${(error as Error).message}`);
-      return NOTHING_SENT;
-    }
+    }, NOTHING_SENT, (error) => this.logger.error(`compliance_reminder_sweep_failed:${errorMessage(error)}`));
   }
 
   private async sweep(): Promise<{ tenants: number; documents: number }> {

@@ -21,6 +21,7 @@ import {
   type StoredMaintenanceRecord,
 } from "./maintenance-record.repository";
 import { NotificationPreferencesReader } from "./notification-preferences.reader";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAINTENANCE_REMINDER_LOCK_ID = 8_246_113_070_041;
@@ -80,22 +81,21 @@ export class MaintenanceReminderService implements OnApplicationBootstrap, OnApp
   }
 
   private async sweepAll(now: Date): Promise<void> {
-    let schedules: MaintenanceReminderSchedule[];
-    try {
-      schedules = await this.schedules.listEnabled();
-    } catch (error) {
-      this.logger.error(`reminder sweep could not read schedules: ${message(error)}`);
-      return;
-    }
+    const schedules = await orFallback(
+      () => this.schedules.listEnabled(),
+      null,
+      (error) => this.logger.error(`reminder sweep could not read schedules: ${errorMessage(error)}`),
+    );
+    if (!schedules) return;
 
     for (const schedule of schedules) {
       // Every replica's timer fires on its own clock; the lock only stops them overlapping.
       if (this.ranThisPeriod(schedule, now)) continue;
-      try {
-        await this.runForTenant(schedule, now);
-      } catch (error) {
-        this.logger.warn(`reminder sweep failed for tenant ${schedule.tenantId}: ${message(error)}`);
-      }
+      await orFallback(
+        () => this.runForTenant(schedule, now),
+        undefined,
+        (error) => this.logger.warn(`reminder sweep failed for tenant ${schedule.tenantId}: ${errorMessage(error)}`),
+      );
     }
   }
 
@@ -183,10 +183,6 @@ function renderRow(entry: MaintenanceReminderDue): string {
         ? `${Math.abs(entry.daysUntilDue)} day(s) overdue`
         : `due in ${entry.daysUntilDue} day(s)`;
   return emailTableRow([entry.vehicleId, entry.maintenanceType, entry.priority, when]);
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "unknown error";
 }
 
 export const MAINTENANCE_REMINDER_TEMPLATE = emailLayout({

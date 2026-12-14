@@ -1,4 +1,4 @@
-import { HttpException, Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { SETUP_REQUEST_PLATFORM_STATUSES } from "@shared/devices";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import {
@@ -9,6 +9,8 @@ import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
   type DeviceSetupRequestRepository,
 } from "../../domain/repositories/device-setup-request.repository";
+import { rethrowAs } from "@shared/errors";
+import { setupRequestErrorRules } from "./setup-request-error-rules";
 
 export type UpdateDeviceSetupRequestStatusCommand = {
   id: string;
@@ -30,15 +32,12 @@ export class UpdateDeviceSetupRequestStatusUseCase {
     if (!request) {
       throw new FleetRuleError(`device setup request ${command.id} not found`);
     }
-    try {
+    return rethrowAs(async () => {
       const updated = request.transitionTo(command.status, command.note ?? undefined);
       if (this.repository.saveTransition) await this.repository.saveTransition(updated, request.toPrimitives().status);
       else await this.repository.save(updated);
       return setupRequestView(updated);
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      throw new FleetRuleError((err as Error).message);
-    }
+    }, setupRequestErrorRules);
   }
 }
 

@@ -18,6 +18,7 @@ import {
   type ZoneOccupancyRepository,
 } from "./contexts/fleet/tracking/domain/zone-occupancy.repository";
 import { zoneIsArmed, zoneWatchesVehicle } from "./contexts/fleet/tracking/domain/zone-transitions";
+import { errorMessage, orFallback } from "@shared/errors";
 
 const SWEEP_BATCH = 200;
 
@@ -56,7 +57,7 @@ export class GeofenceDwellSweepService implements OnApplicationBootstrap, OnAppl
   async sweep(now = new Date()): Promise<number> {
     let raised = 0;
 
-    try {
+    await orFallback(async () => {
       // Anything newer than a minute cannot have breached the shortest dwell
       // an operator can configure, so the query skips it.
       const candidates = await this.occupancy.findPendingDwell(
@@ -82,11 +83,7 @@ export class GeofenceDwellSweepService implements OnApplicationBootstrap, OnAppl
         await this.publish(stay.tenantId, stay.vehicleId, zone.id, zone.name, zone.category, minutesInside);
         raised += 1;
       }
-    } catch (error) {
-      this.logger.warn(
-        `geofence_dwell_sweep_failed:${error instanceof Error ? error.message : "unknown"}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`geofence_dwell_sweep_failed:${errorMessage(error)}`));
 
     return raised;
   }

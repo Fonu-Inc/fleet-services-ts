@@ -108,15 +108,13 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   async claimPublisher(): Promise<boolean> {
     if (!this.redis) return (this.publisher = true);
     const ttlMs = Math.max(this.config.liveTracking.sweepIntervalSeconds * 3000, 15_000);
-    try {
-      const renewed = Number(await this.redis.eval(RENEW_IF_MINE, 1, PUBLISHER_LEASE_KEY, this.podId, ttlMs)) === 1;
-      const taken = renewed || (await this.redis.set(PUBLISHER_LEASE_KEY, this.podId, "PX", ttlMs, "NX")) === "OK";
+    const redis = this.redis;
+    this.publisher = await orFallback(async () => {
+      const renewed = Number(await redis.eval(RENEW_IF_MINE, 1, PUBLISHER_LEASE_KEY, this.podId, ttlMs)) === 1;
+      const taken = renewed || (await redis.set(PUBLISHER_LEASE_KEY, this.podId, "PX", ttlMs, "NX")) === "OK";
       if (taken && !this.publisher) this.forgetPublished();
-      this.publisher = taken;
-    } catch (error) {
-      this.publisher = true;
-      this.logger.warn(`tracking_counts_lease_failed:${error instanceof Error ? error.message : "unknown"}`);
-    }
+      return taken;
+    }, true, (error) => this.logger.warn(`tracking_counts_lease_failed:${errorMessage(error)}`));
     return this.publisher;
   }
 

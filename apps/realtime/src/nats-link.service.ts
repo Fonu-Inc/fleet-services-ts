@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/
 import { connect, type NatsConnection, type Subscription } from 'nats';
 import { AppConfigService } from '@shared/config';
 import { natsLogin, type EventBus, type EventEnvelope } from '@shared/eventbus';
+import { errorMessage, orFallback } from '@shared/errors';
 
 type EnvelopeHandler = (envelope: EventEnvelope, meta: { subject: string }) => Promise<void> | void;
 
@@ -88,11 +89,9 @@ export class NatsLink implements OnApplicationShutdown {
 
   private async runFanout(subject: string, name: string, body: unknown): Promise<void> {
     for (const handler of this.fanouts.get(subject) ?? []) {
-      try {
+      await orFallback(async () => {
         await handler(body as EventEnvelope, { subject: name });
-      } catch (error) {
-        this.logger.warn(`nats_fanout_handler_failed:${name}:${error instanceof Error ? error.message : 'unknown'}`);
-      }
+      }, undefined, (error) => this.logger.warn(`nats_fanout_handler_failed:${name}:${errorMessage(error)}`));
     }
   }
 

@@ -4,6 +4,7 @@ import { verifyBusEvent, type EventEnvelope } from '@shared/eventbus';
 import { NatsLink } from '../nats-link.service';
 import { PlatformMessagingGateway } from './platform-messaging.gateway';
 import { EVENT_SUBJECTS } from './protocol';
+import { errorMessage, orFallback } from '@shared/errors';
 
 /** Carries verified inbox events from the notification service to staff sockets. */
 @Injectable()
@@ -18,13 +19,11 @@ export class PlatformMessagingBridge implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     if (!this.config.eventSigningSecret) this.logger.error('event_signing_secret_unset');
-    try {
+    await orFallback(async () => {
       for (const subject of Object.keys(EVENT_SUBJECTS)) {
         await this.link.subscribe(subject, (name, body) => this.forward(name, body));
       }
-    } catch (error) {
-      this.logger.error(`messaging_bridge_connect_failed:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    }, undefined, (error) => this.logger.error(`messaging_bridge_connect_failed:${errorMessage(error)}`));
   }
 
   forward(subject: string, body: unknown): void {

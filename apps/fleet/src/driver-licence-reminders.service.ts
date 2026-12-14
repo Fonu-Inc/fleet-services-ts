@@ -108,14 +108,11 @@ export class DriverLicenceRemindersService implements OnApplicationBootstrap, On
   }
 
   async run(now = new Date()): Promise<number> {
-    try {
+    return orFallback(async () => {
       const orm = await getFleetOrm(this.config.db);
       const result = await runIfLockFree(orm, LICENCE_REMINDER_LOCK_ID, () => this.sendDue(now));
       return result.acquired ? result.value : 0;
-    } catch (error) {
-      this.logger.error(`driver_licence_reminder_sweep_failed:${(error as Error).message}`);
-      return 0;
-    }
+    }, 0, (error) => this.logger.error(`driver_licence_reminder_sweep_failed:${errorMessage(error)}`));
   }
 
   async sendDue(now = new Date()): Promise<number> {

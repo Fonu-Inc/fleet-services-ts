@@ -6,6 +6,7 @@ import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../domain/reposit
 import { FleetQuotaExceededError, QuotaService } from "../../../../../quota.service";
 import { Vehicle, type FleetVehicleType, type FleetFuelType, type VehiclePurchaseType } from "../../domain/entities/vehicle.entity";
 import type { VehicleCapacityUnit } from "../../domain/vehicle-capacity";
+import { on, rethrowAs } from "@shared/errors";
 
 export class VehicleQuotaExceededError extends Error {
   constructor(
@@ -107,12 +108,8 @@ export async function assertRoomForActiveVehicles(
 ): Promise<void> {
   if (additional <= 0) return;
 
-  try {
-    await quotaService.assertRoomFor(tenantId, "vehicles", () => vehicleRepository.countActiveByTenant(tenantId), additional);
-  } catch (error) {
-    if (error instanceof FleetQuotaExceededError) {
-      throw new VehicleQuotaExceededError(error.limit, error.current);
-    }
-    throw error;
-  }
+  await rethrowAs(
+    () => quotaService.assertRoomFor(tenantId, "vehicles", () => vehicleRepository.countActiveByTenant(tenantId), additional),
+    [on(FleetQuotaExceededError, (error) => new VehicleQuotaExceededError(error.limit, error.current))],
+  );
 }

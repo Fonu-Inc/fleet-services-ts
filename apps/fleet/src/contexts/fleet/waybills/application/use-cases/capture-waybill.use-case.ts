@@ -15,6 +15,7 @@ import {
   WAYBILL_REPOSITORY,
   type WaybillRepository,
 } from "../../domain/repositories/waybill.repository";
+import { errorMessage, orFallback } from "@shared/errors";
 
 /** The formats a phone camera produces. Anything else is a mistake, not a waybill. */
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png"];
@@ -79,19 +80,13 @@ export class CaptureWaybillUseCase {
     // The row exists and the bytes are stored, so the capture has succeeded.
     // A queue that is momentarily unreachable must not lose the waybill; the
     // sweep that picks up stalled rows will find it as pending.
-    try {
+    await orFallback(async () => {
       await this.extraction.enqueue({
         waybillId: waybill.id,
         tenantId: waybill.tenantId,
         imageKey: key,
       });
-    } catch (error) {
-      this.logger.warn(
-        `waybill_extraction_enqueue_failed:${waybill.id}:${
-          error instanceof Error ? error.message : "unknown"
-        }`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`waybill_extraction_enqueue_failed:${waybill.id}:${errorMessage(error)}`));
 
     return waybill;
   }

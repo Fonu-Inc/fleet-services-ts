@@ -12,6 +12,7 @@ import {
   type ReadPayload,
   type SendPayload,
 } from './protocol';
+import { errorMessage, orFallback } from '@shared/errors';
 
 /** Publishes signed commands to the notification service. Never throws. */
 @Injectable()
@@ -55,12 +56,9 @@ export class PlatformMessagingCommands {
       actor: { user_id: userId },
       data,
     };
-    try {
+    return orFallback(async () => {
       await this.link.publish(subject, signBusEvent(secret, subject, envelope));
       return { ok: true, ...success };
-    } catch (error) {
-      this.logger.warn(`messaging_publish_failed:${subject}:${error instanceof Error ? error.message : 'unknown'}`);
-      return fail('unavailable');
-    }
+    }, fail('unavailable'), (error) => this.logger.warn(`messaging_publish_failed:${subject}:${errorMessage(error)}`));
   }
 }
