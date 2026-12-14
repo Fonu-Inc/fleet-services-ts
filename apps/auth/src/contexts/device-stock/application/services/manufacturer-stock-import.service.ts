@@ -7,11 +7,10 @@ import { isLuhnValid } from '@shared/devices';
 import { DEVICE_MODEL_CATALOG_REPOSITORY, type DeviceModelCatalogRepository } from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { SystemDeviceModelConflictError } from '@auth/device-catalog/domain/system-device-model.errors';
 import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
-import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { freePlatformStockSql } from '../../infrastructure/persistence/free-platform-stock.sql';
 import { manufacturerStockKey, parseManufacturerStockCsv, type ManufacturerStockGroup } from '../support/manufacturer-stock-csv';
 
-type Tx = Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0];
 type Catalog = { id: string; manufacturer: string; model: string; status: string };
 type Group = { input: ManufacturerStockGroup; catalog: Catalog | undefined; fresh: string[] };
 const chunks = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
@@ -26,7 +25,7 @@ export class ManufacturerStockImportService {
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog: DeviceModelCatalogRepository,
   ) {}
 
-  private async stockCounts(tx: Tx, groups: Group[]) {
+  private async stockCounts(tx: StockTx, groups: Group[]) {
     const keys = groups.map(({ input }) => { const [manufacturer, model] = JSON.parse(input.key) as [string, string]; return { manufacturer, model }; });
     const rows = await tx.execute<{ manufacturer: string; model: string; available: number }[]>(`select lower(trim(d.manufacturer)) manufacturer,lower(trim(d.model)) model,
       count(*)::int available from fleet_devices d
@@ -35,7 +34,7 @@ export class ManufacturerStockImportService {
     return new Map(rows.map(r => [manufacturerStockKey(r.manufacturer, r.model), r.available]));
   }
 
-  private async review(tx: Tx, content: string, parsed: ReturnType<typeof parseManufacturerStockCsv>) {
+  private async review(tx: StockTx, content: string, parsed: ReturnType<typeof parseManufacturerStockCsv>) {
     if (!(await tableExists(tx.getConnection(), 'fleet_devices'))) throw new ServiceUnavailableException('Device inventory is not available');
     const catalog = await tx.execute<Catalog[]>('select id, manufacturer, model, status from system_device_models order by id');
     const byKey = new Map<string, Catalog[]>();

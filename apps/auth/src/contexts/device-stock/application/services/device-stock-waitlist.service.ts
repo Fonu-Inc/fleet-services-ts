@@ -17,7 +17,7 @@ import { manufacturerStockKey } from '../support/manufacturer-stock-csv';
 import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
-import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockPayment, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
 import { OnboardingStockHoldService } from './onboarding-stock-hold.service';
@@ -397,7 +397,7 @@ export class DeviceStockWaitlistService {
     });
     return { verified: row?.paid === true };
   }
-  private async advancePaidSetup(offerId: string, tx: Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0], note?: string) {
+  private async advancePaidSetup(offerId: string, tx: StockTx, note?: string) {
     const [root] = await tx.execute<{ id: string; tenant_id: string; quantity: number; paid_at: Date }[]>(`select
       coalesce(r.replaces_request_id,r.id) id,r.tenant_id,o.quantity,o.paid_at from device_stock_offers o
       join device_stock_waitlist r on r.id=o.request_id where o.id=? and r.application_id is null and o.state='paid'`, [offerId]);
@@ -407,7 +407,7 @@ export class DeviceStockWaitlistService {
     if (await tableExists(tx.getConnection(), 'fleet_device_setup_requests')) await this.syncPaidSetup(root.id, tx, note);
   }
   /** Invoice and payment row for a paid tenant offer; does nothing once recorded. */
-  private async recordPurchase(offerId: string, tx: Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0]) {
+  private async recordPurchase(offerId: string, tx: StockTx) {
     const [p] = await tx.execute<{ tenant_id: string; quantity: number; paid_at: Date; email: string; organisation: string; reference: string; provider: string; amount_kobo: string }[]>(`select
       r.tenant_id,o.quantity,o.paid_at,r.email,r.organisation,p.reference,p.provider,p.amount_kobo
       from device_stock_offers o join device_stock_waitlist r on r.id=o.request_id
@@ -427,7 +427,7 @@ export class DeviceStockWaitlistService {
     for (const { offer_id } of offers) await this.repo.atomic(tx => this.recordPurchase(offer_id, tx))
       .catch(error => this.logger.warn(`stock_purchase_invoice_retry:${offer_id}:${String(error)}`));
   }
-  private async syncPaidSetup(id: string, tx: Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0], note = 'Payment verified by provider') {
+  private async syncPaidSetup(id: string, tx: StockTx, note = 'Payment verified by provider') {
     // Ready once the payable offers in this batch are cleared. Waitlisted
     // units will have a new checkout and are not counted as paid.
     const [ready] = await tx.execute<{ tenant_id: string }[]>(`select f.tenant_id from fleet_device_setup_requests f

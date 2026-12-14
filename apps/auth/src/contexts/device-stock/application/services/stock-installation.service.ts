@@ -15,9 +15,8 @@ import { INSTALLER_POOL, type InstallerPool } from '@auth/installation/domain/po
 import { InstallerAssignmentService } from '@auth/installation/application/services/installer-assignment.service';
 import { assignedNotice, InstallerNotifier } from '@auth/installation/application/services/installer-notifier.service';
 import { InstallationDeviceAssignmentRecord, InstallationOrderRecord } from '@auth/installation/infrastructure/persistence/installation-orm';
-import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 
-type Tx = Parameters<Parameters<DeviceStockWaitlistRepository['atomic']>[0]>[0];
 type RequestRow = { id: string; preferred_date: string | null; vehicle_id: string | null; location: string | null; address: string | null; city: string | null; state: string | null };
 type Batch = { id: string; quantity: number; manufacturer: string; model: string; assigned: number; order_id: string | null; order_status: string | null; date: Date | string | null; time_slot: InstallationTimeSlot | null };
 type BookingInput = { offerId?: unknown; date?: unknown; timeSlot?: unknown; vehicleIds?: unknown; contactName?: unknown; contactPhone?: unknown };
@@ -196,7 +195,7 @@ export class StockInstallationService {
   }
 
   /** The device partners whose units are on the request's paid offers, most units first; empty for unpartnered stock. */
-  private async partnersOf(tx: Tx, tenantId: string, requestId: string, offerId?: string): Promise<string[]> {
+  private async partnersOf(tx: StockTx, tenantId: string, requestId: string, offerId?: string): Promise<string[]> {
     const rows = await tx.execute<{ partner_id: string }[]>(`select p.partner_id from device_stock_waitlist r
       join device_stock_offers o on o.request_id = r.id join device_stock_offer_units u on u.offer_id = o.id
       join fleet_devices d on d.id = u.device_id join device_partner_restocks p on p.imei = d.imei and p.status = 'approved'
@@ -206,7 +205,7 @@ export class StockInstallationService {
     return rows.map(r => r.partner_id);
   }
 
-  private async request(tx: Tx, tenantId: string, requestId: string) {
+  private async request(tx: StockTx, tenantId: string, requestId: string) {
     const [row] = await tx.execute<RequestRow[]>(`select f.id, f.preferred_date, f.vehicle_id,
       p.name location, p.address, p.area city, p.state from fleet_device_setup_requests f
       left join pickup_locations p on p.id = f.pickup_location_id and p.active
@@ -215,7 +214,7 @@ export class StockInstallationService {
     return row;
   }
 
-  private vehicles(tx: Tx, tenantId: string, ids?: string[]) {
+  private vehicles(tx: StockTx, tenantId: string, ids?: string[]) {
     return tx.execute<InstallationVehicle[]>(`select v.id, v.plate_number "registrationNumber",
       coalesce(v.type, 'other') "vehicleType", coalesce(v.make, '') make, v.model, v.year, v.vin "chassisNumber", null color
       from fleet_vehicles v where v.tenant_id = ? and v.status = 'active' and nullif(trim(v.plate_number),'') is not null
