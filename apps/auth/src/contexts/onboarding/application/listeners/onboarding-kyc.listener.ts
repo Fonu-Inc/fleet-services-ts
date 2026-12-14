@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { attempt, orFallback } from '@shared/errors';
 import { ActivityLogService } from '../../../../activity-log.service';
 import {
   KycResultListeners,
@@ -81,58 +82,62 @@ export class OnboardingKycListener implements KycResultListener {
       return;
     }
 
-    try {
-      const uploadIdentity = verification.checks.includes('identity')
-        ? null
-        : await this.uploadIdentity(application);
-      const uploadVehicles = await this.uploadVehicles(application, verification);
-      const upload = [...(uploadIdentity ? [uploadIdentity] : []), ...uploadVehicles];
-      // The reviewer's evidence: which registry said what, for this application.
-      await this.results.replaceForApplication(application.id, [
-        ...upload,
-        ...results.map((result) => asStoredResult(application.id, result)),
-      ]);
+    const applied = await attempt(() => this.apply(application, verification, results));
+    if (applied.ok) return;
+    this.logger.error(`onboarding_kyc_apply_failed:${application.reference}:${errorName(applied.error)}`);
+    await this.markUnderReview(application, 'Automated checks could not be completed.');
+    await this.recordDecision(application.id, 'manual review');
+  }
 
-      // A person has already opened it (reviewing one document moves it to under_review): the results are
-      // their evidence and the decision is theirs, so nothing is approved or rejected under them.
-      if (application.status !== 'submitted') {
-        await this.recordDecision(application.id, 'left to the reviewer');
-        return;
-      }
+  private async apply(
+    application: StoredOnboardingApplication,
+    verification: KycVerification,
+    results: readonly KycStoredCheckResult[],
+  ): Promise<void> {
+    const uploadIdentity = verification.checks.includes('identity')
+      ? null
+      : await this.uploadIdentity(application);
+    const uploadVehicles = await this.uploadVehicles(application, verification);
+    const upload = [...(uploadIdentity ? [uploadIdentity] : []), ...uploadVehicles];
+    // The reviewer's evidence: which registry said what, for this application.
+    await this.results.replaceForApplication(application.id, [
+      ...upload,
+      ...results.map((result) => asStoredResult(application.id, result)),
+    ]);
 
-      if (verification.state === 'passed') {
-        await this.approve.executeAsSystem(application.id);
-        await this.recordDecision(application.id, 'approve');
-        return;
-      }
-
-      const decision = decideAutomatically(
-        application.applicantType,
-        [...upload, ...results.map(asCheckResult)],
-        verification.contradiction ? [verification.contradiction] : [],
-      );
-
-      if (verification.state === 'failed') {
-        await this.reject.executeAsSystem(application.id, decision.reason);
-        await this.recordDecision(application.id, 'reject');
-        return;
-      }
-
-      // A machine that said no may not reject here, so a person confirms the detail.
-      await this.markUnderReview(
-        application,
-        decision.outcome === 'manual_review'
-          ? decision.reason
-          : `The checks need a person to confirm them: ${decision.reason}`,
-      );
-      await this.recordDecision(application.id, 'manual review');
-    } catch (error) {
-      this.logger.error(
-        `onboarding_kyc_apply_failed:${application.reference}:${errorName(error)}`,
-      );
-      await this.markUnderReview(application, 'Automated checks could not be completed.');
-      await this.recordDecision(application.id, 'manual review');
+    // A person has already opened it (reviewing one document moves it to under_review): the results are
+    // their evidence and the decision is theirs, so nothing is approved or rejected under them.
+    if (application.status !== 'submitted') {
+      await this.recordDecision(application.id, 'left to the reviewer');
+      return;
     }
+
+    if (verification.state === 'passed') {
+      await this.approve.executeAsSystem(application.id);
+      await this.recordDecision(application.id, 'approve');
+      return;
+    }
+
+    const decision = decideAutomatically(
+      application.applicantType,
+      [...upload, ...results.map(asCheckResult)],
+      verification.contradiction ? [verification.contradiction] : [],
+    );
+
+    if (verification.state === 'failed') {
+      await this.reject.executeAsSystem(application.id, decision.reason);
+      await this.recordDecision(application.id, 'reject');
+      return;
+    }
+
+    // A machine that said no may not reject here, so a person confirms the detail.
+    await this.markUnderReview(
+      application,
+      decision.outcome === 'manual_review'
+        ? decision.reason
+        : `The checks need a person to confirm them: ${decision.reason}`,
+    );
+    await this.recordDecision(application.id, 'manual review');
   }
 
   /** An owner operator's identity, cleared when the ID card was uploaded rather than by this verification. */
@@ -163,22 +168,24 @@ export class OnboardingKycListener implements KycResultListener {
     applicationId: string,
     outcome: 'approve' | 'reject' | 'manual review' | 'left to the reviewer',
   ): Promise<void> {
-    try {
-      await this.activityLog.record({
-        tenantId: 'system',
-        service: 'auth',
-        action: 'onboarding.application.automated_decision',
-        entityType: 'onboarding_application',
-        entityId: applicationId,
-        summary: `Automated decision: ${outcome}`,
-        actorId: null,
-        actorRole: null,
-        actorName: null,
-        metadata: { applicationId },
-      });
-    } catch {
-      // The trail is a record of the decision, never a reason for it to fail.
-    }
+    // The trail is a record of the decision, never a reason for it to fail.
+    await orFallback(
+      () =>
+        this.activityLog.record({
+          tenantId: 'system',
+          service: 'auth',
+          action: 'onboarding.application.automated_decision',
+          entityType: 'onboarding_application',
+          entityId: applicationId,
+          summary: `Automated decision: ${outcome}`,
+          actorId: null,
+          actorRole: null,
+          actorName: null,
+          metadata: { applicationId },
+        }),
+      undefined,
+      (error) => this.logger.warn(`onboarding_decision_trail_failed:${applicationId}:${errorName(error)}`),
+    );
   }
 
   private async markUnderReview(

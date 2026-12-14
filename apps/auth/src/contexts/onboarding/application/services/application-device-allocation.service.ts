@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import {
@@ -51,14 +52,9 @@ export class ApplicationDeviceAllocationService {
 
   /** Devices still owed afterwards, or null when nothing could be attempted. */
   async allocate(application: StoredOnboardingApplication, target: number): Promise<number | null> {
-    try {
-      return await this.run(application, target);
-    } catch (error) {
-      this.logger.warn(
-        `device_allocation_failed:${application.id}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    return orFallback(() => this.run(application, target), null, (error) =>
+      this.logger.warn(`device_allocation_failed:${application.id}:${errorMessage(error)}`),
+    );
   }
 
   private async run(application: StoredOnboardingApplication, target: number): Promise<number | null> {
@@ -138,11 +134,9 @@ export class ApplicationDeviceAllocationService {
   }
 
   private async attempt(step: string, action: () => Promise<unknown>): Promise<void> {
-    try {
-      await action();
-    } catch (error) {
-      this.logger.warn(`device_allocation_${step}_failed:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    await orFallback(action, undefined, (error) =>
+      this.logger.warn(`device_allocation_${step}_failed:${errorMessage(error)}`),
+    );
   }
 
   private raiseShortfall(

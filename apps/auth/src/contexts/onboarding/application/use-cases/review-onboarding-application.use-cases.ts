@@ -1,4 +1,5 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { EncryptedDocumentStore } from '../../../../encrypted-document-store';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -191,6 +192,8 @@ export class ListOnboardingApplicationsUseCase {
 
 @Injectable()
 export class GetOnboardingApplicationForReviewUseCase {
+  private readonly logger = new Logger(GetOnboardingApplicationForReviewUseCase.name);
+
   constructor(
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
@@ -304,15 +307,16 @@ export class GetOnboardingApplicationForReviewUseCase {
   private async presign(
     document: StoredOnboardingApplicationDocument,
   ): Promise<string | null> {
-    try {
-      return await this.objectStorage.createPresignedDownloadUrl({
-        key: document.fileKey,
-        expiresIn: DOWNLOAD_URL_TTL_SECONDS,
-        responseContentType: document.mimeType || undefined,
-      });
-    } catch {
-      return null;
-    }
+    return orFallback(
+      () =>
+        this.objectStorage.createPresignedDownloadUrl({
+          key: document.fileKey,
+          expiresIn: DOWNLOAD_URL_TTL_SECONDS,
+          responseContentType: document.mimeType || undefined,
+        }),
+      null,
+      (error) => this.logger.warn(`document_presign_failed:${document.id}:${errorMessage(error)}`),
+    );
   }
 }
 
@@ -362,27 +366,17 @@ export class GetOnboardingApplicationDocumentLinkUseCase {
 
   /** Inline and download links for one stored document. */
   async linkFor(document: StoredOnboardingApplicationDocument) {
-    let url: string;
-    let downloadUrl: string;
     const filename = document.documentName.replace(/["\\]/g, '');
-    try {
-      [url, downloadUrl] = await Promise.all([
-        this.objectStorage.createPresignedDownloadUrl({
-          key: document.fileKey,
-          expiresIn: DOWNLOAD_URL_TTL_SECONDS,
-          responseContentType: document.mimeType || undefined,
-          responseContentDisposition: `inline; filename="${filename}"`,
-        }),
-        this.objectStorage.createPresignedDownloadUrl({
-          key: document.fileKey,
-          expiresIn: DOWNLOAD_URL_TTL_SECONDS,
-          responseContentType: document.mimeType || undefined,
-          responseContentDisposition: `attachment; filename="${filename}"`,
-        }),
-      ]);
-    } catch {
+    const link = (disposition: 'inline' | 'attachment') =>
+      this.objectStorage.createPresignedDownloadUrl({
+        key: document.fileKey,
+        expiresIn: DOWNLOAD_URL_TTL_SECONDS,
+        responseContentType: document.mimeType || undefined,
+        responseContentDisposition: `${disposition}; filename="${filename}"`,
+      });
+    const [url, downloadUrl] = await Promise.all([link('inline'), link('attachment')]).catch(() => {
       throw new ApplicationDocumentLinkUnavailableError();
-    }
+    });
 
     return {
       status: true,

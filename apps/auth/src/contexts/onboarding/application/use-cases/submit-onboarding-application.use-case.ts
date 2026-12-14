@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { KycGate } from '../../../../kyc-gate';
 import { ApproveOnboardingApplicationUseCase } from './decide-onboarding-application.use-cases';
 import {
@@ -202,18 +203,16 @@ export class SubmitOnboardingApplicationUseCase {
       };
     }
 
-    try {
-      const verification = await this.verifications.start(
-        onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared', clearedVehicles),
-      );
-      this.verifications.kick(verification.id);
-    } catch (error) {
-      this.logger.warn(
-        `kyc_start_failed:${submitted.reference}:${
-          error instanceof Error ? error.name : 'unknown'
-        }`,
-      );
-    }
+    await orFallback(
+      async () => {
+        const verification = await this.verifications.start(
+          onboardingVerificationRequest(submitted, documents, vehicles, idCheck.state === 'cleared', clearedVehicles),
+        );
+        this.verifications.kick(verification.id);
+      },
+      undefined,
+      (error) => this.logger.warn(`kyc_start_failed:${submitted.reference}:${error instanceof Error ? error.name : 'unknown'}`),
+    );
 
     await this.adminNotifier.sendNewApplicationAlert({
       organizationName: application.organizationName,

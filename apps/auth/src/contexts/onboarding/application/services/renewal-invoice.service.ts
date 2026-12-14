@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { attempt, errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -17,6 +18,7 @@ import {
   LICENCE_PERIOD_REPOSITORY,
   RENEWAL_FACTS_READER,
   type LicencePeriodRepository,
+  type PurchaseSeed,
   type RenewalFacts,
   type RenewalFactsReader,
   type StoredLicencePeriod,
@@ -66,8 +68,6 @@ export type RenewalRunSummary = {
   failed: number;
 };
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
-
 function renewalLine(invoice: InvoiceWithLines): StoredInvoiceLine | undefined {
   return invoice.lines.find((line) => line.kind === 'plan' && line.isRenewal);
 }
@@ -108,51 +108,28 @@ export class RenewalInvoiceService {
   }
 
   async seedPeriods(today: string): Promise<number> {
-    let seeded = 0;
-    for (const seed of await this.periods.purchaseSeeds()) {
-      try {
-        const dates = seedPeriodDates(seed, today);
-        const period = {
-          tenantId: seed.tenantId,
-          applicationId: seed.applicationId,
-          planCode: seed.planCode,
-          deviceCount: seed.quantity,
-          ...dates,
-        };
-        const inserted = await this.periods.insertSeeded(period);
-        if (!inserted) continue;
-        seeded += 1;
-        if (dates.origin === 'purchase') await this.receipts?.licenceActivated(period);
-      } catch (error) {
-        this.logger.error(`renewal_seed_failed:${seed.tenantId}:${errorText(error)}`);
-      }
-    }
-    return seeded;
+    return this.countDone(
+      await this.periods.purchaseSeeds(),
+      (seed) => `renewal_seed_failed:${seed.tenantId}`,
+      (seed) => this.seedPeriod(seed, today),
+    );
   }
 
   async cancelInvalid(): Promise<number> {
-    let cancelled = 0;
-    for (const invoice of await this.invoices.listOpenRenewals()) {
-      try {
-        if (await this.cancelIfInvalid(invoice)) cancelled += 1;
-      } catch (error) {
-        this.logger.error(`renewal_cancel_failed:${invoice.number}:${errorText(error)}`);
-      }
-    }
-    return cancelled;
+    return this.countDone(
+      await this.invoices.listOpenRenewals(),
+      (invoice) => `renewal_cancel_failed:${invoice.number}`,
+      (invoice) => this.cancelIfInvalid(invoice),
+    );
   }
 
   async repriceOpen(today: string): Promise<number> {
-    let repriced = 0;
-    for (const invoice of await this.invoices.listOpenRenewals()) {
-      if (today >= invoice.dueDate) continue;
-      try {
-        if (await this.repriceIfChanged(invoice)) repriced += 1;
-      } catch (error) {
-        this.logger.error(`renewal_reprice_failed:${invoice.number}:${errorText(error)}`);
-      }
-    }
-    return repriced;
+    const open = (await this.invoices.listOpenRenewals()).filter((invoice) => today < invoice.dueDate);
+    return this.countDone(
+      open,
+      (invoice) => `renewal_reprice_failed:${invoice.number}`,
+      (invoice) => this.repriceIfChanged(invoice),
+    );
   }
 
   async resendNotices(today: string): Promise<void> {
@@ -170,23 +147,49 @@ export class RenewalInvoiceService {
     let issued = 0;
     let failed = 0;
     for (const period of due) {
-      try {
-        if (await this.issueFor(period, now, today, settings.renewalLeadDays)) issued += 1;
-      } catch (error) {
-        failed += 1;
-        this.logger.error(`renewal_issue_failed:${period.tenantId}:${errorText(error)}`);
+      const result = await attempt(() => this.issueFor(period, now, today, settings.renewalLeadDays));
+      if (result.ok) {
+        if (result.value) issued += 1;
+        continue;
       }
+      failed += 1;
+      this.logger.error(`renewal_issue_failed:${period.tenantId}:${errorMessage(result.error)}`);
     }
     return { issued, failed };
   }
 
-  private async step<T>(name: string, fallback: T, work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      this.logger.error(`renewal_${name}_failed:${errorText(error)}`);
-      return fallback;
+  private async seedPeriod(seed: PurchaseSeed, today: string): Promise<boolean> {
+    const dates = seedPeriodDates(seed, today);
+    const period = {
+      tenantId: seed.tenantId,
+      applicationId: seed.applicationId,
+      planCode: seed.planCode,
+      deviceCount: seed.quantity,
+      ...dates,
+    };
+    if (!(await this.periods.insertSeeded(period))) return false;
+    if (dates.origin === 'purchase') await this.receipts?.licenceActivated(period);
+    return true;
+  }
+
+  /** Runs `work` for each item, logging failures, and counts the items it reports as done. */
+  private async countDone<T>(
+    items: readonly T[],
+    failure: (item: T) => string,
+    work: (item: T) => Promise<boolean>,
+  ): Promise<number> {
+    let done = 0;
+    for (const item of items) {
+      const ok = await orFallback(() => work(item), false, (error) =>
+        this.logger.error(`${failure(item)}:${errorMessage(error)}`),
+      );
+      if (ok) done += 1;
     }
+    return done;
+  }
+
+  private step<T>(name: string, fallback: T, work: () => Promise<T>): Promise<T> {
+    return orFallback(work, fallback, (error) => this.logger.error(`renewal_${name}_failed:${errorMessage(error)}`));
   }
 
   private async hasLivePayment(invoiceId: string): Promise<boolean> {
@@ -388,21 +391,23 @@ export class RenewalInvoiceService {
   }
 
   private async notify(invoice: InvoiceWithLines, periodEnd: string): Promise<void> {
-    if (!invoice.tenantId) return;
-    try {
-      const outcome = await this.notices.sendRenewalIssued({
-        tenantId: invoice.tenantId,
-        invoiceNumber: invoice.number,
-        periodEnd,
-        dueDate: invoice.dueDate,
-        totalKobo: invoice.totalKobo,
-        graceDays: LICENCE_GRACE_DAYS,
-      });
-      if (outcome === 'no_contact' || outcome === 'failed') {
-        this.logger.warn(`renewal_notice_${outcome}:${invoice.number}`);
-      }
-    } catch (error) {
-      this.logger.warn(`renewal_notice_error:${invoice.number}:${errorText(error)}`);
+    const tenantId = invoice.tenantId;
+    if (!tenantId) return;
+    const outcome = await orFallback(
+      () =>
+        this.notices.sendRenewalIssued({
+          tenantId,
+          invoiceNumber: invoice.number,
+          periodEnd,
+          dueDate: invoice.dueDate,
+          totalKobo: invoice.totalKobo,
+          graceDays: LICENCE_GRACE_DAYS,
+        }),
+      null,
+      (error) => this.logger.warn(`renewal_notice_error:${invoice.number}:${errorMessage(error)}`),
+    );
+    if (outcome === 'no_contact' || outcome === 'failed') {
+      this.logger.warn(`renewal_notice_${outcome}:${invoice.number}`);
     }
   }
 }

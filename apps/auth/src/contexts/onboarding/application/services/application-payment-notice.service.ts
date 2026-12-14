@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -69,30 +70,28 @@ export class ApplicationPaymentNoticeService {
     kind: string,
     send: (email: ApplicationResumeEmail) => Promise<MailDelivery>,
   ): Promise<boolean> {
-    try {
-      const current = await this.applications.findById(applicationId);
-      if (!current) return false;
-      const token = generateApplicationToken();
-      const delivery = await send(this.emailFor(current, token));
-      if (!delivery.delivered) {
-        this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${delivery.error}`);
-        return false;
-      }
-      await this.applications.replaceTokenHash(applicationId, hashApplicationToken(token));
-      return true;
-    } catch (error) {
-      this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${errorMessage(error)}`);
-      return false;
-    }
+    return orFallback(
+      async () => {
+        const current = await this.applications.findById(applicationId);
+        if (!current) return false;
+        const token = generateApplicationToken();
+        const delivery = await send(this.emailFor(current, token));
+        if (!delivery.delivered) {
+          this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${delivery.error}`);
+          return false;
+        }
+        await this.applications.replaceTokenHash(applicationId, hashApplicationToken(token));
+        return true;
+      },
+      false,
+      (error) => this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${errorMessage(error)}`),
+    );
   }
 
   private async sendPaymentOpen(applicationId: string, now: Date, resend: boolean): Promise<PaymentNoticeOutcome> {
-    try {
-      return await this.attemptPaymentOpen(applicationId, now, resend);
-    } catch (error) {
-      this.logger.error(`onboarding_payment_notice_failed:${applicationId}:${errorMessage(error)}`);
-      return 'failed';
-    }
+    return orFallback(() => this.attemptPaymentOpen(applicationId, now, resend), 'failed' as const, (error) =>
+      this.logger.error(`onboarding_payment_notice_failed:${applicationId}:${errorMessage(error)}`),
+    );
   }
 
   /**
@@ -143,8 +142,4 @@ export class ApplicationPaymentNoticeService {
       applicationToken: token,
     };
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'unknown';
 }

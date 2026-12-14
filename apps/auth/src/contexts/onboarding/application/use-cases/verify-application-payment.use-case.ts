@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { PAYMENT_GATEWAY, PaymentGatewayError, type PaymentGateway } from '../../../payments';
+import { PAYMENT_GATEWAY, PaymentGatewayError, type ChargeVerification, type PaymentGateway } from '../../../payments';
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
   type OnboardingPaymentRepository,
@@ -40,9 +40,8 @@ export class VerifyApplicationPaymentUseCase {
         if (charge.paid) {
           await this.confirmPayment.execute(payment.reference, true, charge);
           void this.enforcementRestore.onApplicationPaymentSettled(payment.reference);
-        } else if (payment.orderSummary?.deviceLines &&
-          (charge.unpaidStatus==='failed' || (charge.unpaidStatus==='abandoned' && Date.now()-payment.createdAt.getTime()>=30*60_000))) {
-          await this.confirmPayment.execute(payment.reference,false,charge);
+        } else if (payment.orderSummary?.deviceLines && unpaidForGood(charge.unpaidStatus, payment.createdAt)) {
+          await this.confirmPayment.execute(payment.reference, false, charge);
         }
       } catch (error) {
         if (!(error instanceof PaymentGatewayError)) throw error;
@@ -53,4 +52,10 @@ export class VerifyApplicationPaymentUseCase {
 
     return this.order.execute(applicationId, applicationToken);
   }
+}
+
+const ABANDONED_AFTER_MS = 30 * 60_000;
+
+function unpaidForGood(status: ChargeVerification['unpaidStatus'], createdAt: Date): boolean {
+  return status === 'failed' || (status === 'abandoned' && Date.now() - createdAt.getTime() >= ABANDONED_AFTER_MS);
 }

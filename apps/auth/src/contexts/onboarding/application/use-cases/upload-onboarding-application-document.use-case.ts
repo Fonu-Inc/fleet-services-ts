@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { errorMessage, orFallback } from '@shared/errors';
 import {
   Inject,
   Injectable,
@@ -245,8 +246,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
       await this.objectStorage.putObject({
         key,
         body,
-        // The sniffed type is stored, not the caller's: a mislabelled upload
-        // must not be served back with the label it arrived under.
+        // The sniffed type, not the caller's: a mislabelled upload must not be served back under its label.
         contentType: mimeType,
         visibility: 'private',
       });
@@ -308,17 +308,12 @@ export class UploadOnboardingApplicationDocumentUseCase {
   }
 
   private async removeReplacedObject(fileKey: string): Promise<void> {
-    try {
-      await this.objectStorage.deleteObject(fileKey, 'private');
-    } catch (error) {
-      // The row already points at the new object, so a failed cleanup leaves an
-      // orphaned file rather than a broken application.
-      this.logger.warn(
-        `Failed to delete replaced onboarding document ${fileKey}: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
-    }
+    // The row already points at the new object, so a failed cleanup only orphans a file.
+    await orFallback(
+      () => this.objectStorage.deleteObject(fileKey, 'private'),
+      undefined,
+      (error) => this.logger.warn(`Failed to delete replaced onboarding document ${fileKey}: ${errorMessage(error)}`),
+    );
   }
 }
 

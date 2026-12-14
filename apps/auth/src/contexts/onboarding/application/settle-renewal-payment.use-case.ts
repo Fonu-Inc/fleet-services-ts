@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import type { PaidAmount } from '../../payments';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import {
@@ -140,27 +141,30 @@ export class SettleRenewalPaymentUseCase {
     tenantId: string,
     newPeriodEnd: string,
   ): Promise<void> {
-    if (!this.receipts) return;
-    try {
-      const period = (await this.periods.listByTenant(tenantId)).find((row) => row.periodEnd === newPeriodEnd);
-      const line = invoice.lines.find((candidate) => candidate.kind === 'plan' && candidate.isRenewal);
-      const settled = (await this.invoices.findById(invoice.id)) ?? invoice;
-      await this.receipts.licenceReceipt({
-        tenantId,
-        renewal: true,
-        amountKobo: payment.amountKobo,
-        reference: payment.reference,
-        paidOn: lagosDate(payment.paidAt ?? new Date()),
-        planName: line?.name ?? invoice.number,
-        deviceCount: line?.quantity ?? payment.deviceCount,
-        periodStart: period?.periodStart ?? newPeriodEnd,
-        periodEnd: newPeriodEnd,
-        invoice: settled,
-        renewedPeriodEnd: period ? addDaysToDate(period.periodStart, -1) : null,
-      });
-    } catch (error) {
-      this.logger.warn(`renewal_receipt_failed:${invoice.number}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    const receipts = this.receipts;
+    if (!receipts) return;
+    await orFallback(
+      async () => {
+        const period = (await this.periods.listByTenant(tenantId)).find((row) => row.periodEnd === newPeriodEnd);
+        const line = invoice.lines.find((candidate) => candidate.kind === 'plan' && candidate.isRenewal);
+        const settled = (await this.invoices.findById(invoice.id)) ?? invoice;
+        await receipts.licenceReceipt({
+          tenantId,
+          renewal: true,
+          amountKobo: payment.amountKobo,
+          reference: payment.reference,
+          paidOn: lagosDate(payment.paidAt ?? new Date()),
+          planName: line?.name ?? invoice.number,
+          deviceCount: line?.quantity ?? payment.deviceCount,
+          periodStart: period?.periodStart ?? newPeriodEnd,
+          periodEnd: newPeriodEnd,
+          invoice: settled,
+          renewedPeriodEnd: period ? addDaysToDate(period.periodStart, -1) : null,
+        });
+      },
+      undefined,
+      (error) => this.logger.warn(`renewal_receipt_failed:${invoice.number}:${errorMessage(error)}`),
+    );
   }
 
   private async creditDuplicate(

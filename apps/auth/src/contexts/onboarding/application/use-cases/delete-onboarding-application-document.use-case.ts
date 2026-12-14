@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import {
   IDENTITY_CLAIM_REPOSITORY,
@@ -56,15 +57,11 @@ export class DeleteOnboardingApplicationDocumentUseCase {
 
     await this.applications.deleteDocument(document.id);
 
-    try {
-      await this.objectStorage.deleteObject(document.fileKey, 'private');
-    } catch (error) {
-      this.logger.warn(
-        `Failed to delete onboarding document object ${document.fileKey}: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
-    }
+    await orFallback(
+      () => this.objectStorage.deleteObject(document.fileKey, 'private'),
+      undefined,
+      (error) => this.logger.warn(`Failed to delete onboarding document object ${document.fileKey}: ${errorMessage(error)}`),
+    );
 
     const documents = await this.applications.findDocumentsByApplicationId(
       application.id,

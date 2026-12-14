@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { BillingNotFoundError } from '@auth/onboarding/domain/billing-errors';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
@@ -110,11 +111,10 @@ export class PayRenewalFromWalletUseCase {
     );
     let recovered = 0;
     for (const payment of attempts) {
-      try {
-        if (await this.recover(payment, now)) recovered += 1;
-      } catch (error) {
-        this.logger.error(`renewal_recovery_failed:${payment.reference}:${String(error)}`);
-      }
+      const done = await orFallback(() => this.recover(payment, now), false, (error) =>
+        this.logger.error(`renewal_recovery_failed:${payment.reference}:${String(error)}`),
+      );
+      if (done) recovered += 1;
     }
     return recovered;
   }
@@ -211,24 +211,26 @@ export class PayRenewalFromWalletUseCase {
   }
 
   private async tryRefund(tenantId: string, invoice: InvoiceWithLines, payment: StoredOnboardingPayment) {
-    try {
-      const [current, stored] = await Promise.all([
-        this.payments.findByReference(payment.reference),
-        this.invoices.findById(invoice.id),
-      ]);
-      if (current?.status !== 'paid' || stored?.status === 'paid') return;
-      await this.wallet.credit(tenantId, payment.amountKobo, {
-        category: 'refund',
-        quantity: 1,
-        unitRateKobo: payment.amountKobo,
-        reason: `Refund: licence renewal ${invoice.number} could not be completed`,
-        reference: invoice.number,
-        idempotencyKey: this.key('renewal-refund', invoice, payment),
-      });
-      await this.payments.save({ ...current, status: 'refunded', note: 'Refunded: renewal could not be completed' });
-    } catch (refundError) {
-      this.logger.error(`renewal_refund_failed:${invoice.number}:${String(refundError)}`);
-    }
+    await orFallback(
+      async () => {
+        const [current, stored] = await Promise.all([
+          this.payments.findByReference(payment.reference),
+          this.invoices.findById(invoice.id),
+        ]);
+        if (current?.status !== 'paid' || stored?.status === 'paid') return;
+        await this.wallet.credit(tenantId, payment.amountKobo, {
+          category: 'refund',
+          quantity: 1,
+          unitRateKobo: payment.amountKobo,
+          reason: `Refund: licence renewal ${invoice.number} could not be completed`,
+          reference: invoice.number,
+          idempotencyKey: this.key('renewal-refund', invoice, payment),
+        });
+        await this.payments.save({ ...current, status: 'refunded', note: 'Refunded: renewal could not be completed' });
+      },
+      undefined,
+      (error) => this.logger.error(`renewal_refund_failed:${invoice.number}:${String(error)}`),
+    );
   }
 }
 

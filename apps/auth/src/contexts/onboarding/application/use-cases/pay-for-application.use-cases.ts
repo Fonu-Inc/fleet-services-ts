@@ -4,6 +4,7 @@ import { parseStockSelections } from '@auth/device-stock/domain/onboarding-stock
 import { gateShortLines, proposeMix } from '@auth/device-stock/domain/onboarding-stock-holds';
 import { OnboardingStockHoldService } from '@auth/device-stock/application/services/onboarding-stock-hold.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   PAYMENT_GATEWAY,
@@ -520,19 +521,22 @@ export class ConfirmApplicationPaymentUseCase {
    * leaves the payment paid and is retried on the next confirmation or verify.
    */
   private async allocate(payment: StoredOnboardingPayment): Promise<boolean> {
-    const lines = this.holds?.paidLines(payment);
-    if (!lines || !this.holds?.enabled) {
+    const holds = this.holds;
+    const lines = holds?.paidLines(payment);
+    if (!lines || !holds?.enabled) {
       await this.waitlist?.markInitialPaid(payment.applicationId, payment.deviceCount);
       return true;
     }
-    try {
-      const result = await this.holds.allocate(payment, lines);
-      if (result.fresh) this.logger.log(`onboarding_stock_allocated:${payment.reference}:${result.allocated}:short=${result.shortfalls.reduce((n, s) => n + s.short, 0)}`);
-      return true;
-    } catch (error) {
-      this.logger.error(`onboarding_stock_allocation_failed:${payment.reference}:${error instanceof Error ? error.message : 'unknown'}`);
-      return false;
-    }
+    return orFallback(
+      async () => {
+        const result = await holds.allocate(payment, lines);
+        const short = result.shortfalls.reduce((n, s) => n + s.short, 0);
+        if (result.fresh) this.logger.log(`onboarding_stock_allocated:${payment.reference}:${result.allocated}:short=${short}`);
+        return true;
+      },
+      false,
+      (error) => this.logger.error(`onboarding_stock_allocation_failed:${payment.reference}:${errorMessage(error)}`),
+    );
   }
 
   private async recordMismatch(
