@@ -4,7 +4,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { rethrowActorError } from './base.controller';
+import { on, rethrowAs } from '@shared/errors';
+import { actorRules } from './base.controller';
 import {
   BillingConflictError,
   BillingNotFoundError,
@@ -19,14 +20,13 @@ export function bearerToken(authorization?: string): string {
   return token;
 }
 
-export async function mapBillingErrors<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    rethrowActorError(error);
-    if (error instanceof BillingValidationError) throw new BadRequestException(error.message);
-    if (error instanceof BillingNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof BillingConflictError) throw new ConflictException(error.message);
-    throw error;
-  }
+const billingRules = [
+  ...actorRules,
+  on(BillingValidationError, (e) => new BadRequestException(e.message)),
+  on(BillingNotFoundError, (e) => new NotFoundException(e.message)),
+  on(BillingConflictError, (e) => new ConflictException(e.message)),
+];
+
+export function mapBillingErrors<T>(work: () => Promise<T>): Promise<T> {
+  return rethrowAs(work, billingRules);
 }

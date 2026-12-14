@@ -1,15 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
+import { errorMessage, orFallback } from '@shared/errors';
 import { type ServiceCaller, createServiceCaller } from '@shared/identity';
 
-/**
- * Facts auth needs from fleet to make a decision.
- *
- * Fleet owns vehicles, so fleet counts them. Reading fleet's tables from here
- * would put the same number in two places and let them disagree, which is the
- * coupling this platform has been removing.
- */
 /**
  * Identifiers the platform will put into a URL path.
  *
@@ -50,6 +44,15 @@ export type PlatformDeviceAction = 'suspend' | 'reinstate' | 'decommission' | 'u
 export type TenantHoldCounts = { devices: number; vehicles: number; shareLinks: number };
 export type TenantHoldResult = ({ ok: true } & TenantHoldCounts) | { ok: false; message: string };
 
+const UNREACHABLE = { ok: false, status: 503, message: 'The device service could not be reached' } as const;
+
+/**
+ * Facts auth needs from fleet to make a decision.
+ *
+ * Fleet owns vehicles, so fleet counts them. Reading fleet's tables from here
+ * would put the same number in two places and let them disagree, which is the
+ * coupling this platform has been removing.
+ */
 @Injectable()
 export class FleetFactsService {
   private readonly logger = new Logger(FleetFactsService.name);
@@ -73,7 +76,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { tenantId, legacyRole: 'OWNER_OPERATOR' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_vehicle_count_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{ data?: { activeVehicles?: number } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/vehicle-count`,
         {
@@ -86,12 +89,7 @@ export class FleetFactsService {
       if (response.status !== 200) return null;
       const count = response.data?.data?.activeVehicles;
       return typeof count === 'number' ? count : null;
-    } catch (error) {
-      this.logger.warn(
-        `fleet_vehicle_count_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -116,7 +114,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn(`fleet_device_${action}_failed:${deviceId}`, UNREACHABLE, async () => {
       const response = await axios.post<{ data?: Record<string, unknown>; message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/devices/${encodeURIComponent(deviceId)}/${encodeURIComponent(action)}`,
         action === 'suspend' ? { reason: reason ?? null } : {},
@@ -131,12 +129,7 @@ export class FleetFactsService {
         return this.deviceActionRefusal(deviceId, action, response.status, response.data?.message);
       }
       return { ok: true, device: response.data?.data ?? {} };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_device_${action}_failed:${deviceId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /** Corrects the descriptive fields of a device, whatever tenant holds it. */
@@ -153,7 +146,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn(`fleet_device_update_failed:${deviceId}`, UNREACHABLE, async () => {
       const response = await axios.patch<{ data?: Record<string, unknown>; message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/devices/${encodeURIComponent(deviceId)}`,
         patch,
@@ -164,12 +157,7 @@ export class FleetFactsService {
         return this.deviceActionRefusal(deviceId, 'update', response.status, response.data?.message);
       }
       return { ok: true, device: response.data?.data ?? {} };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_device_update_failed:${deviceId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /** Moves stock devices to a tenant so they can be fitted from that tenant's fleet. */
@@ -187,7 +175,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn(`fleet_device_assign_failed:${tenantId}`, UNREACHABLE, async () => {
       const response = await axios.post<{ data?: { updated?: number }; message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/devices/assign`,
         { tenantId, deviceIds, notes },
@@ -198,12 +186,7 @@ export class FleetFactsService {
         return this.deviceActionRefusal(deviceIds[0] ?? tenantId, 'assign', response.status, response.data?.message);
       }
       return { ok: true, updated: response.data?.data?.updated ?? deviceIds.length };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_device_assign_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /** Re-queues failed tracker registrations; no ids means every failed device. */
@@ -219,7 +202,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn('fleet_retry_provisioning_failed', UNREACHABLE, async () => {
       const response = await axios.post<{ data?: { requeued?: number }; message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/devices/retry-provisioning`,
         deviceIds?.length ? { deviceIds } : {},
@@ -230,10 +213,7 @@ export class FleetFactsService {
         return this.deviceActionRefusal('retry-provisioning', 'retry_provisioning', response.status, response.data?.message);
       }
       return { ok: true, requeued: response.data?.data?.requeued ?? 0 };
-    } catch (error) {
-      this.logger.warn(`fleet_retry_provisioning_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /** Returns the tenant's unfitted devices to platform stock; `remaining` counts units it still holds. */
@@ -270,7 +250,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn(`fleet_device_allocate_failed:${tenantId}`, UNREACHABLE, async () => {
       const response = await axios.post<{
         data?: { deviceIds?: string[]; held?: number; shortfall?: number };
         message?: string;
@@ -290,12 +270,7 @@ export class FleetFactsService {
         held: data?.held ?? 0,
         shortfall: data?.shortfall ?? 0,
       };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_device_allocate_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /** Registers devices the platform holds itself. A row's `line` in a rejection is its 1-based position in `rows`. */
@@ -316,7 +291,7 @@ export class FleetFactsService {
       return { ok: false, status: 503, message: 'Device service is not configured' };
     }
 
-    try {
+    return this.orWarn('fleet_stock_import_failed', UNREACHABLE, async () => {
       const response = await axios.post<{
         data?: {
           created?: number;
@@ -342,10 +317,7 @@ export class FleetFactsService {
         rejected: data?.rejected ?? [],
         rejectedTotal: data?.rejectedTotal ?? 0,
       };
-    } catch (error) {
-      this.logger.warn(`fleet_stock_import_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /**
@@ -381,7 +353,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_tenant_${resource}_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{
         data?: { total?: number; items?: Array<Record<string, unknown>> };
       }>(
@@ -397,12 +369,7 @@ export class FleetFactsService {
         total: response.data?.data?.total ?? 0,
         items: response.data?.data?.items ?? [],
       };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_${resource}_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -417,7 +384,7 @@ export class FleetFactsService {
     if (!headers) return null;
 
     const labels = new Map<string, string>();
-    try {
+    return this.orWarn(`fleet_vehicle_labels_failed:${tenantId}`, null, async () => {
       // Ids travel in the query string, so ask in chunks that stay well under a URL limit.
       for (let i = 0; i < vehicleIds.length; i += 100) {
         const response = await axios.get<{ data?: { labels?: Record<string, string> } }>(
@@ -433,12 +400,7 @@ export class FleetFactsService {
         for (const [id, label] of Object.entries(response.data?.data?.labels ?? {})) labels.set(id, label);
       }
       return labels;
-    } catch (error) {
-      this.logger.warn(
-        `fleet_vehicle_labels_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -455,7 +417,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_tenant_export_${scope}_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{ data?: Partial<TenantExportTable> }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/export/${encodeURIComponent(scope)}`,
         { headers, timeout: 60000, validateStatus: () => true },
@@ -464,12 +426,7 @@ export class FleetFactsService {
       const data = response.data?.data;
       if (response.status !== 200 || !data?.columns || !data.rows) return null;
       return { columns: data.columns, rows: data.rows };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_export_${scope}_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -496,7 +453,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_tenant_devices_by_ids_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{ data?: { items?: Array<Record<string, unknown>> } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/devices`,
         { headers, params: { ids: ids.join(',') }, timeout: 4000, validateStatus: () => true },
@@ -504,12 +461,7 @@ export class FleetFactsService {
 
       if (response.status !== 200) return null;
       return response.data?.data?.items ?? [];
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_devices_by_ids_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -522,7 +474,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_tenant_unfitted_devices_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{ data?: { items?: Array<{ deviceId?: string }> } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/devices`,
         { headers, params: { unfitted: 'true' }, timeout: 4000, validateStatus: () => true },
@@ -530,12 +482,7 @@ export class FleetFactsService {
 
       if (response.status !== 200) return null;
       return (response.data?.data?.items ?? []).flatMap((item) => (item.deviceId ? [item.deviceId] : []));
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_unfitted_devices_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -554,7 +501,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_tenant_connectivity_failed:${tenantId}`, null, async () => {
       const response = await axios.get<{
         data?: {
           total?: number;
@@ -577,12 +524,7 @@ export class FleetFactsService {
         reporting: response.data?.data?.reporting ?? 0,
         items: response.data?.data?.items ?? [],
       };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_connectivity_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -601,7 +543,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_begin_verification_failed:${tenantId}`, null, async () => {
       const response = await axios.post<{ data?: { items?: Array<Record<string, unknown>> } }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/devices/verification`,
         { deviceIds: ids, ...(reconcile ? { reconcile: true } : {}) },
@@ -610,12 +552,7 @@ export class FleetFactsService {
 
       if (response.status < 200 || response.status >= 300) return null;
       return response.data?.data?.items ?? [];
-    } catch (error) {
-      this.logger.warn(
-        `fleet_begin_verification_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
 
   /**
@@ -633,7 +570,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return { ok: false, status: 503, message: 'Device service is not configured' };
 
-    try {
+    return this.orWarn(`fleet_installed_unit_failed:${tenantId}`, UNREACHABLE, async () => {
       const response = await axios.post<{ message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/installed-units`,
         unit,
@@ -646,12 +583,7 @@ export class FleetFactsService {
         status: response.status,
         message: safeDownstreamMessage(response.data?.message, 'The device service refused the installed unit'),
       };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_installed_unit_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /**
@@ -672,7 +604,7 @@ export class FleetFactsService {
     if (!isSafePathId(requestId)) return { ok: false, status: 404, message: 'Device request not found' };
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return { ok: false, status: 503, message: 'Device service is not configured' };
-    try {
+    return this.orWarn(`fleet_setup_request_${step}_failed:${requestId}`, UNREACHABLE, async () => {
       const response = await axios.post<{ message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/device-setup-requests/${encodeURIComponent(requestId)}/${step}`,
         { ...body, tenantId },
@@ -680,10 +612,7 @@ export class FleetFactsService {
       );
       if (response.status >= 200 && response.status < 300) return { ok: true };
       return { ok: false, status: response.status, message: safeDownstreamMessage(response.data?.message, 'The device service refused the change') };
-    } catch (error) {
-      this.logger.warn(`fleet_setup_request_${step}_failed:${requestId}:${error instanceof Error ? error.message : 'unknown'}`);
-      return { ok: false, status: 503, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   async contextSnapshot(
@@ -698,7 +627,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn(`fleet_context_snapshot_failed:${tenantId}:${resource}`, null, async () => {
       const response = await axios.get<{ data?: Record<string, unknown> }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/context/${encodeURIComponent(resource)}/${encodeURIComponent(recordId)}`,
         {
@@ -710,12 +639,7 @@ export class FleetFactsService {
 
       if (response.status !== 200) return null;
       return response.data?.data ?? null;
-    } catch (error) {
-      this.logger.warn(
-        `fleet_context_snapshot_failed:${tenantId}:${resource}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return null;
-    }
+    });
   }
   /**
    * Holds a tenant's devices, vehicles and share links without detaching
@@ -741,7 +665,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return { ok: false, message: 'Device service is not configured' };
 
-    try {
+    return this.orWarn(`fleet_tenant_${action}_failed:${tenantId}`, { ok: false, message: 'The device service could not be reached' }, async () => {
       const response = await axios.post<{ data?: Partial<TenantHoldCounts>; message?: string }>(
         `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/${action}`,
         body,
@@ -760,12 +684,7 @@ export class FleetFactsService {
         vehicles: Number(data.vehicles ?? 0),
         shareLinks: Number(data.shareLinks ?? 0),
       };
-    } catch (error) {
-      this.logger.warn(
-        `fleet_tenant_${action}_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return { ok: false, message: 'The device service could not be reached' };
-    }
+    });
   }
 
   /**
@@ -778,7 +697,7 @@ export class FleetFactsService {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) return null;
 
-    try {
+    return this.orWarn('fleet_suspension_preview_failed', null, async () => {
       const response = await axios.post<{
         data?: { items?: Array<{ tenantId: string } & Partial<TenantHoldCounts>> };
       }>(
@@ -798,9 +717,10 @@ export class FleetFactsService {
           },
         ]),
       );
-    } catch (error) {
-      this.logger.warn(`fleet_suspension_preview_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    });
+  }
+
+  private orWarn<T, F>(label: string, fallback: F, work: () => Promise<T>): Promise<T | F> {
+    return orFallback(work, fallback, (error) => this.logger.warn(`${label}:${errorMessage(error)}`));
   }
 }
