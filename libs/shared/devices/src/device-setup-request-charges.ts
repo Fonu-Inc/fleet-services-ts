@@ -79,5 +79,3 @@ export function setupRequestChargesView(charges: DeviceSetupRequestCharges | nul
     totalNgn: koboToNgn(charges.totalKobo),
   };
 }
-
-export type DeviceSetupRequestChargesView = NonNullable<ReturnType<typeof setupRequestChargesView>>;

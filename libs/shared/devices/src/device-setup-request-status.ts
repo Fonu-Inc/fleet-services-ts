@@ -45,10 +45,6 @@ export const SETUP_REQUEST_PLATFORM_STATUSES: readonly DeviceSetupRequestStatus[
   "rejected",
 ];
 
-export function isDeviceSetupRequestStatus(value: string): value is DeviceSetupRequestStatus {
-  return DEVICE_SETUP_REQUEST_STATUSES.includes(value as DeviceSetupRequestStatus);
-}
-
 export function canTransitionSetupRequest(
   from: DeviceSetupRequestStatus,
   to: DeviceSetupRequestStatus,

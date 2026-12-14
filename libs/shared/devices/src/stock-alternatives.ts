@@ -27,54 +27,89 @@ export function parseStockSelections(input: unknown): StockSelection[] {
 }
 
 const normalized = (value: string) => value.trim().toLowerCase();
-const publicModel = ({modelId, manufacturer, model}: OnboardingStockModel) => ({modelId, manufacturer, model});
+const publicModel = ({ modelId, manufacturer, model }: OnboardingStockModel) => ({ modelId, manufacturer, model });
+const sameMaker = (a: { manufacturer: string }, b: { manufacturer: string }) =>
+  normalized(a.manufacturer) === normalized(b.manufacturer);
+
+function eligible(request: OriginalStockRequest, model: OnboardingStockModel): boolean {
+  return (
+    model.modelId !== request.modelId &&
+    (!request.deviceType || normalized(model.deviceType ?? '') === normalized(request.deviceType)) &&
+    request.features.every((feature) => model.features.includes(feature)) &&
+    (!model.allowedUseCases.length || model.allowedUseCases.some((use) => normalized(use) === normalized(request.useCase)))
+  );
+}
 
 export function reviewOnboardingStock(requests: OriginalStockRequest[], models: OnboardingStockModel[], selections: StockSelection[]) {
-  const available = new Map(models.map(m=>[m.modelId,m.available]));
-  const take = (id: string, quantity: number) => {
-    const free = available.get(id) ?? 0;
-    const taken = Math.min(free,quantity);
-    available.set(id,free-taken);
+  const available = new Map(models.map((model) => [model.modelId, model.available]));
+  const take = (modelId: string, quantity: number) => {
+    const free = available.get(modelId) ?? 0;
+    const taken = Math.min(free, quantity);
+    available.set(modelId, free - taken);
     return taken;
   };
-  // Original orders have priority across *all* lines, before any substitute.
-  const drafts = requests.map(r => ({r, originalNow:r.supported ? r.held+take(r.modelId,Math.max(0,r.quantity-r.held)) : 0}));
-  const prefers = (r:OriginalStockRequest,m:OnboardingStockModel) => normalized(m.manufacturer)===normalized(r.manufacturer);
-  const eligible = (r:OriginalStockRequest,m:OnboardingStockModel) => m.modelId!==r.modelId &&
-    (!r.deviceType || normalized(m.deviceType ?? '')===normalized(r.deviceType)) &&
-    r.features.every(feature=>m.features.includes(feature)) &&
-    (!m.allowedUseCases.length || m.allowedUseCases.some(use=>normalized(use)===normalized(r.useCase)));
-  const lines = drafts.map(({r,originalNow})=>{
-    const gap=r.quantity-originalNow;
-    const candidates=models.filter(m=>eligible(r,m)&&(available.get(m.modelId)??0)>0);
-    const same=candidates.filter(m=>prefers(r,m));
-    const options=gap>0 ? (same.length?same:candidates) : [];
-    let waiting=gap;
-    const replacements=selections.filter(s=>s.requestId===r.requestId).flatMap(selection=>{
-      const model=options.find(m=>m.modelId===selection.modelId);
-      if(!model) return [];
-      const quantity=take(model.modelId,Math.min(waiting,selection.quantity));
-      waiting-=quantity;
-      return quantity ? [{...publicModel(model),quantity}] : [];
-    });
-    return { ...publicModel(r), requestId:r.requestId, requested:r.quantity, originalNow, waiting, replacements,
-    };
-  }).map((l,index)=>{
-    const {r}=drafts[index]!;
-    const candidates=l.requested===l.originalNow ? [] : models.filter(m=>eligible(r,m)).flatMap(m=>{
-      const count=(available.get(m.modelId)??0)+(l.replacements.find(item=>item.modelId===m.modelId)?.quantity??0);
-      return count ? [{...publicModel(m),available:count}] : [];
-    });
-    const same=candidates.filter(m=>normalized(m.manufacturer)===normalized(l.manufacturer));
-    const options=same.length ? same : candidates;
-    return {...l,options,alternativeKind:options.length ? (same.length ? 'models' as const : 'manufacturers' as const) : null};
+
+  // Original orders take stock across every line before any substitute does.
+  const originals = requests.map((request) =>
+    request.supported ? request.held + take(request.modelId, Math.max(0, request.quantity - request.held)) : 0,
+  );
+
+  const chosen = requests.map((request, index) => {
+    const originalNow = originals[index]!;
+    let waiting = request.quantity - originalNow;
+    const candidates = models.filter((model) => eligible(request, model) && (available.get(model.modelId) ?? 0) > 0);
+    const same = candidates.filter((model) => sameMaker(request, model));
+    const options = waiting > 0 ? (same.length ? same : candidates) : [];
+    const replacements = selections
+      .filter((selection) => selection.requestId === request.requestId)
+      .flatMap((selection) => {
+        const model = options.find((option) => option.modelId === selection.modelId);
+        if (!model) return [];
+        const quantity = take(model.modelId, Math.min(waiting, selection.quantity));
+        waiting -= quantity;
+        return quantity ? [{ ...publicModel(model), quantity }] : [];
+      });
+    return { ...publicModel(request), requestId: request.requestId, requested: request.quantity, originalNow, waiting, replacements };
   });
-  const mix=lines.flatMap(l=>[
-    ...(l.originalNow ? [{requestId:l.requestId,modelId:l.modelId,manufacturer:l.manufacturer,model:l.model,quantity:l.originalNow,replacement:false}] : []),
-    ...l.replacements.map(r=>({...r,requestId:l.requestId,replacement:true})),
+
+  // Offered once every selection has been taken, so availability is final.
+  const lines = chosen.map((line, index) => {
+    const request = requests[index]!;
+    const candidates =
+      line.requested === line.originalNow
+        ? []
+        : models
+            .filter((model) => eligible(request, model))
+            .flatMap((model) => {
+              const kept = line.replacements.find((item) => item.modelId === model.modelId)?.quantity ?? 0;
+              const count = (available.get(model.modelId) ?? 0) + kept;
+              return count ? [{ ...publicModel(model), available: count }] : [];
+            });
+    const same = candidates.filter((model) => sameMaker(line, model));
+    const options = same.length ? same : candidates;
+    const alternativeKind = options.length ? (same.length ? ('models' as const) : ('manufacturers' as const)) : null;
+    return { ...line, options, alternativeKind };
+  });
+
+  const mix = lines.flatMap((line) => [
+    ...(line.originalNow
+      ? [{ requestId: line.requestId, modelId: line.modelId, manufacturer: line.manufacturer, model: line.model, quantity: line.originalNow, replacement: false }]
+      : []),
+    ...line.replacements.map((replacement) => ({ ...replacement, requestId: line.requestId, replacement: true })),
   ]);
-  const fingerprint=createHash('sha256').update(JSON.stringify(lines.map(l=>[
-    l.requestId,l.modelId,l.requested,l.originalNow,l.waiting,l.replacements.map(r=>[r.modelId,r.quantity]),
-  ]))).digest('hex');
-  return {lines,mix,fingerprint,deviceCount:mix.reduce((n,l)=>n+l.quantity,0)};
+  const fingerprint = createHash('sha256')
+    .update(
+      JSON.stringify(
+        lines.map((line) => [
+          line.requestId,
+          line.modelId,
+          line.requested,
+          line.originalNow,
+          line.waiting,
+          line.replacements.map((replacement) => [replacement.modelId, replacement.quantity]),
+        ]),
+      ),
+    )
+    .digest('hex');
+  return { lines, mix, fingerprint, deviceCount: mix.reduce((total, line) => total + line.quantity, 0) };
 }

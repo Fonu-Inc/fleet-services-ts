@@ -37,7 +37,6 @@ export {
   SETUP_REQUEST_PENDING_STATUSES,
   SETUP_REQUEST_PLATFORM_STATUSES,
   canTransitionSetupRequest,
-  isDeviceSetupRequestStatus,
   type DeviceSetupRequestStatus,
 } from "./device-setup-request-status";
 
@@ -47,7 +46,6 @@ export {
   readSetupRequestCharges,
   setupRequestChargesView,
   type DeviceSetupRequestCharges,
-  type DeviceSetupRequestChargesView,
   type SetupRequestChargeKind,
   type SetupRequestChargeLine,
   type SetupRequestChargesInput,
