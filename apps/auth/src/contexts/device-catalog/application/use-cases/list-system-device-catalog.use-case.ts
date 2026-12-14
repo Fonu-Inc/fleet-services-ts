@@ -3,6 +3,7 @@ import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
   type DeviceModelCatalogRepository,
   type StoredSystemDeviceModel,
+  type SystemDeviceCatalogStatus,
 } from '../../domain/device-model-catalog.repository';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -12,7 +13,7 @@ import { toSystemDeviceModelResponse } from '../support/system-device-model.pres
 
 export type SystemDeviceCatalogFilters = {
   search?: string;
-  status?: 'supported' | 'deprecated' | 'blocked';
+  status?: SystemDeviceCatalogStatus;
 };
 
 export type SystemDeviceCatalogRow = ReturnType<

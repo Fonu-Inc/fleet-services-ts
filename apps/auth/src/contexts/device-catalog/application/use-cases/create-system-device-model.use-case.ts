@@ -4,6 +4,7 @@ import {
   type DeviceModelCatalogRepository,
   type SystemDeviceFeatureKey,
   type SystemDeviceProtocolType,
+  type SystemDeviceCatalogStatus,
 } from '../../domain/device-model-catalog.repository';
 import {
   ID_GENERATOR,
@@ -25,7 +26,7 @@ export type CreateSystemDeviceModelCommand = {
   protocolType: SystemDeviceProtocolType;
   defaultPort?: number | null;
   supportedFeatures: SystemDeviceFeatureKey[];
-  status: 'supported' | 'deprecated' | 'blocked';
+  status: SystemDeviceCatalogStatus;
   configurationInstructions?: string | null;
   smsCommands?: string[];
   wiringNotes?: string | null;

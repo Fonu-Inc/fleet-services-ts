@@ -4,6 +4,7 @@ import {
   type DeviceModelCatalogRepository,
   type SystemDeviceFeatureKey,
   type SystemDeviceProtocolType,
+  type SystemDeviceCatalogStatus,
 } from '../../domain/device-model-catalog.repository';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -24,7 +25,7 @@ export type UpdateSystemDeviceModelCommand = {
   protocolType?: SystemDeviceProtocolType;
   defaultPort?: number | null;
   supportedFeatures?: SystemDeviceFeatureKey[];
-  status?: 'supported' | 'deprecated' | 'blocked';
+  status?: SystemDeviceCatalogStatus;
   configurationInstructions?: string | null;
   smsCommands?: string[];
   wiringNotes?: string | null;

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ListSystemDeviceCatalogUseCase } from './list-system-device-catalog.use-case';
 import { escapeCsvValue } from '@shared/csv';
+import type { SystemDeviceCatalogStatus } from '../../domain/device-model-catalog.repository';
 
 @Injectable()
 export class ExportSystemDeviceCatalogUseCase {
@@ -11,7 +12,7 @@ export class ExportSystemDeviceCatalogUseCase {
 
   async execute(
     accessToken: string,
-    filters: { search?: string; status?: 'supported' | 'deprecated' | 'blocked' } = {},
+    filters: { search?: string; status?: SystemDeviceCatalogStatus } = {},
   ) {
     const models = await this.listUseCase.list(accessToken, filters);
     const headers = [

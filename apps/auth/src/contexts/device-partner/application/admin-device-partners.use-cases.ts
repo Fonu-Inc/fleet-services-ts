@@ -209,7 +209,7 @@ export class AdminDevicePartnersUseCases {
     return toPartnerView(partner, 'not_started');
   }
 
-  async kycDocument(token: string, subject: 'partner' | 'installer', id: string, type: string) {
+  async kycDocument(token: string, subject: KycSubject, id: string, type: string) {
     await this.staff(token, 'admin.device_partners.read');
     if (subject === 'partner') await this.found(id);
     else if (!(await this.installers.findById(id))) throw new DevicePartnerNotFoundError();
@@ -310,7 +310,7 @@ export class AdminDevicePartnersUseCases {
   }
 
   /** For KYC the provider sent to manual review. */
-  async decideKyc(token: string, subject: 'partner' | 'installer', id: string, approve: boolean, reason?: unknown) {
+  async decideKyc(token: string, subject: KycSubject, id: string, approve: boolean, reason?: unknown) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     if (subject === 'partner') await this.found(id);
     else if (!(await this.installers.findById(id))) throw new DevicePartnerNotFoundError();
