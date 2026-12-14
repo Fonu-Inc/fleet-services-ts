@@ -153,6 +153,8 @@ export class AllocateBundleUseCase {
   private async settlePrior(tenantId: string, key: string, debit: StoredWalletLedgerEntry | null, prior: Allocation[]) {
     const complete = !!debit && prior.length >= debit.quantity && prior.every((a) => a.status !== 'cancelled');
     if (complete) return this.toResponse(debit.amountKobo, prior.map((a) => a.id));
+    const refunded = await this.ledger.findByIdempotencyKey(tenantId, `bundle-refund:${tenantId}:${key}`);
+    if (refunded) throw new PurchaseRefundedError();
     // The first request may still be saving allocations; refunding now would race it.
     if (debit && Date.now() - debit.createdAt.getTime() < IN_PROGRESS_WINDOW_MS && prior.every((a) => a.status !== 'cancelled')) {
       throw new PurchaseInProgressError();
