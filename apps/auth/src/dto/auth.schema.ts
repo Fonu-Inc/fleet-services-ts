@@ -2276,16 +2276,6 @@ export class ChangeRoleResponse extends StandardApiResponse<ChangeRoleDataSchema
   data!: ChangeRoleDataSchema;
 }
 
-export class LogoutDataSchema {
-  @ApiProperty() message!: string;
-  @ApiProperty({ nullable: true, type: String }) userId!: string | null;
-}
-
-export class LogoutResponse extends StandardApiResponse<LogoutDataSchema> {
-  @ApiProperty({ type: LogoutDataSchema })
-  data!: LogoutDataSchema;
-}
-
 /* ── System SIM Action Schemas ──────────────────────────────────────────── */
 
 export class SystemSimRequestApproveDataSchema {
@@ -2299,17 +2289,6 @@ export class SystemSimRequestApproveDataSchema {
 export class SystemSimRequestActionResponse extends StandardApiResponse<SystemSimRequestApproveDataSchema> {
   @ApiProperty({ type: SystemSimRequestApproveDataSchema })
   data!: SystemSimRequestApproveDataSchema;
-}
-
-export class SystemSimRequestRejectDataSchema {
-  @ApiProperty() requestId!: string;
-  @ApiProperty() tenantName!: string;
-  @ApiProperty() reason!: string;
-}
-
-export class SystemSimRejectActionResponse extends StandardApiResponse<SystemSimRequestRejectDataSchema> {
-  @ApiProperty({ type: SystemSimRequestRejectDataSchema })
-  data!: SystemSimRequestRejectDataSchema;
 }
 
 export class SimBatchRetryDataSchema {
@@ -2450,17 +2429,6 @@ export class SystemSupportTicketStatusUpdateDataSchema {
 export class SystemSupportTicketActionResponse extends StandardApiResponse<SystemSupportTicketStatusUpdateDataSchema> {
   @ApiProperty({ type: SystemSupportTicketStatusUpdateDataSchema })
   data!: SystemSupportTicketStatusUpdateDataSchema;
-}
-
-export class SystemSupportTicketEscalateDataSchema {
-  @ApiProperty() ticketId!: string;
-  @ApiProperty() escalatedTo!: string;
-  @ApiProperty() escalatedBy!: string;
-}
-
-export class SystemSupportTicketEscalateResponse extends StandardApiResponse<SystemSupportTicketEscalateDataSchema> {
-  @ApiProperty({ type: SystemSupportTicketEscalateDataSchema })
-  data!: SystemSupportTicketEscalateDataSchema;
 }
 
 export class SystemSupportMessagesDataSchema {

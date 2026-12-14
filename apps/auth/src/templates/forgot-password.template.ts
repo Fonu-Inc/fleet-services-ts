@@ -13,6 +13,3 @@ export const FORGOT_PASSWORD_EMAIL_TEMPLATE = emailLayout({
     emailParagraph("This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email."),
   ].join('\n'),
 });
-
-export const FORGOT_PASSWORD_SMS_TEMPLATE =
-  "Your TruckMoov password reset code is: {{code}}. It expires in 10 minutes.";

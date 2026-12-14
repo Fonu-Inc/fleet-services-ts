@@ -57,7 +57,3 @@ export interface SecurityEventRepository {
 }
 
 export const SECURITY_EVENT_REPOSITORY = Symbol('SECURITY_EVENT_REPOSITORY');
-
-export function isSecurityEventSeverity(value: string): value is SecurityEventSeverity {
-  return SECURITY_EVENT_SEVERITIES.includes(value as SecurityEventSeverity);
-}

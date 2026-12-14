@@ -85,10 +85,6 @@ export type PlanEntitlements = {
   trialDays: number;
 };
 
-export function isUnlimited(quota: Quota | undefined): boolean {
-  return quota === UNLIMITED;
-}
-
 /**
  * Whether one more unit fits inside a quota.
  *

@@ -13,13 +13,6 @@ export type TenantWalletSummaryRow = StoredTenantWallet & {
   status: WalletStatus;
 };
 
-export type TenantWalletTotals = {
-  totalWallets: number;
-  totalBalanceKobo: number;
-  lowBalance: number;
-  negativeBalance: number;
-};
-
 export type WalletMovementResult = {
   ok: boolean;
   /** Balance once the movement applied, or null when nothing moved. */
