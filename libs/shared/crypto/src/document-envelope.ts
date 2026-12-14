@@ -68,11 +68,7 @@ function open(key: Buffer, nonce: Buffer, tag: Buffer, body: Buffer, aad: Buffer
   }
 }
 
-/**
- * Seals one file under a fresh data key, itself sealed under the active master
- * key. The object key is bound in, so the bytes only open at the key they were
- * written to.
- */
+/** Envelope encryption bound to the object key, so the bytes only open where they were written. */
 export function encryptDocument(ring: DocumentKeyRing, objectKey: string, plaintext: Buffer): Buffer {
   const keyId = ring.activeId;
   const aad = aadFor(keyId, objectKey);

@@ -12,26 +12,12 @@ export class SecretCipherNotConfiguredError extends Error {
   }
 }
 
-/**
- * What is safe to hold about a third-party credential.
- *
- * The ciphertext is what the database keeps. The preview is the last few
- * characters, kept in the clear so a screen can show which key is configured
- * without the value ever leaving the server.
- */
 export type StoredSecret = {
   ciphertext: string;
   preview: string;
 };
 
-/**
- * Encrypts third-party credentials at rest.
- *
- * Provider credentials and callback secrets are the most sensitive values on
- * the platform. They are encrypted here, write-only through any interface, and
- * never logged. `decrypt` exists for the one case that needs it: the server
- * itself calling the provider. It is not for answering a request.
- */
+/** Encrypts third-party credentials at rest; they are write-only through every interface. */
 @Injectable()
 export class SecretCipherService {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
@@ -58,11 +44,7 @@ export class SecretCipherService {
     };
   }
 
-  /**
-   * Recovers a credential so this service can authenticate to the provider that
-   * owns it. Never return the result to a caller: a masked field on a screen is
-   * meaningless if the value comes back in the response.
-   */
+  // Only for calling the provider itself; never return the result in a response.
   decrypt(ciphertext: string): string {
     const [ivPart, authTagPart, bodyPart] = ciphertext.split(":");
     if (!ivPart || !authTagPart || !bodyPart) {
@@ -79,10 +61,6 @@ export class SecretCipherService {
   }
 }
 
-/**
- * The masked form a screen may display. Showing a suffix identifies which
- * credential is in place without revealing enough to use it.
- */
 export function previewOf(plaintext: string): string {
   const trimmed = plaintext.trim();
   if (trimmed.length <= PREVIEW_CHARACTERS) return "•".repeat(8);

@@ -1,26 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-/**
- * TOTP as RFC 6238, on the parameters every authenticator app assumes by
- * default: SHA-1, six digits, a thirty second step. They are not choices — an
- * app scanning the QR code has no way to be told otherwise for SHA-1, and
- * changing them silently breaks enrolment for anyone already set up.
- */
+// RFC 6238 on the defaults every authenticator app assumes; changing them breaks existing enrolments.
 export const TOTP_DIGITS = 6;
 export const TOTP_PERIOD_SECONDS = 30;
 
-/**
- * How many steps either side of now are accepted.
- *
- * One step, so a code stays usable for up to about ninety seconds. Phone
- * clocks drift and people type slowly; a zero-tolerance window produces
- * "wrong code" for a code that was right when it was read.
- */
+// One step either side of now absorbs phone clock drift and slow typing.
 export const TOTP_WINDOW_STEPS = 1;
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-/** A 160-bit secret, which is what SHA-1 HMAC consumes without padding. */
+// 160 bits is what SHA-1 HMAC consumes without padding.
 export function generateTotpSecret(): string {
   return base32Encode(randomBytes(20));
 }
@@ -30,21 +19,11 @@ export function totpCodeAt(secret: string, atMs: number): string {
   return hotp(base32Decode(secret), counter);
 }
 
-/**
- * Whether a code is valid now.
- *
- * Compared in constant time. A timing-distinguishable comparison on a
- * six-digit code is worth closing: the search space is small enough that
- * leaking position information matters.
- */
 export function verifyTotp(secret: string, code: string, atMs = Date.now()): boolean {
   return matchTotpStep(secret, code, atMs) !== null;
 }
 
-/**
- * The time step a valid code belongs to, or null. A caller that remembers the
- * last step it accepted can refuse the same code a second time.
- */
+/** The time step a valid code belongs to, so a caller can refuse replaying it. */
 export function matchTotpStep(secret: string, code: string, atMs = Date.now()): number | null {
   const cleaned = code.replace(/\D/g, '');
   if (cleaned.length !== TOTP_DIGITS) return null;
@@ -64,13 +43,7 @@ export function matchTotpStep(secret: string, code: string, atMs = Date.now()): 
   return matched;
 }
 
-/**
- * The URI an authenticator app reads from the QR code.
- *
- * The issuer is repeated as a parameter as well as a label prefix because
- * different apps read one or the other, and an entry that says only the email
- * address is indistinguishable from every other account that person holds.
- */
+// The issuer goes in both the label and a parameter because apps read one or the other.
 export function totpEnrolmentUri(input: {
   secret: string;
   accountName: string;
@@ -89,8 +62,7 @@ export function totpEnrolmentUri(input: {
 
 function hotp(key: Buffer, counter: number): string {
   const buffer = Buffer.alloc(8);
-  // Written as two 32-bit halves: a counter this size exceeds what a bitwise
-  // write would hold, and it is a signed shift that would corrupt it.
+  // Two 32-bit halves: a bitwise write would truncate the counter.
   buffer.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
   buffer.writeUInt32BE(counter % 2 ** 32, 4);
 
@@ -132,7 +104,7 @@ export function base32Encode(buffer: Buffer): string {
 }
 
 export function base32Decode(input: string): Buffer {
-  // Padding and lower case are both common in secrets people paste by hand.
+  // Hand-pasted secrets often carry padding and lower case.
   const cleaned = input.toUpperCase().replace(/=+$/, '').replace(/\s/g, '');
   let bits = 0;
   let value = 0;
