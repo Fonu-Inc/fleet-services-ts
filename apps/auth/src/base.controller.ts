@@ -81,7 +81,8 @@ export abstract class BaseAuthController {
   }
 
   protected requireAccessToken(header?: string): string {
-    const token = this.requireAccessToken(header);
+    const token = this.extractBearerToken(header);
+    if (!token) throw new UnauthorizedException('Missing authorization');
     return token;
   }
 
