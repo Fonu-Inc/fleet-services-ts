@@ -1,11 +1,4 @@
-/**
- * Providers stay separate even though every call leaves through OpenRouter.
- *
- * One upstream credential would be simpler, but guardrails and tool access are
- * decided per provider: a model family that may not see driver names, or may
- * not call a tool, has to be describable on its own. Collapsing them into one
- * allowlist would lose that.
- */
+// Providers stay separate though every call leaves through OpenRouter: guardrails and tools are set per provider.
 export const AI_PROVIDERS = ['openai', 'anthropic', 'lovable'] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
@@ -13,10 +6,7 @@ export function isAiProvider(value: string): value is AiProvider {
   return (AI_PROVIDERS as readonly string[]).includes(value);
 }
 
-/**
- * Tools an AI call may reach. Withheld by default: a model that can read the
- * fleet is a smaller problem than one that can dispatch it.
- */
+/** Tools an AI call may reach, withheld by default. */
 export const AI_TOOLS = [
   'read_vehicles',
   'read_drivers',
@@ -35,11 +25,7 @@ export type AiProviderConfig = {
   label: string;
   description: string;
   enabled: boolean;
-  /**
-   * Models the platform will route to, as the provider names them. Prefixed
-   * with the provider for OpenRouter at call time, so what is stored stays
-   * readable on the settings screen.
-   */
+  /** Models the platform routes to, as the provider names them; the OpenRouter prefix is added at call time. */
   allowedModels: string[];
   /** Chosen when a caller names no model. Must be in `allowedModels`. */
   defaultModel: string | null;
@@ -52,13 +38,7 @@ export type AiRateLimits = {
   maxTokensPerDayPerTenant: number;
 };
 
-/**
- * What is stripped from a prompt before it leaves the platform.
- *
- * Redaction happens on the way out, not on the way in: the caller assembles a
- * prompt from real records, and this is the last point at which the platform
- * still controls what a third party sees.
- */
+/** What is stripped from a prompt on its way out, the last point the platform controls what a third party sees. */
 export type AiDataProtection = {
   redactPhoneNumbers: boolean;
   redactDriverNames: boolean;
@@ -81,8 +61,7 @@ export const AI_GOVERNANCE_ID = 'system';
 
 export function buildDefaultAiGovernance(): AiGovernanceSettings {
   return {
-    // Off by default. An AI feature that starts spending on first boot is not
-    // a feature anybody asked for.
+    // Off by default so nothing spends on first boot.
     matchingEnabled: false,
     providers: [
       {
@@ -129,8 +108,7 @@ export function buildDefaultAiGovernance(): AiGovernanceSettings {
       maxTokensPerDayPerTenant: 1_000_000,
     },
     dataProtection: {
-      // Phone numbers leave by default redacted: they are the field with the
-      // least value to a matching prompt and the most to anyone else.
+      // Phone numbers matter least to a prompt and most to anyone else.
       redactPhoneNumbers: true,
       redactDriverNames: false,
       redactVehiclePlates: false,
@@ -154,8 +132,7 @@ export function normalizeAiGovernance(
 
   return {
     matchingEnabled: settings.matchingEnabled ?? defaults.matchingEnabled,
-    // Driven from the known provider list, not from what is stored: a provider
-    // added in code must appear even on a row written before it existed.
+    // From the known provider list, so a provider added in code appears on older rows.
     providers: defaults.providers.map((fallback) => {
       const stored = storedByProvider.get(fallback.provider);
       if (!stored) return fallback;

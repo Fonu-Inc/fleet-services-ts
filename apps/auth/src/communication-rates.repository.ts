@@ -1,7 +1,4 @@
-/**
- * The channels a tenant is charged for. These map onto wallet ledger
- * categories, so a debit and the rate that produced it agree on what was sold.
- */
+/** The channels a tenant is charged for; each maps onto a wallet ledger category. */
 export const COMMUNICATION_CHANNELS = [
   'sms',
   'whatsapp',
@@ -11,15 +8,7 @@ export const COMMUNICATION_CHANNELS = [
 ] as const;
 export type CommunicationChannel = (typeof COMMUNICATION_CHANNELS)[number];
 
-/**
- * How a rate is applied.
- *
- * per_message and per_minute charge on an event. recurring_monthly charges once
- * a month per active unit — a different billing mechanism, not a different
- * label on the same one. IoT SIM is the recurring case: the panel described it
- * as "per active SIM per month" while labelling it "Per Message", and the two
- * cannot both be implemented.
- */
+/** How a rate is applied: per event, or once a month per active unit (IoT SIMs). */
 export const RATE_UNITS = ['per_message', 'per_minute', 'recurring_monthly'] as const;
 export type RateUnit = (typeof RATE_UNITS)[number];
 
@@ -31,14 +20,7 @@ export const CHANNEL_UNITS: Record<CommunicationChannel, RateUnit> = {
   iot_sim: 'recurring_monthly',
 };
 
-/**
- * A rate as it stood from a point in time.
- *
- * Rows are never updated. A repricing writes a new row with a later
- * effectiveFrom, so a past debit can still be explained by the rate that was
- * live when it happened. Updating in place would silently reprice every
- * historical invoice.
- */
+/** A rate from a point in time. Rows are append-only so a past debit is explained by the rate live then. */
 export type CommunicationRate = {
   id: string;
   channel: CommunicationChannel;
@@ -63,14 +45,7 @@ export interface CommunicationRatesRepository {
 
 export const COMMUNICATION_RATES_REPOSITORY = Symbol('COMMUNICATION_RATES_REPOSITORY');
 
-/**
- * What a rate may be set to, per channel, in kobo.
- *
- * A mistyped SMS rate of 600 Naira instead of 6 would drain every tenant wallet
- * within minutes, and nothing else in the path would stop it. The bounds are
- * configuration rather than a constant so they can move without a deploy, but
- * they are never absent.
- */
+/** What a rate may be set to, per channel, in kobo: a typo must not drain every wallet. */
 export const RATE_BOUNDS_KOBO: Record<CommunicationChannel, { min: number; max: number }> = {
   sms: { min: 1, max: 5_000 },
   whatsapp: { min: 1, max: 5_000 },

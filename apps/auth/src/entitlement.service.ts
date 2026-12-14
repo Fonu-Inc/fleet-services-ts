@@ -52,14 +52,7 @@ export class QuotaExceededError extends Error {
   }
 }
 
-/**
- * The one place that answers what a plan allows.
- *
- * Every quota check reads it, which makes it the most widely read
- * configuration in the platform. Inheritance is resolved here rather than by
- * callers: two callers resolving it separately is how they come to disagree
- * about what a plan includes.
- */
+/** The one place that answers what a plan allows, inheritance included, so callers cannot disagree. */
 @Injectable()
 export class EntitlementService {
   constructor(
@@ -70,11 +63,7 @@ export class EntitlementService {
     private readonly overrides?: TenantQuotaOverridesRepository,
   ) {}
 
-  /**
-   * What one tenant is entitled to: its plan with the tenant's own limits laid
-   * over it. A tenant with overrides but no plan still has those limits.
-   * Null when there is neither a plan nor an override.
-   */
+  /** A tenant's plan with its own limits laid over it. Null when there is neither. */
   async effectiveForTenant(tenantId: string, planCode: string | null): Promise<PlanEntitlements | null> {
     const overrides = this.overrides ? await this.overrides.findByTenant(tenantId) : null;
     const plan = planCode ? await this.effectiveFor(planCode).catch(ignoreMissingPlan) : null;
@@ -92,8 +81,6 @@ export class EntitlementService {
     let cursor = plan.inheritsFromCode;
 
     while (cursor && ancestors.length < MAX_INHERITANCE_DEPTH) {
-      // A cycle would otherwise loop until the depth guard, and the result
-      // would depend on where the walk happened to stop.
       if (seen.has(cursor)) break;
       seen.add(cursor);
 
@@ -106,12 +93,7 @@ export class EntitlementService {
     return resolveEffectiveEntitlements(plan, ancestors);
   }
 
-  /**
-   * Refuses the unit that would exceed the plan.
-   *
-   * currentCount is what the tenant already has, so a plan of 10 refuses the
-   * eleventh rather than the tenth.
-   */
+  /** Refuses the unit that would exceed the plan; currentCount is what the tenant already has. */
   async assertTenantQuota(
     tenantId: string,
     planCode: string | null,
@@ -131,8 +113,7 @@ export class EntitlementService {
     const quota = entitlements.quotas[resource];
     if (fitsWithinQuota(quota, currentCount)) return;
 
-    // A behaviour of warn or allow_and_bill does not refuse. Only block does,
-    // so a plan can be configured to bill an overage instead of stopping work.
+    // Only block refuses; warn and allow_and_bill let work continue.
     if (entitlements.limitBehaviour[resource] !== 'block') return;
     throw new QuotaExceededError(resource, quota as number);
   }

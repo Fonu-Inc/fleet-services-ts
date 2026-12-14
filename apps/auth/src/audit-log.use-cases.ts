@@ -67,8 +67,7 @@ export class ListAuditLogUseCase {
   async execute(accessToken: string, filters: AuditLogQuery) {
     await this.ensureViewer(accessToken);
 
-    // Counted with the same filters but no limit, so the screen can say how
-    // many rows the page is a slice of.
+    // Same filters, no limit: the total the page is a slice of.
     const [entries, total] = await Promise.all([
       this.repository.queryAcrossTenants(withCappedLimit(filters, LIST_MAX)),
       this.repository.countAcrossTenants(filters),
@@ -136,12 +135,7 @@ export class GetAuditFilterOptionsUseCase {
     };
   }
 
-  /**
-   * Audit rows only started carrying tenant_name when the column was added, so
-   * every tenant whose rows predate it has nothing to show. The name is looked
-   * up for those, which means a renamed tenant labels its old rows with its
-   * current name — the alternative is a dropdown of bare UUIDs.
-   */
+  /** Rows older than the tenant_name column get the tenant's current name rather than a bare UUID. */
   private async labelTenants(tenants: Array<{ tenantId: string; tenantName: string | null }>) {
     return Promise.all(
       tenants.map(async (tenant) => {
@@ -158,13 +152,7 @@ export class GetAuditFilterOptionsUseCase {
   }
 }
 
-/**
- * Verifies every tenant's hash chain.
- *
- * The screen calls the trail immutable, and this is what makes that a claim
- * anyone can check rather than a label. Chains are per tenant, so the platform
- * answer is the aggregate: intact only when every one of them is.
- */
+/** Verifies every tenant's hash chain; the platform is intact only when every chain is. */
 @Injectable()
 export class VerifyAuditChainsUseCase {
   constructor(
@@ -191,8 +179,7 @@ export class VerifyAuditChainsUseCase {
         intact: broken.length === 0,
         chainsChecked: results.length,
         entriesChecked: results.reduce((total, result) => total + result.entriesChecked, 0),
-        // Only the chains that failed. A list of every intact chain is noise on
-        // a screen whose only question is whether anything was tampered with.
+        // Only the chains that failed.
         brokenChains: broken.map((result) => ({
           tenantId: result.tenantId,
           entriesChecked: result.entriesChecked,
@@ -223,8 +210,7 @@ function toRow(entry: ActivityLogEntry): AuditLogRow {
     resourceId: entry.entityId,
     tenantId: entry.tenantId,
     tenantName: entry.tenantName,
-    // Recorded into metadata because the hash chain covers it there. Rows
-    // written before capture existed carry none, and say so rather than guess.
+    // Hash-chained metadata; older rows carry none and say so rather than guess.
     ipAddress: typeof ipAddress === 'string' ? ipAddress : null,
     source: entry.service,
     summary: entry.summary,

@@ -148,10 +148,7 @@ type SystemTenantRow = {
   driverCount: number;
   deviceCount: number;
   simCount: number;
-  /**
-   * What the tenant's plan allows. A null limit is unlimited, which is not
-   * zero. Read planAssigned to tell unlimited from no plan.
-   */
+  /** What the plan allows; a null limit is unlimited. planAssigned tells unlimited from no plan. */
   quotas: QuotaLimits;
   /** The plan's own limits, before any per-tenant override. */
   planQuotas: QuotaLimits;
@@ -301,8 +298,7 @@ function inferOrgTypeFromRole(
   role?: string | null,
 ): TenantOrganizationType | null {
   switch (role) {
-    // PLATFORM_ADMIN is absent on purpose: it is the internal system role, not
-    // a role any stakeholder organisation holds, so it identifies no org type.
+    // PLATFORM_ADMIN is internal and identifies no organisation type.
     case Role.ENTERPRISE_ADMIN:
       return 'enterprise';
     case Role.OWNER_OPERATOR:
@@ -353,8 +349,7 @@ function deriveTenantStatus(params: {
   usersCount: number;
   terminated?: boolean;
 }): SystemTenantStatus {
-  // Wins over everything. A terminated tenant has every user disabled, which
-  // is indistinguishable from a suspension by any other measure.
+  // Wins over everything: a terminated tenant otherwise looks suspended.
   if (params.terminated) return 'terminated';
   if (
     params.onboardingStatus === 'pending_activation' &&
@@ -542,11 +537,7 @@ export class ListSystemTenantsUseCase {
     }
   }
 
-  /**
-   * Sets each tenant's plan from its licence period, falling back to the plan
-   * named at onboarding, then reads name, tier and limits off that code.
-   * Catalogs are loaded once, not per tenant.
-   */
+  /** Each tenant's plan from its licence period, else the onboarding plan, with name, tier and limits. */
   private async resolvePlans(tenants: SystemTenantRow[]) {
     if (tenants.length === 0) {
       return;
@@ -1232,13 +1223,7 @@ export type {
   SystemTenantStatus,
 };
 
-/**
- * The plan's limits, as the usage bars need them.
- *
- * `plan_entitlements.quotas` is authoritative; a plan that names no limit for a
- * resource does not restrict it, and unlimited is null rather than a number so
- * a client cannot render it as a full bar.
- */
+/** The plan's limits for the usage bars, from `plan_entitlements.quotas`; unlimited is null, never a number. */
 function toQuotaLimits(entitlements: PlanEntitlements | null): QuotaLimits {
   const limit = (resource: 'vehicles' | 'drivers' | 'devices' | 'sims'): number | null => {
     const quota = entitlements?.quotas?.[resource];
