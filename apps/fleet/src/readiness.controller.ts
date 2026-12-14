@@ -8,6 +8,7 @@ import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { Public } from "@shared/rbac";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
+import { attempt } from "@shared/errors";
 
 @Controller()
 @Public()
@@ -22,17 +23,15 @@ export class ReadinessController {
     const checks: Record<string, string> = {};
     let ok = true;
 
-    try {
+    const db = await attempt(async () => {
       const orm = await getFleetOrm(this.config.db);
       await Promise.race([
         orm.em.getConnection().execute("select 1"),
         new Promise((_, reject) => setTimeout(() => reject(new Error("db check timed out")), 2000).unref()),
       ]);
-      checks.postgres = "up";
-    } catch {
-      checks.postgres = "down";
-      ok = false;
-    }
+    });
+    checks.postgres = db.ok ? "up" : "down";
+    if (!db.ok) ok = false;
 
     const natsReady = await this.eventBus.isReady();
     checks.nats = natsReady ? "up" : "down";

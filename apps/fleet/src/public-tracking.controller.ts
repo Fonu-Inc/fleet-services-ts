@@ -6,6 +6,10 @@ import {
   ViewSharedLocationUseCase,
 } from "./contexts/fleet/tracking/application/share-location.use-cases";
 import { RateLimitGuard } from "./rate-limit.guard";
+import { on, rethrowAs } from "@shared/errors";
+
+// Expired, revoked and never-existed are one answer, so a guessed token never learns it was once real.
+const shareLinkRules = [on(ShareLinkExpiredError, () => new GoneException("This tracking link is no longer available"))];
 
 /**
  * The customer-facing tracking link.
@@ -28,15 +32,8 @@ export class PublicTrackingController {
 
   @Get(":token")
   async view(@Param("token") token: string) {
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: "success", data: await this.viewShared.execute(token) };
-    } catch (error) {
-      // Expired, revoked and never-existed are one answer. Telling them apart
-      // would let someone with a guessed token learn that it was once real.
-      if (error instanceof ShareLinkExpiredError) {
-        throw new GoneException("This tracking link is no longer available");
-      }
-      throw error;
-    }
+    }, shareLinkRules);
   }
 }

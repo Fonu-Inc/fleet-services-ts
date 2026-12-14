@@ -87,6 +87,7 @@ import { DEFAULT_PAGE_SIZE, paginate } from "@shared/pagination";
 import { OnboardingSettledGuard } from "./onboarding-settled.guard";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { DeviceNotFoundError } from "./contexts/fleet/devices/domain/errors/device-not-found.error";
+import { parseUploadedCsv } from "./fleet-error-rules";
 
 @ApiTags("Devices")
 @Portals("tenant")
@@ -331,12 +332,7 @@ export class DevicesController extends BaseFleetController {
       throw new BadRequestException("Missing CSV file");
     }
 
-    let parsed: ReturnType<typeof parseDeviceCsv>;
-    try {
-      parsed = parseDeviceCsv(file.buffer.toString("utf8"));
-    } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "The CSV could not be read");
-    }
+    const parsed = parseUploadedCsv(() => parseDeviceCsv(file.buffer.toString("utf8")));
 
     if (parsed.rows.length === 0) {
       throw new BadRequestException(

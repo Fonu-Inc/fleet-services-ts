@@ -31,3 +31,14 @@ export const fleetUseCaseRules: readonly ErrorRule[] = [
 export const notFoundAs = (type: ErrorType<Error>, message: string): ErrorRule[] => [
   on(type, () => new NotFoundException(message)),
 ];
+
+/** Every failure, HTTP exceptions included, is answered as 400 with its message. */
+export const anyErrorAsBadRequest: readonly ErrorRule[] = [on(Error, (error) => new BadRequestException(error.message))];
+
+export function parseUploadedCsv<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    throw new BadRequestException(error instanceof Error ? error.message : "The CSV could not be read");
+  }
+}

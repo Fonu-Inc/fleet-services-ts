@@ -112,7 +112,6 @@ import {
   DriverListQueryDto,
   DriverRankingQueryDto,
   UpdateDriverDto,
-  BulkImportDriversDto,
   SuspendDriverDto,
   RecordDriverConsentDto,
   SendDriverMessageDto,
@@ -140,6 +139,15 @@ import {
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
+import { parseUploadedCsv } from "./fleet-error-rules";
+import { on, rethrowAs } from "@shared/errors";
+
+const messageRules = [
+  on(DriverConsentRequiredError, (error) =>
+    new ConflictException({ message: error.message, channel: error.channel, consentState: error.state }),
+  ),
+  on(DriverMessageDispatchError, (error) => new ServiceUnavailableException(error.message)),
+];
 
 @ApiTags("Drivers")
 @Portals("tenant")
@@ -456,12 +464,7 @@ export class DriversController extends BaseFleetController {
       throw new BadRequestException("Missing CSV file");
     }
 
-    let parsed: ReturnType<typeof parseDriverCsv>;
-    try {
-      parsed = parseDriverCsv(file.buffer.toString("utf8"));
-    } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "The CSV could not be read");
-    }
+    const parsed = parseUploadedCsv(() => parseDriverCsv(file.buffer.toString("utf8")));
 
     if (parsed.rows.length === 0) {
       throw new BadRequestException(
@@ -646,7 +649,7 @@ export class DriversController extends BaseFleetController {
     await this.assertDriverInScope(tenantId, req, id);
     const parsedChannel = this.parseConsentChannel(channel);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.driverMessagingUseCase.sendMessage(tenantId, id, parsedChannel, payload.message);
       await this.recordActivity(req, {
         entityType: "driver",
@@ -656,19 +659,7 @@ export class DriversController extends BaseFleetController {
         metadata: { channel: parsedChannel, reference: data.reference },
       });
       return { status: true, message: "Message sent", data };
-    } catch (error) {
-      if (error instanceof DriverConsentRequiredError) {
-        throw new ConflictException({
-          message: error.message,
-          channel: error.channel,
-          consentState: error.state,
-        });
-      }
-      if (error instanceof DriverMessageDispatchError) {
-        throw new ServiceUnavailableException(error.message);
-      }
-      throw error;
-    }
+    }, messageRules);
   }
 
   private parseConsentChannel(raw: string): ConsentChannel {

@@ -74,10 +74,9 @@ import { Portals, OnResource } from "@shared/access";
 import { toCsv } from "./utils/csv";
 import { exportAmount, exportDateTime, humanize } from "./utils/export-format";
 import { on, rethrowAs } from "@shared/errors";
+import { anyErrorAsBadRequest } from "./fleet-error-rules";
 
 const fuelRecordRules = [on(FuelRecordNotFoundError, (error) => new NotFoundException(error.message))];
-// Any failure setting a threshold, the tenant check included, is answered as 400.
-const thresholdRules = [on(Error, (error) => new BadRequestException(error.message))];
 
 type FuelListRow = FuelRecordView & FuelRecordProps & { vehicleRegistrationNumber?: string | null };
 
@@ -556,6 +555,6 @@ export class FuelController extends BaseFleetController {
         },
       });
       return { status: true, message: "success", data: threshold };
-    }, thresholdRules);
+    }, anyErrorAsBadRequest);
   }
 }

@@ -95,6 +95,15 @@ import {
   type TenantExportScope,
   type TenantExportTable,
 } from "./tenant-export-rows";
+import { on, rethrowAs } from "@shared/errors";
+import { anyErrorAsBadRequest } from "./fleet-error-rules";
+
+const deviceActionRules = [
+  on(DeviceNotFoundError, (error) => new NotFoundException(error.message)),
+  on(VehicleNotFoundError, (error) => new NotFoundException(error.message)),
+  on(FleetRuleError, (error) => new BadRequestException(error.message)),
+  on(VehicleQuotaExceededError, (error) => new ConflictException(error.message)),
+];
 
 /**
  * Facts about a tenant's fleet that another service needs to make a decision.
@@ -259,7 +268,7 @@ export class InternalFleetController extends BaseFleetController {
     const device = await this.devices.findByIdAcrossTenants(deviceId);
     if (!device) throw new NotFoundException(`Device ${deviceId} was not found`);
 
-    try {
+    return rethrowAs(async () => {
       const updated = device.update({
         manufacturer: payload.manufacturer,
         model: payload.model,
@@ -271,11 +280,7 @@ export class InternalFleetController extends BaseFleetController {
       });
       await this.devices.save(updated);
       return { status: true, message: "Device updated", data: updated.toPrimitives() };
-    } catch (error) {
-      if (error instanceof FleetRuleError) throw new BadRequestException(error.message);
-      if (error instanceof Error) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, anyErrorAsBadRequest);
   }
 
   /**
@@ -505,17 +510,8 @@ export class InternalFleetController extends BaseFleetController {
     return { status: true, message: `${data.requeued} registrations re-queued`, data };
   }
 
-  private async runDeviceAction<T>(action: () => Promise<T>): Promise<T> {
-    try {
-      return await action();
-    } catch (error) {
-      if (error instanceof DeviceNotFoundError || error instanceof VehicleNotFoundError) {
-        throw new NotFoundException(error.message);
-      }
-      if (error instanceof FleetRuleError) throw new BadRequestException(error.message);
-      if (error instanceof VehicleQuotaExceededError) throw new ConflictException(error.message);
-      throw error;
-    }
+  private runDeviceAction<T>(action: () => Promise<T>): Promise<T> {
+    return rethrowAs(action, deviceActionRules);
   }
 
   /** Holds a tenant's devices, vehicles and share links. Nothing is detached or deleted. */

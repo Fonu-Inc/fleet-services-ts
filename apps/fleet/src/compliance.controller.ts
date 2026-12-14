@@ -5,7 +5,6 @@ import {
   Inject,
   Get,
   Req,
-  NotFoundException,
   Patch,
   Delete,
   Controller,

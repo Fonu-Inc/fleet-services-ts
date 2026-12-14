@@ -32,6 +32,9 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
+import { on, rethrowAs } from "@shared/errors";
+
+const alertRules = [on(AlertNotFoundError, (error) => new NotFoundException(error.message))];
 
 const MAX_ALERTS = 200;
 
@@ -102,7 +105,7 @@ export class AlertsController extends BaseFleetController {
     @Param("id") id: string,
     @Req() req: FleetRequestContext,
   ): Promise<AlertResponse> {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       await this.assertAlertInScope(tenantId, id, req);
       const alert = await this.acknowledgeAlertUseCase.execute(
@@ -122,10 +125,7 @@ export class AlertsController extends BaseFleetController {
         },
       });
       return { status: true, message: "success", data: this.serializeAlert(alert) } as unknown as AlertResponse;
-    } catch (e) {
-      if (e instanceof AlertNotFoundError) throw new NotFoundException(e.message);
-      throw e;
-    }
+    }, alertRules);
   }
 
   @Post(":id/resolve")
@@ -136,7 +136,7 @@ export class AlertsController extends BaseFleetController {
     @Param("id") id: string,
     @Req() req: FleetRequestContext,
   ): Promise<AlertResponse> {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       await this.assertAlertInScope(tenantId, id, req);
       const alert = await this.resolveAlertUseCase.execute(
@@ -156,10 +156,7 @@ export class AlertsController extends BaseFleetController {
         },
       });
       return { status: true, message: "success", data: this.serializeAlert(alert) } as unknown as AlertResponse;
-    } catch (e) {
-      if (e instanceof AlertNotFoundError) throw new NotFoundException(e.message);
-      throw e;
-    }
+    }, alertRules);
   }
 
   private serializeAlert(alert: FleetAlert) {

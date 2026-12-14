@@ -54,6 +54,15 @@ import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drive
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
 import { DOCUMENT_REPOSITORY, type DocumentRepository } from "./contexts/fleet/documents/domain/document.repository";
 import { ownedDriverIdsFrom } from "./contexts/fleet/drivers/domain/driver-roster";
+import { on, rethrowAs } from "@shared/errors";
+
+const uploadRules = [
+  // 413, not 400: the request was well formed and the tenant is out of room, which callers must tell apart from a bug.
+  on(StorageQuotaExceededError, (error) => new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+  on(DocumentTooLargeError, (error) => new BadRequestException(error.message)),
+  on(DocumentTypeNotAllowedError, (error) => new BadRequestException(error.message)),
+  on(DocumentRejectedByScannerError, (error) => new BadRequestException(error.message)),
+];
 
 @ApiTags("Documents")
 @Portals("tenant")
@@ -102,9 +111,8 @@ export class DocumentsController extends BaseFleetController {
 
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertEntityInScope(tenantId, req, entityType, entityId);
-    let doc;
-    try {
-      doc = await this.uploadDocumentUseCase.execute({
+    const doc = await rethrowAs(
+      () => this.uploadDocumentUseCase.execute({
         tenantId,
         entityType: entityType as EntityType,
         entityId,
@@ -113,22 +121,9 @@ export class DocumentsController extends BaseFleetController {
         contentType: file.mimetype,
         buffer: file.buffer,
         uploadedBy: req.user?.userId ?? "system",
-      });
-    } catch (error) {
-      if (error instanceof StorageQuotaExceededError) {
-        // 413 rather than 400: the request was well formed and the tenant is
-        // simply out of room, which the caller has to tell apart from a bug.
-        throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-      }
-      if (
-        error instanceof DocumentTooLargeError ||
-        error instanceof DocumentTypeNotAllowedError ||
-        error instanceof DocumentRejectedByScannerError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+      }),
+      uploadRules,
+    );
     await this.recordActivity(req, {
       entityType: "document",
       entityId: doc.id,

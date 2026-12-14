@@ -32,6 +32,12 @@ import {
   toDriverLicenceReminderView,
 } from "./driver-licence-reminders.service";
 import { TenantScoped } from "./tenant-scoped.decorator";
+import { on, rethrowAs } from "@shared/errors";
+
+const reminderRules = [
+  on(DriverLicenceReminderNotFoundError, (error) => new NotFoundException(error.message)),
+  on(DriverLicenceReminderInputError, (error) => new BadRequestException({ message: error.message, field: error.field })),
+];
 
 /** Set Reminder on the drivers' licence compliance tab. */
 @ApiTags("Driver Licence Reminders")
@@ -81,14 +87,10 @@ export class DriverLicenceRemindersController extends BaseFleetController {
   async set(@Param("driverId") driverId: string, @Body() body: SetDriverLicenceReminderDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertMayTouch(tenantId, driverId, req);
-    try {
+    return rethrowAs(async () => {
       const data = toDriverLicenceReminderView(await this.reminders.set(tenantId, driverId, body.recipientEmail, body.leadDays));
       return { status: true, message: "Reminder saved", data };
-    } catch (error) {
-      if (error instanceof DriverLicenceReminderNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof DriverLicenceReminderInputError) throw new BadRequestException({ message: error.message, field: error.field });
-      throw error;
-    }
+    }, reminderRules);
   }
 
   @Delete(":driverId")

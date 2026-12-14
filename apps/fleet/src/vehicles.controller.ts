@@ -85,7 +85,6 @@ import {
   GetVehicleUseCase,
   CreateVehicleUseCase,
   UpdateVehicleUseCase,
-  VehicleQuotaExceededError,
 } from "./contexts/fleet/vehicles";
 import {
   VehicleSummaryResponse,
@@ -100,7 +99,6 @@ import {
 import {
   RegisterGpsDeviceDto,
   AssignDriverToVehicleDto,
-  BulkImportVehiclesDto,
   SetVehicleStatusDto,
   UpdateVehicleDto,
   VehicleListQueryDto,
@@ -114,6 +112,8 @@ import {
   type VehiclePositionRepository,
 } from "./contexts/fleet/tracking/domain/vehicle-position.repository";
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
+import { parseUploadedCsv } from "./fleet-error-rules";
+import { errorMessage, orFallback } from "@shared/errors";
 
 function isCoordinate({ lat, lng }: { lat: number; lng: number }): boolean {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -491,21 +491,13 @@ export class VehiclesController extends BaseFleetController {
   })
   @ApiCreatedResponse({ type: VehicleResponse })
   async createVehicle(@Body() payload: CreateVehicleDto, @Req() req: FleetRequestContext): Promise<VehicleResponse> {
-    let result;
-    try {
-      result = await this.runFleetUseCase(() =>
-        this.createVehicleUseCase.execute({
-          ...payload,
-          tenantId: this.tenantIdFromRequest(req),
-          ownerOperatorId: this.ownerOperatorIdFromRequest(req),
-        }),
-      );
-    } catch (error) {
-      if (error instanceof VehicleQuotaExceededError) {
-        throw new ConflictException(error.message);
-      }
-      throw error;
-    }
+    const result = await this.runFleetUseCase(() =>
+      this.createVehicleUseCase.execute({
+        ...payload,
+        tenantId: this.tenantIdFromRequest(req),
+        ownerOperatorId: this.ownerOperatorIdFromRequest(req),
+      }),
+    );
     await this.recordActivity(req, {
       entityType: "vehicle",
       entityId: result.id,
@@ -530,18 +522,19 @@ export class VehiclesController extends BaseFleetController {
     const ownerOperatorId = this.ownerOperatorIdFromRequest(req);
     if (!ownerOperatorId || vehicleIds.length === 0) return;
     const tenantId = this.tenantIdFromRequest(req);
-    try {
-      await this.bus.publish(`tm.${tenantId}.vehicle.owner.assigned`, {
+    // The vehicle is saved; the socket picks it up on its next connection.
+    await orFallback(
+      () => this.bus.publish(`tm.${tenantId}.vehicle.owner.assigned`, {
         id: randomUUID(),
         type: "vehicle.owner.assigned",
         version: 1,
         occurred_at: new Date().toISOString(),
         tenant_id: tenantId,
         data: { owner_operator_id: ownerOperatorId, vehicle_ids: vehicleIds },
-      });
-    } catch {
-      // The vehicle is saved; the socket picks it up on its next connection.
-    }
+      }),
+      undefined,
+      (error) => this.logger.warn(`vehicle_owner_assigned_publish_failed:${errorMessage(error)}`),
+    );
   }
 
   /** Bulk onboarding for fleet inventory imports */
@@ -622,12 +615,7 @@ export class VehiclesController extends BaseFleetController {
       throw new BadRequestException("Missing CSV file");
     }
 
-    let parsed: ReturnType<typeof parseVehicleCsv>;
-    try {
-      parsed = parseVehicleCsv(file.buffer.toString("utf8"));
-    } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "The CSV could not be read");
-    }
+    const parsed = parseUploadedCsv(() => parseVehicleCsv(file.buffer.toString("utf8")));
 
     if (parsed.rows.length === 0) {
       throw new BadRequestException(

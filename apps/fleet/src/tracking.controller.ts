@@ -7,9 +7,7 @@ import { BaseFleetController, FleetRequestContext } from "./base.controller";
 import { LiveTrackingUseCase } from "./contexts/fleet/tracking/application/live-tracking.use-case";
 import { alertPosition } from "./contexts/fleet/tracking/domain/alert-position";
 import {
-  ShareLinkExpiredError,
   ShareVehicleLocationUseCase,
-  ViewSharedLocationUseCase,
 } from "./contexts/fleet/tracking/application/share-location.use-cases";
 import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
 import type { AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";

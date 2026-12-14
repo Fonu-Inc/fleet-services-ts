@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { getFleetOrm } from "../../../shared/infrastructure/persistence/fleet-orm";
 import type { VehicleQuotaReader } from "../../domain/ports/vehicle-quota-reader.port";
@@ -10,8 +10,6 @@ import type { VehicleQuotaReader } from "../../domain/ports/vehicle-quota-reader
  */
 @Injectable()
 export class MikroVehicleQuotaReader implements VehicleQuotaReader {
-  private readonly logger = new Logger(MikroVehicleQuotaReader.name);
-
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
   async findActiveVehicleLimit(tenantId: string): Promise<number | null> {
