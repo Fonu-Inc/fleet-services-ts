@@ -26,6 +26,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const installerEmail = `test-installer-${installerId}@example.test`;
   const pickup = `stock-install-${tenant}`;
   const maker = `Test Stock Installation ${model.slice(0, 8)}`;
+  const state = `Test-${model.slice(0, 8)}`;
   const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute(sql, params) as Promise<T>;
   const setupRequests = sqlFleetSetupRequests(run);
   const sync = fleetSync(config, sqlFleetStock(run), setupRequests);
@@ -62,7 +63,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
       id varchar(64) primary key, tenant_id varchar(64), plate_number varchar(64), make varchar(64), model varchar(128),
       year int, vin varchar(32), type varchar(32), status varchar(16)
     )`);
-    await run("insert into pickup_locations (id,state,area,name,address) values (?,'Lagos','Ikeja','Pickup test site','1 Test Road')", [pickup]);
+    await run("insert into pickup_locations (id,state,area,name,address) values (?,?,'Ikeja','Pickup test site','1 Test Road')", [pickup, state]);
     await run(`insert into fleet_device_setup_requests (id, tenant_id, status, pickup_location_id)
       values (?,?,'awaiting_payment',?)`, [request, tenant, pickup]);
     for (const [i,id] of plateIds.entries()) {
@@ -75,10 +76,9 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
         reference: 'DVR-TEST', organisation: 'Test account', email, requested: 2 }, true, tx);
       await repo.join(await repo.row(request, tx), tx);
     });
-    await run("update installers set status = 'inactive' where email like 'test-installer-%@example.test'");
     await installers.save({
       id: installerId, userId: randomUUID(), code: `INS-${installerId.slice(0, 8)}`, firstName:'Test', lastName:'Installer', fullName:'Test Installer',
-      email:installerEmail, phoneNumber:'+2348000000000', team:'Test', state:'Lagos', city:'Ikeja', serviceAreas:['Lagos'],
+      email:installerEmail, phoneNumber:'+2348000000000', team:'Test', state, city:'Ikeja', serviceAreas:[state],
       capabilities:['device_installation'], partnerId:null, photoKey:null, notificationPreferences:null, displayPreferences:null, workPreferences:null,
       status:'active', maxActiveJobs:3, lastActivityAt:null, createdAt:new Date(), updatedAt:new Date(),
     });
