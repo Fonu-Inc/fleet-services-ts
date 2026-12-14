@@ -11,6 +11,8 @@ import { DeviceIdentityDirectory } from "../../../apps/fleet/src/contexts/fleet/
 import { Driver } from "../../../apps/fleet/src/contexts/fleet/drivers/domain/entities/driver.entity";
 import { InMemoryDriverRepository } from "../../../apps/fleet/src/contexts/fleet/drivers/infrastructure/repositories/in-memory-driver.repository";
 import { InternalFleetController } from "../../../apps/fleet/src/internal-fleet.controller";
+import { InternalDevicesController } from "../../../apps/fleet/src/internal-devices.controller";
+import { InternalTenantRecordsController } from "../../../apps/fleet/src/internal-tenant-records.controller";
 import { assertTenantScopedControllers } from "../../../apps/fleet/src/assert-tenant-scoped";
 import { AppModule } from "../../../apps/fleet/src/app.module";
 
@@ -51,7 +53,7 @@ async function harness() {
   const vehicles = new InMemoryVehicleRepository();
   await devices.save(device("dev-1", "tenant-a"));
   await vehicles.save(vehicle("veh-1", "tenant-a"));
-  const controller = new InternalFleetController(
+  const controller = new InternalTenantRecordsController(
     {} as never, {} as never, vehicles, {} as never, devices, {} as never, {} as never, {} as never, {} as never, {} as never,
     {} as never, { fleet: { deviceOnlineThresholdSeconds: 600 } } as never,
   );
@@ -95,7 +97,7 @@ async function identityHarness() {
   await devices.save(device("dev-1", "tenant-a"));
   await devices.save(Device.create({ ...device("dev-2", "tenant-a").toPrimitives(), imei: "359779090012347", lifecycleStatus: "assigned", vehicleId: "veh-2" }));
   await devices.save(Device.create({ ...device("dev-3", "tenant-b").toPrimitives(), imei: "359779090012348", lifecycleStatus: "decommissioned" }));
-  return new InternalFleetController(
+  return new InternalDevicesController(
     {} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, {} as never, {} as never, {} as never,
     {} as never, {} as never, new DeviceIdentityDirectory(devices),
   );
@@ -147,7 +149,9 @@ describe("fleet tenant-scope boot check", () => {
       get: (token: unknown) => (token === DiscoveryService ? discovery : new Reflector()),
     };
 
-    expect(controllers).toContain(InternalFleetController);
+    expect(controllers).toEqual(
+      expect.arrayContaining([InternalFleetController, InternalDevicesController, InternalTenantRecordsController]),
+    );
     expect(() => assertTenantScopedControllers(app as never)).not.toThrow();
   });
 });
@@ -157,7 +161,7 @@ describe("vehicle labels for platform screens", () => {
     const vehicles = new InMemoryVehicleRepository();
     await vehicles.save(vehicle("veh-1", "tenant-a"));
     await vehicles.save(vehicle("veh-2", "tenant-b"));
-    const controller = new InternalFleetController(
+    const controller = new InternalTenantRecordsController(
       {} as never, {} as never, vehicles, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       {} as never, {} as never, {} as never,
     );
@@ -220,7 +224,7 @@ describe("driver contact for notifications", () => {
       status: "active", communicationPreference: "sms", assignedVehicleId: null,
       contactChannels: { whatsappNumber: null, smsNumber: "+2348000000002", voiceNumber: null },
     }));
-    return new InternalFleetController(
+    return new InternalTenantRecordsController(
       {} as never, {} as never, {} as never, drivers, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
       {} as never, { fleet: { deviceOnlineThresholdSeconds: 600 } } as never, {} as never,
     );
