@@ -1,6 +1,5 @@
 import {
   Res,
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -33,8 +32,10 @@ import { RequireIdempotency, IdempotencyGuard } from '@shared/rbac';
 import { ActivityLogService } from './activity-log.service';
 import { AllocateBundleUseCase, AllocationReferenceError, PurchaseInProgressError, PurchaseRefundedError } from './allocate-bundle.use-case';
 import { InsufficientWalletBalanceError } from './charge-usage.use-case';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
+import { on, rethrowAs } from '@shared/errors';
+import { bearerToken } from './billing-controller.support';
+import { InvalidAccessTokenError } from './contexts/auth/session';
 import { SpendingLimitExceededError } from './spending-limit.service';
 import { TopUpAmountOutOfRangeError } from './topup-wallet.use-case';
 import { ListWalletLedgerUseCase } from './list-wallet-ledger.use-case';
@@ -95,6 +96,29 @@ import { SaveSpendingLimitUseCase } from './save-spending-limit.use-case';
 import { TopupWalletUseCase } from './topup-wallet.use-case';
 import { OnboardingSettledGuard } from './onboarding-gate';
 
+const invalidTokenRules = [on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message))];
+
+const topUpRules = [...accessTokenRules, on(TopUpAmountOutOfRangeError, (e) => new BadRequestException(e.message))];
+
+const allocateRules = [
+  ...accessTokenRules,
+  on(AllocationReferenceError, (e) => new BadRequestException({ message: e.message, field: e.field })),
+  on(SpendingLimitExceededError, (e) => new ConflictException(e.message)),
+  on(PurchaseRefundedError, (e) => new ConflictException(e.message)),
+  on(PurchaseInProgressError, (e) => new ConflictException(e.message)),
+  // 402: the request was sound and the shared wallet is short, as on usage charges.
+  on(InsufficientWalletBalanceError, (e) => new HttpException(e.message, HttpStatus.PAYMENT_REQUIRED)),
+];
+
+const allocationDetailRules = [...accessTokenRules, on(BundleAllocationNotFoundError, (e) => new NotFoundException(e.message))];
+
+type ExportedFile = { contentType: string; filename: string; buffer: Uint8Array };
+
+function sendAttachment(res: Response | undefined, file: ExportedFile): StreamableFile {
+  (res as any).set({ 'Content-Type': file.contentType, 'Content-Disposition': `attachment; filename="${file.filename}"` });
+  return new StreamableFile(file.buffer);
+}
+
 function ledgerFilters(query: WalletLedgerQueryDto) {
   return {
     category: query.category as never,
@@ -144,15 +168,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get data bundle dashboard summary' })
   @ApiOkResponse({ type: BundleSummaryResponse })
   async getBundleSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getBundleSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.getBundleSummaryUseCase.execute(accessToken));
   }
 
   @Get('wallet/balance')
@@ -160,15 +177,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get wallet balance' })
   @ApiOkResponse({ type: WalletBalanceResponse })
   async getWalletBalance(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getWalletBalanceUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.getWalletBalanceUseCase.execute(accessToken));
   }
 
   @Post('wallet/topup')
@@ -178,16 +188,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Top up wallet via mobile money (stub)' })
   @ApiCreatedResponse({ type: WalletTopUpResponse })
   async topUpWallet(@Body() payload: TopUpWalletDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.topUpWalletUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TopUpAmountOutOfRangeError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(() => this.topUpWalletUseCase.execute(accessToken, payload), topUpRules);
   }
 
   @Get('spending-limit')
@@ -195,15 +197,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get spending limit settings' })
   @ApiOkResponse({ type: SpendingLimitResponse })
   async getSpendingLimit(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSpendingLimitUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.getSpendingLimitUseCase.execute(accessToken));
   }
 
   @Post('spending-limit')
@@ -211,15 +206,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Save spending limit settings' })
   @ApiCreatedResponse({ type: EnabledResponse })
   async saveSpendingLimit(@Body() payload: SaveSpendingLimitDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.saveSpendingLimitUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.saveSpendingLimitUseCase.execute(accessToken, payload));
   }
 
   @Delete('spending-limit')
@@ -227,15 +215,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Disable spending limit' })
   @ApiOkResponse({ type: MessageResponse })
   async disableSpendingLimit(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.disableSpendingLimitUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.disableSpendingLimitUseCase.execute(accessToken));
   }
 
   @Get('auto-topup')
@@ -243,15 +224,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get auto top-up settings' })
   @ApiOkResponse({ type: AutoTopUpResponse })
   async getAutoTopUp(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getAutoTopUpUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.getAutoTopUpUseCase.execute(accessToken));
   }
 
   @Post('auto-topup')
@@ -259,15 +233,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Save auto top-up settings' })
   @ApiCreatedResponse({ type: EnabledResponse })
   async saveAutoTopUp(@Body() payload: SaveAutoTopUpDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.saveAutoTopUpUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.saveAutoTopUpUseCase.execute(accessToken, payload));
   }
 
   @Delete('auto-topup')
@@ -275,15 +242,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Disable auto top-up' })
   @ApiOkResponse({ type: MessageResponse })
   async disableAutoTopUp(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.disableAutoTopUpUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.disableAutoTopUpUseCase.execute(accessToken));
   }
 
   @Get('allocations')
@@ -291,15 +251,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'List bundle allocations' })
   @ApiOkResponse({ type: BundleAllocationsListResponse })
   async listBundleAllocations(@Query() query: ListAllocationsQueryDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listBundleAllocationsUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.listBundleAllocationsUseCase.execute(accessToken, query));
   }
 
   @Get('allocations/export')
@@ -308,17 +261,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOkResponse({ description: 'CSV/xlsx export', schema: { type: 'string', format: 'binary' } })
   @ApiProduces('text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   async exportBundleAllocations(@Query() query: ListAllocationsQueryDto, @Headers('authorization') authorization?: string, @Res({ passthrough: true }) res?: Response) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      const result = await this.exportBundleAllocationsUseCase.execute(accessToken, query);
-      (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="${result.filename}"` });
-      return new StreamableFile(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(async () => sendAttachment(res, await this.exportBundleAllocationsUseCase.execute(accessToken, query)));
   }
 
   @Get('allocations/sims')
@@ -326,15 +270,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'List SIMs available for bundle allocation' })
   @ApiOkResponse({ type: TenantSimsListResponse })
   async listSimsForAllocation(@Query('search') search?: string, @Query('carrierId') carrierId?: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSimsForAllocationUseCase.execute(accessToken, { search, carrierId });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.listSimsForAllocationUseCase.execute(accessToken, { search, carrierId }));
   }
 
   @Post('allocations')
@@ -348,24 +285,15 @@ export class DataBundlesController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Headers('idempotency-key') idempotencyHeader?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.allocateBundleUseCase.execute(accessToken, {
-        ...payload,
-        idempotencyKey: payload.idempotencyKey ?? idempotencyHeader?.slice(0, 100),
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof AllocationReferenceError) throw new BadRequestException({ message: error.message, field: error.field });
-      if (error instanceof SpendingLimitExceededError) throw new ConflictException(error.message);
-      if (error instanceof PurchaseRefundedError) throw new ConflictException(error.message);
-      if (error instanceof PurchaseInProgressError) throw new ConflictException(error.message);
-      // 402: the request was sound and the shared wallet is short, as on usage charges.
-      if (error instanceof InsufficientWalletBalanceError) throw new HttpException(error.message, HttpStatus.PAYMENT_REQUIRED);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(
+      () =>
+        this.allocateBundleUseCase.execute(accessToken, {
+          ...payload,
+          idempotencyKey: payload.idempotencyKey ?? idempotencyHeader?.slice(0, 100),
+        }),
+      allocateRules,
+    );
   }
 
   @Get('allocations/:id')
@@ -373,16 +301,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get bundle allocation detail' })
   @ApiOkResponse({ type: BundleAllocationDetailResponse })
   async getBundleAllocation(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getBundleAllocationUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof BundleAllocationNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(() => this.getBundleAllocationUseCase.execute(accessToken, id), allocationDetailRules);
   }
 
   @Get('ledger')
@@ -403,19 +323,10 @@ export class DataBundlesController extends BaseAuthController {
     @Query() query: WalletLedgerQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listWalletLedgerUseCase.execute(accessToken, {
-        ...ledgerFilters(query),
-        page: query.page,
-        limit: query.limit,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() =>
+      this.listWalletLedgerUseCase.execute(accessToken, { ...ledgerFilters(query), page: query.page, limit: query.limit }),
+    );
   }
 
   @Get('ledger/export')
@@ -432,17 +343,8 @@ export class DataBundlesController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Res({ passthrough: true }) res?: Response,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      const result = await this.listWalletLedgerUseCase.export(accessToken, ledgerFilters(query));
-      (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="${result.filename}"` });
-      return new StreamableFile(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(async () => sendAttachment(res, await this.listWalletLedgerUseCase.export(accessToken, ledgerFilters(query))));
   }
 
   @Get('transactions')
@@ -450,15 +352,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'List bundle transactions' })
   @ApiOkResponse({ type: BundleTransactionsListResponse })
   async listBundleTransactions(@Query() query: ListTransactionsQueryDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listBundleTransactionsUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.listBundleTransactionsUseCase.execute(accessToken, query));
   }
 
   @Get('transactions/export')
@@ -467,17 +362,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOkResponse({ description: 'CSV/xlsx export', schema: { type: 'string', format: 'binary' } })
   @ApiProduces('text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   async exportBundleTransactions(@Query() query: ListTransactionsQueryDto, @Headers('authorization') authorization?: string, @Res({ passthrough: true }) res?: Response) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      const result = await this.exportBundleTransactionsUseCase.execute(accessToken, query);
-      (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="${result.filename}"` });
-      return new StreamableFile(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(async () => sendAttachment(res, await this.exportBundleTransactionsUseCase.execute(accessToken, query)));
   }
 
   @Get('analytics/spend-trend')
@@ -485,16 +371,9 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get spend trend analytics' })
   @ApiOkResponse({ type: SpendTrendResponse })
   async getSpendTrend(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getSpendTrendUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSpendTrendUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate));
   }
 
   @Get('analytics/spend-breakdown')
@@ -502,16 +381,9 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get spend breakdown analytics' })
   @ApiOkResponse({ type: SpendBreakdownResponse })
   async getSpendBreakdown(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getSpendBreakdownUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSpendBreakdownUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate));
   }
 
   @Get('analytics/carrier-distribution')
@@ -519,16 +391,9 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'Get carrier distribution analytics' })
   @ApiOkResponse({ type: CarrierDistributionResponse })
   async getCarrierDistribution(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getCarrierDistributionUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getCarrierDistributionUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate));
   }
 
   @Get('analytics/subscription-usage')
@@ -539,16 +404,9 @@ export class DataBundlesController extends BaseAuthController {
   })
   @ApiOkResponse({ type: SubscriptionUsageResponse })
   async getSubscriptionUsage(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getSubscriptionUsageUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSubscriptionUsageUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate));
   }
 
   @Get('rates')
@@ -556,15 +414,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'List bundle rates' })
   @ApiOkResponse({ type: BundleRatesListResponse })
   async listBundleRates(@Query() query: ListBundleRatesQueryDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listBundleRatesUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.listBundleRatesUseCase.execute(accessToken, query));
   }
 
   @Get('rates/export')
@@ -573,17 +424,8 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOkResponse({ description: 'CSV/xlsx export', schema: { type: 'string', format: 'binary' } })
   @ApiProduces('text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   async exportBundleRates(@Query() query: ListBundleRatesQueryDto, @Headers('authorization') authorization?: string, @Res({ passthrough: true }) res?: Response) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      const result = await this.exportBundleRatesUseCase.execute(accessToken, query);
-      (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="${result.filename}"` });
-      return new StreamableFile(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(async () => sendAttachment(res, await this.exportBundleRatesUseCase.execute(accessToken, query)));
   }
 
   @Get('carriers')
@@ -591,13 +433,7 @@ export class DataBundlesController extends BaseAuthController {
   @ApiOperation({ summary: 'List carriers for data bundles' })
   @ApiOkResponse({ type: CarriersListResponse })
   async listDataBundleCarriers(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listCarriersUseCase.execute(accessToken, true);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(() => this.listCarriersUseCase.execute(accessToken, true), invalidTokenRules);
   }
 }
