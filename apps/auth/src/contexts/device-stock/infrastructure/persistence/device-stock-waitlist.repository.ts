@@ -5,6 +5,7 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DEVICE_STOCK_TRANSACTION_LOCK, type DeviceRequestStockInput } from '@shared/devices';
 import { activeStockModelsSql, reviewDeviceRequestStock } from './device-request-stock.sql';
 import { tableExists } from '@shared/db';
+import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
@@ -32,6 +33,11 @@ export type StockOffer = {
   id: string; request_id: string; quantity: number; initial_checkout: boolean; state: 'held' | 'paid' | 'cancelled';
   amount_kobo: string | number | null; created_at: Date; paid_at: Date | null;
   email_status: 'Pending' | 'Queued' | 'Sent' | 'Failed' | null; email_error: string | null;
+};
+export type StockJobNotice = {
+  id: string; installer_id: string; notice_key: string; order_number: string; scheduled_date: Date | string;
+  time_slot: InstallationTimeSlot; email: string; phone_number: string;
+  stock_email_notice_key: string | null; stock_sms_notice_key: string | null;
 };
 export type StockPayment = {
   reference: string; offer_id: string; provider: string; amount_kobo: string | number; authorization_url: string | null;
@@ -537,4 +543,34 @@ export class DeviceStockWaitlistRepository {
       where m.status='supported' group by m.id,m.manufacturer,m.model order by m.manufacturer,m.model`,
       [SYSTEM_TENANT_ID]);
   }
+  /** Stock jobs whose current assignment has not been announced by email or SMS yet. */
+  stockJobNotices() {
+    return this.atomic(tx => tx.execute<StockJobNotice[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, i.email, i.phone_number,
+      j.stock_email_notice_key, j.stock_sms_notice_key, n.notice_key
+      from installation_orders j join installers i on i.id = j.installer_id
+      cross join lateral (select j.installer_id || ':' || extract(epoch from j.assigned_at)::text notice_key) n
+      where j.stock_offer_id is not null and j.status in (?) and j.assigned_at is not null
+        and (j.stock_email_notice_key is distinct from n.notice_key or j.stock_sms_notice_key is distinct from n.notice_key)
+      order by j.updated_at, j.id limit 30`, [[...ACTIVE_JOB_STATUSES]]));
+  }
+  /** Only while the job still has the assignment the notice was about. */
+  async markStockJobNotice(jobId: string, column: 'stock_email_notice_key' | 'stock_sms_notice_key', noticeKey: string) {
+    await this.atomic(tx => tx.execute(`update installation_orders set ${column} = ?
+      where id = ? and installer_id || ':' || extract(epoch from assigned_at)::text = ?`, [noticeKey, jobId, noticeKey]));
+  }
+  /** Pending emails, and failed ones whose exponential backoff has passed, for requests still opted in. */
+  dueStockEmails() {
+    return this.atomic(tx => tx.execute<{ id: string; request_id: string; offer_id: string | null }[]>(`select e.id,e.request_id,e.offer_id
+      from device_stock_email e join device_stock_waitlist r on r.id=e.request_id
+      left join device_stock_offers o on o.id=e.offer_id where (e.state='Pending' or (e.state='Failed' and e.attempts < 5
+        and e.updated_at < now() - (interval '1 minute' * power(2, e.attempts)))) and r.opted_out_at is null
+      and (e.offer_id is null or o.state='held') order by e.updated_at,e.id limit 30`));
+  }
+  async markStockEmailSent(id: string) {
+    await this.atomic(tx => tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?", [id]));
+  }
+  async markStockEmailFailed(id: string, error: string) {
+    await this.atomic(tx => tx.execute("update device_stock_email set state='Failed',last_error=?,attempts=attempts+1,updated_at=now() where id=?", [error.slice(0, 500), id]));
+  }
+
 }

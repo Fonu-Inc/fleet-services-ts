@@ -21,7 +21,6 @@ import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type 
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
 import { OnboardingStockHoldService } from './onboarding-stock-hold.service';
-import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import { notificationCopy } from '@auth/installation/domain/installer-notification';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
@@ -530,17 +529,7 @@ export class DeviceStockWaitlistService {
   async sendInstallerNotices() {
     if (!this.notifications) return;
     const publisher = this.notifications;
-    const notices = await this.repo.atomic(tx => tx.execute<{
-      id: string; installer_id: string; notice_key: string; order_number: string; scheduled_date: Date | string;
-      time_slot: InstallationTimeSlot; email: string; phone_number: string;
-      stock_email_notice_key: string | null; stock_sms_notice_key: string | null;
-    }[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, i.email, i.phone_number,
-      j.stock_email_notice_key, j.stock_sms_notice_key, n.notice_key
-      from installation_orders j join installers i on i.id = j.installer_id
-      cross join lateral (select j.installer_id || ':' || extract(epoch from j.assigned_at)::text notice_key) n
-      where j.stock_offer_id is not null and j.status in (?) and j.assigned_at is not null
-        and (j.stock_email_notice_key is distinct from n.notice_key or j.stock_sms_notice_key is distinct from n.notice_key)
-      order by j.updated_at, j.id limit 30`, [[...ACTIVE_JOB_STATUSES]]));
+    const notices = await this.repo.stockJobNotices();
     for (const job of notices) {
       const copy = notificationCopy('job_assigned', {
         jobNumber: job.order_number, scheduledDate: new Date(job.scheduled_date), timeSlot: job.time_slot,
@@ -555,18 +544,13 @@ export class DeviceStockWaitlistService {
             tenantId: SYSTEM_TENANT_ID, recipient, channel, notificationType: 'job_assigned',
             content: channel === 'email' ? `${copy.title}\n\n${copy.body}` : `${copy.title}. ${copy.body}`,
           }, eventId);
-          await this.repo.atomic(tx => tx.execute(`update installation_orders set ${column} = ?
-            where id = ? and installer_id || ':' || extract(epoch from assigned_at)::text = ?`, [job.notice_key, job.id, job.notice_key]));
+          await this.repo.markStockJobNotice(job.id, column, job.notice_key);
         }, undefined, error => this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`));
       }));
     }
   }
   async sendPending() {
-    const queue = await this.repo.atomic(tx => tx.execute<{ id: string; request_id: string; offer_id: string | null }[]>(`select e.id,e.request_id,e.offer_id
-      from device_stock_email e join device_stock_waitlist r on r.id=e.request_id
-      left join device_stock_offers o on o.id=e.offer_id where (e.state='Pending' or (e.state='Failed' and e.attempts < 5
-        and e.updated_at < now() - (interval '1 minute' * power(2, e.attempts)))) and r.opted_out_at is null
-      and (e.offer_id is null or o.state='held') order by e.updated_at,e.id limit 30`));
+    const queue = await this.repo.dueStockEmails();
     for (const e of queue) {
       try {
         const r = await this.repo.row(e.request_id);
@@ -586,10 +570,9 @@ export class DeviceStockWaitlistService {
             body: emailParagraph(html(text)) + (url ? emailButton('Review offer and pay', html(url)) : '')
           })
         });
-        await this.repo.atomic(tx => tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?", [e.id]));
+        await this.repo.markStockEmailSent(e.id);
       } catch (err) {
-        const m = err instanceof Error ? err.message : 'Delivery failed';
-        await this.repo.atomic(tx => tx.execute("update device_stock_email set state='Failed',last_error=?,attempts=attempts+1,updated_at=now() where id=?", [m.slice(0, 500), e.id]));
+        await this.repo.markStockEmailFailed(e.id, err instanceof Error ? err.message : 'Delivery failed');
       }
     }
   }
