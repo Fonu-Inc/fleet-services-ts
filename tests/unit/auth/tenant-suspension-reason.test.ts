@@ -164,7 +164,7 @@ describe("Tenant status audit", () => {
     const { SystemTenantAccountController } = await import("../../../apps/auth/src/system-tenant-account.controller");
     const record = vi.fn(async () => {});
     const self = {
-      extractBearerToken: () => "tok",
+      requireAccessToken: () => "tok",
       updateSystemTenantStatusUseCase: { execute: async () => ({ data: { tenant: { status: "suspended" } } }) },
       tryRecordActivityFromAccessToken: record,
     };

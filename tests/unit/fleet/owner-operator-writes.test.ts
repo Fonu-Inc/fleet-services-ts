@@ -49,6 +49,7 @@ const admin = { user: { tenantId: "t1", userId: "adm", role: Role.ENTERPRISE_ADM
 function vehicles(controllerOverrides: Record<string, unknown>) {
   const controller = Object.assign(Object.create(VehiclesController.prototype), {
     recordActivity: vi.fn(async () => undefined),
+    logger: { warn: vi.fn() },
     ...controllerOverrides,
   }) as VehiclesController;
   return controller;

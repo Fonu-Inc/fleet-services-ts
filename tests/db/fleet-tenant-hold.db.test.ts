@@ -41,7 +41,7 @@ describe.skipIf(!dbEnabled)("fleet tenant hold on real postgres", () => {
     await query(
       `insert into fleet_devices (id, imei, manufacturer, model, firmware_version, tenant_id, status, lifecycle_status, vehicle_id)
        values (?, ?, 'Teltonika', 'FMC130', '1', ?, 'active', ?, ?)`,
-      [id, imei(), tenantId, extra.lifecycle ?? "assigned", extra.vehicleId ?? null],
+      [id, imei(), tenantId, extra.lifecycle ?? (extra.vehicleId ? "assigned" : "registered"), extra.vehicleId ?? null],
     );
     return id;
   };

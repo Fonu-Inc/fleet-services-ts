@@ -54,10 +54,10 @@ describe.skipIf(!dbEnabled)('kyc verifications on real postgres', () => {
   });
 
   it('applies the migration down and up again without losing the schema', async () => {
-    const { Migration20261208120000 } = await import(
-      '../../apps/auth/src/migrations/Migration20261208120000'
+    const { Migration20261219090000 } = await import(
+      '../../apps/auth/src/migrations/Migration20261219090000'
     );
-    const migration = new Migration20261208120000(
+    const migration = new Migration20261219090000(
       orm.em.getDriver(),
       orm.config as never,
     ) as unknown as { up(): Promise<void>; down(): Promise<void>; getQueries(): string[] };

@@ -29,6 +29,10 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
       hold_cause varchar(16), held_at timestamptz, assigned_at timestamptz,
       created_at timestamptz default now(), updated_at timestamptz default now()
     )`);
+    await orm.em.getConnection().execute(`create table if not exists fleet_device_setup_requests (
+      id varchar(64) primary key, tenant_id varchar(64), status varchar(32), preferred_date varchar(32), vehicle_id varchar(64),
+      pickup_location_id varchar(64), updated_at timestamptz, timeline jsonb default '[]'
+    )`);
     const sql=(q:string,params?:unknown[])=>orm.em.getConnection().execute(q,params??[]);
     repo=new DeviceStockWaitlistRepository(settings as never,sqlFleetStock(sql),sqlFleetSetupRequests(sql),
       fleetSync(settings,sqlFleetStock(sql),sqlFleetSetupRequests(sql)));

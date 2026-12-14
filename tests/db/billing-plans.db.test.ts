@@ -46,6 +46,7 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
       perDeviceYear1Ngn: 1000,
       perDeviceRenewalNgn: 800,
       validityDays: 365,
+      monthlyValidityDays: 30,
       components: null,
       lastPriceChangedAt: null,
       sortOrder: 9000,
