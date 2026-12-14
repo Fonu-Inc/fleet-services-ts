@@ -96,16 +96,32 @@ import {
   AuthPersistenceHealthCheck,
 } from './contexts/auth/session';
 import { AuthController } from './auth.controller';
+import { AuthAccountController } from './auth-account.controller';
+import { AuthActivityController } from './auth-activity.controller';
 import { AppVersionController } from './app-version.controller';
 import { ProfileController } from './profile.controller';
 import { OrganizationController } from './organization.controller';
 import { SystemController } from './system.controller';
+import { SystemAdminsController } from './system-admins.controller';
+import { SystemActivityController } from './system-activity.controller';
+import { SystemSubscriptionPlansController } from './system-subscription-plans.controller';
+import { SystemFeatureFlagsController } from './system-feature-flags.controller';
 import { SystemReferenceDataController } from './system-reference-data.controller';
 import { SystemTenantsController } from './system-tenants.controller';
+import { SystemTenantAccountController } from './system-tenant-account.controller';
+import { SystemTenantRecordsController } from './system-tenant-records.controller';
+import { SystemTenantTerminationController } from './system-tenant-termination.controller';
 import { SystemTelecomMasterController } from './system-telecom-master.controller';
 import { SystemDevicesController } from './system-devices.controller';
+import { SystemDeviceCatalogController } from './system-device-catalog.controller';
+import { SystemDeviceActionsController } from './system-device-actions.controller';
 import { SystemSimsController } from './system-sims.controller';
+import { SystemSimRequestsController } from './system-sim-requests.controller';
+import { SystemSimBatchesController } from './system-sim-batches.controller';
+import { SystemSimManagementController } from './system-sim-management.controller';
 import { SystemSupportController } from './system-support.controller';
+import { SystemDeviceSetupController } from './system-device-setup.controller';
+import { SystemSupportTicketsController } from './system-support-tickets.controller';
 import { SupportTicketsController } from './support-tickets.controller';
 import { SystemBillingController } from './system-billing.controller';
 import { SystemBillingPricingController } from './system-billing-pricing.controller';
@@ -840,7 +856,13 @@ import {
   SqlOnboardingVehicleCheckRepository,
 } from '@auth/onboarding';
 import { OnboardingApplicationsController } from './onboarding-applications.controller';
+import { OnboardingApplicationVehiclesController } from './onboarding-application-vehicles.controller';
+import { OnboardingApplicationDevicesController } from './onboarding-application-devices.controller';
+import { OnboardingApplicationPaymentController } from './onboarding-application-payment.controller';
+import { OnboardingApplicationDocumentsController } from './onboarding-application-documents.controller';
+import { OnboardingApplicationVerificationController } from './onboarding-application-verification.controller';
 import { SystemOnboardingApplicationsController } from './system-onboarding-applications.controller';
+import { SystemOnboardingDecisionsController } from './system-onboarding-decisions.controller';
 import { PaymentEventService } from './payment-event.service';
 import { GetOnboardingPlansUseCase } from './get-onboarding-plans.use-case';
 import { CreatePaymentIntentUseCase } from './create-payment-intent.use-case';
@@ -963,6 +985,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DeviceStockWaitlistController,
     SystemSupportPartnersController,
     AuthController,
+    AuthAccountController,
+    AuthActivityController,
     AppVersionController,
     InternalAccessController,
     CapabilitiesController,
@@ -991,9 +1015,15 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InstallerKycController,
     SystemInstallationOrdersController,
     OnboardingApplicationsController,
+    OnboardingApplicationVehiclesController,
+    OnboardingApplicationDevicesController,
+    OnboardingApplicationPaymentController,
+    OnboardingApplicationDocumentsController,
+    OnboardingApplicationVerificationController,
     ContactController,
     InstallationController,
     SystemOnboardingApplicationsController,
+    SystemOnboardingDecisionsController,
     MailCredentialsController,
     MailboxController,
     AdminMailCredentialsController,
@@ -1016,14 +1046,28 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ProfileController,
     OrganizationController,
     SystemController,
+    SystemAdminsController,
+    SystemActivityController,
+    SystemSubscriptionPlansController,
+    SystemFeatureFlagsController,
     SystemReferenceDataController,
     SystemTenantsController,
+    SystemTenantAccountController,
+    SystemTenantRecordsController,
+    SystemTenantTerminationController,
     SystemTelecomMasterController,
     TenantTelecomMasterController,
     SystemDevicesController,
+    SystemDeviceCatalogController,
+    SystemDeviceActionsController,
     ManufacturerStockImportController,
     SystemSimsController,
+    SystemSimRequestsController,
+    SystemSimBatchesController,
+    SystemSimManagementController,
     SystemSupportController,
+    SystemDeviceSetupController,
+    SystemSupportTicketsController,
     SystemSecurityController,
     SupportTicketsController,
     SystemBillingController,
