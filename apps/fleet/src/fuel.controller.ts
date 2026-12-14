@@ -73,6 +73,11 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { toCsv } from "./utils/csv";
 import { exportAmount, exportDateTime, humanize } from "./utils/export-format";
+import { on, rethrowAs } from "@shared/errors";
+
+const fuelRecordRules = [on(FuelRecordNotFoundError, (error) => new NotFoundException(error.message))];
+// Any failure setting a threshold, the tenant check included, is answered as 400.
+const thresholdRules = [on(Error, (error) => new BadRequestException(error.message))];
 
 type FuelListRow = FuelRecordView & FuelRecordProps & { vehicleRegistrationNumber?: string | null };
 
@@ -476,7 +481,7 @@ export class FuelController extends BaseFleetController {
     @Body() dto: UpdateFuelRecordDto,
     @Req() req: FleetRequestContext,
   ): Promise<FuelRecordResponse> {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const subjects = await this.resolveFuelUpdateSubjects(tenantId, dto, this.ownerOperatorIdFromRequest(req));
       const allowedVehicleIds = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
@@ -504,10 +509,7 @@ export class FuelController extends BaseFleetController {
         },
       });
       return { status: true, message: "success", data };
-    } catch (err) {
-      if (err instanceof FuelRecordNotFoundError) throw new NotFoundException(err.message);
-      throw err;
-    }
+    }, fuelRecordRules);
   }
 
   @Delete(":id")
@@ -518,7 +520,7 @@ export class FuelController extends BaseFleetController {
     @Param("id") id: string,
     @Req() req: FleetRequestContext,
   ): Promise<{ status: boolean; message: string }> {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const allowedVehicleIds = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
       await this.deleteFuelRecordUseCase.execute(id, tenantId, req.user?.userId ?? "system", allowedVehicleIds);
@@ -529,10 +531,7 @@ export class FuelController extends BaseFleetController {
         summary: "Fuel transaction deleted",
       });
       return { status: true, message: "deleted" };
-    } catch (err) {
-      if (err instanceof FuelRecordNotFoundError) throw new NotFoundException(err.message);
-      throw err;
-    }
+    }, fuelRecordRules);
   }
 
   @Put("thresholds/:vehicleType")
@@ -544,7 +543,7 @@ export class FuelController extends BaseFleetController {
     @Body() dto: FuelThresholdDto,
     @Req() req: FleetRequestContext,
   ): Promise<FuelThresholdResponse> {
-    try {
+    return rethrowAs(async () => {
       const threshold = await this.fuelThresholdService.set(this.tenantIdFromRequest(req), vehicleType, dto.minKmPerLiter);
       await this.recordActivity(req, {
         entityType: "fuel",
@@ -557,8 +556,6 @@ export class FuelController extends BaseFleetController {
         },
       });
       return { status: true, message: "success", data: threshold };
-    } catch (err) {
-      throw new BadRequestException((err as Error).message);
-    }
+    }, thresholdRules);
   }
 }

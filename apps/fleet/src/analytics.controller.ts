@@ -287,6 +287,4 @@ export class AnalyticsController extends BaseFleetController {
       }),
     );
   }
-
-  /* ── Maintenance Profiles ──────────────────────────────────────────────── */
 }

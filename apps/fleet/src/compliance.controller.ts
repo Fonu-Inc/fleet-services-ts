@@ -49,6 +49,11 @@ import {
 } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { rethrowAs } from "@shared/errors";
+import { notFoundAs } from "./fleet-error-rules";
+
+const documentRules = notFoundAs(ComplianceDocumentNotFoundError, "Compliance document not found");
+const vehicleRules = notFoundAs(ComplianceDocumentNotFoundError, "Vehicle not found");
 
 @ApiTags("Compliance")
 @Portals("tenant")
@@ -114,13 +119,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiCreatedResponse({ description: "Document created", type: ComplianceDocumentResponse })
   async createComplianceDocument(@Body() body: CreateComplianceDocumentDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.complianceDocumentsUseCase.create(tenantId, body, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Vehicle not found");
-      throw e;
-    }
+    }, vehicleRules);
   }
 
   @Get("documents/history")
@@ -202,13 +204,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiOkResponse({ description: "Updated", type: ComplianceDocumentResponse })
   async updateComplianceDocument(@Param("id") id: string, @Body() body: UpdateComplianceDocumentDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.complianceDocumentsUseCase.update(tenantId, id, body, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Compliance document not found");
-      throw e;
-    }
+    }, documentRules);
   }
 
   @Delete("documents/:id")
@@ -217,13 +216,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiOkResponse({ description: "Deleted", type: MessageResponse })
   async deleteComplianceDocument(@Param("id") id: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       await this.complianceDocumentsUseCase.delete(tenantId, id, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success" };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Compliance document not found");
-      throw e;
-    }
+    }, documentRules);
   }
 
   @Post("documents/:id/upload")
@@ -232,13 +228,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiOkResponse({ description: "File URL updated", type: ComplianceDocumentResponse })
   async uploadComplianceDocument(@Param("id") id: string, @Body() body: UploadComplianceDocumentDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.complianceDocumentsUseCase.setFileUrl(tenantId, id, body.fileUrl, body.fileSize ?? null, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Compliance document not found");
-      throw e;
-    }
+    }, documentRules);
   }
 
   @Post("documents/:id/renew")
@@ -247,13 +240,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiOkResponse({ description: "Document renewed", type: ComplianceDocumentResponse })
   async renewComplianceDocument(@Param("id") id: string, @Body() body: RenewComplianceDocumentDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.complianceDocumentsUseCase.renew(tenantId, id, body, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Compliance document not found");
-      throw e;
-    }
+    }, documentRules);
   }
 
   @Patch("documents/:id/reminder")
@@ -262,13 +252,10 @@ export class ComplianceController extends BaseFleetController {
   @ApiOkResponse({ description: "Reminder updated", type: ComplianceDocumentResponse })
   async setComplianceDocumentReminder(@Param("id") id: string, @Body() body: SetComplianceReminderDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.complianceDocumentsUseCase.updateReminder(tenantId, id, body.reminderDays, await this.ownedVehicles(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof ComplianceDocumentNotFoundError) throw new NotFoundException("Compliance document not found");
-      throw e;
-    }
+    }, documentRules);
   }
 
   @Post("reminders/send")
@@ -298,8 +285,6 @@ export class ComplianceController extends BaseFleetController {
       },
     };
   }
-
-  /* ── Fleet Financials ──────────────────────────────────────────────────── */
 }
 
 type ComplianceDocumentQuery = Partial<

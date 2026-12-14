@@ -37,13 +37,13 @@ import {
 } from "./fleet-groups.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import type { AllowedVehicleIds } from "./allowed-vehicles";
+import { on, rethrowAs } from "@shared/errors";
 
-function mapped(error: unknown): unknown {
-  if (error instanceof FleetGroupNotFoundError) return new NotFoundException(error.message);
-  if (error instanceof FleetGroupNameTakenError) return new ConflictException(error.message);
-  if (error instanceof FleetGroupInputError) return new BadRequestException({ message: error.message, field: error.field });
-  return error;
-}
+const fleetGroupRules = [
+  on(FleetGroupNotFoundError, (error) => new NotFoundException(error.message)),
+  on(FleetGroupNameTakenError, (error) => new ConflictException(error.message)),
+  on(FleetGroupInputError, (error) => new BadRequestException({ message: error.message, field: error.field })),
+];
 
 /** A fleet as a limited owner operator sees it: only their own vehicles. */
 function forCaller(group: FleetGroup, owned: AllowedVehicleIds) {
@@ -92,12 +92,10 @@ export class FleetGroupsController extends BaseFleetController {
   @ApiCreatedResponse({ type: FleetGroupResponse })
   async create(@Body() body: CreateFleetGroupDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       const data = toFleetGroupView(await this.fleets.create(this.tenantIdFromRequest(req), body));
       return { status: true, message: "Fleet created", data };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, fleetGroupRules);
   }
 
   @Patch(":id")
@@ -106,12 +104,10 @@ export class FleetGroupsController extends BaseFleetController {
   @ApiOkResponse({ type: FleetGroupResponse })
   async update(@Param("id") id: string, @Body() body: UpdateFleetGroupDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       const data = toFleetGroupView(await this.fleets.update(this.tenantIdFromRequest(req), id, body));
       return { status: true, message: "Fleet updated", data };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, fleetGroupRules);
   }
 
   @Delete(":id")
@@ -120,11 +116,9 @@ export class FleetGroupsController extends BaseFleetController {
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("id") id: string, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       await this.fleets.delete(this.tenantIdFromRequest(req), id);
       return { status: true, message: "Fleet deleted" };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, fleetGroupRules);
   }
 }

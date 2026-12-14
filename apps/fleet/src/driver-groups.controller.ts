@@ -37,13 +37,13 @@ import {
   toDriverGroupView,
 } from "./driver-groups.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
+import { on, rethrowAs } from "@shared/errors";
 
-function mapped(error: unknown): unknown {
-  if (error instanceof DriverGroupNotFoundError) return new NotFoundException(error.message);
-  if (error instanceof DriverGroupNameTakenError) return new ConflictException(error.message);
-  if (error instanceof DriverGroupInputError) return new BadRequestException({ message: error.message, field: error.field });
-  return error;
-}
+const driverGroupRules = [
+  on(DriverGroupNotFoundError, (error) => new NotFoundException(error.message)),
+  on(DriverGroupNameTakenError, (error) => new ConflictException(error.message)),
+  on(DriverGroupInputError, (error) => new BadRequestException({ message: error.message, field: error.field })),
+];
 
 /** A group as a limited owner operator sees it: only the drivers on their own vehicles. */
 function forCaller(group: DriverGroup, owned: Set<string> | null) {
@@ -93,12 +93,10 @@ export class DriverGroupsController extends BaseFleetController {
   @ApiCreatedResponse({ type: DriverGroupResponse })
   async create(@Body() body: CreateDriverGroupDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       const data = toDriverGroupView(await this.groups.create(this.tenantIdFromRequest(req), body));
       return { status: true, message: "Driver group created", data };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, driverGroupRules);
   }
 
   @Patch(":id")
@@ -107,12 +105,10 @@ export class DriverGroupsController extends BaseFleetController {
   @ApiOkResponse({ type: DriverGroupResponse })
   async update(@Param("id") id: string, @Body() body: UpdateDriverGroupDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       const data = toDriverGroupView(await this.groups.update(this.tenantIdFromRequest(req), id, body));
       return { status: true, message: "Driver group updated", data };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, driverGroupRules);
   }
 
   @Delete(":id")
@@ -121,11 +117,9 @@ export class DriverGroupsController extends BaseFleetController {
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("id") id: string, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       await this.groups.delete(this.tenantIdFromRequest(req), id);
       return { status: true, message: "Driver group deleted" };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, driverGroupRules);
   }
 }

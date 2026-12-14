@@ -54,6 +54,11 @@ import type { MaintenanceLifecycleStatus } from "./maintenance-profile.repositor
 import { MaintenanceRecordsUseCase, MaintenanceRecordNotFoundError } from "./maintenance-records.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { rethrowAs } from "@shared/errors";
+import { notFoundAs } from "./fleet-error-rules";
+
+const profileRules = notFoundAs(MaintenanceProfileNotFoundError, "Maintenance profile not found");
+const recordRules = notFoundAs(MaintenanceRecordNotFoundError, "Maintenance record not found");
 
 @ApiTags("Maintenance")
 @Portals("tenant")
@@ -129,7 +134,7 @@ export class MaintenanceController extends BaseFleetController {
     @Body() body: UpdateMaintenanceProfileDto,
     @Req() req: FleetRequestContext,
   ) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const allowed = await this.ownedVehicleIds(tenantId, req);
       const data = await this.runFleetUseCase(() => this.maintenanceProfilesUseCase.update(tenantId, id, body, allowed));
@@ -141,10 +146,7 @@ export class MaintenanceController extends BaseFleetController {
         metadata: { profileId: id, fields: Object.keys(body) },
       });
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceProfileNotFoundError) throw new NotFoundException("Maintenance profile not found");
-      throw e;
-    }
+    }, profileRules);
   }
 
   @Delete("profiles/:id")
@@ -152,14 +154,11 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Delete maintenance profile" })
   @ApiOkResponse({ description: "Deleted", type: MessageResponse })
   async deleteMaintenanceProfile(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       await this.maintenanceProfilesUseCase.delete(tenantId, id, await this.ownedVehicleIds(tenantId, req));
       return { status: true, message: "success" };
-    } catch (e) {
-      if (e instanceof MaintenanceProfileNotFoundError) throw new NotFoundException("Maintenance profile not found");
-      throw e;
-    }
+    }, profileRules);
   }
 
   @Post("profiles/:id/complete")
@@ -167,14 +166,11 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Mark maintenance profile as completed" })
   @ApiOkResponse({ description: "Completed", type: MaintenanceProfileResponse })
   async completeMaintenanceProfile(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const data = await this.maintenanceProfilesUseCase.complete(tenantId, id, await this.ownedVehicleIds(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceProfileNotFoundError) throw new NotFoundException("Maintenance profile not found");
-      throw e;
-    }
+    }, profileRules);
   }
 
   @Get("profiles/summary")
@@ -217,8 +213,6 @@ export class MaintenanceController extends BaseFleetController {
     res.setHeader("Content-Disposition", "attachment; filename=maintenance-profiles.csv");
     res.send(csv);
   }
-
-  /* ── Geofence Zones ────────────────────────────────────────────────────── */
 
   @Get("records")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
@@ -310,14 +304,11 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Get maintenance record" })
   @ApiOkResponse({ description: "Maintenance record", type: MaintenanceRecordResponse })
   async getMaintenanceRecord(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const data = await this.maintenanceRecordsUseCase.findOne(tenantId, id, await this.ownedVehicleIds(tenantId, req));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceRecordNotFoundError) throw new NotFoundException("Maintenance record not found");
-      throw e;
-    }
+    }, recordRules);
   }
 
   @Patch("records/:id")
@@ -325,15 +316,12 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Update maintenance record" })
   @ApiOkResponse({ description: "Updated", type: MaintenanceRecordResponse })
   async updateMaintenanceRecord(@Param("id") id: string, @Body() body: UpdateMaintenanceRecordDto, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const allowed = await this.ownedVehicleIds(tenantId, req);
       const data = await this.runFleetUseCase(() => this.maintenanceRecordsUseCase.update(tenantId, id, body, allowed));
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceRecordNotFoundError) throw new NotFoundException("Maintenance record not found");
-      throw e;
-    }
+    }, recordRules);
   }
 
   @Delete("records/:id")
@@ -341,14 +329,11 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Delete maintenance record" })
   @ApiOkResponse({ description: "Deleted", type: MessageResponse })
   async deleteMaintenanceRecord(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       await this.maintenanceRecordsUseCase.delete(tenantId, id, await this.ownedVehicleIds(tenantId, req));
       return { status: true, message: "success" };
-    } catch (e) {
-      if (e instanceof MaintenanceRecordNotFoundError) throw new NotFoundException("Maintenance record not found");
-      throw e;
-    }
+    }, recordRules);
   }
 
   @Post("records/:id/start")
@@ -356,15 +341,12 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Start maintenance record" })
   @ApiOkResponse({ description: "Started", type: MaintenanceRecordResponse })
   async startMaintenanceRecord(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const allowed = await this.ownedVehicleIds(tenantId, req);
       const data = await this.maintenanceRecordsUseCase.transition(tenantId, id, "in_progress", allowed);
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceRecordNotFoundError) throw new NotFoundException("Maintenance record not found");
-      throw e;
-    }
+    }, recordRules);
   }
 
   @Post("records/:id/complete")
@@ -372,15 +354,12 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOperation({ summary: "Complete maintenance record" })
   @ApiOkResponse({ description: "Completed", type: MaintenanceRecordResponse })
   async completeMaintenanceRecord(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const allowed = await this.ownedVehicleIds(tenantId, req);
       const data = await this.maintenanceRecordsUseCase.transition(tenantId, id, "completed", allowed);
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof MaintenanceRecordNotFoundError) throw new NotFoundException("Maintenance record not found");
-      throw e;
-    }
+    }, recordRules);
   }
 
   @Get("reminders/schedule")
@@ -486,8 +465,6 @@ export class MaintenanceController extends BaseFleetController {
       data: { queued: sent.length, recipient: schedule.recipientEmail },
     };
   }
-
-  /* ── Compliance Documents ──────────────────────────────────────────────── */
 }
 
 function presentSchedule(schedule: MaintenanceReminderSchedule) {

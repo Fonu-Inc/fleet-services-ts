@@ -232,6 +232,4 @@ export class FinancialsController extends BaseFleetController {
     );
     return { status: true, message: "success", data } as unknown as FinancialStatementResponse;
   }
-
-  /* ── Fuel Management Aliases (Phase 7) ─────────────────────────────────── */
 }

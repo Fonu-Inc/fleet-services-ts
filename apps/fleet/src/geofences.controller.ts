@@ -33,6 +33,10 @@ import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/veh
 import { onlyAllowedVehicles, type AllowedVehicleIds } from "./allowed-vehicles";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
+import { rethrowAs } from "@shared/errors";
+import { notFoundAs } from "./fleet-error-rules";
+
+const zoneRules = notFoundAs(GeofenceZoneNotFoundError, "Geofence zone not found");
 
 @ApiTags("Geofences")
 @Portals("tenant")
@@ -125,7 +129,7 @@ export class GeofencesController extends BaseFleetController {
   @ApiOperation({ summary: "Get geofence zone" })
   @ApiOkResponse({ description: "Geofence zone", type: GeofenceZoneResponse })
   async getGeofenceZone(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const owned = await this.ownedVehicleIds(tenantId, req);
       const [zone, everyoneInside] = await Promise.all([
@@ -143,10 +147,7 @@ export class GeofencesController extends BaseFleetController {
         })),
       };
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof GeofenceZoneNotFoundError) throw new NotFoundException("Geofence zone not found");
-      throw e;
-    }
+    }, zoneRules);
   }
 
   @Patch(":id")
@@ -155,13 +156,10 @@ export class GeofencesController extends BaseFleetController {
   @ApiOkResponse({ description: "Zone updated", type: GeofenceZoneResponse })
   async updateGeofenceZone(@Param("id") id: string, @Body() body: UpdateGeofenceZoneDto, @Req() req: FleetRequestContext) {
     this.assertMayManageZones(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.geofenceZonesUseCase.update(this.tenantIdFromRequest(req), id, body);
       return { status: true, message: "success", data };
-    } catch (e) {
-      if (e instanceof GeofenceZoneNotFoundError) throw new NotFoundException("Geofence zone not found");
-      throw e;
-    }
+    }, zoneRules);
   }
 
   @Delete(":id")
@@ -170,13 +168,10 @@ export class GeofencesController extends BaseFleetController {
   @ApiOkResponse({ description: "Zone archived", type: MessageResponse })
   async deleteGeofenceZone(@Param("id") id: string, @Req() req: FleetRequestContext) {
     this.assertMayManageZones(req);
-    try {
+    return rethrowAs(async () => {
       await this.geofenceZonesUseCase.delete(this.tenantIdFromRequest(req), id);
       return { status: true, message: "success" };
-    } catch (e) {
-      if (e instanceof GeofenceZoneNotFoundError) throw new NotFoundException("Geofence zone not found");
-      throw e;
-    }
+    }, zoneRules);
   }
 
   @Put(":id/vehicles")
@@ -184,7 +179,7 @@ export class GeofencesController extends BaseFleetController {
   @ApiOperation({ summary: "Set vehicle assignments for a geofence zone" })
   @ApiOkResponse({ description: "Assignments updated", type: GeofenceZoneResponse })
   async setGeofenceVehicleAssignments(@Param("id") id: string, @Body() body: SetGeofenceVehiclesDto, @Req() req: FleetRequestContext) {
-    try {
+    return rethrowAs(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const owned = await this.ownedVehicleIds(tenantId, req);
       const requested = body.vehicleIds ?? [];
@@ -192,13 +187,8 @@ export class GeofencesController extends BaseFleetController {
       const vehicleIds = await this.assignmentsKeepingOthers(tenantId, id, requested, owned);
       const zone = await this.geofenceZonesUseCase.setVehicleAssignments(tenantId, id, vehicleIds);
       return { status: true, message: "success", data: withOwnAssignments(zone, owned) };
-    } catch (e) {
-      if (e instanceof GeofenceZoneNotFoundError) throw new NotFoundException("Geofence zone not found");
-      throw e;
-    }
+    }, zoneRules);
   }
-
-  /* ── Maintenance Records ───────────────────────────────────────────────── */
 }
 
 /** A shared zone as a limited owner operator sees it: only their own vehicles' assignments. */

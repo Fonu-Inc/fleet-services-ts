@@ -1,21 +1,14 @@
-import { BadRequestException, ConflictException, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { errorMessage, orFallback, rethrowAs } from "@shared/errors";
 import { Inject } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { clientIpFrom, type IncomingLike } from "@shared/http";
 import { randomUUID } from "node:crypto";
 import { AuditLogService, type AuditEntityType } from "./audit-log.service";
-import { DeviceNotFoundError } from "./contexts/fleet/devices";
-import { WaybillNotFoundError } from "./contexts/fleet/waybills/domain/errors/waybill.errors";
+import { fleetUseCaseRules } from "./fleet-error-rules";
 import { registrationKey } from "./contexts/fleet/waybills/domain/vehicle-registration";
-import { InvoiceNotFoundError } from "./contexts/fleet/waybills/application/use-cases/invoice-lifecycle.use-cases";
-import { PricingRuleNotFoundError } from "./contexts/fleet/waybills/application/use-cases/pricing-rule.use-cases";
-import { DriverNotFoundError } from "./contexts/fleet/drivers";
 import { ownedDriverIdsFrom } from "./contexts/fleet/drivers/domain/driver-roster";
-import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/fleet/vehicles";
-import { FleetQuotaExceededError } from "./quota.service";
-import { VehicleCapacityError } from "./contexts/fleet/vehicles/domain/vehicle-capacity";
-import { FleetRuleError } from "./contexts/fleet/shared/domain/errors/fleet-rule.error";
 import { hasNoTenantAccess } from "@shared/access";
 import { Role } from "@shared/rbac";
 
@@ -56,14 +49,9 @@ export abstract class BaseFleetController {
   }
 
   /**
-   * The vehicles an owner operator may see. Null means the caller sees the
-   * whole tenant. Vehicle ids are the scoping key for anything hung off a
-   * vehicle — positions, geofence alerts, devices — so the lookup lives here
-   * rather than being repeated per controller.
-   */
-  /**
-   * The ids of the vehicles an owner operator owns, read through a vehicle
-   * lister, or null for every other role, who are not limited to their own.
+   * The ids of the vehicles an owner operator owns, or null for every other
+   * role. Vehicle ids scope anything hung off a vehicle: positions, geofence
+   * alerts, devices.
    */
   protected async ownedVehicleIdsVia(
     lister: { execute(query: { tenantId: string; ownerOperatorId?: string }): Promise<unknown[]> },
@@ -156,7 +144,7 @@ export abstract class BaseFleetController {
       occurredAt?: string;
     },
   ): Promise<void> {
-    try {
+    await orFallback(async () => {
       const tenantId = this.tenantIdFromRequest(req);
       const actorId = req.user?.userId ?? "system";
       const actorRole = req.user?.role ?? "system";
@@ -190,11 +178,7 @@ export abstract class BaseFleetController {
           metadata,
         },
       });
-    } catch (error) {
-      this.logger.warn(
-        `fleet_activity_log_failed:${activity.action}:${(error as Error).message}`,
-      );
-    }
+    }, undefined, (error) => this.logger.warn(`fleet_activity_log_failed:${activity.action}:${errorMessage(error)}`));
   }
 
   private clientIp(req: FleetRequestContext): string | null {
@@ -219,35 +203,7 @@ export abstract class BaseFleetController {
     throw new BadRequestException(`${field} must be either "true" or "false"`);
   }
 
-  protected async runFleetUseCase<T>(fn: () => Promise<T>) {
-    try {
-      return await fn();
-    } catch (error) {
-      if (
-        error instanceof VehicleNotFoundError
-        || error instanceof DriverNotFoundError
-        || error instanceof DeviceNotFoundError
-        || error instanceof WaybillNotFoundError
-        || error instanceof InvoiceNotFoundError
-        || error instanceof PricingRuleNotFoundError
-      ) {
-        throw new NotFoundException(error.message);
-      }
-      if (error instanceof FleetRuleError) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof VehicleQuotaExceededError || error instanceof FleetQuotaExceededError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof VehicleCapacityError) {
-        throw new BadRequestException({
-          statusCode: 400,
-          error: "Bad Request",
-          message: error.message,
-          field: error.field,
-        });
-      }
-      throw error;
-    }
+  protected runFleetUseCase<T>(fn: () => Promise<T>): Promise<T> {
+    return rethrowAs(fn, fleetUseCaseRules);
   }
 }

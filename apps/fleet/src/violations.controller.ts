@@ -42,12 +42,13 @@ import {
   type ViolationStatus,
 } from "./violations.domain";
 import { ViolationNotFoundError, ViolationRuleNotFoundError, ViolationsService, type Owned } from "./violations.service";
+import { on, rethrowAs } from "@shared/errors";
 
-function mapped(error: unknown): unknown {
-  if (error instanceof ViolationRuleNotFoundError || error instanceof ViolationNotFoundError) return new NotFoundException(error.message);
-  if (error instanceof ViolationRuleInputError) return new BadRequestException({ message: error.message, field: error.field });
-  return error;
-}
+const violationRules = [
+  on(ViolationRuleNotFoundError, (error) => new NotFoundException(error.message)),
+  on(ViolationNotFoundError, (error) => new NotFoundException(error.message)),
+  on(ViolationRuleInputError, (error) => new BadRequestException({ message: error.message, field: error.field })),
+];
 
 function isoParam(value: string, field: string): Date {
   const at = new Date(value);
@@ -109,11 +110,9 @@ export class ViolationRulesController extends BaseFleetController {
   @ApiCreatedResponse({ type: ViolationRuleResponse })
   async create(@Body() body: CreateViolationRuleDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: "Violation rule created", data: await this.violations.createRule(this.tenantIdFromRequest(req), body) };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, violationRules);
   }
 
   @Patch(":id")
@@ -122,11 +121,9 @@ export class ViolationRulesController extends BaseFleetController {
   @ApiOkResponse({ type: ViolationRuleResponse })
   async update(@Param("id") id: string, @Body() body: UpdateViolationRuleDto, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: "Violation rule updated", data: await this.violations.updateRule(this.tenantIdFromRequest(req), id, body) };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, violationRules);
   }
 
   @Delete(":id")
@@ -135,12 +132,10 @@ export class ViolationRulesController extends BaseFleetController {
   @ApiOkResponse({ type: MessageResponse })
   async remove(@Param("id") id: string, @Req() req: FleetRequestContext) {
     this.assertMayManage(req);
-    try {
+    return rethrowAs(async () => {
       await this.violations.deleteRule(this.tenantIdFromRequest(req), id);
       return { status: true, message: "Violation rule deleted" };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, violationRules);
   }
 }
 
@@ -223,11 +218,9 @@ export class ViolationsController extends BaseFleetController {
   @ApiOkResponse({ type: ViolationResponse })
   async setStatus(@Param("id") id: string, @Body() body: SetViolationStatusDto, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    try {
+    return rethrowAs(async () => {
       const data = await this.violations.setStatus(tenantId, id, body.status as ViolationStatus, await this.owned(tenantId, req));
       return { status: true, message: "Violation updated", data };
-    } catch (error) {
-      throw mapped(error);
-    }
+    }, violationRules);
   }
 }
