@@ -4,10 +4,7 @@ import { isPubliclyRoutableHost } from '@shared/http';
 import { UnsafeMailboxHostError } from './imap-mailbox.reader';
 import type { MailboxWatcher, StopWatching, WatchRequest } from './mailbox-watcher.port';
 
-/**
- * IMAP IDLE. The server holds the connection open and announces new mail
- * instead of being asked for it on a timer.
- */
+/** IMAP IDLE: the server announces new mail instead of being polled. */
 @Injectable()
 export class ImapMailboxWatcher implements MailboxWatcher {
   private readonly logger = new Logger(ImapMailboxWatcher.name);
@@ -23,8 +20,7 @@ export class ImapMailboxWatcher implements MailboxWatcher {
       secure: request.connection.secure,
       auth: { user: request.connection.username, pass: request.connection.password },
       logger: false,
-      // Without this the client stays silent on a half-open socket and the
-      // watch appears healthy while receiving nothing.
+      // Without this a half-open socket looks healthy while receiving nothing.
       socketTimeout: 10 * 60 * 1000,
     });
 
@@ -38,7 +34,6 @@ export class ImapMailboxWatcher implements MailboxWatcher {
       if (stopped) return;
       request.onDropped('connection closed');
     });
-    // Fired when the mailbox gains messages while the connection is held open.
     client.on('exists', () => {
       if (!stopped) request.onNewMail();
     });

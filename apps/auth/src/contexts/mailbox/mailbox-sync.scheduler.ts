@@ -20,17 +20,7 @@ export const MAILBOX_SYNC_LOCK_ID = 8_246_113_070_031;
 type SyncSummary = { tenants: number; failed: number };
 const EMPTY_SYNC: SyncSummary = { tenants: 0, failed: 0 };
 
-/**
- * Drives the mailbox sync on a timer.
- *
- * This is the only piece that assumes where the sync runs. Moving the mail work
- * to its own service replaces this class and its module registration; the use
- * case, the reader and the repository move unchanged.
- *
- * Polling rather than IMAP IDLE for now. IDLE holds one open connection per
- * tenant per folder, which is the right answer at scale but a different
- * lifecycle to manage.
- */
+/** Polls every connected mailbox on a timer; the only piece that assumes where the sync runs. */
 @Injectable()
 export class MailboxSyncScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(MailboxSyncScheduler.name);
@@ -46,8 +36,6 @@ export class MailboxSyncScheduler implements OnApplicationBootstrap, OnApplicati
 
   onApplicationBootstrap(): void {
     if (!this.config.mailbox.syncEnabled) {
-      // Off by default outside a deployment that wants it, so a local run does
-      // not start dialling tenants' mail servers.
       this.logger.log('mailbox_sync_disabled');
       return;
     }
@@ -62,9 +50,7 @@ export class MailboxSyncScheduler implements OnApplicationBootstrap, OnApplicati
   }
 
   async run(): Promise<SyncSummary> {
-    // A slow mailbox must not have two syncs running against it at once: the
-    // second would read from a cursor the first has not yet advanced and store
-    // the same messages twice.
+    // Two overlapping syncs would read the same cursor and store messages twice.
     if (this.running) {
       this.logger.warn('mailbox_sync_still_running');
       return EMPTY_SYNC;

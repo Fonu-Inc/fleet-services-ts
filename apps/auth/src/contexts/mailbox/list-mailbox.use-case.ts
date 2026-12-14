@@ -8,10 +8,7 @@ import { MAILBOX_REPOSITORY, type MailboxRepository, type ThreadPage } from './m
 
 const MAX_THREADS_PER_PAGE = 100;
 
-/**
- * Reads the aggregated mailbox. Scoped to the caller's own tenant, always:
- * the tenant comes from the verified token and is never taken from a parameter.
- */
+/** Always the caller's own tenant, taken from the verified token, never from a parameter. */
 @Injectable()
 export class ListMailboxUseCase {
   constructor(
@@ -26,13 +23,7 @@ export class ListMailboxUseCase {
     return this.repository.listThreads(actor.tenantId, bounded, Math.max(offset, 0));
   }
 
-  /**
-   * Everything that changed after the cursor the client last saw.
-   *
-   * The push is at-most-once, so this is the recovery path rather than an
-   * optimisation: a client reconnecting after any gap calls this and is whole
-   * again, whatever it missed.
-   */
+  /** The recovery path for the at-most-once push. */
   async listThreadsSince(accessToken: string, since: string, limit = 50): Promise<ThreadPage> {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
     const bounded = Math.min(Math.max(limit, 1), MAX_THREADS_PER_PAGE);

@@ -1,10 +1,4 @@
-/**
- * The tenant's mailbox, as this platform models it.
- *
- * We aggregate a mailbox the tenant already owns rather than hosting one, so
- * nothing here originates mail: every message is something their IMAP server
- * already holds, reduced to what the platform needs to display and thread it.
- */
+// A mirror of a mailbox the tenant already owns: every message is something their IMAP server holds.
 
 export type MailAddress = {
   address: string;
@@ -20,24 +14,17 @@ export type MailAttachment = {
   storageKey: string | null;
 };
 
-/**
- * What is known about whether a sent message arrived.
- *
- * SMTP returns no delivery receipt, so "delivered" is never asserted: a message
- * is accepted by the relay and then either bounces or is heard of no more.
- */
+/** SMTP gives no delivery receipt, so "delivered" is never asserted. */
 export type DeliveryStatus = 'unknown' | 'bounced';
 
 export type MailMessage = {
   id: string;
   tenantId: string;
   threadId: string;
-  /** The server's sequence marker, kept so attachment bytes can be fetched later. */
+  /** Kept so attachment bytes can be fetched later. */
   uid: number;
   deliveryStatus: DeliveryStatus;
-  /** The reason a message bounced, passed through from the report verbatim. */
   deliveryDetail: string | null;
-  /** The provider's own identifier, unique within a mailbox. */
   messageId: string;
   inReplyTo: string | null;
   /** Ordered oldest first, as the References header carries it. */
@@ -54,14 +41,8 @@ export type MailMessage = {
   sentAt: string;
   receivedAt: string;
   seen: boolean;
-  /** Read from IMAP's \Flagged flag on every sync, same as `seen` reads \Seen. */
   starred: boolean;
-  /**
-   * IMAP keyword flags other than the standard system ones (\Seen, \Flagged,
-   * \Answered, \Deleted, \Draft, \Recent). Modelled as generic keywords rather
-   * than a Gmail-specific label extension, so it works against any IMAP
-   * server that advertises PERMANENTFLAGS \*, not only Gmail.
-   */
+  /** IMAP keyword flags other than the system ones, so labels work on any server, not only Gmail. */
   labels: string[];
 };
 
@@ -75,20 +56,11 @@ export type MailThread = {
   hasUnread: boolean;
 };
 
-/**
- * The thread a message belongs to.
- *
- * Threading follows the mail headers rather than the subject line: References
- * holds the whole ancestry, In-Reply-To the immediate parent. Subject matching
- * is the fallback only, because "Re: invoice" from two unrelated senders is one
- * thread by subject and two conversations in truth.
- */
+/** Threads by References and In-Reply-To, never by subject: two unrelated "Re: invoice" mails are two conversations. */
 export function resolveThreadId(
   message: Pick<MailMessage, 'messageId' | 'inReplyTo' | 'references'>,
   knownThreadByMessageId: ReadonlyMap<string, string>,
 ): string {
-  // The root of the References chain is the oldest ancestor, so a thread stays
-  // one thread however deeply it is nested.
   for (const reference of message.references) {
     const thread = knownThreadByMessageId.get(reference);
     if (thread) return thread;
@@ -99,19 +71,16 @@ export function resolveThreadId(
     if (thread) return thread;
   }
 
-  // Nothing known to attach to: this message starts its own thread.
   return message.references[0] ?? message.messageId;
 }
 
-/** Everyone who appeared on a message, deduplicated by address. */
 export function participantsOf(messages: readonly MailMessage[]): MailAddress[] {
   const byAddress = new Map<string, MailAddress>();
 
   for (const message of messages) {
     for (const participant of [message.from, ...message.to, ...message.cc]) {
       const key = participant.address.toLowerCase();
-      // A name is not always present on every appearance; keep the first one
-      // that has one so a thread does not show bare addresses unnecessarily.
+      // Keep the first appearance that carries a name.
       const existing = byAddress.get(key);
       if (!existing || (!existing.name && participant.name)) {
         byAddress.set(key, { address: key, name: participant.name });
@@ -122,11 +91,7 @@ export function participantsOf(messages: readonly MailMessage[]): MailAddress[] 
   return [...byAddress.values()];
 }
 
-/**
- * Bcc is deliberately excluded from thread participants. A blind copy is not
- * visible to the other recipients, and surfacing it in a shared thread view
- * would disclose it to people the sender chose to hide it from.
- */
+/** Bcc is left out of participants: showing it in a shared thread would disclose a blind copy. */
 export function summariseThread(
   threadId: string,
   tenantId: string,
@@ -155,21 +120,11 @@ const BOUNCE_REPORT_HINTS = [
 ];
 
 export type BounceReport = {
-  /** The Message-ID of the message that failed. */
   originalMessageId: string;
   reason: string;
 };
 
-/**
- * Reads a delivery failure out of an inbound message.
- *
- * A bounce is an ordinary email: the mail system reports the failure by sending
- * one, quoting the original message inside it. There is no callback and no
- * status API, so this is the only way a send is ever known to have failed.
- *
- * Returns null for anything that is not a report, including a human simply
- * replying with the word "failed".
- */
+/** A bounce is an ordinary email quoting the original; null for anything that is not a report. */
 export function readBounceReport(message: MailMessage): BounceReport | null {
   if (!looksLikeDeliveryReport(message)) return null;
 
@@ -188,20 +143,13 @@ function looksLikeDeliveryReport(message: MailMessage): boolean {
   return BOUNCE_REPORT_HINTS.some((hint) => subject.includes(hint));
 }
 
-/**
- * A report quotes the failed message's headers, so its Message-ID appears in
- * the body. Matched on the header line rather than on any angle-bracketed text,
- * which would also catch the recipient address.
- */
+// The header line only: any angle-bracketed text would also catch the recipient address.
 function quotedMessageId(body: string): string | null {
   const match = body.match(/^\s*Message-I[Dd]:\s*(<[^>\s]+>)/m);
   return match?.[1] ?? null;
 }
 
-/**
- * The provider's own words, not ours. A rewritten reason loses the detail that
- * tells the sender whether the address was wrong or the mailbox was full.
- */
+// The provider's own words: they say whether the address was wrong or the mailbox full.
 function failureReason(body: string): string {
   const diagnostic = body.match(/^\s*Diagnostic-Code:\s*(.+)$/m)?.[1];
   if (diagnostic) return diagnostic.trim();

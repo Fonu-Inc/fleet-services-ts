@@ -21,14 +21,7 @@ export class AttachmentNotFoundError extends Error {
 
 const DOWNLOAD_URL_TTL_SECONDS = 300;
 
-/**
- * Hands back a link to one attachment.
- *
- * Bytes are not pulled during sync: fetching every attachment on every sync
- * moves a large amount of data for mail nobody opens. They are fetched the
- * first time one is asked for, then kept in object storage so a second request
- * does not go back to the tenant's mail server.
- */
+/** Fetched from the mail server on first request, then served from object storage. */
 @Injectable()
 export class DownloadAttachmentUseCase {
   private readonly logger = new Logger(DownloadAttachmentUseCase.name);
@@ -48,8 +41,7 @@ export class DownloadAttachmentUseCase {
   async execute(accessToken: string, messageId: string, index: number) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
 
-    // Read through the tenant-scoped repository, so a caller cannot name
-    // another organisation's message and be handed its attachment.
+    // Tenant-scoped read: a caller cannot name another organisation's message.
     const message = await this.repository.findByMessageId(actor.tenantId, messageId);
     const attachment = message?.attachments[index];
     if (!message || !attachment) throw new AttachmentNotFoundError();
@@ -75,8 +67,6 @@ export class DownloadAttachmentUseCase {
     });
     if (!bytes) throw new AttachmentNotFoundError();
 
-    // Keyed by tenant, so one organisation's attachments can never collide with
-    // another's however the mail servers number their messages.
     const key = `mailbox/${actor.tenantId}/${encodeURIComponent(messageId)}/${index}-${bytes.filename}`;
     await this.storage.putObject({
       key,
@@ -85,8 +75,7 @@ export class DownloadAttachmentUseCase {
       visibility: 'private',
     });
 
-    // Counted once, when the bytes first land in storage. A later download
-    // serves the cached object and stores nothing new.
+    // Counted once, when the bytes first land in storage.
     await this.storageQuota.record(actor.tenantId, 'mailbox', bytes.content.byteLength);
 
     await this.repository.saveMessages([

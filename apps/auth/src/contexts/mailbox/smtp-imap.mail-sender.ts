@@ -12,23 +12,17 @@ export class SmtpImapMailSender implements MailboxSender {
   private readonly logger = new Logger(SmtpImapMailSender.name);
 
   async send(request: SendRequest): Promise<SendOutcome> {
-    // Re-checked at connect time. The credential passed this when it was saved,
-    // but DNS can be repointed at a private address in between.
+    // Re-checked at connect time: DNS can be repointed at a private address after the credential was saved.
     for (const host of [request.smtp.host, request.imap.host]) {
       if (!isPubliclyRoutableHost(host)) throw new UnsafeMailboxHostError(host);
     }
 
-    // Composed once. The bytes handed to SMTP and the bytes filed to Sent are
-    // the same bytes: composing twice would produce a different Message-ID and
-    // different MIME boundaries, and the filed copy would no longer be the
-    // message that was actually delivered — nor match a bounce against it.
+    // Composed once so the filed copy is byte-identical to what was delivered (and matches its bounce).
     const raw = await this.compose(request);
 
     await this.transmit(request, raw);
 
-    // Only reached once the relay has accepted. If filing now fails the message
-    // is already gone, so the caller must retry the filing alone and never the
-    // send: a retried send delivers the message twice.
+    // The relay has accepted: a filing failure must be retried alone, never the send.
     try {
       await this.fileToSent(request, raw);
       return { messageId: request.messageId, accepted: true, filedToSent: true, filingError: null };
@@ -55,8 +49,7 @@ export class SmtpImapMailSender implements MailboxSender {
       })),
       messageId: request.messageId,
       inReplyTo: request.inReplyTo ?? undefined,
-      // Without these two headers the recipient's client shows a reply as a new
-      // conversation, however well we thread it on our own side.
+      // Without these the recipient's client shows a reply as a new conversation.
       references: request.references.length > 0 ? request.references : undefined,
     })
       .compile()
@@ -72,9 +65,7 @@ export class SmtpImapMailSender implements MailboxSender {
     });
 
     try {
-      // raw, not the structured fields: this sends exactly what was composed.
-      // The envelope is stated explicitly so bcc recipients are addressed
-      // without the header being present in the delivered message.
+      // An explicit envelope addresses bcc recipients without a Bcc header in the delivered bytes.
       await transporter.sendMail({
         envelope: {
           from: request.from.address,
@@ -100,9 +91,8 @@ export class SmtpImapMailSender implements MailboxSender {
     try {
       await client.append(request.sentFolder, raw, ['\\Seen']);
     } finally {
-      await client.logout().catch(() => {
-        // Already filed; a failed logout must not report the filing as failed.
-      });
+      // Already filed; a failed logout must not report the filing as failed.
+      await client.logout().catch(() => {});
     }
   }
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { SecretCipherService } from '@shared/crypto';
 import {
@@ -32,14 +33,7 @@ export type MailboxSyncSummary = {
   failed: Array<{ folder: string; reason: string }>;
 };
 
-/**
- * Pulls new mail for one tenant and files it into threads.
- *
- * Deliberately holds no protocol knowledge: it asks a MailboxReader for
- * messages and a MailboxRepository to store them. That is what lets this run
- * wherever it is scheduled — inside this service today, in its own worker when
- * the volume justifies one — without the logic changing.
- */
+/** Pulls new mail for one tenant and files it into threads; holds no protocol knowledge. */
 @Injectable()
 export class SyncMailboxUseCase {
   private readonly logger = new Logger(SyncMailboxUseCase.name);
@@ -54,14 +48,8 @@ export class SyncMailboxUseCase {
   ) {}
 
   /**
-   * Syncs the folders the platform reads, each on its own cursor.
-   *
-   * Sent and Trash matter as much as the inbox: a reply the tenant sent from
-   * their own mail client exists only in Sent, and a thread that shows only
-   * inbound messages reads as though nobody ever answered.
-   *
-   * A folder that fails does not stop the rest. One unreachable folder should
-   * not leave the inbox unsynced.
+   * Syncs inbox, Sent and Trash, each on its own cursor: a reply sent from the
+   * tenant's own mail client exists only in Sent. A failing folder does not stop the rest.
    */
   async syncAllFolders(tenantId: string): Promise<MailboxSyncSummary> {
     const stored = await this.credentials.findByTenant(tenantId);
@@ -111,8 +99,6 @@ export class SyncMailboxUseCase {
           host: stored.imap.host,
           port: stored.imap.port,
           username: stored.imap.username,
-          // The one place the password is recovered: to authenticate to the
-          // server that owns it. It is never returned to a caller.
           password: this.cipher.decrypt(stored.imap.passwordCiphertext),
           secure: stored.imap.secure,
         },
@@ -122,8 +108,7 @@ export class SyncMailboxUseCase {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'mailbox sync failed';
-      // Recorded against the credential so the tenant sees why their mailbox
-      // stopped updating, rather than it silently going quiet.
+      // Recorded against the credential so the tenant sees why their mailbox stopped updating.
       await this.credentials.recordVerification(tenantId, null, message);
       await this.repository.saveSyncState({
         tenantId,
@@ -161,11 +146,7 @@ export class SyncMailboxUseCase {
     };
   }
 
-  /**
-   * Threads are resolved against what is already stored AND against the batch
-   * being processed. Without the second, a reply arriving in the same batch as
-   * the message it answers would start a thread of its own.
-   */
+  /** Resolved against stored mail and this batch, so a reply in the same batch joins its parent's thread. */
   private async assignThreads(
     tenantId: string,
     fetched: Awaited<ReturnType<MailboxReader['fetchMessages']>>,
@@ -190,15 +171,9 @@ export class SyncMailboxUseCase {
     });
   }
 
-
-
   /**
-   * Tells connected browsers that this tenant has new mail.
-   *
-   * Carries counts and thread ids, never message content. A socket is a poor
-   * place for mail bodies, and the client refetches only the threads it is
-   * showing. Failure is swallowed: the mail is already stored, and the client
-   * would find it on its next refetch anyway.
+   * Counts and thread ids only, never content. Best-effort: the mail is already
+   * stored and the client finds it on its next refetch.
    */
   private async announce(
     tenantId: string,
@@ -206,28 +181,22 @@ export class SyncMailboxUseCase {
     newMessages: number,
     threadIds: readonly string[],
   ): Promise<void> {
-    try {
-      await this.bus.publish(`tm.${tenantId}.mailbox.updated`, {
-        id: randomUUID(),
-        type: 'mailbox.updated',
-        version: 1,
-        occurred_at: new Date().toISOString(),
-        tenant_id: tenantId,
-        data: { folder, newMessages, threadIds: [...threadIds] },
-      });
-    } catch {
-      // See above.
-    }
+    await orFallback(
+      () =>
+        this.bus.publish(`tm.${tenantId}.mailbox.updated`, {
+          id: randomUUID(),
+          type: 'mailbox.updated',
+          version: 1,
+          occurred_at: new Date().toISOString(),
+          tenant_id: tenantId,
+          data: { folder, newMessages, threadIds: [...threadIds] },
+        }),
+      undefined,
+      (error) => this.logger.warn(`mailbox_announce_failed:${tenantId}:${errorMessage(error)}`),
+    );
   }
 
-  /**
-   * Marks a sent message as failed when its bounce arrives.
-   *
-   * This is the only signal there is. SMTP accepting a message says the relay
-   * took it, not that anyone received it, and no provider calls back to say a
-   * message landed — a failure comes back as an ordinary email quoting the
-   * original, which is what this reads.
-   */
+  /** A bounce email is the only delivery signal there is: SMTP acceptance only means the relay took it. */
   private async recordBounces(tenantId: string, messages: readonly MailMessage[]): Promise<void> {
     for (const message of messages) {
       const report = readBounceReport(message);
@@ -235,8 +204,6 @@ export class SyncMailboxUseCase {
 
       const original = await this.repository.findByMessageId(tenantId, report.originalMessageId);
       if (!original) {
-        // A report for something this mailbox never sent, or sent before the
-        // sync began. Nothing to attach it to.
         this.logger.warn(`bounce_for_unknown_message:${tenantId}:${report.originalMessageId}`);
         continue;
       }

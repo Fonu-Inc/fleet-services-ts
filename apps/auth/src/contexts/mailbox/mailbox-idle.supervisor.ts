@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SecretCipherService } from '@shared/crypto';
+import { orFallback } from '@shared/errors';
 import {
   MAIL_CREDENTIALS_REPOSITORY,
   type MailCredentialsRepository,
@@ -23,23 +24,15 @@ type Watch = {
   pending: NodeJS.Timeout | null;
 };
 
-/** New mail often arrives in bursts. One sync after the burst, not one per message. */
+/** One sync after a burst of new mail, not one per message. */
 const SYNC_DEBOUNCE_MS = 2_000;
 const MAX_RETRY_DELAY_MS = 5 * 60 * 1000;
 const BASE_RETRY_DELAY_MS = 5_000;
 
 /**
- * Keeps a held-open connection on each tenant's inbox and syncs when the server
- * announces new mail.
- *
- * Only the inbox is watched. A watch costs one connection per mailbox held open
- * for as long as the service runs, so it is spent where someone is waiting on
- * the mail. Sent and Trash stay on the poll, where minutes of latency cost
- * nothing.
- *
- * The poll is not replaced. It remains the safety net: an announcement can be
- * missed while a connection is down, and the next poll picks up whatever the
- * watch did not.
+ * Holds an IDLE connection on each tenant's inbox and syncs when the server
+ * announces new mail. Only the inbox is watched (one socket per mailbox); the
+ * poll stays as the safety net for missed announcements and other folders.
  */
 @Injectable()
 export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -80,9 +73,7 @@ export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicat
 
   async startAll(): Promise<{ watching: number; skipped: number }> {
     const tenantIds = await this.credentials.listConnectedTenantIds();
-    // Bounded on purpose: each watch is a socket held open for the lifetime of
-    // the process, so an unbounded tenant count would exhaust file descriptors
-    // long before it exhausted anything else.
+    // Each watch holds a socket for the process lifetime, so unbounded would exhaust file descriptors.
     const capacity = this.config.mailbox.maxIdleConnections;
     let watching = 0;
 
@@ -93,8 +84,6 @@ export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicat
 
     const skipped = tenantIds.length - watching;
     if (skipped > 0) {
-      // Said out loud rather than silently degrading: those tenants are on the
-      // poll alone, which is correct but slower, and someone should know.
       this.logger.warn(`mailbox_idle_capacity_reached:watching=${watching}:polling=${skipped}`);
     }
 
@@ -145,13 +134,11 @@ export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicat
       this.logger.warn(
         `mailbox_idle_start_failed:${tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
       );
-      // Not retried here. The poll still covers this tenant, and a mailbox that
-      // refuses a connection now will usually still refuse it in five seconds.
+      // Not retried: the poll still covers this tenant.
       return false;
     }
   }
 
-  /** Collapses a burst of announcements into one sync. */
   private scheduleSync(watch: Watch): void {
     if (watch.pending) clearTimeout(watch.pending);
     watch.pending = setTimeout(() => {
@@ -161,15 +148,16 @@ export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicat
   }
 
   private async syncNow(watch: Watch): Promise<void> {
-    try {
-      const result = await this.syncMailbox.execute(watch.tenantId, watch.folder);
-      if (result.fetched > 0) {
-        this.logger.log(`mailbox_idle_sync:${watch.tenantId}:fetched=${result.fetched}`);
-      }
-    } catch (error) {
-      this.logger.warn(
-        `mailbox_idle_sync_failed:${watch.tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
+    const result = await orFallback(
+      () => this.syncMailbox.execute(watch.tenantId, watch.folder),
+      null,
+      (error) =>
+        this.logger.warn(
+          `mailbox_idle_sync_failed:${watch.tenantId}:${error instanceof Error ? error.message : 'unknown'}`,
+        ),
+    );
+    if (result && result.fetched > 0) {
+      this.logger.log(`mailbox_idle_sync:${watch.tenantId}:fetched=${result.fetched}`);
     }
   }
 
@@ -181,8 +169,7 @@ export class MailboxIdleSupervisor implements OnApplicationBootstrap, OnApplicat
     if (watch?.pending) clearTimeout(watch.pending);
 
     const retries = (watch?.retries ?? 0) + 1;
-    // Backed off, because a mailbox rejecting connections would otherwise be
-    // reconnected to in a tight loop and look like an attack from our side.
+    // Backed off so a refusing mailbox is not hammered in a tight loop.
     const delay = Math.min(BASE_RETRY_DELAY_MS * 2 ** (retries - 1), MAX_RETRY_DELAY_MS);
     this.logger.warn(`mailbox_idle_dropped:${tenantId}:${reason}:retry_in=${delay}ms`);
 

@@ -27,12 +27,7 @@ export type UpdateMessageFlagsCommand = {
   removeLabels?: string[];
 };
 
-/**
- * Stars or labels a message. Writes to the real mailbox first — that is the
- * source of truth this platform mirrors — and only then updates the local
- * copy, so a failed IMAP write never leaves the two disagreeing about what a
- * message is flagged as.
- */
+/** Writes to the real mailbox first and only then the local copy, so a failed IMAP write never leaves them disagreeing. */
 @Injectable()
 export class UpdateMessageFlagsUseCase {
   constructor(

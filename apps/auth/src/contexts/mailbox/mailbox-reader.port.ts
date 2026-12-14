@@ -24,7 +24,6 @@ export type FetchRequest = {
 
 /** The folders a mailbox exposes, mapped to the roles the platform cares about. */
 export type MailboxFolders = {
-  /** Every folder path, as the server names them. */
   all: string[];
   inbox: string;
   /** Null when the server declares no folder for the role. */
@@ -34,28 +33,12 @@ export type MailboxFolders = {
   junk: string | null;
 };
 
-/**
- * Reading a mailbox, expressed without naming a protocol.
- *
- * The application layer depends on this and never on an IMAP client, which is
- * what keeps the mail work movable: running it in another service, or swapping
- * IMAP for a provider API, replaces the adapter and nothing else.
- */
+/** Reading a mailbox without naming a protocol, so the adapter can be swapped or moved. */
 export interface MailboxReader {
-  /**
-   * Folder names are never assumed. Gmail calls its sent folder
-   * "[Gmail]/Sent Mail", so a hardcoded "Sent" silently fails there. The
-   * server declares each folder's role through SPECIAL-USE.
-   */
+  /** Never assumes folder names: Gmail's sent folder is "[Gmail]/Sent Mail". */
   discoverFolders(connection: MailboxConnection): Promise<MailboxFolders>;
   fetchMessages(request: FetchRequest): Promise<FetchedMessage[]>;
-  /**
-   * The bytes of one attachment, fetched when something asks for them.
-   *
-   * Identified by position within the message rather than by a MIME part path:
-   * the whole message is re-read and re-parsed, which costs a download but
-   * cannot mis-address a part.
-   */
+  /** Re-reads the whole message and picks the attachment by position, so a part cannot be mis-addressed. */
   fetchAttachment(request: AttachmentRequest): Promise<AttachmentBytes | null>;
 }
 

@@ -37,24 +37,13 @@ export type SendMailCommand = {
   bodyText?: string | null;
   bodyHtml?: string | null;
   attachments?: OutgoingAttachment[];
-  /** Set to reply into an existing thread. */
   replyToThreadId?: string;
 };
 
-/**
- * Used only when the server declares no sent folder at all. Not a default:
- * the folder is discovered per mailbox, because Gmail names it
- * "[Gmail]/Sent Mail" and filing to "Sent" there creates a stray folder the
- * tenant's own client never looks at.
- */
+// Only when the server declares no sent folder: Gmail's is "[Gmail]/Sent Mail", so it is discovered per mailbox.
 const SENT_FOLDER_OF_LAST_RESORT = 'Sent';
 
-/**
- * The whole message is composed in memory before it is sent, and the same bytes
- * are then appended to Sent, so an oversized attachment set is held twice. Most
- * mail servers refuse above this anyway; refusing here gives a clear reason
- * rather than an SMTP rejection the sender cannot read.
- */
+// The composed message is held in memory twice (send + Sent copy); most servers refuse above this anyway.
 const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
 @Injectable()
@@ -85,9 +74,7 @@ export class SendMailUseCase {
     };
     const folders = await this.reader.discoverFolders(imapConnection);
 
-    // Generated here, before anything is composed, so the delivered message and
-    // the copy filed to Sent carry the same identity — and so a later reply can
-    // reference it.
+    // Generated up front so the delivered message and its Sent copy share one identity.
     const messageId = `<${randomUUID()}@${stored.emailAddress.split('@')[1] ?? 'truckmoov'}>`;
 
     const outcome = await this.sender.send({
@@ -117,8 +104,7 @@ export class SendMailUseCase {
       messageId: outcome.messageId,
       accepted: outcome.accepted,
       filedToSent: outcome.filedToSent,
-      // Surfaced rather than swallowed: the message went, but the tenant's own
-      // mail client will not show it in Sent until the filing is retried.
+      // The message went, but it is missing from Sent until the filing is retried.
       filingError: outcome.filingError,
       threadId: thread.threadId,
     };
@@ -131,13 +117,7 @@ export class SendMailUseCase {
     }
   }
 
-  /**
-   * Builds the headers that make a reply thread on the recipient's side.
-   *
-   * References carries the whole ancestry and In-Reply-To the immediate parent.
-   * Sending a reply without them leaves the recipient's client showing it as a
-   * new conversation, however correctly we thread it in our own store.
-   */
+  /** Without References and In-Reply-To the recipient's client shows a reply as a new conversation. */
   private async resolveReplyHeaders(command: SendMailCommand): Promise<{
     threadId: string | null;
     inReplyTo: string | null;
@@ -160,8 +140,6 @@ export class SendMailUseCase {
     return {
       threadId: command.replyToThreadId,
       inReplyTo: parent.messageId,
-      // Ancestry plus the parent, deduplicated and in order. A client walks this
-      // to place the reply, so dropping an entry can break the chain.
       references: [...new Set([...parent.references, parent.messageId])],
       subject: parent.subject.toLowerCase().startsWith('re:')
         ? parent.subject

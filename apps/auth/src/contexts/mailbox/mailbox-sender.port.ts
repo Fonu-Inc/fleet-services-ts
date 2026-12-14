@@ -31,20 +31,12 @@ export type SendOutcome = {
   messageId: string;
   /** The relay accepted it. Not a delivery receipt: SMTP does not give one. */
   accepted: boolean;
-  /** The composed copy was filed in the tenant's Sent folder. */
   filedToSent: boolean;
   /** Present when the send succeeded but filing did not. */
   filingError: string | null;
 };
 
-/**
- * Sending on the tenant's behalf.
- *
- * Sending and filing to Sent are one operation, not two. SMTP alone puts
- * nothing in a Sent folder — that is a client behaviour — so a message sent
- * without the IMAP append never appears in the tenant's own mail client at all.
- * Asking "is it in Sent yet" would be waiting for something nobody writes.
- */
+/** Sends and files to Sent as one operation: SMTP alone never puts anything in Sent. */
 export interface MailboxSender {
   send(request: SendRequest): Promise<SendOutcome>;
 }

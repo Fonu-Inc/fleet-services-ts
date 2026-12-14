@@ -13,12 +13,7 @@ export type ThreadPage = {
   total: number;
 };
 
-/**
- * Persistence for the aggregated mailbox.
- *
- * Every method is tenant-scoped. A mailbox belongs to one organisation and
- * there is no cross-tenant read on this interface at all.
- */
+/** Every method is tenant-scoped; there is no cross-tenant read. */
 export interface MailboxRepository {
   findThreadIdsByMessageIds(
     tenantId: string,
@@ -27,13 +22,7 @@ export interface MailboxRepository {
   saveMessages(messages: readonly MailMessage[]): Promise<void>;
   saveThreads(threads: readonly MailThread[]): Promise<void>;
   listThreads(tenantId: string, limit: number, offset: number): Promise<ThreadPage>;
-  /**
-   * Threads that changed after a cursor.
-   *
-   * This is what makes a missed push recoverable. The socket is at-most-once:
-   * a message announced while a laptop was shut is gone. On reconnect the
-   * client asks from its last cursor and gets everything it missed.
-   */
+  /** The push is at-most-once; this is how a reconnecting client recovers what it missed. */
   listThreadsSince(tenantId: string, since: string, limit: number): Promise<ThreadPage>;
   listMessagesInThread(tenantId: string, threadId: string): Promise<MailMessage[]>;
   messagesForThreads(tenantId: string, threadIds: readonly string[]): Promise<MailMessage[]>;
