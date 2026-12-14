@@ -1,4 +1,3 @@
-// Domain errors
 export { InvalidCredentialsError } from "./domain/errors/invalid-credentials.error";
 export { InvalidRefreshTokenError } from "./domain/errors/invalid-refresh-token.error";
 export { InvalidAccessTokenError } from "./domain/errors/invalid-access-token.error";
@@ -16,7 +15,6 @@ export { IncorrectCurrentPasswordError } from "./domain/errors/incorrect-current
 export { MaintenanceModeError } from "./domain/errors/maintenance-mode.error";
 export { AccountTypeDisabledError } from "./domain/errors/account-type-disabled.error";
 
-// Domain ports
 export { IDENTITY_PROVIDER } from "./domain/ports/identity-provider.port";
 export { TOKEN_SERVICE } from "./domain/ports/token-service.port";
 export { SESSION_STORE } from "./domain/ports/session-store.port";
@@ -30,7 +28,6 @@ export { AUTH_NOTIFIER } from "./domain/ports/auth-notifier.port";
 export { AUTH_HEALTH_CHECK } from "./domain/ports/health-check.port";
 export { INSTALLER_ACCOUNTS } from "./domain/ports/installer-accounts.port";
 
-// Infrastructure
 export { DbIdentityProvider } from "./infrastructure/db-identity.provider";
 export { UserTokenService } from "./infrastructure/user-token.service";
 export { InMemorySessionStore } from "./infrastructure/in-memory-session.store";
@@ -48,7 +45,6 @@ export { ScryptPasswordHasher } from "./infrastructure/password-hasher.adapter";
 export { MailerAuthNotifier } from "./infrastructure/auth-notifier.adapter";
 export { AuthPersistenceHealthCheck } from "./infrastructure/auth-health-check.adapter";
 
-// Use cases
 export { LoginUseCase } from "./application/use-cases/login.use-case";
 export { ChangeSystemPasswordUseCase } from "./application/use-cases/change-system-password.use-case";
 export { ChangePasswordUseCase } from "./application/use-cases/change-password.use-case";

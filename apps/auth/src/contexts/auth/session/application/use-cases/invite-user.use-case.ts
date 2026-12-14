@@ -59,9 +59,7 @@ export class InviteUserUseCase {
 
     const email = command.email.trim().toLowerCase();
 
-    // Registration already refuses an email that has an account. Without the
-    // same check here, one address ends up holding both a verification token
-    // and an invite token, and only one of them works on any given endpoint.
+    // As registration does: one address must not hold both a verification and an invite token.
     const existingUser = await this.userRepo.findByEmail(email, "tenant");
     if (existingUser) throw new EmailTakenError();
 
@@ -73,8 +71,7 @@ export class InviteUserUseCase {
     const token = this.idGenerator.generate();
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
-    // Reuse an existing pending invite so re-inviting the same address refreshes
-    // it in place instead of accumulating duplicate pending rows.
+    // Re-inviting refreshes the pending invite instead of adding a duplicate row.
     await this.inviteRepo.save({
       id: existing?.id ?? this.idGenerator.generate(),
       email,

@@ -31,9 +31,7 @@ export class CompleteProfileUseCase {
   }> {
     const user = await this.userRepo.findByVerificationToken(command.token);
     if (!user) {
-      // Invite tokens and verification tokens are both opaque UUIDs, so a
-      // caller holding the wrong one cannot tell it apart from an expired one.
-      // Only checked once the verification lookup has already missed.
+      // Both tokens are opaque UUIDs; checked only after the verification lookup missed.
       const invite = await this.inviteRepo.findByToken(command.token);
       if (invite) throw new TokenBelongsToInviteError();
       throw new InvalidVerificationTokenError();

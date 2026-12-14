@@ -21,8 +21,7 @@ export class ResendVerificationUseCase {
     private readonly idGenerator: IdGenerator,
   ) {}
 
-  // Always reports success. A different answer for a known and an unknown
-  // address turns this endpoint into a way to enumerate accounts.
+  // Always reports success, so this cannot enumerate accounts.
   async execute(command: ResendVerificationCommand) {
     const email = command.email.trim();
     for (const portal of command.portal ? [command.portal] : ACCOUNT_SCOPES) {

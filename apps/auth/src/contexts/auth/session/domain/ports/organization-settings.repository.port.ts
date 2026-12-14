@@ -68,8 +68,7 @@ export function buildDefaultOrganizationSettings(
     defaults: {
       timezone: 'UTC',
       language: 'en',
-      // The platform is Naira only. A tenant that never opened its settings
-      // reported USD here, which labelled every Naira figure as dollars.
+      // Naira only: an untouched tenant used to report USD, labelling every Naira figure as dollars.
       currency: 'NGN',
       dateFormat: 'YYYY-MM-DD',
       weekStartsOn: 'monday',

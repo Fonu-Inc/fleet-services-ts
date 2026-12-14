@@ -42,8 +42,7 @@ export class MailerAuthNotifier implements AuthNotifier {
 
   private async sendInvite(input: InviteEmail, baseUrl: string): Promise<void> {
     const inviteLink = new URL(this.config.app.inviteAcceptPath, baseUrl);
-    // The invite email is deliberately duplicated in the link so the frontend
-    // can show the invited address before the invited-registration call runs.
+    // The email is in the link so the frontend can show it before registration runs.
     inviteLink.searchParams.set("invite", input.inviteToken);
     inviteLink.searchParams.set("email", input.email);
     // A partner shares the installer app with installers; the flag sends it to its own sign-in afterwards.

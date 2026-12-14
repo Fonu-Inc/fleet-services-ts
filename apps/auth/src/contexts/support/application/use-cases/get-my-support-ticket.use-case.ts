@@ -35,8 +35,7 @@ export class GetMySupportTicketUseCase {
     }
 
     const ticket = await this.ticketRepo.findById(ticketId);
-    // Not found and belongs-to-someone-else return the same 404. Confirming a
-    // ticket id exists for a tenant that cannot see it is its own small leak.
+    // Not found and someone else's return the same 404, so ticket ids cannot be probed.
     if (!ticket || ticket.tenantId !== actor.tenantId) {
       throw new NotFoundException(`Ticket ${ticketId} not found`);
     }

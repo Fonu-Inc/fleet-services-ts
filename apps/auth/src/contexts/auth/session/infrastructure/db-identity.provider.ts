@@ -27,8 +27,7 @@ export class DbIdentityProvider implements IdentityProvider {
     const valid = await this.passwordHasher.verify(password, stored.passwordHash);
     if (!valid) throw new InvalidCredentialsError();
 
-    // Checked after the password, so a disabled or unverified account cannot
-    // be distinguished from an unregistered one without the right password.
+    // After the password, so a disabled or unverified account looks unregistered without it.
     if (stored.accountStatus === "disabled") {
       throw new ForbiddenError("This account has been disabled");
     }

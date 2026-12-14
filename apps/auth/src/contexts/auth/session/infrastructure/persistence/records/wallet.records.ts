@@ -138,8 +138,7 @@ export const TenantWalletRecordSchema = new EntitySchema<TenantWalletRecord>({
     balanceKobo: { fieldName: 'balance_kobo', type: 'bigint', default: 0 },
     currency: { type: 'string', length: 8, default: 'NGN' },
     creditEnabled: { fieldName: 'credit_enabled', type: 'boolean', default: false },
-    // Null means unlimited, never zero. Zero is a real setting meaning no
-    // headroom at all.
+    // Null means unlimited; zero is a real setting meaning no headroom.
     creditLimitKobo: { fieldName: 'credit_limit_kobo', type: 'bigint', nullable: true },
     lowBalanceThresholdKobo: {
       fieldName: 'low_balance_threshold_kobo',

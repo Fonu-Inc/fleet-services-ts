@@ -48,8 +48,7 @@ export class ChangeRoleUseCase {
       throw new ForbiddenError("System accounts cannot be managed through tenant organization endpoints");
     }
 
-    // An allow-list rather than a list of forbidden roles: a role added later
-    // is refused here until someone decides a tenant may hold it.
+    // An allow-list, so a role added later is refused until someone decides a tenant may hold it.
     const newRole = command.newRole as Role;
     if (!isTenantRole(newRole)) {
       throw new ForbiddenError("Cannot assign this role through tenant organization endpoints");

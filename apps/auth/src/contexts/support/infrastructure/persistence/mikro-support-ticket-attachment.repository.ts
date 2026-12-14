@@ -18,9 +18,7 @@ function toStored(r: SupportTicketAttachmentRecord): StoredSupportTicketAttachme
     key: r.key,
     filename: r.filename,
     contentType: r.contentType,
-    // PostgreSQL BIGINT is returned by the driver as bigint. API responses
-    // must contain JSON-safe primitives; attachment sizes are bounded by the
-    // upload limit, so converting to number is lossless here.
+    // BIGINT arrives as bigint; sizes are bounded by the upload limit, so number is lossless.
     sizeBytes: Number(r.sizeBytes),
     uploadedBy: r.uploadedBy,
     createdAt: r.createdAt,

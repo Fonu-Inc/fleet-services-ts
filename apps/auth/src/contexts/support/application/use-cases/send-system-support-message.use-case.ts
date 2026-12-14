@@ -51,8 +51,7 @@ export class SendSystemSupportMessageUseCase {
     ticket.updatedAt = now;
     await this.ticketRepo.save(ticket);
 
-    // Internal notes are staff-only and must not tell the tenant anything
-    // happened — that would leak that a note exists without showing its content.
+    // Internal notes are staff-only: notifying the tenant would leak that a note exists.
     if (!isInternal) {
       await this.notifier.notifyReplied(ticket.tenantId, ticketId);
       await this.installerNotifier.notifyTicket(ticket, { messageId: newMessage.id }, now);
