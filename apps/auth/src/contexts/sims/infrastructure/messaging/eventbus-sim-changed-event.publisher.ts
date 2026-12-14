@@ -1,13 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import type { SimChangedEvent, SimChangedEventPublisher } from '../../domain/sim-changed-event.publisher';
 
 @Injectable()
 export class EventBusSimChangedEventPublisher implements SimChangedEventPublisher {
+  private readonly logger = new Logger(EventBusSimChangedEventPublisher.name);
+
   constructor(@Inject(EVENT_BUS) private readonly eventBus: EventBus) {}
 
+  // SIM propagation is reconciled later, so a failed publish never fails the change.
   async publish(event: SimChangedEvent): Promise<void> {
+    await orFallback(() => this.send(event), undefined, (error) =>
+      this.logger.warn(`sim_changed_publish_failed:${event.sim_id}:${errorMessage(error)}`),
+    );
+  }
+
+  private async send(event: SimChangedEvent): Promise<void> {
     const subject = `tm.${event.tenant_id}.sim.changed`;
     await this.eventBus.publish(subject, {
       id: randomUUID(),

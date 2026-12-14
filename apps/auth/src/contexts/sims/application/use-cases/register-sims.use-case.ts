@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { attempt, errorMessage } from '@shared/errors';
 import { randomUUID } from 'node:crypto';
 import {
   TOKEN_SERVICE,
@@ -9,7 +10,7 @@ import { resolveActorUser } from '@auth/session/application/use-cases/support/re
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { DuplicateSimIccidError, SIM_REPOSITORY, type SimRepository, type StoredSim } from '../../domain/sim.repository';
-import { EntitlementService, QuotaExceededError } from '../../../../entitlement.service';
+import { EntitlementService, PlanNotEntitledError, QuotaExceededError } from '../../../../entitlement.service';
 import {
   TENANT_ONBOARDING_REPOSITORY,
   type TenantOnboardingRepository,
@@ -23,6 +24,8 @@ export type SimRegistrationInput = {
 
 @Injectable()
 export class RegisterSimsUseCase {
+  private readonly logger = new Logger(RegisterSimsUseCase.name);
+
   constructor(
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
@@ -125,11 +128,10 @@ export class RegisterSimsUseCase {
     const { items } = await this.simRepository.findAll({ tenantId, limit: 100_000 });
     const inUse = items.filter((sim) => sim.status !== 'decommissioned').length;
 
-    try {
-      await this.entitlements.assertTenantQuota(tenantId, planCode, 'sims', inUse + adding - 1);
-    } catch (error) {
-      if (error instanceof QuotaExceededError) throw error;
-      // No entitlements configured for the plan. Not a reason to refuse.
-    }
+    const checked = await attempt(() => this.entitlements.assertTenantQuota(tenantId, planCode, 'sims', inUse + adding - 1));
+    if (checked.ok || checked.error instanceof PlanNotEntitledError) return;
+    if (checked.error instanceof QuotaExceededError) throw checked.error;
+    // Fails open as it always has; logged so a broken quota check is visible.
+    this.logger.warn(`sim_quota_check_failed:${tenantId}:${errorMessage(checked.error)}`);
   }
 }

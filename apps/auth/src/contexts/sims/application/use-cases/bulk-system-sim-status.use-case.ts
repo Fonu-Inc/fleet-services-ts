@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { attempt, errorMessage } from '@shared/errors';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -75,18 +76,20 @@ export class BulkSystemSimStatusUseCase {
   }
 
   private async applyOne(id: string, action: SimStatusAction): Promise<SimStatusItemResult> {
-    try {
-      const current = await this.simRepo.findById(id);
-      if (!current) return { id, iccid: null, outcome: 'failed', reason: 'SIM not found', status: null };
-      const decision = decideSimStatus(current, action);
-      if ('skipReason' in decision) {
-        return { id, iccid: current.iccid, outcome: 'skipped', reason: decision.skipReason, status: current.status };
-      }
-      await this.persist(decision.sim, action);
-      return { id, iccid: current.iccid, outcome: 'changed', reason: null, status: decision.sim.status };
-    } catch (error) {
-      return { id, iccid: null, outcome: 'failed', reason: (error as Error).message, status: null };
+    const result = await attempt(() => this.change(id, action));
+    if (result.ok) return result.value;
+    return { id, iccid: null, outcome: 'failed', reason: errorMessage(result.error), status: null };
+  }
+
+  private async change(id: string, action: SimStatusAction): Promise<SimStatusItemResult> {
+    const current = await this.simRepo.findById(id);
+    if (!current) return { id, iccid: null, outcome: 'failed', reason: 'SIM not found', status: null };
+    const decision = decideSimStatus(current, action);
+    if ('skipReason' in decision) {
+      return { id, iccid: current.iccid, outcome: 'skipped', reason: decision.skipReason, status: current.status };
     }
+    await this.persist(decision.sim, action);
+    return { id, iccid: current.iccid, outcome: 'changed', reason: null, status: decision.sim.status };
   }
 
   private async persist(sim: Parameters<SimRepository['save']>[0], action: SimStatusAction) {

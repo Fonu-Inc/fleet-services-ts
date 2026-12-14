@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { attempt, errorMessage } from '@shared/errors';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -60,11 +61,8 @@ export class ImportSystemSimsUseCase {
     seen.add(iccid);
 
     const sim = newUnassignedSim(input);
-    try {
-      await this.simRepo.save(sim);
-    } catch (error) {
-      return { row, iccid, outcome: 'failed', reason: (error as Error).message, simId: null };
-    }
+    const saved = await attempt(() => this.simRepo.save(sim));
+    if (!saved.ok) return { row, iccid, outcome: 'failed', reason: errorMessage(saved.error), simId: null };
     return { row, iccid, outcome: 'imported', reason: null, simId: sim.id };
   }
 }

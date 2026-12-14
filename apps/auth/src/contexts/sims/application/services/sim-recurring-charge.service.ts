@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { attempt, errorMessage, orFallback } from '@shared/errors';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
@@ -96,20 +97,20 @@ export class SimRecurringChargeService implements OnApplicationBootstrap, OnAppl
   private async chargeTenant(tenantId: string, activeSims: number, month: string): Promise<boolean> {
     const reference = `sim-monthly:${tenantId}:${month}`;
 
-    try {
-      const result = await this.chargeUsage.execute({
+    const charge = await attempt(() =>
+      this.chargeUsage.execute({
         tenantId,
         channel: 'iot_sim',
         quantity: activeSims,
         reason: `IoT SIM connectivity for ${activeSims} active SIM(s), ${month}`,
         reference,
-      });
-      return result.charged && !result.replayed;
-    } catch (error) {
-      await this.recordArrears(error, { tenantId, reference, month, quantity: activeSims });
-      this.logFailureOnce(reference, tenantId, error);
-      return false;
-    }
+      }),
+    );
+    if (charge.ok) return charge.value.charged && !charge.value.replayed;
+
+    await this.recordArrears(charge.error, { tenantId, reference, month, quantity: activeSims });
+    this.logFailureOnce(reference, tenantId, charge.error);
+    return false;
   }
 
   private async recordArrears(
@@ -117,31 +118,25 @@ export class SimRecurringChargeService implements OnApplicationBootstrap, OnAppl
     charge: { tenantId: string; reference: string; month: string; quantity: number },
   ): Promise<void> {
     if (!(error instanceof InsufficientWalletBalanceError) || error.requiredKobo <= 0) return;
-    try {
-      await this.arrears.record({
-        tenantId: charge.tenantId,
-        reference: charge.reference,
-        dueDate: `${charge.month}-01`,
-        amountKobo: error.requiredKobo,
-        quantity: charge.quantity,
-      });
-    } catch (failure) {
-      this.logger.error(
-        `arrears_record_failed:${charge.reference}:${failure instanceof Error ? failure.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      () =>
+        this.arrears.record({
+          tenantId: charge.tenantId,
+          reference: charge.reference,
+          dueDate: `${charge.month}-01`,
+          amountKobo: error.requiredKobo,
+          quantity: charge.quantity,
+        }),
+      undefined,
+      (failure) => this.logger.error(`arrears_record_failed:${charge.reference}:${errorMessage(failure)}`),
+    );
   }
 
   private logFailureOnce(reference: string, tenantId: string, error: unknown): void {
     if (this.reportedFailures.has(reference)) return;
     this.reportedFailures.add(reference);
 
-    const reason =
-      error instanceof InsufficientWalletBalanceError
-        ? 'insufficient_funds'
-        : error instanceof Error
-          ? error.message
-          : 'unknown';
+    const reason = error instanceof InsufficientWalletBalanceError ? 'insufficient_funds' : errorMessage(error);
     this.logger.warn(`sim_monthly_charge_failed:${tenantId}:${reason}`);
   }
 }

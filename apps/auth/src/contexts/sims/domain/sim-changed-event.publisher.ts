@@ -31,24 +31,20 @@ export async function emitSimChanged(
   action: SimChangedAction,
 ): Promise<void> {
   if (!sim.deviceId || !sim.tenantId) return;
-  try {
-    await publisher.publish({
-      tenant_id: sim.tenantId,
-      sim_id: sim.id,
-      iccid: sim.iccid,
-      msisdn: sim.msisdn,
-      carrier: sim.carrier,
-      plan: sim.plan,
-      status: sim.status,
-      device_id: sim.deviceId,
-      device_imei: sim.deviceImei,
-      vehicle_id: sim.vehicleId,
-      data_usage_mb: sim.dataUsageMb,
-      data_limit_mb: sim.dataLimitMb,
-      expiry_date: sim.expiryDate ? sim.expiryDate.toISOString() : null,
-      action,
-    });
-  } catch {
-    // swallow — SIM propagation is eventually reconciled, not transactional.
-  }
+  await publisher.publish({
+    tenant_id: sim.tenantId,
+    sim_id: sim.id,
+    iccid: sim.iccid,
+    msisdn: sim.msisdn,
+    carrier: sim.carrier,
+    plan: sim.plan,
+    status: sim.status,
+    device_id: sim.deviceId,
+    device_imei: sim.deviceImei,
+    vehicle_id: sim.vehicleId,
+    data_usage_mb: sim.dataUsageMb,
+    data_limit_mb: sim.dataLimitMb,
+    expiry_date: sim.expiryDate ? sim.expiryDate.toISOString() : null,
+    action,
+  });
 }
