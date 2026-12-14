@@ -5,10 +5,10 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
-import { runIfLockFree } from '@shared/db';
+import { runSweepLocked } from './sweep-lock';
 import { sweepSafely } from '@shared/observability';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -72,20 +72,10 @@ export class OnboardingStageSweepService
     this.running = true;
 
     try {
-      return await this.exclusively(() => this.sweep(now));
+      return await runSweepLocked(this.config, ONBOARDING_STAGE_SWEEP_LOCK_ID, EMPTY_SWEEP, () => this.sweep(now));
     } finally {
       this.running = false;
     }
-  }
-
-  private async exclusively(
-    task: () => Promise<SweepSummary>,
-  ): Promise<SweepSummary> {
-    if (this.config.persistence.backend !== 'mikro-orm') return task();
-
-    const orm = await getAuthOrm(this.config.db);
-    const result = await runIfLockFree(orm, ONBOARDING_STAGE_SWEEP_LOCK_ID, task);
-    return result.acquired ? result.value : EMPTY_SWEEP;
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
@@ -115,17 +105,13 @@ export class OnboardingStageSweepService
     application: StoredOnboardingApplication,
     now: Date,
   ): Promise<boolean> {
-    try {
-      if (!(await this.provisioning.stockCovers(application))) return false;
-      return (await this.provisioning.openPayment(application, now)) !== null;
-    } catch (error) {
-      this.logger.warn(
-        `onboarding_stage_advance_failed:${application.reference}:${
-          error instanceof Error ? error.message : 'unknown'
-        }`,
-      );
-      return false;
-    }
+    return orFallback(
+      async () =>
+        (await this.provisioning.stockCovers(application)) &&
+        (await this.provisioning.openPayment(application, now)) !== null,
+      false,
+      (error) => this.logger.warn(`onboarding_stage_advance_failed:${application.reference}:${errorMessage(error)}`),
+    );
   }
 
   private async remindFailedSetupLinks(now: Date): Promise<number> {

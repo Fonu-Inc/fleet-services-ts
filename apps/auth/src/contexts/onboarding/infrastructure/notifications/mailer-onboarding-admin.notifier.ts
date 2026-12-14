@@ -1,4 +1,5 @@
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { errorMessage, orFallback } from '@shared/errors';
 import { Role } from '@shared/rbac';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { MailerService } from '@shared/mailer';
@@ -70,33 +71,29 @@ export class MailerOnboardingAdminNotifier implements OnboardingAdminNotifier {
       return;
     }
 
+    // The application is already submitted and queued, so a failed alert must not undo it.
     for (const to of recipients) {
-      try {
-        await this.mailer.send({
-          to,
-          subject: NEW_APPLICATION_ALERT_SUBJECT,
-          kind: 'onboarding_new_application_alert',
-          dedupeKey: `onboarding_new_application_alert:${alert.reference}:${to.toLowerCase()}`,
-          template: NEW_APPLICATION_ALERT_TEMPLATE,
-          variables: {
-            organizationName: alert.organizationName,
-            reference: alert.reference,
-            applicantType: alert.applicantType.replace(/_/g, ' '),
-            vehicleCount: String(alert.vehicleCount),
-            deviceCount: String(alert.deviceCount),
-            automatedOutcome: alert.automatedOutcome.replace(/_/g, ' '),
-            year: String(new Date().getFullYear()),
-          },
-        });
-      } catch (error) {
-        // The application is already submitted and queued. A failed alert must
-        // not undo that; the queue still holds the work.
-        this.logger.error(
-          `new_application_alert_failed:${alert.reference}:${
-            error instanceof Error ? error.message : 'unknown error'
-          }`,
-        );
-      }
+      await orFallback(
+        () =>
+          this.mailer.send({
+            to,
+            subject: NEW_APPLICATION_ALERT_SUBJECT,
+            kind: 'onboarding_new_application_alert',
+            dedupeKey: `onboarding_new_application_alert:${alert.reference}:${to.toLowerCase()}`,
+            template: NEW_APPLICATION_ALERT_TEMPLATE,
+            variables: {
+              organizationName: alert.organizationName,
+              reference: alert.reference,
+              applicantType: alert.applicantType.replace(/_/g, ' '),
+              vehicleCount: String(alert.vehicleCount),
+              deviceCount: String(alert.deviceCount),
+              automatedOutcome: alert.automatedOutcome.replace(/_/g, ' '),
+              year: String(new Date().getFullYear()),
+            },
+          }),
+        undefined,
+        (error) => this.logger.error(`new_application_alert_failed:${alert.reference}:${errorMessage(error)}`),
+      );
     }
   }
 }

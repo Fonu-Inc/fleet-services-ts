@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage } from '@shared/errors';
 import { renderTemplate } from '@shared/mailer';
 import {
   ONBOARDING_VERIFICATION_CODE_SUBJECT,
@@ -44,11 +45,7 @@ export class MailerOnboardingVerificationNotifier
         dedupeKey: input.applicationId,
       });
     } catch (error) {
-      this.logger.error(
-        `Onboarding email code dispatch failed: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
+      this.logger.error(`Onboarding email code dispatch failed: ${errorMessage(error)}`);
       throw new VerificationDispatchError('email');
     }
   }
@@ -66,11 +63,7 @@ export class MailerOnboardingVerificationNotifier
         dedupeKey: input.applicationId,
       });
     } catch (error) {
-      this.logger.error(
-        `Onboarding SMS code dispatch failed: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      );
+      this.logger.error(`Onboarding SMS code dispatch failed: ${errorMessage(error)}`);
       throw new VerificationDispatchError('SMS');
     }
   }

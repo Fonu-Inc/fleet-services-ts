@@ -6,9 +6,8 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { runIfLockFree } from '@shared/db';
+import { runSweepLocked } from './sweep-lock';
 import { sweepSafely } from '@shared/observability';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -60,17 +59,10 @@ export class PaymentNoticeRetrySweep implements OnApplicationBootstrap, OnApplic
     if (this.running) return EMPTY_SWEEP;
     this.running = true;
     try {
-      return await this.exclusively(() => this.sweep(now));
+      return await runSweepLocked(this.config, PAYMENT_NOTICE_RETRY_LOCK_ID, EMPTY_SWEEP, () => this.sweep(now));
     } finally {
       this.running = false;
     }
-  }
-
-  private async exclusively(task: () => Promise<SweepSummary>): Promise<SweepSummary> {
-    if (this.config.persistence.backend !== 'mikro-orm') return task();
-    const orm = await getAuthOrm(this.config.db);
-    const result = await runIfLockFree(orm, PAYMENT_NOTICE_RETRY_LOCK_ID, task);
-    return result.acquired ? result.value : EMPTY_SWEEP;
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -191,26 +192,26 @@ export class InvoiceIssuanceService {
   }
 
   private async email(invoiceId: string): Promise<void> {
-    try {
-      const invoice = await this.invoices.findById(invoiceId);
-      if (!invoice) return;
-      await this.notifier.sendInvoice({
-        email: invoice.billingEmail,
-        customerName: invoice.customerName,
-        invoiceNumber: invoice.number,
-        issueDate: invoice.issueDate,
-        dueDate: invoice.dueDate,
-        totalNgn: koboToNgn(invoice.totalKobo),
-        amountPaidNgn: koboToNgn(invoice.amountPaidKobo),
-        outstandingNgn: koboToNgn(Math.max(invoice.totalKobo - invoice.amountPaidKobo, 0)),
-        invoice,
-      });
-      await this.invoices.markEmailed(invoiceId, new Date());
-    } catch (error) {
-      this.logger.warn(
-        `invoice_email_failed:${invoiceId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      async () => {
+        const invoice = await this.invoices.findById(invoiceId);
+        if (!invoice) return;
+        await this.notifier.sendInvoice({
+          email: invoice.billingEmail,
+          customerName: invoice.customerName,
+          invoiceNumber: invoice.number,
+          issueDate: invoice.issueDate,
+          dueDate: invoice.dueDate,
+          totalNgn: koboToNgn(invoice.totalKobo),
+          amountPaidNgn: koboToNgn(invoice.amountPaidKobo),
+          outstandingNgn: koboToNgn(Math.max(invoice.totalKobo - invoice.amountPaidKobo, 0)),
+          invoice,
+        });
+        await this.invoices.markEmailed(invoiceId, new Date());
+      },
+      undefined,
+      (error) => this.logger.warn(`invoice_email_failed:${invoiceId}:${errorMessage(error)}`),
+    );
   }
 
   private async log(
@@ -220,12 +221,10 @@ export class InvoiceIssuanceService {
     metadata: Record<string, unknown> & { summary: string },
   ): Promise<void> {
     const { summary, ...rest } = metadata;
-    try {
-      await this.audit.record(SYSTEM_ACTOR, { action, entityType, entityId, summary, metadata: rest });
-    } catch (error) {
-      this.logger.warn(
-        `billing_audit_failed:${action}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      () => this.audit.record(SYSTEM_ACTOR, { action, entityType, entityId, summary, metadata: rest }),
+      undefined,
+      (error) => this.logger.warn(`billing_audit_failed:${action}:${errorMessage(error)}`),
+    );
   }
 }

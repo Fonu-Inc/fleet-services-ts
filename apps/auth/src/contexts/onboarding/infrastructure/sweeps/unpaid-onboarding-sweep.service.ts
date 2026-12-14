@@ -10,6 +10,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { errorMessage, orFallback } from '@shared/errors';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { ObjectStorageService } from '@shared/object-storage';
@@ -36,6 +37,7 @@ import {
   TENANT_ONBOARDING_REPOSITORY,
   type TenantOnboardingRepository,
 } from '../../../../tenant-onboarding.repository';
+import { SqlUnpaidOnboardingQueries } from '../persistence/sql-unpaid-onboarding.queries';
 import { FleetFactsService } from '../../../../fleet-facts.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 
@@ -66,30 +68,6 @@ export function removalDateFor(paymentOpenedAt: Date, reminderAt: Date): Date {
   return new Date(Math.max(paymentOpenedAt.getTime() + UNPAID_REMOVAL_DAYS * DAY_MS, reminderAt.getTime() + notice));
 }
 
-type Candidate = { id: string; opened_at: Date; reminder_sent_at: Date | null };
-
-/** Money received in any form keeps the account: paid, under review, mismatched or later refunded. */
-const UNPAID_SQL = `
-  select a.id, coalesce(a.payment_notified_at, a.reviewed_at, a.updated_at) as opened_at, a.unpaid_reminder_sent_at as reminder_sent_at
-  from onboarding_applications a
-  where a.status = 'approved' and a.stage = 'payment' and a.tenant_id is not null
-    and not exists (
-      select 1 from onboarding_payments p
-      where p.application_id = a.id
-        and (p.paid_at is not null or p.status in ('paid', 'mismatch', 'requires_review', 'refunded')
-             or (p.status = 'pending' and p.created_at > now() - interval '1 hour'))
-    )
-    and not exists (
-      select 1 from device_stock_waitlist w
-      where (w.application_id = a.id or w.tenant_id = a.tenant_id) and w.opted_out_at is null
-    )
-    and not exists (
-      select 1 from device_stock_waitlist w join device_stock_offers o on o.request_id = w.id
-      where (w.application_id = a.id or w.tenant_id = a.tenant_id) and o.state = 'paid'
-    )
-  order by opened_at asc
-  limit ?`;
-
 /**
  * Removes accounts created at approval whose onboarding was never paid for.
  *
@@ -105,6 +83,7 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
   private timer: NodeJS.Timeout | null = null;
   private firstRun: NodeJS.Timeout | null = null;
   private running = false;
+  private readonly queries: SqlUnpaidOnboardingQueries;
 
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
@@ -119,7 +98,9 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
     @Inject(ObjectStorageService) private readonly storage: ObjectStorageService,
     @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
     @Inject(ORGANIZATION_NAME_REGISTRY) private readonly organizationNames?: OrganizationNameRegistry,
-  ) {}
+  ) {
+    this.queries = new SqlUnpaidOnboardingQueries(config);
+  }
 
   onApplicationBootstrap(): void {
     if (this.config.persistence.backend !== 'mikro-orm') return;
@@ -148,7 +129,7 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
   private async sweep(now: Date): Promise<{ reminded: number; removed: number }> {
     let reminded = 0;
     let removed = 0;
-    for (const candidate of await this.candidates()) {
+    for (const candidate of await this.queries.candidates(BATCH_SIZE)) {
       const openedAt = new Date(candidate.opened_at);
       const reminderAt = candidate.reminder_sent_at ? new Date(candidate.reminder_sent_at) : null;
       const step = unpaidStep(openedAt, reminderAt, now);
@@ -159,11 +140,6 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
     return { reminded, removed };
   }
 
-  private async candidates(): Promise<Candidate[]> {
-    const orm = await getAuthOrm(this.config.db);
-    return orm.em.getConnection().execute<Candidate[]>(UNPAID_SQL, [BATCH_SIZE]);
-  }
-
   private async remind(applicationId: string, openedAt: Date, now: Date): Promise<boolean> {
     const removalDate = removalDateFor(openedAt, now).toLocaleDateString('en-GB', {
       day: 'numeric',
@@ -172,11 +148,7 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
       timeZone: 'Africa/Lagos',
     });
     if (!(await this.notices.unpaidRemovalWarning(applicationId, removalDate))) return false;
-    const orm = await getAuthOrm(this.config.db);
-    await orm.em.getConnection().execute(
-      'update onboarding_applications set unpaid_reminder_sent_at = ? where id = ?',
-      [now, applicationId],
-    );
+    await this.queries.markReminderSent(applicationId, now);
     return true;
   }
 
@@ -185,54 +157,44 @@ export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnA
     if (!application?.tenantId || application.status !== 'approved' || application.stage !== 'payment') return false;
     const tenantId = application.tenantId;
 
-    try {
-      if ((await this.users.findAllByTenant(tenantId)).length > 0) {
-        await this.raise(application, 'The account already has users, so it was not removed automatically.');
-        return false;
-      }
-      const devices = await this.fleet.returnDevicesToStock(tenantId);
-      if (devices.remaining > 0) {
-        await this.raise(application, `${devices.remaining} device(s) could not be returned to stock, so the account was not removed.`);
-        return false;
-      }
-      if (!(await this.stillUnpaid(applicationId))) return false;
-
-      await this.eraseDocuments(application);
-      await Promise.all([
-        this.invites.deleteByTenantId(tenantId),
-        this.organizations.deleteByTenantId(tenantId),
-        this.tenantOnboarding.deleteByTenantId(tenantId),
-        this.identityClaims.deleteForApplication(applicationId),
-        this.organizationNames?.release({ kind: 'tenant', id: tenantId }),
-      ]);
-      const orm = await getAuthOrm(this.config.db);
-      await orm.em.getConnection().execute('delete from tenant_trials where tenant_id = ?', [tenantId]);
-      await this.applications.save({
-        ...application,
-        status: 'rejected',
-        decisionReason: `Removed automatically: onboarding payment was not made within ${UNPAID_REMOVAL_DAYS} days of approval.`,
-        reviewedBy: 'system',
-        reviewedAt: now,
-        updatedAt: now,
-      });
-      this.logger.log(`unpaid_onboarding_removed:${application.reference}:${tenantId}:devices=${devices.returned}`);
-      return true;
-    } catch (error) {
-      this.logger.warn(`unpaid_onboarding_remove_failed:${application.reference}:${error instanceof Error ? error.message : 'unknown'}`);
-      return false;
-    }
+    return orFallback(() => this.removeAccount(application, tenantId, now), false, (error) =>
+      this.logger.warn(`unpaid_onboarding_remove_failed:${application.reference}:${errorMessage(error)}`),
+    );
   }
 
-  /** Checked again right before removal: a payment may have landed since the batch was read. */
-  private async stillUnpaid(applicationId: string): Promise<boolean> {
-    const orm = await getAuthOrm(this.config.db);
-    const rows = await orm.em.getConnection().execute<{ id: string }[]>(
-      `select id from onboarding_payments where application_id = ?
-         and (paid_at is not null or status in ('paid', 'mismatch', 'requires_review', 'refunded')
-              or (status = 'pending' and created_at > now() - interval '1 hour')) limit 1`,
-      [applicationId],
-    );
-    return rows.length === 0;
+  private async removeAccount(application: StoredOnboardingApplication, tenantId: string, now: Date): Promise<boolean> {
+    const applicationId = application.id;
+    if ((await this.users.findAllByTenant(tenantId)).length > 0) {
+      await this.raise(application, 'The account already has users, so it was not removed automatically.');
+      return false;
+    }
+    const devices = await this.fleet.returnDevicesToStock(tenantId);
+    if (devices.remaining > 0) {
+      await this.raise(application, `${devices.remaining} device(s) could not be returned to stock, so the account was not removed.`);
+      return false;
+    }
+    // Checked again right before removal: a payment may have landed since the batch was read.
+    if (!(await this.queries.stillUnpaid(applicationId))) return false;
+
+    await this.eraseDocuments(application);
+    await Promise.all([
+      this.invites.deleteByTenantId(tenantId),
+      this.organizations.deleteByTenantId(tenantId),
+      this.tenantOnboarding.deleteByTenantId(tenantId),
+      this.identityClaims.deleteForApplication(applicationId),
+      this.organizationNames?.release({ kind: 'tenant', id: tenantId }),
+    ]);
+    await this.queries.deleteTenantTrials(tenantId);
+    await this.applications.save({
+      ...application,
+      status: 'rejected',
+      decisionReason: `Removed automatically: onboarding payment was not made within ${UNPAID_REMOVAL_DAYS} days of approval.`,
+      reviewedBy: 'system',
+      reviewedAt: now,
+      updatedAt: now,
+    });
+    this.logger.log(`unpaid_onboarding_removed:${application.reference}:${tenantId}:devices=${devices.returned}`);
+    return true;
   }
 
   /** Files first, rows second, as the abandoned-application sweep does: a row without its file can still be found again. */

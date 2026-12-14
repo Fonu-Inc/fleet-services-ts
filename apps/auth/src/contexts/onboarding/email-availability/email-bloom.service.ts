@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { EMAIL_BITSET, type EmailBitset } from './email-bitset';
 import { bloomPositions } from './email-bloom';
@@ -45,35 +46,32 @@ export class EmailBloomService implements OnModuleInit, OnModuleDestroy {
 
   async mightContain(email: string): Promise<boolean> {
     if (!this.enabled || !this.ready) return true;
-    try {
-      return await this.bitset.hasAll(bloomPositions(email));
-    } catch (error) {
-      this.logger.warn(`email_bloom_read_failed:${(error as Error).message}`);
-      return true;
-    }
+    return orFallback(() => this.bitset.hasAll(bloomPositions(email)), true, (error) =>
+      this.logger.warn(`email_bloom_read_failed:${errorMessage(error)}`),
+    );
   }
 
   async add(email: string): Promise<void> {
     if (!this.enabled) return;
-    try {
-      await this.bitset.set(bloomPositions(email));
-    } catch (error) {
-      this.logger.warn(`email_bloom_write_failed:${(error as Error).message}`);
-    }
+    await orFallback(() => this.bitset.set(bloomPositions(email)), undefined, (error) =>
+      this.logger.warn(`email_bloom_write_failed:${errorMessage(error)}`),
+    );
   }
 
   async refresh(): Promise<void> {
     const startedAt = new Date();
     const full = this.loadedUntil === null || startedAt.getTime() - this.lastFullLoad >= FULL_RELOAD_MS;
-    try {
-      const since = full ? null : new Date(this.loadedUntil!.getTime() - OVERLAP_MS);
-      const emails = await this.source.since(since);
-      for (const email of emails) await this.bitset.set(bloomPositions(email));
-      this.loadedUntil = startedAt;
-      if (full) this.lastFullLoad = startedAt.getTime();
-      this.ready = true;
-    } catch (error) {
-      this.logger.warn(`email_bloom_refresh_failed:${(error as Error).message}`);
-    }
+    await orFallback(
+      async () => {
+        const since = full ? null : new Date(this.loadedUntil!.getTime() - OVERLAP_MS);
+        const emails = await this.source.since(since);
+        for (const email of emails) await this.bitset.set(bloomPositions(email));
+        this.loadedUntil = startedAt;
+        if (full) this.lastFullLoad = startedAt.getTime();
+        this.ready = true;
+      },
+      undefined,
+      (error) => this.logger.warn(`email_bloom_refresh_failed:${errorMessage(error)}`),
+    );
   }
 }

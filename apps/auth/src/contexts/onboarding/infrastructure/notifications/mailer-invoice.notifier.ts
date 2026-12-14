@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { MailerService, type MailAttachment } from '@shared/mailer';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/pdf-invoice.renderer';
@@ -50,11 +51,11 @@ export class MailerInvoiceNotifier implements InvoiceNotifier {
   /** A PDF that fails to render must not stop the invoice email. */
   private async attachments(input: InvoiceEmail): Promise<MailAttachment[] | undefined> {
     if (!input.invoice) return undefined;
-    try {
-      return [await invoicePdfAttachment({ invoice: input.invoice, today: lagosDate(new Date()) })];
-    } catch (error) {
-      this.logger.warn(`invoice_pdf_failed:${input.invoiceNumber}:${error instanceof Error ? error.message : 'unknown'}`);
-      return undefined;
-    }
+    const invoice = input.invoice;
+    return orFallback(
+      async () => [await invoicePdfAttachment({ invoice, today: lagosDate(new Date()) })],
+      undefined,
+      (error) => this.logger.warn(`invoice_pdf_failed:${input.invoiceNumber}:${errorMessage(error)}`),
+    );
   }
 }

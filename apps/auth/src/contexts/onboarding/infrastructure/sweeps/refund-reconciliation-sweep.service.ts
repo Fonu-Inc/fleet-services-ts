@@ -5,10 +5,10 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
-import { runIfLockFree } from '@shared/db';
+import { runSweepLocked } from './sweep-lock';
 import { sweepSafely } from '@shared/observability';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
   type OnboardingPaymentRepository,
@@ -55,17 +55,10 @@ export class RefundReconciliationSweep implements OnApplicationBootstrap, OnAppl
     if (this.running) return EMPTY_SWEEP;
     this.running = true;
     try {
-      return await this.exclusively(() => this.sweep(now));
+      return await runSweepLocked(this.config, REFUND_RECONCILIATION_LOCK_ID, EMPTY_SWEEP, () => this.sweep(now));
     } finally {
       this.running = false;
     }
-  }
-
-  private async exclusively(task: () => Promise<SweepSummary>): Promise<SweepSummary> {
-    if (this.config.persistence.backend !== 'mikro-orm') return task();
-    const orm = await getAuthOrm(this.config.db);
-    const result = await runIfLockFree(orm, REFUND_RECONCILIATION_LOCK_ID, task);
-    return result.acquired ? result.value : EMPTY_SWEEP;
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
@@ -85,13 +78,8 @@ export class RefundReconciliationSweep implements OnApplicationBootstrap, OnAppl
   }
 
   private async reconcileOne(payment: StoredOnboardingPayment, now: Date): Promise<string> {
-    try {
-      return await this.reconciliation.reconcile(payment, now);
-    } catch (error) {
-      this.logger.error(
-        `refund_reconciliation_failed:${payment.reference}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      return 'error';
-    }
+    return orFallback(() => this.reconciliation.reconcile(payment, now), 'error', (error) =>
+      this.logger.error(`refund_reconciliation_failed:${payment.reference}:${errorMessage(error)}`),
+    );
   }
 }

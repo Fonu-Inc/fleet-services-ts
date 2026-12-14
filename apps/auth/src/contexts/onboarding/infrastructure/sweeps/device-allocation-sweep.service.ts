@@ -5,11 +5,11 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
+import { runSweepLocked } from './sweep-lock';
 import { emailLayout, emailMeta, emailParagraph, MailerService } from '@shared/mailer';
-import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -61,18 +61,10 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
     this.running = true;
 
     try {
-      return await this.exclusively(() => this.sweep());
+      return await runSweepLocked(this.config, DEVICE_ALLOCATION_SWEEP_LOCK_ID, EMPTY_SWEEP, () => this.sweep());
     } finally {
       this.running = false;
     }
-  }
-
-  private async exclusively(task: () => Promise<SweepSummary>): Promise<SweepSummary> {
-    if (this.config.persistence.backend !== 'mikro-orm') return task();
-
-    const orm = await getAuthOrm(this.config.db);
-    const result = await runIfLockFree(orm, DEVICE_ALLOCATION_SWEEP_LOCK_ID, task);
-    return result.acquired ? result.value : EMPTY_SWEEP;
   }
 
   private async sweep(): Promise<SweepSummary> {
@@ -93,19 +85,21 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
       remaining -= quantity;
       if (quantity <= row.notifiedQuantity) continue;
       summary.attempted += 1;
-      try {
-        await this.mailer.send({
-          to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
-          subject: 'Devices are back in stock for your TruckMoov application',
-          kind: 'device_stock_available',
-          template: STOCK_AVAILABLE_TEMPLATE,
-          variables: { quantity: String(quantity), reference: application.reference },
-        });
-        await this.ledger.markStockNotified(row.applicationId, quantity);
-        summary.notified += 1;
-      } catch (error) {
-        this.logger.warn(`device_stock_notice_failed:${row.applicationId}:${error instanceof Error ? error.message : 'unknown'}`);
-      }
+      await orFallback(
+        async () => {
+          await this.mailer.send({
+            to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
+            subject: 'Devices are back in stock for your TruckMoov application',
+            kind: 'device_stock_available',
+            template: STOCK_AVAILABLE_TEMPLATE,
+            variables: { quantity: String(quantity), reference: application.reference },
+          });
+          await this.ledger.markStockNotified(row.applicationId, quantity);
+          summary.notified += 1;
+        },
+        undefined,
+        (error) => this.logger.warn(`device_stock_notice_failed:${row.applicationId}:${errorMessage(error)}`),
+      );
     }
     return summary;
   }

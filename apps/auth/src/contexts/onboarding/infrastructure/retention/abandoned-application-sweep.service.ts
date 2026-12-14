@@ -5,6 +5,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import {
   ORGANIZATION_NAME_REGISTRY,
@@ -153,21 +154,17 @@ export class AbandonedApplicationSweepService
     if (signature) keys.push(signature.fileKey);
     keys.push(...(await this.evidenceKeys(application.id)));
 
-    // Files first, rows second. A row without its file is still a record that
-    // says what was there; a file whose row is gone is an orphan nobody can
-    // find again to delete, which is the failure that leaves documents behind
-    // forever.
+    // Files first, rows second: a file whose row is gone is an orphan nobody can find again to delete.
     for (const key of keys) {
-      try {
-        await this.storage.deleteObject(key, 'private');
-      } catch (error) {
-        this.logger.warn(
-          `abandoned_application_file_delete_failed:${application.reference}:${
-            error instanceof Error ? error.message : 'unknown'
-          }`,
-        );
-        return false;
-      }
+      const deleted = await orFallback(
+        async () => {
+          await this.storage.deleteObject(key, 'private');
+          return true;
+        },
+        false,
+        (error) => this.logger.warn(`abandoned_application_file_delete_failed:${application.reference}:${errorMessage(error)}`),
+      );
+      if (!deleted) return false;
     }
 
     await this.agreements.deleteSignatureByApplicationId(application.id);

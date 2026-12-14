@@ -1,4 +1,5 @@
 import { KycGate } from '../../../../kyc-gate';
+import { orFallback } from '@shared/errors';
 import {
   Inject,
   Injectable,
@@ -8,9 +9,8 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { runIfLockFree } from '@shared/db';
+import { runSweepLocked } from './sweep-lock';
 import { sweepSafely } from '@shared/observability';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -88,18 +88,10 @@ export class OnboardingVerificationSweepService
     this.running = true;
 
     try {
-      return await this.exclusively(() => this.sweep(now));
+      return await runSweepLocked(this.config, ONBOARDING_VERIFICATION_SWEEP_LOCK_ID, EMPTY_SWEEP, () => this.sweep(now));
     } finally {
       this.running = false;
     }
-  }
-
-  private async exclusively(task: () => Promise<SweepSummary>): Promise<SweepSummary> {
-    if (this.config.persistence.backend !== 'mikro-orm') return task();
-
-    const orm = await getAuthOrm(this.config.db);
-    const result = await runIfLockFree(orm, ONBOARDING_VERIFICATION_SWEEP_LOCK_ID, task);
-    return result.acquired ? result.value : EMPTY_SWEEP;
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
@@ -118,44 +110,41 @@ export class OnboardingVerificationSweepService
     return { started };
   }
 
-  private async startOne(
-    application: StoredOnboardingApplication,
-  ): Promise<boolean> {
-    try {
-      const existing = await this.verifications.latestForSubject(
-        'onboarding_application',
-        application.id,
-      );
-      // A finished row from before a resubmission is the old answer, not a start for this one.
-      if (
-        existing &&
-        (existing.finalStateSavedAt === null ||
-          !application.submittedAt ||
-          existing.createdAt >= application.submittedAt)
-      ) {
-        return false;
-      }
-
-      const [documents, vehicles, idCheck] = await Promise.all([
-        this.applications.findDocumentsByApplicationId(application.id),
-        this.applications.findVehiclesByApplicationId(application.id),
-        identityCheckAtUpload(this.idChecks, application),
-      ]);
-      const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
-      const cleared = new Set(vehicleChecks.filter((entry) => entry.state === 'cleared').map((entry) => entry.vehicleId));
-      const verification = await this.verifications.start(
-        onboardingVerificationRequest(application, documents, vehicles, idCheck.state === 'cleared', cleared),
-      );
-      this.verifications.kick(verification.id);
-      return true;
-    } catch (error) {
-      // Retried next tick; a start is idempotent on the application.
+  // Retried next tick; a start is idempotent on the application.
+  private startOne(application: StoredOnboardingApplication): Promise<boolean> {
+    return orFallback(() => this.start(application), false, (error) =>
       this.logger.warn(
-        `onboarding_verification_start_failed:${application.reference}:${
-          error instanceof Error ? error.name : 'unknown'
-        }`,
-      );
+        `onboarding_verification_start_failed:${application.reference}:${error instanceof Error ? error.name : 'unknown'}`,
+      ),
+    );
+  }
+
+  private async start(application: StoredOnboardingApplication): Promise<boolean> {
+    const existing = await this.verifications.latestForSubject(
+      'onboarding_application',
+      application.id,
+    );
+    // A finished row from before a resubmission is the old answer, not a start for this one.
+    if (
+      existing &&
+      (existing.finalStateSavedAt === null ||
+        !application.submittedAt ||
+        existing.createdAt >= application.submittedAt)
+    ) {
       return false;
     }
+
+    const [documents, vehicles, idCheck] = await Promise.all([
+      this.applications.findDocumentsByApplicationId(application.id),
+      this.applications.findVehiclesByApplicationId(application.id),
+      identityCheckAtUpload(this.idChecks, application),
+    ]);
+    const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
+    const cleared = new Set(vehicleChecks.filter((entry) => entry.state === 'cleared').map((entry) => entry.vehicleId));
+    const verification = await this.verifications.start(
+      onboardingVerificationRequest(application, documents, vehicles, idCheck.state === 'cleared', cleared),
+    );
+    this.verifications.kick(verification.id);
+    return true;
   }
 }
