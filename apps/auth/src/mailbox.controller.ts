@@ -20,7 +20,9 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { on, rethrowAs } from '@shared/errors';
 import { BaseAuthController } from './base.controller';
+import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { ActivityLogService } from './activity-log.service';
 import { ListMailboxUseCase } from './contexts/mailbox/list-mailbox.use-case';
@@ -40,11 +42,28 @@ import {
   MessageNotFoundError,
   UpdateMessageFlagsUseCase,
 } from './contexts/mailbox/update-message-flags.use-case';
-import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
+import { InvalidAccessTokenError, TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { Portals, OnResource } from '@shared/access';
+
+const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
+
+const attachmentRules = [on(AttachmentNotFoundError, (e) => new NotFoundException(e.message)), invalidTokenRule];
+
+const sendRules = [
+  on(AttachmentsTooLargeError, (e) => new BadRequestException(e.message)),
+  on(MailboxNotConnectedError, (e) => new NotFoundException(e.message)),
+  on(ReplyTargetNotFoundError, (e) => new NotFoundException(e.message)),
+  invalidTokenRule,
+];
+
+const flagRules = [
+  on(MessageNotFoundError, (e) => new NotFoundException(e.message)),
+  on(MailboxNotConnectedError, (e) => new NotFoundException(e.message)),
+  invalidTokenRule,
+];
 
 @ApiTags('Mailbox')
 @Portals('tenant')
@@ -77,7 +96,7 @@ export class MailboxController extends BaseAuthController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
+    const accessToken = bearerToken(authorization);
     const page = await this.listUseCase.listThreads(
       accessToken,
       this.parseNumericQuery(limit) ?? 25,
@@ -102,7 +121,7 @@ export class MailboxController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('limit') limit?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
+    const accessToken = bearerToken(authorization);
     const page = await this.listUseCase.listThreadsSince(
       accessToken,
       cursor ?? new Date(0).toISOString(),
@@ -120,7 +139,7 @@ export class MailboxController extends BaseAuthController {
     @Param('threadId') threadId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
+    const accessToken = bearerToken(authorization);
     const messages = await this.listUseCase.readThread(accessToken, threadId);
     if (messages.length === 0) throw new NotFoundException('Thread not found');
     return { status: true, message: 'success', data: messages };
@@ -140,20 +159,12 @@ export class MailboxController extends BaseAuthController {
     @Param('index') index: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
-
-    try {
-      const data = await this.downloadAttachmentUseCase.execute(
-        accessToken,
-        decodeURIComponent(messageId),
-        Number.parseInt(index, 10),
-      );
-      return { status: true, message: 'success', data };
-    } catch (error) {
-      if (error instanceof AttachmentNotFoundError) throw new NotFoundException(error.message);
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    const data = await rethrowAs(
+      () => this.downloadAttachmentUseCase.execute(accessToken, decodeURIComponent(messageId), Number.parseInt(index, 10)),
+      attachmentRules,
+    );
+    return { status: true, message: 'success', data };
   }
 
   @Post('send')
@@ -169,10 +180,10 @@ export class MailboxController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SendMailDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
+    const accessToken = bearerToken(authorization);
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.sendUseCase.execute({
         tenantId: actor.tenantId,
         to: payload.to.map(toMailAddress),
@@ -209,13 +220,7 @@ export class MailboxController extends BaseAuthController {
       });
 
       return { status: true, message: 'success', data: result };
-    } catch (error) {
-      if (error instanceof AttachmentsTooLargeError) throw new BadRequestException(error.message);
-      if (error instanceof MailboxNotConnectedError) throw new NotFoundException(error.message);
-      if (error instanceof ReplyTargetNotFoundError) throw new NotFoundException(error.message);
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    }, sendRules);
   }
 
   @Patch('messages/:id/flags')
@@ -232,27 +237,17 @@ export class MailboxController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateMessageFlagsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
-
-    try {
-      return await this.updateMessageFlagsUseCase.execute(accessToken, {
-        messageId: id,
-        starred: payload.starred,
-        addLabels: payload.addLabels,
-        removeLabels: payload.removeLabels,
-      });
-    } catch (error) {
-      if (error instanceof MessageNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof MailboxNotConnectedError) throw new NotFoundException(error.message);
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
-  }
-
-  private requireBearerToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
+    const accessToken = bearerToken(authorization);
+    return rethrowAs(
+      () =>
+        this.updateMessageFlagsUseCase.execute(accessToken, {
+          messageId: id,
+          starred: payload.starred,
+          addLabels: payload.addLabels,
+          removeLabels: payload.removeLabels,
+        }),
+      flagRules,
+    );
   }
 }
 

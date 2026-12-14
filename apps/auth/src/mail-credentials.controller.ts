@@ -19,10 +19,12 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { SecretCipherNotConfiguredError } from '@shared/crypto';
+import { on, rethrowAs } from '@shared/errors';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
+import { bearerToken } from './billing-controller.support';
+import { ForbiddenError, InvalidAccessTokenError } from './contexts/auth/session';
 import { DeleteMailCredentialsUseCase } from './delete-mail-credentials.use-case';
 import { SaveMailCredentialsDto } from './dto/mail-credentials.dto';
 import { GetMailCredentialsUseCase } from './get-mail-credentials.use-case';
@@ -32,6 +34,15 @@ import {
   UnsupportedMailPortError,
 } from './save-mail-credentials.use-case';
 import { Portals, OnResource } from '@shared/access';
+
+const credentialRules = [
+  on(UnsafeMailHostError, (e) => new BadRequestException(e.message)),
+  on(UnsupportedMailPortError, (e) => new BadRequestException(e.message)),
+  on(ForbiddenError, (e) => new ForbiddenException(e.message)),
+  // Surfaced, never swallowed: storing the password unencrypted is never the fallback.
+  on(SecretCipherNotConfiguredError, (e) => new BadRequestException(e.message)),
+  on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message)),
+];
 
 /**
  * The tenant's own mailbox, which this platform operates on their behalf.
@@ -71,9 +82,9 @@ export class MailCredentialsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SaveMailCredentialsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireBearerToken(authorization);
+    const accessToken = bearerToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.saveUseCase.execute({ accessToken, ...payload });
       await this.tryRecordActivity({
         tenantId: data.tenantId,
@@ -87,9 +98,7 @@ export class MailCredentialsController extends BaseAuthController {
         metadata: { emailAddress: data.emailAddress, imapHost: data.imap.host },
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, credentialRules);
   }
 
   @Get()
@@ -98,13 +107,9 @@ export class MailCredentialsController extends BaseAuthController {
   @ApiOkResponse({ description: 'Mailbox settings, or null when not connected' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async getCredentials(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireBearerToken(authorization);
-
-    try {
-      return { status: true, message: 'success', data: await this.getUseCase.execute(accessToken) };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    const accessToken = bearerToken(authorization);
+    const data = await rethrowAs(() => this.getUseCase.execute(accessToken), credentialRules);
+    return { status: true, message: 'success', data };
   }
 
   @Delete()
@@ -114,34 +119,7 @@ export class MailCredentialsController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller may not configure the mailbox' })
   async deleteCredentials(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireBearerToken(authorization);
-
-    try {
-      return { status: true, ...(await this.deleteUseCase.execute(accessToken)) };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
-  }
-
-  private requireBearerToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
-  }
-
-  private toHttpError(error: unknown): unknown {
-    if (error instanceof UnsafeMailHostError || error instanceof UnsupportedMailPortError) {
-      return new BadRequestException(error.message);
-    }
-    if (error instanceof ForbiddenError) {
-      return new ForbiddenException(error.message);
-    }
-    if (error instanceof SecretCipherNotConfiguredError) {
-      // Surfaced rather than swallowed: storing the password unencrypted
-      // because a key is missing is never the right fallback.
-      return new BadRequestException(error.message);
-    }
-    this.rethrowInvalidAccessToken(error);
-    return error;
+    const accessToken = bearerToken(authorization);
+    return { status: true, ...(await rethrowAs(() => this.deleteUseCase.execute(accessToken), credentialRules)) };
   }
 }

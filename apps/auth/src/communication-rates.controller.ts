@@ -8,7 +8,6 @@ import {
   Inject,
   Param,
   Put,
-  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -19,9 +18,11 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { on, rethrowAs } from '@shared/errors';
 import { isPlatformActor } from '@shared/identity';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
+import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { CommunicationRateService } from './communication-rate.service';
 import {
@@ -30,7 +31,7 @@ import {
   assertRateWithinBounds,
   type CommunicationChannel,
 } from './communication-rates.repository';
-import { TOKEN_SERVICE, USER_REPOSITORY, ForbiddenError } from './contexts/auth/session';
+import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
@@ -107,10 +108,8 @@ export class CommunicationRatesController extends BaseAuthController {
   ) {
     const actor = await this.requirePlatformAdmin(authorization);
 
-    try {
-      // Saved together, as the screen does. Validation runs per channel first,
-      // so one bad rate refuses the whole submission rather than leaving half
-      // the channels repriced.
+    return rethrowAs(async () => {
+      // Validate every channel first so one bad rate refuses the whole submission.
       for (const change of payload.rates) {
         assertRateWithinBounds(change.channel as CommunicationChannel, change.rateKobo);
       }
@@ -134,26 +133,15 @@ export class CommunicationRatesController extends BaseAuthController {
       });
 
       return { status: true, message: 'success', data: await this.rates.currentRates() };
-    } catch (error) {
-      if (error instanceof RateOutOfBoundsError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [on(RateOutOfBoundsError, (e) => new BadRequestException(e.message))]);
   }
 
   private async requirePlatformAdmin(authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-
-    try {
-      const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
-      if (!isPlatformActor(actor)) {
-        throw new ForbiddenException('You are not permitted to set communication pricing');
-      }
-      return actor;
-    } catch (error) {
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      this.rethrowInvalidAccessToken(error);
-      throw error;
+    const accessToken = bearerToken(authorization);
+    const actor = await this.withAccessToken(() => resolveActorUser(accessToken, this.tokenService, this.userRepository));
+    if (!isPlatformActor(actor)) {
+      throw new ForbiddenException('You are not permitted to set communication pricing');
     }
+    return actor;
   }
 }

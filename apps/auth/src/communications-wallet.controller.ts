@@ -1,17 +1,9 @@
-import {
-  Controller,
-  ForbiddenException,
-  Get,
-  Headers,
-  Inject,
-  Query,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Controller, Get, Headers, Inject, Query } from '@nestjs/common';
 import { assertAnalyticsRange } from './analytics-range.validation';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { bearerToken } from './billing-controller.support';
 import { AnalyticsRangeDto } from './dto/data-bundle.dto';
 import { GetCommunicationsRatesUseCase } from './get-communications-rates.use-case';
 import {
@@ -52,15 +44,8 @@ export class CommunicationsWalletController extends BaseAuthController {
   @ApiOperation({ summary: 'Current per-channel communication rates' })
   @ApiOkResponse()
   async rates(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getRatesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.getRatesUseCase.execute(accessToken));
   }
 
   @Get('spend-trend')
@@ -68,16 +53,11 @@ export class CommunicationsWalletController extends BaseAuthController {
   @ApiOperation({ summary: 'Daily comms spend across the selected window' })
   @ApiOkResponse()
   async spendTrend(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getSpendTrendUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() =>
+      this.getSpendTrendUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate),
+    );
   }
 
   @Get('spend-breakdown')
@@ -85,20 +65,10 @@ export class CommunicationsWalletController extends BaseAuthController {
   @ApiOperation({ summary: 'Wallet spend by channel (sms, whatsapp, voice, ai, data_bundle) and its total across the selected window' })
   @ApiOkResponse()
   async spendBreakdown(@Query() query: AnalyticsRangeDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = bearerToken(authorization);
     assertAnalyticsRange(query);
-    try {
-      return await this.getSpendBreakdownUseCase.execute(
-        accessToken,
-        query.range ?? '30d',
-        query.startDate,
-        query.endDate,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() =>
+      this.getSpendBreakdownUseCase.execute(accessToken, query.range ?? '30d', query.startDate, query.endDate),
+    );
   }
 }
