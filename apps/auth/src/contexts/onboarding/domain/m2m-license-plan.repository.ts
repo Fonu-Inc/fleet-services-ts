@@ -1,13 +1,6 @@
 import type { StoredBillingPriceChange } from './billing-price-change.repository';
 
-/**
- * The M2M licence an applicant buys, priced per device.
- *
- * Separate from the subscription plans in `subscription-plan.repository.ts`:
- * those are monthly or yearly seats for a tenant that already exists, these are
- * a per-device licence bought once, before any account exists, with a different
- * price in the first year and at renewal.
- */
+/** The per-device M2M licence bought before an account exists; not the tenant subscription plans in `subscription-plan.repository.ts`. */
 export type StoredM2mLicensePlan = {
   id: string;
   code: string;
@@ -55,11 +48,7 @@ export interface M2mLicensePlanRepository {
   nextSortOrder(): Promise<number>;
   /** False when the code is already taken; never overwrites. */
   insertIfMissing(plan: StoredM2mLicensePlan): Promise<boolean>;
-  /**
-   * Locks the plan row, hands it to `build`, and writes the returned plan and
-   * price history in the same transaction. `build` returning null writes
-   * nothing. Resolves null when the plan does not exist.
-   */
+  /** Locks the plan row and writes what `build` returns, with price history, in one transaction; null when the plan does not exist. */
   editPriced(
     code: string,
     build: (current: StoredM2mLicensePlan) => PricedPlanEdit | null,

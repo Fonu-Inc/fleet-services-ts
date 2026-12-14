@@ -7,14 +7,7 @@ export const IDENTITY_CLAIM_TYPES = [
 ] as const;
 export type IdentityClaimType = (typeof IDENTITY_CLAIM_TYPES)[number];
 
-/**
- * Something an application says identifies it, held separately so two
- * applications can be compared on it.
- *
- * The same registration number or the same uploaded file arriving under a
- * second email address is the signal being watched for: a different email is
- * free to create, a CAC certificate is not.
- */
+/** Something an application says identifies it, so a CAC certificate or file reused under a second email is caught. */
 export type StoredIdentityClaim = {
   id: string;
   applicationId: string;
@@ -29,13 +22,7 @@ export type IdentityClaimInput = {
 };
 
 export interface IdentityClaimRepository {
-  /**
-   * Makes the stored claims for an application exactly `claims`.
-   *
-   * Replacing rather than adding is what stops a claim surviving the edit that
-   * removed it — an applicant who corrects a mistyped RC number must not keep
-   * blocking whoever really owns the one they typed first.
-   */
+  /** Replaces the application's claims with `claims`, so a corrected value stops blocking its real owner. */
   replaceForApplication(
     applicationId: string,
     claims: IdentityClaimInput[],

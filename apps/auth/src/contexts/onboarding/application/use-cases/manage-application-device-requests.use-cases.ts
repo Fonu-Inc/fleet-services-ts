@@ -84,8 +84,7 @@ export class RequestApplicationDevicesUseCase {
     );
     const gate = await deviceEditGate(application, this.payments);
 
-    // The body is checked before stock is looked at: a malformed request must be
-    // a 400, not a stock answer that reads as though the request was well formed.
+    // Body checked before stock, so a malformed request is a 400 rather than a stock answer.
     const quantity = validateDeviceQuantity(input.quantity);
     const useCase = validateDeviceUseCase(input.useCase);
     const notes = validateDeviceNotes(input.notes);
@@ -101,9 +100,7 @@ export class RequestApplicationDevicesUseCase {
     // The edited request's own devices are freed for its new quantity.
     const requests = editing ? allRequests.filter((request) => request.id !== editing.id) : allRequests;
 
-    // Each device is fitted to one vehicle, so the fleet on the application is
-    // the ceiling. Device quantity and SIM allocation are one plan: a device
-    // never reaches the workflow without its matching SIM count.
+    // Each device is fitted to one vehicle, so the fleet is the ceiling; devices and SIMs are one plan.
     const total = requestedDeviceCount(requests) + quantity;
     if (total > vehicles.length) {
       throw new OnboardingValidationError(
@@ -129,12 +126,8 @@ export class RequestApplicationDevicesUseCase {
     const confirmed = input.confirmAvailableQuantity === true;
 
     if (stockShort) {
-      // Do not save an order the customer has not been told about. The first
-      // answer discloses what is in stock; the same request repeated with
-      // confirmAvailableQuantity is the customer accepting that. The full
-      // request is then kept, not cut down to the stock: provisioning is manual
-      // and waits for stock, and with none on the shelf a reduced order would be
-      // an empty one that could never be priced or paid.
+      // The first answer discloses stock; repeating with confirmAvailableQuantity accepts it. The full request is kept,
+      // since provisioning waits for stock and a reduced order could be empty.
       if (!confirmed) {
         return {
           status: true,

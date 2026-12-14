@@ -51,11 +51,7 @@ export const UNPAID_ONBOARDING_SWEEP_LOCK_ID = 8_246_113_070_034;
 
 export type UnpaidStep = 'remind' | 'remove' | null;
 
-/**
- * The reminder goes out on day 5 after payment opened. Removal waits for day 7
- * and for at least two days after the reminder, so a reminder that went out
- * late still gives the full notice.
- */
+/** Remind on day 5 after payment opened; remove from day 7 and at least two days after the reminder. */
 export function unpaidStep(paymentOpenedAt: Date, reminderSentAt: Date | null, now: Date): UnpaidStep {
   const age = now.getTime() - paymentOpenedAt.getTime();
   if (!reminderSentAt) return age >= UNPAID_REMINDER_DAYS * DAY_MS ? 'remind' : null;
@@ -69,13 +65,8 @@ export function removalDateFor(paymentOpenedAt: Date, reminderAt: Date): Date {
 }
 
 /**
- * Removes accounts created at approval whose onboarding was never paid for.
- *
- * Approval creates the tenant and sets devices aside before any money moves.
- * Without this, an applicant who walks away holds stock and a company name
- * forever. The application row stays, closed as rejected, so staff can see
- * what happened; the tenant, its settings, uploaded files and held devices go.
- * Applicants waiting on the device waitlist are not on the clock.
+ * Removes accounts created at approval whose onboarding was never paid for, so stock and company names are not held forever.
+ * The application row stays, closed as rejected; waitlisted applicants are not on the clock.
  */
 @Injectable()
 export class UnpaidOnboardingSweepService implements OnApplicationBootstrap, OnApplicationShutdown {

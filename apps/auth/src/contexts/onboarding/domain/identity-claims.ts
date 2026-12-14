@@ -8,12 +8,7 @@ import type {
   StoredOnboardingApplicationDocument,
 } from './onboarding-application.repository';
 
-/**
- * A rejected application stops blocking anything.
- *
- * Every other state is a live claim on the identity: a draft somebody is still
- * filling in, one in review, and an approved one that became a tenant.
- */
+/** Every state except rejected is a live claim on the identity. */
 const BLOCKING_STATUSES: readonly OnboardingApplicationStatus[] = [
   'draft',
   'submitted',
@@ -38,13 +33,7 @@ export function blocksOtherApplications(
   return BLOCKING_STATUSES.includes(status);
 }
 
-/**
- * Everything the application currently claims identifies it. The organisation
- * name is held in the organisation name registry instead, shared with tenants.
- *
- * Recomputed from the application and its documents rather than accumulated,
- * so an edit that drops a value drops the claim with it.
- */
+/** Everything the application currently claims, recomputed so an edit that drops a value drops the claim; organisation names live in the name registry. */
 export function identityClaimsOf(
   application: StoredOnboardingApplication,
   documents: StoredOnboardingApplicationDocument[],

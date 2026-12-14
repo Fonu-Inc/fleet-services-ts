@@ -169,8 +169,7 @@ export class SubmitOnboardingApplicationUseCase {
       ...application,
       status: 'submitted',
       submittedAt: now,
-      // A resubmission after changes_requested clears the previous decision so
-      // the queue does not show a stale rejection reason.
+      // A resubmission clears the previous decision so the queue shows no stale reason.
       decisionReason: null,
       reviewedBy: null,
       reviewedAt: null,
@@ -178,10 +177,7 @@ export class SubmitOnboardingApplicationUseCase {
     };
     await this.applications.save(submitted);
 
-    // A first attempt is started here, not waited on: a vendor being down must
-    // never hold the applicant's submit. A start that fails here is picked up by
-    // the verification sweep, and a resubmission starts its own checks instead of
-    // replaying the verdict on the version the applicant has since changed.
+    // Started, not awaited: a vendor outage must not hold the submit; the verification sweep picks up a failed start.
     if (kyc === 'pass' && this.approve) {
       await this.approve.executeAsSystem(submitted.id);
       await this.adminNotifier.sendNewApplicationAlert({
@@ -254,10 +250,7 @@ export class SubmitOnboardingApplicationUseCase {
     const emailVerified = application.emailVerifiedAt !== null;
     const phoneVerified = application.phoneVerifiedAt !== null;
 
-    // One device per vehicle is the rule: fewer is allowed only when the
-    // customer accepted the stock shortfall that was disclosed to them, and
-    // more is never allowed. These two flags let a client show that gate
-    // without working it out from requestedDevices and vehicleCount.
+    // Devices may be fewer than vehicles only after an accepted stock shortfall, never more; these flags spare clients that logic.
     const inventoryShortfallAccepted =
       fleet.inventoryTracked &&
       fleet.confirmedAvailableQuantity !== null &&
@@ -287,8 +280,7 @@ export class SubmitOnboardingApplicationUseCase {
         `${fleet.vehiclesMissing.length} vehicle document(s) are missing`,
       );
     }
-    // Every device is fitted to one vehicle, so a request beyond the fleet on
-    // the application has nowhere to go at installation.
+    // Every device is fitted to one vehicle.
     if (fleet.requestedDevices > fleet.vehicleCount) {
       reasons.push(
         `${fleet.requestedDevices} devices were requested for ${fleet.vehicleCount} vehicle(s)`,

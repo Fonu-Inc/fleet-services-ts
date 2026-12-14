@@ -39,14 +39,7 @@ export const ONBOARDING_VERIFICATION_SWEEP_LOCK_ID = 8_246_113_070_026;
 type SweepSummary = { started: number };
 const EMPTY_SWEEP: SweepSummary = { started: 0 };
 
-/**
- * Starts the verification for an application whose submit could not start one.
- *
- * Submit deliberately survives a failed start; without this the application
- * would sit submitted forever with nobody looking at it. Idempotent on the
- * application: a live verification, or one started for this submission, is left
- * alone, so a concurrently running submit and this sweep cannot open two.
- */
+/** Starts the verification for an application whose submit could not, idempotently, so the submit and this sweep never open two. */
 @Injectable()
 export class OnboardingVerificationSweepService
   implements OnApplicationBootstrap, OnApplicationShutdown

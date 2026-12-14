@@ -21,16 +21,8 @@ import {
 export { DuplicateIdentityError };
 
 /**
- * Refuses an application that reuses another one's identity, then records what
- * this one claims.
- *
- * A second email address is free to create; a CAC certificate, a TIN or a
- * scanned ID is not. Matching on those is what stops one business opening
- * several accounts under different addresses.
- *
- * Checked on every write rather than at submission alone: a conflict
- * introduced on the first screen should be reported there, not after the
- * applicant has uploaded eight documents.
+ * Refuses an application that reuses another one's CAC certificate, TIN or ID scan, then records what this one claims.
+ * Checked on every write, so a conflict is reported on the screen that introduced it.
  */
 export async function enforceIdentityClaims(
   identityClaims: IdentityClaimRepository,
@@ -70,11 +62,7 @@ export async function blockingIdentityConflicts(
   return blockingConflicts(applications, await identityClaims.findConflicts(claims, excludingApplicationId));
 }
 
-/**
- * A conflict only counts while the other application is still alive. A
- * rejected one has released its claim, and its rows are kept only so the
- * decision can be explained.
- */
+/** Only live applications hold claims; a rejected one keeps its rows just to explain the decision. */
 async function blockingConflicts(
   applications: OnboardingApplicationRepository,
   conflicts: StoredIdentityClaim[],

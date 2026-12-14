@@ -82,11 +82,7 @@ export interface LicencePeriodRepository {
   /** Detaches the renewal invoice and syncs the plan so the next sweep reissues. */
   release(periodId: string, planCode: string): Promise<void>;
   end(periodId: string): Promise<void>;
-  /**
-   * One transaction: sums the paid payments onto the invoice and, when that
-   * pays it, closes the period and opens the next. A payment that arrives
-   * after the invoice was already covered is marked refunded and reported.
-   */
+  /** One transaction: applies paid payments to the invoice and, once paid, rolls the period; late extra payments are refunded and reported. */
   settleRenewalPayment(input: RenewalSettlementInput): Promise<RenewalSettlement>;
 }
 

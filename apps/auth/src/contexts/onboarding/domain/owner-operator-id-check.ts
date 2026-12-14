@@ -143,10 +143,7 @@ export interface OwnerOperatorIdCheckRepository {
   latestForApplication(applicationId: string): Promise<StoredOwnerOperatorIdCheck | null>;
   /** Newest first. */
   attemptsForApplication(applicationId: string): Promise<StoredOwnerOperatorIdCheck[]>;
-  /**
-   * Applicants with at least one ID card or vehicle licence attempt that did not pass, newest attempt first.
-   * Counts ignore the status filter.
-   */
+  /** Applicants with an ID card or vehicle licence attempt that did not pass, newest first; counts ignore the status filter. */
   listApplicants(
     filter: IdCheckListFilter,
     window: number,
