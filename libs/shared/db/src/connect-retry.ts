@@ -1,4 +1,5 @@
 import { Logger } from "@nestjs/common";
+import { attempt } from "@shared/errors";
 
 const TRANSIENT_NETWORK_CODES = new Set([
   "ECONNREFUSED",
@@ -26,11 +27,7 @@ function errorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/**
- * The database being away, as opposed to the database saying no. A restart or
- * rollout resolves the first on its own; retrying the second only delays the
- * failure that a bad password or a broken migration should raise at once.
- */
+/** The database being away, not saying no: a bad password or broken migration must fail at once. */
 export function isTransientDbError(error: unknown): boolean {
   const code = errorCode(error);
   if (code && (TRANSIENT_NETWORK_CODES.has(code) || TRANSIENT_PG_CODES.test(code))) {
@@ -41,32 +38,22 @@ export function isTransientDbError(error: unknown): boolean {
   return name === "KnexTimeoutError" || /connection terminated|ECONNRESET|ECONNREFUSED/i.test(message);
 }
 
-function delayFor(attempt: number, baseDelayMs: number, maxDelayMs: number) {
-  return Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
-}
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Runs a DB start-up step, retrying with exponential backoff while the database
- * is unreachable. Gives up after `attempts` and rethrows the last error so the
- * orchestrator's restart is still the backstop. The default waits about 2.5
- * minutes, inside the 5 minutes the services' startup probes allow.
+ * Retries a DB start-up step with exponential backoff while the database is unreachable, then rethrows so the
+ * orchestrator's restart is the backstop. The default (~2.5 minutes) fits inside the 5-minute startup probes.
  */
 export async function retryDbConnect<T>(
   operation: () => Promise<T>,
   { label, attempts = Number(process.env.DB_CONNECT_ATTEMPTS) || 14, baseDelayMs = 1_000, maxDelayMs = 15_000 }: ConnectRetryOptions,
 ): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      if (attempt >= attempts || !isTransientDbError(error)) {
-        throw error;
-      }
-      const delayMs = delayFor(attempt, baseDelayMs, maxDelayMs);
-      logger.warn(`${label}: database unavailable, attempt ${attempt}/${attempts}, retrying in ${delayMs}ms`);
-      await sleep(delayMs);
-    }
+  for (let tries = 1; ; tries += 1) {
+    const result = await attempt(operation);
+    if (result.ok) return result.value;
+    if (tries >= attempts || !isTransientDbError(result.error)) throw result.error;
+    const delayMs = Math.min(baseDelayMs * 2 ** (tries - 1), maxDelayMs);
+    logger.warn(`${label}: database unavailable, attempt ${tries}/${attempts}, retrying in ${delayMs}ms`);
+    await sleep(delayMs);
   }
 }

@@ -4,8 +4,7 @@ import { DefaultLogger, type LogContext, type LoggerOptions, type Logger as OrmL
 const DEFAULT_THRESHOLD_MS = 250;
 const MAX_QUERY_LENGTH = 800;
 
-// MikroORM hands logQuery the parameterized statement (query-params is disabled
-// in the services). Also redact constants that were written into raw SQL.
+// logQuery gets the parameterized statement; this also redacts constants written into raw SQL.
 const TOKENS = /--[^\r\n]*|\/\*|(?:[eE]|[uU]&)?'|(?:"(?:""|[^"])*")|\$[A-Za-z_][\w]*\$|\$\$|\$\d+|\b(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)\b|\.\d+(?:[eE][+-]?\d+)?/g;
 
 export function slowQueryShape(sql: string): string {
