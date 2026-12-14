@@ -6,6 +6,7 @@ import { MikroDeviceModelCatalogRepository } from '@auth/device-catalog/infrastr
 import { isLuhnValid } from '@shared/devices';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetStock } from './fleet-stock.fake';
+import { ManufacturerStockImportRepository } from "@auth/device-stock/infrastructure/persistence/manufacturer-stock-import.repository";
 
 const header='manufacturer,model,protocol_type,default_port,supports_obd,supports_fuel,supports_sos,status,config_instructions,initial_stock_quantity,imei';
 const imei=()=>{
@@ -35,7 +36,7 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
     stock=new DeviceStockWaitlistRepository({db:getConfig(),persistence:{backend:'mikro-orm'}} as never,fleet,{} as never,
       fleetSync({db:getConfig(),persistence:{backend:'mikro-orm'}},fleet,{} as never));
     const config={db:getConfig(),persistence:{backend:'mikro-orm'}} as never;
-    service=new ManufacturerStockImportService(stock,fleet,new MikroDeviceModelCatalogRepository(config));
+    service=new ManufacturerStockImportService(stock,fleet,new MikroDeviceModelCatalogRepository(config),new ManufacturerStockImportRepository());
   });
   afterAll(async()=>{await orm?.close();});
   const run=(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);

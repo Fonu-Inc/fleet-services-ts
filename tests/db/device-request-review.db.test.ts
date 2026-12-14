@@ -16,6 +16,8 @@ import { MikroDeviceSetupRequestRepository as FleetRequests } from '../../apps/f
 import { DeviceRecordSchema, DeviceSetupRequestRecordSchema, getFleetOrm } from '../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm';
 import { dbEnabled, getConfig } from './helper';
 import { fleetSync, sqlAuthDeviceStock, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
+import { DeviceStockCheckoutRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository';
+import { DeviceSetupPricingRepository } from '@auth/device-stock/infrastructure/persistence/device-setup-pricing.repository';
 
 // Keep this test independent of unrelated fleet migrations that require PostGIS.
 vi.mock('../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm', async (importOriginal) => ({
@@ -85,7 +87,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
       {} as never, {} as never, {} as never,
       pricing as never,
       { raise:vi.fn() } as never,{ autoBindUnits:async()=>[] } as never,
-      {} as never,{} as never,{} as never);
+      {} as never,{} as never,{} as never,new DeviceStockCheckoutRepository());
     service = createService({ name:'test-payments', isConfigured:()=>true,initiateCharge,verifyCharge });
     const demoGateway = { name:'paystack', demo:true, isConfigured:()=>false,
       initiateCharge:disabledGatewayCall, verifyCharge:disabledGatewayCall };
@@ -97,6 +99,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
         ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
       {getAll:async()=>({})} as never,
       {next:async()=>{const sequence=++invoiceSequence;return {number:`TEST-${sequence}`,prefix:'TEST',year:2026,sequence};}} as never,
+      new DeviceSetupPricingRepository(),
     );
     legacyService = createService(demoGateway, legacyPricing);
   });

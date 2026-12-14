@@ -16,12 +16,12 @@ import {
   type M2mLicensePlanRepository,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { OnboardingApplicantType } from '@auth/onboarding/domain/onboarding-application.repository';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
 import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { INVOICE_NUMBER_ALLOCATOR, type InvoiceNumberAllocator } from '@auth/onboarding/domain/ports/invoice-number.port';
+import { DeviceSetupPricingRepository } from '../../infrastructure/persistence/device-setup-pricing.repository';
 
 export const FIRST_M2M_PLAN_REQUIRED = 'FIRST_M2M_PLAN_REQUIRED';
 
@@ -34,13 +34,6 @@ export type StockPurchasePayment = {
   paidAt: Date;
   email: string;
   organisation: string;
-};
-
-type FirstPurchaseSource = {
-  id: string;
-  plan_code: string;
-  customer_type: OnboardingApplicantType;
-  billing_cycle: string;
 };
 
 export class DeviceSetupRequestUnpricedError extends Error {
@@ -63,6 +56,7 @@ export class DeviceSetupRequestPricingService {
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Inject(BILLING_SETTINGS_REPOSITORY) private readonly settings: BillingSettingsRepository,
     @Inject(INVOICE_NUMBER_ALLOCATOR) private readonly numbers: InvoiceNumberAllocator,
+    @Inject(DeviceSetupPricingRepository) private readonly records: DeviceSetupPricingRepository,
   ) {}
 
   async chargesFor(
@@ -96,26 +90,17 @@ export class DeviceSetupRequestPricingService {
     return charges;
   }
   private async firstPurchaseSource(tx: EntityManager, tenantId: string, confirmedPlanCode?: string) {
-    const [blocked] = await tx.execute<{ blocked: boolean }[]>(`select
-      exists(select 1 from tenant_licence_periods where tenant_id=?) or
-      exists(select 1 from tenant_terminations where tenant_id=?) as blocked`, [tenantId, tenantId]);
-    if (blocked?.blocked) return null;
+    if (await this.records.firstPurchaseBlocked(tx, tenantId)) return null;
 
-    const [application] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code, applicant_type as customer_type, billing_cycle
-      from onboarding_applications where tenant_id=? and status='approved' and stage='fleet_ready'
-        and m2m_plan_code is not null order by created_at desc, id desc limit 1`, [tenantId]);
+    const application = await this.records.fleetReadyApplication(tx, tenantId);
     if (application) return application;
 
-    const [legacy] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code,
-      organization_type as customer_type, 'annual' as billing_cycle from system_tenant_onboardings
-      where tenant_id=? and status='managed' and organization_type in ('enterprise','owner_operator')
-      order by created_at desc, id desc limit 1`, [tenantId]);
+    const legacy = await this.records.legacyOnboarding(tx, tenantId);
     if (!legacy || legacy.plan_code) return legacy ?? null;
     if (!confirmedPlanCode) throw new DeviceSetupRequestUnpricedError('confirm the tenant’s first M2M plan before approval', FIRST_M2M_PLAN_REQUIRED);
     const plan = await this.plans.findByCode(confirmedPlanCode);
     if (!plan?.isActive) throw new DeviceSetupRequestUnpricedError('select an available M2M licence plan');
-    await tx.execute('update system_tenant_onboardings set m2m_plan_code=?, updated_at=now() where id=? and m2m_plan_code is null',
-      [plan.code, legacy.id]);
+    await this.records.setLegacyPlan(tx, legacy.id, plan.code);
     return { ...legacy, plan_code: plan.code };
   }
 
@@ -124,8 +109,7 @@ export class DeviceSetupRequestPricingService {
    * Invoices and Payments. Same transaction as the offer payment, before activation.
    */
   async recordStockPurchase(tx: EntityManager, p: StockPurchasePayment) {
-    const [seen] = await tx.execute<{ id: string }[]>('select id from onboarding_payments where reference=?', [p.reference]);
-    if (seen) return;
+    if (await this.records.paymentRecorded(tx, p.reference)) return;
     const today = lagosDate(p.paidAt);
     const period = await this.periods.findActiveByTenant(p.tenantId, today);
     const first = period ? null : await this.firstPurchaseSource(tx, p.tenantId);
@@ -147,32 +131,26 @@ export class DeviceSetupRequestPricingService {
     const invoiceId = randomUUID();
     const email = facts?.billingEmail ?? p.email;
     const customerName = facts?.customerName ?? p.organisation;
-    await tx.execute(`insert into billing_invoices (id, number, prefix, year, sequence, application_id, tenant_id,
-        customer_name, customer_type, billing_email, status, issue_date, due_date, subtotal_kobo, total_kobo, amount_paid_kobo)
-      values (?,?,?,?,?,?,?,?,?,?,'paid',?::date,?::date,?,?,?)`,
-    [invoiceId, number.number, number.prefix, number.year, number.sequence, applicationId, p.tenantId,
-      customerName, customerType, email, today, today, p.amountKobo, p.amountKobo, p.amountKobo]);
+    await this.records.insertPaidInvoice(tx, {
+      id: invoiceId, number: number.number, prefix: number.prefix, year: number.year, sequence: number.sequence, applicationId, tenantId: p.tenantId,
+      customerName, customerType, email, issueDate: today, amountKobo: p.amountKobo,
+    });
     for (const [position, line] of lines.entries()) {
-      await tx.execute(`insert into billing_invoice_lines (id, invoice_id, position, kind, plan_code, name, quantity,
-          unit_price_kobo, validity_days) values (?,?,?,?,?,?,?,?,?)`,
-      [randomUUID(), invoiceId, position, line.kind, line.planCode, line.name, p.quantity, line.unitKobo, line.validityDays]);
+      await this.records.insertInvoiceLine(tx, randomUUID(), invoiceId, position, { ...line, quantity: p.quantity });
     }
-    await tx.execute(`insert into onboarding_payments (id, application_id, tenant_id, reference, provider, amount_kobo,
-        billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at)
-      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?)`,
-    [randomUUID(), applicationId, p.tenantId, p.reference, p.provider, p.amountKobo, email, charges.planCode,
-      p.quantity, invoiceId, customerName, p.paidAt]);
+    await this.records.insertPaidPayment(tx, randomUUID(), {
+      applicationId, tenantId: p.tenantId, reference: p.reference, provider: p.provider, amountKobo: p.amountKobo, email, planCode: charges.planCode,
+      quantity: p.quantity, invoiceId, customerName, paidAt: p.paidAt,
+    });
   }
 
   /** Called in the offer payment transaction, never during approval or checkout preview. */
   async activateFirstStockPurchase(tx: EntityManager, tenantId: string, quantity: number, paidAt: Date) {
     const start = lagosDate(paidAt);
-    const [active] = await tx.execute<{ id: string }[]>(`select id from tenant_licence_periods
-      where tenant_id=? and status='active' and period_end>=?::date for update`, [tenantId, start]);
+    const active = await this.records.lockActivePeriod(tx, tenantId, start);
     if (active) {
       // Stock offer payment is idempotent; each paid batch adds only its purchased units.
-      await tx.execute('update tenant_licence_periods set device_count=device_count+?, updated_at=now() where id=?',
-        [quantity, active.id]);
+      await this.records.addPeriodDevices(tx, active.id, quantity);
       return;
     }
     const source = await this.firstPurchaseSource(tx, tenantId);
@@ -180,9 +158,6 @@ export class DeviceSetupRequestPricingService {
     const plan = await this.plans.findByCode(source.plan_code);
     if (!plan || plan.validityDays <= 0) throw new DeviceSetupRequestUnpricedError('the M2M licence validity is unavailable');
     const { validityDays } = standingTerms(plan, storedBillingCycle(source.billing_cycle));
-    await tx.execute(`insert into tenant_licence_periods
-      (tenant_id, application_id, plan_code, device_count, period_start, period_end)
-      values (?,?,?,?,?::date,?::date) on conflict do nothing`,
-    [tenantId, source.id, plan.code, quantity, start, addDaysToDate(start, validityDays)]);
+    await this.records.insertPeriod(tx, { tenantId, applicationId: source.id, planCode: plan.code, quantity, start, end: addDaysToDate(start, validityDays) });
   }
 }

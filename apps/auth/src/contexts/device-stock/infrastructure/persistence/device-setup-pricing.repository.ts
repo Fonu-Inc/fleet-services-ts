@@ -1,0 +1,97 @@
+import { Injectable } from '@nestjs/common';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OnboardingApplicantType } from '@auth/onboarding/domain/onboarding-application.repository';
+
+export type FirstPurchaseSource = {
+  id: string;
+  plan_code: string;
+  customer_type: OnboardingApplicantType;
+  billing_cycle: string;
+};
+export type StockPurchaseInvoice = {
+  id: string; number: string; prefix: string; year: number; sequence: number; applicationId: string; tenantId: string;
+  customerName: string; customerType: string; email: string; issueDate: string; amountKobo: number;
+};
+export type StockPurchaseInvoiceLine = { kind: string; planCode: string | null; name: string; quantity: number; unitKobo: number; validityDays: number | null };
+export type StockPurchasePaymentRow = {
+  applicationId: string; tenantId: string; reference: string; provider: string; amountKobo: number; email: string;
+  planCode: string; quantity: number; invoiceId: string; customerName: string; paidAt: Date;
+};
+
+/** Licence period, invoice and payment rows behind tenant stock purchases; every method runs in the caller's transaction. */
+@Injectable()
+export class DeviceSetupPricingRepository {
+  /** True once the tenant has had a licence period or was terminated. */
+  async firstPurchaseBlocked(tx: EntityManager, tenantId: string) {
+    const [blocked] = await tx.execute<{ blocked: boolean }[]>(`select
+      exists(select 1 from tenant_licence_periods where tenant_id=?) or
+      exists(select 1 from tenant_terminations where tenant_id=?) as blocked`, [tenantId, tenantId]);
+    return !!blocked?.blocked;
+  }
+
+  async fleetReadyApplication(tx: EntityManager, tenantId: string): Promise<FirstPurchaseSource | undefined> {
+    const [application] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code, applicant_type as customer_type, billing_cycle
+      from onboarding_applications where tenant_id=? and status='approved' and stage='fleet_ready'
+        and m2m_plan_code is not null order by created_at desc, id desc limit 1`, [tenantId]);
+    return application;
+  }
+
+  async legacyOnboarding(tx: EntityManager, tenantId: string): Promise<FirstPurchaseSource | undefined> {
+    const [legacy] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code,
+      organization_type as customer_type, 'annual' as billing_cycle from system_tenant_onboardings
+      where tenant_id=? and status='managed' and organization_type in ('enterprise','owner_operator')
+      order by created_at desc, id desc limit 1`, [tenantId]);
+    return legacy;
+  }
+
+  async setLegacyPlan(tx: EntityManager, onboardingId: string, planCode: string) {
+    await tx.execute('update system_tenant_onboardings set m2m_plan_code=?, updated_at=now() where id=? and m2m_plan_code is null',
+      [planCode, onboardingId]);
+  }
+
+  async paymentRecorded(tx: EntityManager, reference: string) {
+    const [seen] = await tx.execute<{ id: string }[]>('select id from onboarding_payments where reference=?', [reference]);
+    return !!seen;
+  }
+
+  async insertPaidInvoice(tx: EntityManager, i: StockPurchaseInvoice) {
+    await tx.execute(`insert into billing_invoices (id, number, prefix, year, sequence, application_id, tenant_id,
+        customer_name, customer_type, billing_email, status, issue_date, due_date, subtotal_kobo, total_kobo, amount_paid_kobo)
+      values (?,?,?,?,?,?,?,?,?,?,'paid',?::date,?::date,?,?,?)`,
+    [i.id, i.number, i.prefix, i.year, i.sequence, i.applicationId, i.tenantId,
+      i.customerName, i.customerType, i.email, i.issueDate, i.issueDate, i.amountKobo, i.amountKobo, i.amountKobo]);
+  }
+
+  async insertInvoiceLine(tx: EntityManager, id: string, invoiceId: string, position: number, line: StockPurchaseInvoiceLine) {
+    await tx.execute(`insert into billing_invoice_lines (id, invoice_id, position, kind, plan_code, name, quantity,
+          unit_price_kobo, validity_days) values (?,?,?,?,?,?,?,?,?)`,
+    [id, invoiceId, position, line.kind, line.planCode, line.name, line.quantity, line.unitKobo, line.validityDays]);
+  }
+
+  async insertPaidPayment(tx: EntityManager, id: string, p: StockPurchasePaymentRow) {
+    await tx.execute(`insert into onboarding_payments (id, application_id, tenant_id, reference, provider, amount_kobo,
+        billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?)`,
+    [id, p.applicationId, p.tenantId, p.reference, p.provider, p.amountKobo, p.email, p.planCode,
+      p.quantity, p.invoiceId, p.customerName, p.paidAt]);
+  }
+
+  /** Row-locked so concurrent paid batches add their units one at a time. */
+  async lockActivePeriod(tx: EntityManager, tenantId: string, start: string) {
+    const [active] = await tx.execute<{ id: string }[]>(`select id from tenant_licence_periods
+      where tenant_id=? and status='active' and period_end>=?::date for update`, [tenantId, start]);
+    return active;
+  }
+
+  async addPeriodDevices(tx: EntityManager, periodId: string, quantity: number) {
+    await tx.execute('update tenant_licence_periods set device_count=device_count+?, updated_at=now() where id=?',
+      [quantity, periodId]);
+  }
+
+  async insertPeriod(tx: EntityManager, p: { tenantId: string; applicationId: string; planCode: string; quantity: number; start: string; end: string }) {
+    await tx.execute(`insert into tenant_licence_periods
+      (tenant_id, application_id, plan_code, device_count, period_start, period_end)
+      values (?,?,?,?,?::date,?::date) on conflict do nothing`,
+    [p.tenantId, p.applicationId, p.planCode, p.quantity, p.start, p.end]);
+  }
+}

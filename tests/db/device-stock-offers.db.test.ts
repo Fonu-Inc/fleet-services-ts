@@ -6,6 +6,7 @@ import { DeviceStockWaitlistService } from '@auth/device-stock/application/servi
 import { OnboardingStockHoldRepository } from '@auth/device-stock/infrastructure/persistence/onboarding-stock-hold.repository';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
+import { DeviceStockCheckoutRepository } from "@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository";
 
 describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
   let orm:Awaited<ReturnType<typeof getOrm>>;
@@ -31,7 +32,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
       {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()} as never,
-      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,undefined,new OnboardingStockHoldRepository(settings as never));
+      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,new DeviceStockCheckoutRepository(),undefined,new OnboardingStockHoldRepository(settings as never));
   });
   afterAll(async()=>{await orm?.close();});
   const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);

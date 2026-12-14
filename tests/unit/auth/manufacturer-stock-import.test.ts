@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isLuhnValid } from "@shared/devices";
 import { ManufacturerStockImportService } from "@auth/device-stock/application/services/manufacturer-stock-import.service";
+import { ManufacturerStockImportRepository } from "@auth/device-stock/infrastructure/persistence/manufacturer-stock-import.repository";
 
 const imei = (body: string) => {
   for (let check = 0; check < 10; check += 1) if (isLuhnValid(`${body}${check}`)) return `${body}${check}`;
@@ -24,7 +25,7 @@ function harness(importUnits: (rows: unknown[]) => Promise<{ created: number; sk
   };
   const fleet = { importUnits: vi.fn(async (rows: unknown[]) => { calls.push("import"); return importUnits(rows); }) };
   const catalog = { save: vi.fn(async () => { calls.push("model"); }), deleteById: vi.fn(async () => undefined) };
-  const service = new ManufacturerStockImportService(stock as never, fleet as never, catalog as never);
+  const service = new ManufacturerStockImportService(stock as never, fleet as never, catalog as never, new ManufacturerStockImportRepository());
   return { service, calls, stock, fleet, catalog };
 }
 

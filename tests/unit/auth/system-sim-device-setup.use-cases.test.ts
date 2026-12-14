@@ -49,6 +49,7 @@ import { InstallerNotFoundError, InstallerStateError } from '../../../apps/auth/
 import type { StoredSim } from '@auth/sims/domain/sim.repository';
 import { normalizeBatchStatus, type StoredSimActivationBatch } from '@auth/sims/domain/sim-activation-batch.repository';
 import type { StoredSimProvisioningRequest } from '@auth/sims/domain/sim-provisioning-request.repository';
+import { DeviceSetupPricingRepository } from '@auth/device-stock/infrastructure/persistence/device-setup-pricing.repository';
 
 const TOKEN = 'sys-token';
 
@@ -326,6 +327,7 @@ function pricing(opts: { period?: boolean; customerType?: 'enterprise' | 'owner_
       }),
     } as never,
     {} as never,
+    new DeviceSetupPricingRepository(),
   );
 }
 

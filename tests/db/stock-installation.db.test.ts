@@ -11,6 +11,8 @@ import { DeviceStockWaitlistService } from '@auth/device-stock/application/servi
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
+import { DeviceStockCheckoutRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository';
+import { StockInstallationRepository } from '@auth/device-stock/infrastructure/persistence/stock-installation.repository';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -36,10 +38,10 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     { name: 'demo', demo: true, isConfigured: () => false } as never,
     {} as never, {} as never, {} as never,
     { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() } as never,
-    {} as never, {} as never, {} as never, {} as never, {} as never, { publish } as never);
+    {} as never, {} as never, {} as never, {} as never, {} as never, new DeviceStockCheckoutRepository(), { publish } as never);
   const notify = vi.fn(async () => {});
   const installation = new StockInstallationService(repo, installers, orders,
-    new InstallerAssignmentService(installers, orders, config as never), { notify } as never, config as never);
+    new InstallerAssignmentService(installers, orders, config as never), { notify } as never, config as never, new StockInstallationRepository());
   const day = (days: number) => new Date(lagosToday(new Date()).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 
   beforeAll(async () => {
