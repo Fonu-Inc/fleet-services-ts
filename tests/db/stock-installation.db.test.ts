@@ -13,6 +13,9 @@ import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 import { DeviceStockCheckoutRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository';
 import { StockInstallationRepository } from '@auth/device-stock/infrastructure/persistence/stock-installation.repository';
+import { DeviceStockAssignmentRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-assignment.repository';
+import { DeviceStockNoticeRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-notice.repository';
+import { DeviceStockInventoryRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-inventory.repository';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -38,7 +41,8 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     { name: 'demo', demo: true, isConfigured: () => false } as never,
     {} as never, {} as never, {} as never,
     { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() } as never,
-    {} as never, {} as never, {} as never, {} as never, {} as never, new DeviceStockCheckoutRepository(), { publish } as never);
+    {} as never, {} as never, {} as never, {} as never, {} as never, new DeviceStockCheckoutRepository(),
+    new DeviceStockAssignmentRepository(repo, sqlFleetStock(run)), new DeviceStockNoticeRepository(repo), new DeviceStockInventoryRepository(repo), { publish } as never);
   const notify = vi.fn(async () => {});
   const installation = new StockInstallationService(repo, installers, orders,
     new InstallerAssignmentService(installers, orders, config as never), { notify } as never, config as never, new StockInstallationRepository());

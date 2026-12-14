@@ -8,8 +8,11 @@ import { FLEET_SETUP_REQUEST_PORT } from './domain/fleet-setup-request.port';
 import { FLEET_STOCK_PORT } from './domain/fleet-stock.port';
 import { HttpFleetSetupRequestAdapter } from './infrastructure/fleet/http-fleet-setup-request.adapter';
 import { HttpFleetStockAdapter } from './infrastructure/fleet/http-fleet-stock.adapter';
+import { DeviceStockAssignmentRepository } from './infrastructure/persistence/device-stock-assignment.repository';
 import { DeviceSetupPricingRepository } from './infrastructure/persistence/device-setup-pricing.repository';
 import { DeviceStockCheckoutRepository } from './infrastructure/persistence/device-stock-checkout.repository';
+import { DeviceStockInventoryRepository } from './infrastructure/persistence/device-stock-inventory.repository';
+import { DeviceStockNoticeRepository } from './infrastructure/persistence/device-stock-notice.repository';
 import { DeviceStockWaitlistRepository } from './infrastructure/persistence/device-stock-waitlist.repository';
 import { ManufacturerStockImportRepository } from './infrastructure/persistence/manufacturer-stock-import.repository';
 import { OnboardingStockHoldRepository } from './infrastructure/persistence/onboarding-stock-hold.repository';
@@ -29,6 +32,9 @@ export const deviceStockProviders: Provider[] = [
   DeviceSetupPricingRepository,
   StockInstallationRepository,
   ManufacturerStockImportRepository,
+  DeviceStockAssignmentRepository,
+  DeviceStockNoticeRepository,
+  DeviceStockInventoryRepository,
   { provide: FLEET_STOCK_PORT, useClass: HttpFleetStockAdapter },
   { provide: FLEET_SETUP_REQUEST_PORT, useClass: HttpFleetSetupRequestAdapter },
 ];

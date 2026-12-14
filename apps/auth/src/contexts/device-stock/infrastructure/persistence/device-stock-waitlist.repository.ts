@@ -5,11 +5,11 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DEVICE_STOCK_TRANSACTION_LOCK, type DeviceRequestStockInput } from '@shared/devices';
 import { activeStockModelsSql, reviewDeviceRequestStock } from './device-request-stock.sql';
 import { tableExists } from '@shared/db';
-import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
+import type { InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
-import { freePlatformStockSql } from './free-platform-stock.sql';
+import { HOLDABLE_IMEIS, ROWS } from './device-stock-waitlist.sql';
 import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
 import type { FleetSyncCall } from '@auth/fleet-sync/domain/fleet-sync-call';
 import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
@@ -43,32 +43,6 @@ export type StockPayment = {
   reference: string; offer_id: string; provider: string; amount_kobo: string | number; authorization_url: string | null;
   state: 'starting' | 'pending' | 'failed' | 'paid' | 'review';
 };
-const ROWS = `select r.*, m.manufacturer, m.model,
-  coalesce(q.offered,0)::int as offered, coalesce(q.paid,0)::int as paid,
-  coalesce(q.assigned,0)::int as assigned, coalesce(q.ready,0)::int as ready, coalesce(q.fallback_ready,0)::int as fallback_ready, coalesce(repl.quantity,0)::int as replaced,
-  case when r.opted_out_at is null then greatest(r.requested - coalesce(q.offered,0) - coalesce(q.paid,0) - coalesce(repl.quantity,0),0)::int else 0 end as waiting,
-  (select case when bool_or(e.state = 'Failed') then 'Failed' when bool_or(e.state = 'Pending') then 'Pending' when bool_or(e.state = 'Queued') then 'Queued' else min(e.state) end
-    from device_stock_email e left join device_stock_offers o on o.id=e.offer_id where e.request_id=r.id and coalesce(o.state,'held')<>'cancelled') as email_status,
-  exists(select 1 from device_stock_offer_payments p join device_stock_offers o on o.id=p.offer_id
-    where o.request_id=r.id and o.state='held' and p.state in ('starting','pending')) as payment_pending,
-  (select coalesce(json_agg(json_build_object('id', x.id, 'companyName', x.company_name) order by x.company_name), '[]'::json)
-    from (select distinct dp.id, dp.company_name from device_partner_models pm join device_partners dp on dp.id=pm.partner_id
-      where pm.catalog_id::text=r.catalog_id and pm.status='approved') x) as partners,
-  (select json_build_object('id', dp.id, 'companyName', dp.company_name)
-    from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id and u.state in ('held','paid','assigned')
-    join fleet_devices d on d.id=u.device_id join device_partner_restocks pr on pr.imei=d.imei and pr.status='approved'
-    join device_partners dp on dp.id=pr.partner_id
-    where o.request_id=r.id group by dp.id, dp.company_name order by count(*) desc, dp.id limit 1) as supplier
-  from device_stock_waitlist r join system_device_models m on m.id=r.catalog_id
-  left join lateral (select count(*) filter(where u.state='held') offered,
-    count(*) filter(where u.state in ('paid','assigned')) paid,
-    count(*) filter(where u.state='paid') ready,
-    count(*) filter(where u.state='paid' and u.auto_assignment_failed_at is not null) fallback_ready, count(*) filter(where u.state='assigned') assigned
-    from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id where o.request_id=r.id) q on true
-  left join lateral (select count(*) quantity from device_stock_waitlist substitute
-    join device_stock_offers o on o.request_id=substitute.id
-    join device_stock_offer_units u on u.offer_id=o.id and u.state in ('held','paid','assigned')
-    where substitute.replaces_request_id=r.id and (o.initial_checkout or substitute.application_id is null)) repl on true`;
 
 @Injectable()
 export class DeviceStockWaitlistRepository {
@@ -83,7 +57,8 @@ export class DeviceStockWaitlistRepository {
   ) {}
   get enabled() { return this.config.persistence.backend === 'mikro-orm'; }
 
-  private async em() {
+  /** A fresh EntityManager outside the stock lock. */
+  async em() {
     if (!this.enabled) throw new ServiceUnavailableException('Persistent inventory is not configured');
     return (await getAuthOrm(this.config.db)).em.fork();
   }
@@ -198,31 +173,8 @@ export class DeviceStockWaitlistRepository {
     await tx.execute(`insert into device_stock_email (id,request_id,offer_id,kind) values(?,?,?,?)
       on conflict (id) do nothing`, [offerId ? `offer:${offerId}` : `joined:${requestId}`, requestId, offerId, offerId ? 'offer' : 'joined']);
   }
-  /**
-   * The free units a hold may take, best first: the ready partner (active, KYC
-   * verified, model approved, a verified installer in the request's state) with
-   * the most free units, then other ready partners, then unpartnered stock.
-   */
   private async holdableImeis(row: WaitlistRow, tx: StockTx, limit: number): Promise<string[]> {
-    const rows = await tx.execute<{ imei: string }[]>(`
-      with place as (select p.state from fleet_device_setup_requests f join pickup_locations p on p.id = f.pickup_location_id
-          where ? and f.id = ?
-          union all select a.state from onboarding_applications a where a.id = ?),
-        free as (select d.imei, d.created_at, r.partner_id from fleet_devices d
-          left join device_partner_restocks r on r.imei = d.imei and r.status = 'approved'
-          where ${freePlatformStockSql('d')} and lower(trim(d.manufacturer)) = lower(?) and lower(trim(d.model)) = lower(?)
-            and exists(select 1 from system_device_models where id = ? and status = 'supported')),
-        ready as (select p.id from device_partners p where p.status = 'active'
-          and exists(select 1 from kyc_records k where k.subject_type = 'partner' and k.subject_id = p.id::text and k.status = 'verified')
-          and exists(select 1 from device_partner_models m where m.partner_id = p.id and m.status = 'approved'
-            and lower(m.manufacturer) = lower(?) and lower(m.model) = lower(?))
-          and exists(select 1 from installers i join kyc_records k on k.subject_type = 'installer' and k.subject_id = i.id::text and k.status = 'verified'
-            where i.partner_id = p.id and i.status = 'active'
-              and (not exists(select 1 from place) or exists(select 1 from place, unnest(i.service_areas) a where lower(trim(a)) = lower(trim(place.state)))))),
-        sized as (select f.partner_id, count(*) n from free f join ready on ready.id = f.partner_id group by f.partner_id)
-      select f.imei from free f left join sized s on s.partner_id = f.partner_id
-      where f.partner_id is null or s.partner_id is not null
-      order by s.n desc nulls last, s.partner_id nulls last, f.created_at, f.imei limit ?`,
+    const rows = await tx.execute<{ imei: string }[]>(HOLDABLE_IMEIS,
       [!row.application_id, row.replaces_request_id ?? row.id, row.application_id, SYSTEM_TENANT_ID, row.manufacturer, row.model, row.catalog_id, row.manufacturer, row.model, limit]);
     return rows.map(r => r.imei);
   }
@@ -447,130 +399,4 @@ export class DeviceStockWaitlistRepository {
       await this.allocate(tx);
     });
   }
-  async pendingAutomaticAssignments() {
-    const entries = await (await this.em()).execute<{ request_id: string }[]>(`
-      select o.request_id from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
-      where o.state='paid' and u.state='paid' and u.auto_assignment_failed_at is null
-      group by o.request_id order by min(o.paid_at),o.request_id limit 100`);
-    return entries.map(entry => entry.request_id);
-  }
-
-  async autoAssign(id: string) {
-    return this.atomic(async tx => {
-      const row = await this.row(id, tx);
-      const pending = await tx.execute<{ device_id: string }[]>(`
-        select u.device_id from device_stock_offers o join device_stock_offer_units u on u.offer_id=o.id
-        where o.request_id=? and o.state='paid' and u.state='paid' and u.auto_assignment_failed_at is null
-        order by u.device_id`, [id]);
-      if (!pending.length) return { tenantId: row.tenant_id, moved: [], failed: 0 };
-      let moved: string[] = [];
-      if (row.tenant_id !== SYSTEM_TENANT_ID) {
-        // The savepoint keeps the fallback while discarding the failed transfer's writes.
-        try {
-          moved = await tx.transactional(savepoint => this.movePaidUnits(row, pending.map(unit => unit.device_id), null, savepoint));
-        } catch (error) {
-          // Integrity failures (23xxx) go to staff; anything else stays pending for the next tick.
-          if (typeof error !== 'object' || error === null || !('code' in error) || !String(error.code).startsWith('23')) throw error;
-        }
-      }
-      const movedIds = new Set(moved);
-      const failed = pending.filter(unit => !movedIds.has(unit.device_id)).map(unit => unit.device_id);
-      if (failed.length) await tx.execute(`
-        update device_stock_offer_units u set auto_assignment_failed_at=now()
-        from device_stock_offers o where u.offer_id=o.id and o.request_id=? and o.state='paid'
-          and u.state='paid' and u.auto_assignment_failed_at is null
-          and u.device_id in (select jsonb_array_elements_text(?::jsonb))`, [id, JSON.stringify(failed)]);
-      return { tenantId: row.tenant_id, moved, failed: failed.length };
-    });
-  }
-
-  async assign(id: string, devices: string[], actorId: string) {
-    return this.atomic(async tx => {
-      const row = await this.row(id, tx);
-      if (!actorId || row.tenant_id === SYSTEM_TENANT_ID) throw new ConflictException('These paid devices cannot be assigned to this tenant');
-      const moved = await this.movePaidUnits(row, devices, actorId, tx);
-      if (moved.length !== devices.length) throw new ConflictException('Only eligible paid units whose automatic assignment failed can be assigned manually');
-      return row.tenant_id;
-    });
-  }
-
-  private async movePaidUnits(row: WaitlistRow, devices: string[], actorId: string | null, tx: StockTx) {
-    // A unit already with the tenant was moved by an earlier attempt whose offer update rolled back.
-    const eligible = await tx.execute<{ id: string }[]>(`select d.id from fleet_devices d
-      join device_stock_offer_units u on u.device_id=d.id join device_stock_offers o on o.id=u.offer_id
-      where d.id in (select jsonb_array_elements_text(?::jsonb)) and o.request_id=? and o.state='paid' and u.state='paid'
-      and ((u.auto_assignment_failed_at is not null)=?)
-      and lower(trim(d.manufacturer))=lower(trim(?)) and lower(trim(d.model))=lower(trim(?))
-      and (d.tenant_id=? or (d.tenant_id=? and d.hold_cause='stock_offer' and d.vehicle_id is null
-        and d.lifecycle_status not in ('faulty','suspended','decommissioned')))`,
-      [JSON.stringify(devices), row.id, actorId !== null, row.manufacturer, row.model, row.tenant_id, SYSTEM_TENANT_ID]);
-    if (actorId !== null && eligible.length !== devices.length) return [];
-    const ids = await this.fleet.transferUnits(row.tenant_id, eligible.map(device => device.id));
-    if (ids.length) await tx.execute(`update device_stock_offer_units u set state='assigned',assigned_at=now(),assigned_by=?
-      from device_stock_offers o where u.offer_id=o.id and o.request_id=? and o.state='paid'
-        and u.device_id in (select jsonb_array_elements_text(?::jsonb)) and u.state='paid'`, [actorId ?? SYSTEM_TENANT_ID, row.id, JSON.stringify(ids)]);
-    return ids;
-  }
-  async modelsInInventory() {
-    const em = await this.em();
-    if (!(await tableExists(em.getConnection(), 'fleet_devices'))) return [];
-    return em.execute<{ manufacturer: string; model: string; total: number; available: number }[]>(`
-      select min(trim(d.manufacturer)) as manufacturer, min(trim(d.model)) as model,
-        count(*)::int as total, count(*) filter (where ${freePlatformStockSql('d')})::int as available
-      from fleet_devices d
-      where d.tenant_id = ? and d.lifecycle_status <> 'decommissioned'
-        and nullif(trim(d.manufacturer), '') is not null and nullif(trim(d.model), '') is not null
-      group by lower(trim(d.manufacturer)), lower(trim(d.model))
-      order by lower(trim(d.manufacturer)), lower(trim(d.model))`,
-      [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID]);
-  }
-  async stock() {
-    const tx = await this.em();
-    if (!(await tableExists(tx.getConnection(), 'fleet_devices'))) {
-      return tx.execute<{ id: string; manufacturer: string; model: string; available: number; held: number; paid: number }[]>(
-        "select id,manufacturer,model,0 available,0 held,0 paid from system_device_models where status='supported' order by manufacturer,model",
-      );
-    }
-    return tx.execute<{ id: string; manufacturer: string; model: string; available: number; held: number; paid: number }[]>(`
-      select m.id,m.manufacturer,m.model,
-      count(d.id) filter(where d.hold_cause is null)::int available,
-      count(d.id) filter(where d.hold_cause='stock_offer' and u.state='held')::int held,
-      count(d.id) filter(where d.hold_cause='stock_offer' and u.state='paid')::int paid
-      from system_device_models m left join fleet_devices d on lower(trim(d.manufacturer))=lower(trim(m.manufacturer))
-        and lower(trim(d.model))=lower(trim(m.model)) and d.tenant_id=? and d.vehicle_id is null
-        and d.lifecycle_status not in ('faulty','suspended','decommissioned')
-      left join device_stock_offer_units u on u.device_id=d.id and u.state in ('held','paid')
-      where m.status='supported' group by m.id,m.manufacturer,m.model order by m.manufacturer,m.model`,
-      [SYSTEM_TENANT_ID]);
-  }
-  /** Stock jobs whose current assignment has not been announced by email or SMS yet. */
-  stockJobNotices() {
-    return this.atomic(tx => tx.execute<StockJobNotice[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, i.email, i.phone_number,
-      j.stock_email_notice_key, j.stock_sms_notice_key, n.notice_key
-      from installation_orders j join installers i on i.id = j.installer_id
-      cross join lateral (select j.installer_id || ':' || extract(epoch from j.assigned_at)::text notice_key) n
-      where j.stock_offer_id is not null and j.status in (?) and j.assigned_at is not null
-        and (j.stock_email_notice_key is distinct from n.notice_key or j.stock_sms_notice_key is distinct from n.notice_key)
-      order by j.updated_at, j.id limit 30`, [[...ACTIVE_JOB_STATUSES]]));
-  }
-  /** Only while the job still has the assignment the notice was about. */
-  async markStockJobNotice(jobId: string, column: 'stock_email_notice_key' | 'stock_sms_notice_key', noticeKey: string) {
-    await this.atomic(tx => tx.execute(`update installation_orders set ${column} = ?
-      where id = ? and installer_id || ':' || extract(epoch from assigned_at)::text = ?`, [noticeKey, jobId, noticeKey]));
-  }
-  /** Pending emails, and failed ones whose exponential backoff has passed, for requests still opted in. */
-  dueStockEmails() {
-    return this.atomic(tx => tx.execute<{ id: string; request_id: string; offer_id: string | null }[]>(`select e.id,e.request_id,e.offer_id
-      from device_stock_email e join device_stock_waitlist r on r.id=e.request_id
-      left join device_stock_offers o on o.id=e.offer_id where (e.state='Pending' or (e.state='Failed' and e.attempts < 5
-        and e.updated_at < now() - (interval '1 minute' * power(2, e.attempts)))) and r.opted_out_at is null
-      and (e.offer_id is null or o.state='held') order by e.updated_at,e.id limit 30`));
-  }
-  async markStockEmailSent(id: string) {
-    await this.atomic(tx => tx.execute("update device_stock_email set state='Sent',sent_at=now(),attempts=attempts+1,last_error=null,updated_at=now() where id=?", [id]));
-  }
-  async markStockEmailFailed(id: string, error: string) {
-    await this.atomic(tx => tx.execute("update device_stock_email set state='Failed',last_error=?,attempts=attempts+1,updated_at=now() where id=?", [error.slice(0, 500), id]));
-  }
-
 }

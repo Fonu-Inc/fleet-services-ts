@@ -19,6 +19,9 @@ import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } fro
 import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
 import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockCheckoutRepository } from '../../infrastructure/persistence/device-stock-checkout.repository';
+import { DeviceStockAssignmentRepository } from '../../infrastructure/persistence/device-stock-assignment.repository';
+import { DeviceStockInventoryRepository } from '../../infrastructure/persistence/device-stock-inventory.repository';
+import { DeviceStockNoticeRepository } from '../../infrastructure/persistence/device-stock-notice.repository';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
 import { OnboardingStockHoldService } from './onboarding-stock-hold.service';
@@ -63,16 +66,19 @@ export class DeviceStockWaitlistService {
     @Inject(OrderQuotationService) private readonly quotations: OrderQuotationService,
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmOnboarding: ConfirmApplicationPaymentUseCase,
     @Inject(DeviceStockCheckoutRepository) private readonly checkouts: DeviceStockCheckoutRepository,
+    @Inject(DeviceStockAssignmentRepository) private readonly assignments: DeviceStockAssignmentRepository,
+    @Inject(DeviceStockNoticeRepository) private readonly outbox: DeviceStockNoticeRepository,
+    @Inject(DeviceStockInventoryRepository) private readonly inventory: DeviceStockInventoryRepository,
     @Optional() @Inject(TenantNotificationPublisher) private readonly notifications?: TenantNotificationPublisher,
     @Optional() @Inject(OnboardingStockHoldRepository) private readonly holds?: OnboardingStockHoldRepository,
     @Optional() @Inject(OnboardingStockHoldService) private readonly holdService?: OnboardingStockHoldService,
   ) {}
   get enabled() { return this.repo.enabled; }
   async modelsInInventory() {
-    return this.enabled ? this.repo.modelsInInventory() : [];
+    return this.enabled ? this.inventory.modelsInInventory() : [];
   }
   async stock() {
-    const models = this.enabled ? await this.repo.stock() : [];
+    const models = this.enabled ? await this.inventory.stock() : [];
     return { models, totals: models.reduce((a, m) => ({ available: a.available + m.available, held: a.held + m.held, paid: a.paid + m.paid }), { available: 0, held: 0, paid: 0 }) };
   }
   /** `models` narrows it to those manufacturer and model pairs: a device partner's view of the same waitlist. */
@@ -293,7 +299,7 @@ export class DeviceStockWaitlistService {
   async assign(id: string, ids: unknown, actorId: string) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(i => typeof i !== 'string' || !i.length || i.length > 64) || new Set(ids).size !== ids.length) throw new BadRequestException('Select distinct paid devices');
     const row = await this.repo.row(id);
-    const tenant = await this.repo.assign(id, ids, actorId);
+    const tenant = await this.assignments.assign(id, ids, actorId);
     if (row.application_id) await this.installations.autoBindUnits(tenant, null, ids).catch(e => this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
     return this.detail(id);
   }
@@ -470,9 +476,9 @@ export class DeviceStockWaitlistService {
     });
   }
   async assignPending() {
-    for (const id of await this.repo.pendingAutomaticAssignments()) {
+    for (const id of await this.assignments.pendingAutomaticAssignments()) {
       await orFallback(async () => {
-        const { tenantId, moved, failed } = await this.repo.autoAssign(id);
+        const { tenantId, moved, failed } = await this.assignments.autoAssign(id);
         if (failed) this.logger.warn(`stock_auto_assignment_needs_review:${id}:${failed}`);
         // Binding to an installation unit is separate; scheduling binds it if no job exists yet.
         if (moved.length && (await this.repo.row(id)).application_id) await this.installations.autoBindUnits(tenantId, null, moved)
@@ -484,7 +490,7 @@ export class DeviceStockWaitlistService {
   async sendInstallerNotices() {
     if (!this.notifications) return;
     const publisher = this.notifications;
-    const notices = await this.repo.stockJobNotices();
+    const notices = await this.outbox.stockJobNotices();
     for (const job of notices) {
       const copy = notificationCopy('job_assigned', {
         jobNumber: job.order_number, scheduledDate: new Date(job.scheduled_date), timeSlot: job.time_slot,
@@ -499,13 +505,13 @@ export class DeviceStockWaitlistService {
             tenantId: SYSTEM_TENANT_ID, recipient, channel, notificationType: 'job_assigned',
             content: channel === 'email' ? `${copy.title}\n\n${copy.body}` : `${copy.title}. ${copy.body}`,
           }, eventId);
-          await this.repo.markStockJobNotice(job.id, column, job.notice_key);
+          await this.outbox.markStockJobNotice(job.id, column, job.notice_key);
         }, undefined, error => this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`));
       }));
     }
   }
   async sendPending() {
-    const queue = await this.repo.dueStockEmails();
+    const queue = await this.outbox.dueStockEmails();
     for (const e of queue) {
       try {
         const r = await this.repo.row(e.request_id);
@@ -525,9 +531,9 @@ export class DeviceStockWaitlistService {
             body: emailParagraph(html(text)) + (url ? emailButton('Review offer and pay', html(url)) : '')
           })
         });
-        await this.repo.markStockEmailSent(e.id);
+        await this.outbox.markStockEmailSent(e.id);
       } catch (err) {
-        await this.repo.markStockEmailFailed(e.id, err instanceof Error ? err.message : 'Delivery failed');
+        await this.outbox.markStockEmailFailed(e.id, err instanceof Error ? err.message : 'Delivery failed');
       }
     }
   }

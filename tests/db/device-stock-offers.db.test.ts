@@ -7,11 +7,16 @@ import { OnboardingStockHoldRepository } from '@auth/device-stock/infrastructure
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 import { DeviceStockCheckoutRepository } from "@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository";
+import { DeviceStockAssignmentRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-assignment.repository';
+import { DeviceStockNoticeRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-notice.repository';
+import { DeviceStockInventoryRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-inventory.repository';
 
 describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
   let orm:Awaited<ReturnType<typeof getOrm>>;
   let repo:DeviceStockWaitlistRepository;
   let service:DeviceStockWaitlistService;
+  let assignments:DeviceStockAssignmentRepository;
+  let inventory:DeviceStockInventoryRepository;
   const key='isolated-waitlist-review-key';
   const initiateCharge=vi.fn(async ({reference}:{reference:string})=>({reference,authorizationUrl:'https://payments.example.test/'+reference}));
   const send=vi.fn(async (_input:unknown)=>{});
@@ -29,10 +34,12 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     const sql=(q:string,params?:unknown[])=>orm.em.getConnection().execute(q,params??[]);
     repo=new DeviceStockWaitlistRepository(settings as never,sqlFleetStock(sql),sqlFleetSetupRequests(sql),
       fleetSync(settings,sqlFleetStock(sql),sqlFleetSetupRequests(sql)));
+    assignments=new DeviceStockAssignmentRepository(repo,sqlFleetStock(sql));
+    inventory=new DeviceStockInventoryRepository(repo);
     service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
       {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
       {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()} as never,
-      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,new DeviceStockCheckoutRepository(),undefined,new OnboardingStockHoldRepository(settings as never));
+      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,new DeviceStockCheckoutRepository(),assignments,new DeviceStockNoticeRepository(repo),inventory,undefined,new OnboardingStockHoldRepository(settings as never));
   });
   afterAll(async()=>{await orm?.close();});
   const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
@@ -69,7 +76,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     await run("update fleet_devices set lifecycle_status='faulty' where id=?", [faulty]);
     await run("update fleet_devices set tenant_id='customer' where id=?", [sold]);
     await run("update fleet_devices set lifecycle_status='decommissioned' where id=?", [decommissioned]);
-    const rows = await repo.modelsInInventory();
+    const rows = await inventory.modelsInInventory();
     expect(rows.find(r => r.model === shelved.model)).toEqual({
       manufacturer: 'TrackerKing', model: shelved.model, total: 3, available: 1,
     });
@@ -84,9 +91,9 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await repo.row(older)).toMatchObject({offered:3,waiting:2,ready:0});
     expect(await repo.row(newer)).toMatchObject({offered:0,waiting:1});
     expect(await repo.row(other)).toMatchObject({offered:0,waiting:1});
-    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:3,paid:0});
-    expect((await repo.stock()).find(m=>m.id===b.id)).toMatchObject({available:0,held:0,paid:0});
-    await expect(repo.assign(older,[ids[0]!],'admin')).rejects.toThrow(/paid/);
+    expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:3,paid:0});
+    expect((await inventory.stock()).find(m=>m.id===b.id)).toMatchObject({available:0,held:0,paid:0});
+    await expect(assignments.assign(older,[ids[0]!],'admin')).rejects.toThrow(/paid/);
     await expect(service.customer(older,token(newer))).rejects.toThrow(/not found/);
     await service.sendPending();
     expect(send.mock.calls.some(([msg])=>(msg as {subject:string}).subject==='Devices are available for your TruckMoov request')).toBe(true);
@@ -100,13 +107,13 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
     await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
     expect(await repo.row(older)).toMatchObject({offered:0,paid:3,ready:3,assigned:0,waiting:2});
-    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:0,paid:3});
+    expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:0,paid:3});
     const [held]=await stock(a.model,1);
     await repo.atomic(tx=>repo.allocate(tx));
     await repo.optOut(older);
     expect(await repo.row(older)).toMatchObject({paid:3,ready:3,waiting:0});
     expect(await repo.row(newer)).toMatchObject({offered:1,ready:0});
-    await expect(repo.assign(older,[ids[0]!,held!],'admin')).rejects.toThrow(/paid/);
+    await expect(assignments.assign(older,[ids[0]!,held!],'admin')).rejects.toThrow(/paid/);
     expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Paid, assigning devices'});
     await expect(service.assign(older,ids,'admin')).rejects.toThrow(/automatic assignment failed/);
     await Promise.all([service.assignPending(),service.assignPending()]);
@@ -114,7 +121,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[]});
     expect(await run(`select tenant_id from fleet_devices where id in (?,?,?) order by id`,ids))
       .toEqual(ids.map(()=>({tenant_id:'test-'+older})));
-    expect((await repo.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:1,paid:0});
+    expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:1,paid:0});
   });
 
   it('exposes a manual fallback only after a paid unit failed auto-assignment',async()=>{
