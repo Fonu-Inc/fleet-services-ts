@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { on, orFallback, rethrowAs } from '@shared/errors';
 import { KycGate } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
@@ -15,6 +16,7 @@ import {
   requiredKycCount,
   validateKycFields,
   isKycFailed,
+  errorClass,
   type KycDecider,
   type KycSubject,
   type KycVerdict,
@@ -118,14 +120,11 @@ export class KycService {
       throw new OnboardingValidationError(type, 'Documents cannot be changed after verification');
     }
     if (file && file.buffer?.byteLength > MAX_KYC_BYTES) throw new OnboardingValidationError(type, 'File must be 5MB or smaller');
-    let inspected;
-    try {
-      // Any type that accepts PDF, JPG and PNG; KYC documents take all three.
-      inspected = inspectDocumentFile('identification_card', file);
-    } catch (error) {
-      if (error instanceof InvalidDocumentFileError) throw new OnboardingValidationError(type, error.message);
-      throw error;
-    }
+    // Any type that accepts PDF, JPG and PNG; KYC documents take all three.
+    const inspected = await rethrowAs(
+      () => inspectDocumentFile('identification_card', file),
+      [on(InvalidDocumentFileError, (e) => new OnboardingValidationError(type, e.message))],
+    );
     const refusal = scanRefusal(await this.scanner.scan(inspected.documentName, inspected.mimeType, file!.buffer), this.config.fleet.documentScanRequired);
     if (refusal) throw new OnboardingValidationError(type, `The file was refused: ${refusal}`);
 
@@ -195,11 +194,11 @@ export class KycService {
     const checks = withDocumentChecks({ status: 'verifying', reason: null }, documents).checks ?? [];
     const waiting: StoredKyc = { ...record, decisionReason: null, verifiedAt: null, checks, decidedBy: null, decidedAt: null };
     await this.repo.saveKyc(waiting);
-    const verdict: KycVerdict = await this.verifier.verify(waiting).catch((error: unknown) => {
-      // The class only: a message can quote the request.
-      this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${error instanceof Error ? error.name : 'unknown'}`);
-      return { status: 'manual_review' as const, reason: 'The verification provider could not be reached' };
-    });
+    const verdict: KycVerdict = await orFallback(
+      () => this.verifier.verify(waiting),
+      { status: 'manual_review' as const, reason: 'The verification provider could not be reached' },
+      (error) => this.logger.warn(`kyc_verification_failed:${record.subjectType}:${record.subjectId}:${errorClass(error)}`),
+    );
     // The listener writes this verdict; a second save here could undo one it already wrote.
     if (verdict.status === 'verifying') return waiting;
     const final = withDocumentChecks(verdict, checks);

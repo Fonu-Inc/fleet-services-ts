@@ -185,3 +185,8 @@ export interface KycVerifier {
 }
 
 export const KYC_VERIFIER = Symbol('KYC_VERIFIER');
+
+/** KYC failures log the error class only: a message can quote the request or a file key. */
+export function errorClass(error: unknown): string {
+  return error instanceof Error ? error.name : 'unknown';
+}

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import {
   CONTRADICTION_CONFIDENCE_FLOOR,
   DOCUMENT_EXTRACTOR,
@@ -14,7 +15,7 @@ import {
   type PersonNameParts,
 } from '@auth/kyc';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
-import type { KycCheck, KycVerdict, StoredKyc } from '../domain/kyc';
+import { errorClass, type KycCheck, type KycVerdict, type StoredKyc } from '../domain/kyc';
 
 export type DocumentCheckVerdict = 'match' | 'mismatch' | 'unreadable' | 'unavailable' | 'unsupported';
 
@@ -207,20 +208,18 @@ export class KycDocumentChecks {
   async check(record: StoredKyc): Promise<DocumentCheck[]> {
     const documents = await Promise.all(documentExpectations(record).map(async (expectation) => {
       const doc = record.documents[expectation.key];
-      try {
-        const bytes = await this.storage.getObject(doc.key, 'private');
-        const extraction = await this.extractor.extract({
-          documentId: `${record.subjectType}:${record.subjectId}:${expectation.key}`,
-          documentType: expectation.documentType,
-          mimeType: doc.mimeType,
-          bytes,
-        });
-        return judgeDocument(expectation, extraction);
-      } catch (error) {
-        // The class only: the message can carry the file key.
-        this.logger.warn(`kyc_document_check_failed:${record.subjectType}:${record.subjectId}:${expectation.key}:${error instanceof Error ? error.name : 'unknown'}`);
-        return judgeDocument(expectation, null);
-      }
+      const extraction = await orFallback(
+        async () =>
+          this.extractor.extract({
+            documentId: `${record.subjectType}:${record.subjectId}:${expectation.key}`,
+            documentType: expectation.documentType,
+            mimeType: doc.mimeType,
+            bytes: await this.storage.getObject(doc.key, 'private'),
+          }),
+        null,
+        (error) => this.logger.warn(`kyc_document_check_failed:${record.subjectType}:${record.subjectId}:${expectation.key}:${errorClass(error)}`),
+      );
+      return judgeDocument(expectation, extraction);
     }));
     return [...documents, ...contactIdCoverage(record)];
   }

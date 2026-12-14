@@ -12,7 +12,8 @@ import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { KycVerifications, isFinalState } from '@auth/kyc';
-import type { StoredKyc } from '../domain/kyc';
+import { orFallback } from '@shared/errors';
+import { errorClass, type StoredKyc } from '../domain/kyc';
 import { kycVerificationRequestOf } from '../application/kyc-verification-request';
 import { DevicePartnerRepository } from './device-partner.repository';
 
@@ -95,25 +96,24 @@ export class DevicePartnerKycSweep implements OnApplicationBootstrap, OnApplicat
     return { started };
   }
 
-  private async startOne(record: StoredKyc): Promise<boolean> {
-    try {
-      const latest = await this.verifications.latestForSubject(record.subjectType, record.subjectId);
-      // Running, or finished and still to be handed over: the engine has it.
-      if (latest && (!isFinalState(latest.state) || latest.deliveredAt === null)) return false;
+  // A failure is retried next tick; start is idempotent on the subject.
+  private startOne(record: StoredKyc): Promise<boolean> {
+    return orFallback(() => this.start(record), false, (error) =>
+      this.logger.warn(`device_partner_kyc_start_failed:${record.subjectType}:${record.subjectId}:${errorClass(error)}`),
+    );
+  }
 
-      const asked = kycVerificationRequestOf(record);
-      // A type no registry checks never got a verification; it is already with a person.
-      if ('review' in asked) return false;
+  private async start(record: StoredKyc): Promise<boolean> {
+    const latest = await this.verifications.latestForSubject(record.subjectType, record.subjectId);
+    // Running, or finished and still to be handed over: the engine has it.
+    if (latest && (!isFinalState(latest.state) || latest.deliveredAt === null)) return false;
 
-      const verification = await this.verifications.start(asked.request);
-      this.verifications.kick(verification.id);
-      return true;
-    } catch (error) {
-      // Retried next tick; start is idempotent on the subject.
-      this.logger.warn(
-        `device_partner_kyc_start_failed:${record.subjectType}:${record.subjectId}:${error instanceof Error ? error.name : 'unknown'}`,
-      );
-      return false;
-    }
+    const asked = kycVerificationRequestOf(record);
+    // A type no registry checks never got a verification; it is already with a person.
+    if ('review' in asked) return false;
+
+    const verification = await this.verifications.start(asked.request);
+    this.verifications.kick(verification.id);
+    return true;
   }
 }

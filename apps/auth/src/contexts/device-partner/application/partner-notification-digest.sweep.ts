@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
+import { errorMessage, orFallback } from '@shared/errors';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -46,11 +47,9 @@ export class PartnerNotificationDigestSweep implements OnApplicationBootstrap, O
   private async sendAll(now: Date): Promise<number> {
     let sent = 0;
     for (const partner of await this.repo.activePartners()) {
-      try {
-        sent += await this.account.sendDigest(partner, now);
-      } catch (error) {
-        this.logger.warn(`partner_digest_failed:${partner.id}:${error instanceof Error ? error.message : 'unknown'}`);
-      }
+      sent += await orFallback(() => this.account.sendDigest(partner, now), 0, (error) =>
+        this.logger.warn(`partner_digest_failed:${partner.id}:${errorMessage(error)}`),
+      );
     }
     this.logger.log(`partner_digest_sweep:${JSON.stringify({ sent })}`);
     return sent;

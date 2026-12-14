@@ -2,7 +2,8 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { KycGate } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { KycVerifications } from '@auth/kyc';
-import type { KycVerdict, KycVerifier, StoredKyc } from '../domain/kyc';
+import { orFallback } from '@shared/errors';
+import { errorClass, type KycVerdict, type KycVerifier, type StoredKyc } from '../domain/kyc';
 import { kycVerificationRequestOf } from '../application/kyc-verification-request';
 
 /**
@@ -31,15 +32,12 @@ export class EngineKycVerifier implements KycVerifier {
     const asked = kycVerificationRequestOf(record);
     if ('review' in asked) return asked.review;
 
-    try {
-      const verification = await this.verifications.start(asked.request);
-      this.verifications.kick(verification.id);
-    } catch (error) {
-      // Left verifying: the device-partner KYC sweep starts it on its next tick.
-      this.logger.warn(
-        `device_partner_kyc_start_failed:${record.subjectType}:${record.subjectId}:${error instanceof Error ? error.name : 'unknown'}`,
-      );
-    }
+    // A failed start is left verifying: the device-partner KYC sweep starts it on its next tick.
+    await orFallback(
+      async () => this.verifications.kick((await this.verifications.start(asked.request)).id),
+      undefined,
+      (error) => this.logger.warn(`device_partner_kyc_start_failed:${record.subjectType}:${record.subjectId}:${errorClass(error)}`),
+    );
     return { status: 'verifying', reason: null };
   }
 }
