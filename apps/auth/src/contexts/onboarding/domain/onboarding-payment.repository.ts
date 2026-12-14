@@ -75,6 +75,19 @@ export type SettleDetails = {
   receivedCurrency?: string | null;
 };
 
+/** Statuses a successful charge may still settle. */
+export const RETRYABLE_PAYMENT_STATUSES: readonly OnboardingPaymentStatus[] = ['pending', 'failed', 'mismatch'];
+
+/** The statuses `settlePending` may move a payment out of, for the target status. */
+export function settleableFrom(
+  status: Exclude<OnboardingPaymentStatus, 'pending'>,
+  details: Pick<SettleDetails, 'pendingOnly' | 'includeReleasedAttempt'>,
+): readonly OnboardingPaymentStatus[] {
+  if (status === 'paid' && !details.pendingOnly) return RETRYABLE_PAYMENT_STATUSES;
+  if (status === 'mismatch' && details.includeReleasedAttempt) return ['pending', 'failed'];
+  return ['pending'];
+}
+
 export type MismatchReview = {
   outcome: MismatchReviewOutcome;
   note: string;

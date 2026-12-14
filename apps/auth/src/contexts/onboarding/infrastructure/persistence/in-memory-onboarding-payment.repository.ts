@@ -9,6 +9,7 @@ import {
   type RefundRecord,
   type SettleDetails,
   type StoredOnboardingPayment,
+  settleableFrom,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 
 @Injectable()
@@ -144,7 +145,7 @@ export class InMemoryOnboardingPaymentRepository
     details: SettleDetails = { method: null, autoReconciled: true },
   ): Promise<boolean> {
     const payment = this.payments.get(id);
-    const from = status === 'paid' && !details.pendingOnly ? ['pending', 'failed', 'mismatch'] : status === 'mismatch' && details.includeReleasedAttempt ? ['pending','failed'] : ['pending'];
+    const from = settleableFrom(status, details);
     if (!payment || !from.includes(payment.status)) return false;
     if (status === 'paid' && payment.refundPendingAt) return false;
     payment.status = status;

@@ -25,7 +25,9 @@ import {
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
+  RETRYABLE_PAYMENT_STATUSES,
   type OnboardingPaymentRepository,
+  type OnboardingPaymentStatus,
   type StoredOnboardingPayment,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 import {
@@ -411,10 +413,8 @@ export class CreateApplicationPaymentUseCase {
   }
 }
 
-const RETRYABLE_STATUSES: readonly string[] = ['pending', 'failed', 'mismatch'];
-
-function canSettle(status: string, succeeded: boolean): boolean {
-  return succeeded ? RETRYABLE_STATUSES.includes(status) : status === 'pending';
+function canSettle(status: OnboardingPaymentStatus, succeeded: boolean): boolean {
+  return succeeded ? RETRYABLE_PAYMENT_STATUSES.includes(status) : status === 'pending';
 }
 
 @Injectable()

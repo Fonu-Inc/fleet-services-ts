@@ -16,6 +16,7 @@ import {
 } from '@auth/onboarding/domain/licence-period.repository';
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
+  RETRYABLE_PAYMENT_STATUSES,
   type OnboardingPaymentRepository,
   type StoredOnboardingPayment,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
@@ -39,8 +40,6 @@ export type SettleRenewalResult = {
   tenantId: string | null;
   newPeriodEnd: string | null;
 };
-
-const RETRYABLE: readonly string[] = ['pending', 'failed', 'mismatch'];
 
 const NOOP: SettleRenewalResult = { outcome: 'noop', tenantId: null, newPeriodEnd: null };
 
@@ -89,7 +88,7 @@ export class SettleRenewalPaymentUseCase {
     now: Date,
   ): Promise<'failed' | 'mismatch' | 'noop' | null> {
     if (payment.status === 'paid') return null;
-    if (gateway.succeeded && !RETRYABLE.includes(payment.status)) return 'noop';
+    if (gateway.succeeded && !RETRYABLE_PAYMENT_STATUSES.includes(payment.status)) return 'noop';
     const method = { method: methodFromChannel(gateway.paid.channel), autoReconciled: true };
     if (!gateway.succeeded) {
       await this.payments.settlePending(payment.id, 'failed', null, method);
