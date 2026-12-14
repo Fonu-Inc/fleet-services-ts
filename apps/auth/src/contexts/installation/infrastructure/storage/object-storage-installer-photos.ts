@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import type { InstallerPhotoStorage } from '@auth/installation/domain/ports/installer-photo-storage.port';
 
@@ -26,11 +27,8 @@ export class ObjectStorageInstallerPhotos implements InstallerPhotoStorage {
 
   async url(key: string | null, expiresInSeconds = PHOTO_URL_TTL_SECONDS): Promise<string | null> {
     if (!key) return null;
-    try {
-      return await this.storage.createPresignedDownloadUrl({ key, expiresIn: expiresInSeconds });
-    } catch (error) {
-      this.logger.warn(`installer_photo_url_failed:${error instanceof Error ? error.message : 'unknown'}`);
-      return null;
-    }
+    return orFallback(() => this.storage.createPresignedDownloadUrl({ key, expiresIn: expiresInSeconds }), null, (error) =>
+      this.logger.warn(`installer_photo_url_failed:${errorMessage(error)}`),
+    );
   }
 }

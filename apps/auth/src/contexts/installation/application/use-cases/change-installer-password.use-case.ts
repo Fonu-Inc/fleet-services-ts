@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { Role } from '@shared/rbac';
 import { ChangeSystemPasswordUseCase, TOKEN_SERVICE } from '@auth/session';
@@ -37,8 +38,8 @@ export class ChangeInstallerPasswordUseCase {
 
   /** Best effort, like the system route: the password has already changed. */
   private async audit(installer: StoredInstaller, userId: string): Promise<void> {
-    try {
-      await this.activity.record({
+    await orFallback(
+      () => this.activity.record({
         tenantId: SYSTEM_TENANT_ID,
         service: 'auth',
         action: 'installer.password.changed',
@@ -49,9 +50,9 @@ export class ChangeInstallerPasswordUseCase {
         actorRole: Role.INSTALLER,
         actorEmail: installer.email,
         metadata: { email: installer.email },
-      });
-    } catch (error) {
-      this.logger.warn(`activity_log_record_failed:installer.password.changed:${(error as Error).message}`);
-    }
+      }),
+      undefined,
+      (error) => this.logger.warn(`activity_log_record_failed:installer.password.changed:${errorMessage(error)}`),
+    );
   }
 }

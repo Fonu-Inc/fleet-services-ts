@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TOKEN_SERVICE } from '@auth/session';
@@ -157,19 +158,21 @@ export class InstallerJobRecordsUseCases {
     if (!(await this.orders.deleteEvidence(order.id, evidence.id))) throw new InstallationJobNotFoundError('Evidence not found');
 
     const known: JobKnown = {};
-    try {
-      // Re-read after the delete so a concurrent upload keeps its tick.
-      const [left, units] = await Promise.all([this.orders.findEvidence(order.id), this.orders.findAssignments(order.id)]);
-      known.assignments = units;
-      const vehicleIds = [...new Set(units.map((unit) => unit.vehicleId))];
-      if (left.length === 0 || coveredVehicles(left, vehicleIds) < vehicleIds.length) {
-        for (const item of CHECKLIST_ITEMS.filter((entry) => entry.gated === 'evidence')) {
-          await this.orders.deleteTick(order.id, item.key);
+    await orFallback(
+      async () => {
+        // Re-read after the delete so a concurrent upload keeps its tick.
+        const [left, units] = await Promise.all([this.orders.findEvidence(order.id), this.orders.findAssignments(order.id)]);
+        known.assignments = units;
+        const vehicleIds = [...new Set(units.map((unit) => unit.vehicleId))];
+        if (left.length === 0 || coveredVehicles(left, vehicleIds) < vehicleIds.length) {
+          for (const item of CHECKLIST_ITEMS.filter((entry) => entry.gated === 'evidence')) {
+            await this.orders.deleteTick(order.id, item.key);
+          }
         }
-      }
-    } catch (error: unknown) {
-      this.logger.warn(`installation_evidence_untick_failed:${order.orderNumber}:${evidence.id}:${String(error)}`);
-    }
+      },
+      undefined,
+      (error) => this.logger.warn(`installation_evidence_untick_failed:${order.orderNumber}:${evidence.id}:${String(error)}`),
+    );
     await this.storage.delete(evidence.fileKey).catch((error: unknown) => {
       this.logger.error(`installation_evidence_file_not_deleted:${order.orderNumber}:${evidence.id}:${String(error)}`);
     });

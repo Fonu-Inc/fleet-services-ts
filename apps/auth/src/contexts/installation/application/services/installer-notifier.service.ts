@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import {
   notificationCopy,
@@ -116,25 +117,24 @@ export class InstallerNotifier {
 
     await this.publisher.notify({ tenantId: SYSTEM_TENANT_ID, notificationType: message.type, ...outbound(installer, message.copy) });
 
-    // Auto-assignment is the one installer notice that also goes by SMS. It is
-    // sent alongside the email and is best-effort: an SMS failure must not
-    // undo the inbox row or the email.
+    // Only auto-assignment also goes by SMS, best-effort so it never undoes the row or the email.
     if (message.type !== 'job_assigned' || !installer.phoneNumber) return;
-    try {
-      await this.publisher.publish({
-        tenantId: SYSTEM_TENANT_ID,
-        recipient: installer.phoneNumber,
-        channel: 'sms',
-        notificationType: message.type,
-        content: `${message.copy.title}. ${message.copy.body}`,
-      }, installerSmsEventId(message.dedupeKey));
-    } catch (error) {
-      this.logger.warn(
-        `installer_sms_failed:${message.dedupeKey}:${
-          error instanceof Error ? error.message : 'unknown'
-        }`,
-      );
-    }
+    const phoneNumber = installer.phoneNumber;
+    await orFallback(
+      () =>
+        this.publisher.publish(
+          {
+            tenantId: SYSTEM_TENANT_ID,
+            recipient: phoneNumber,
+            channel: 'sms',
+            notificationType: message.type,
+            content: `${message.copy.title}. ${message.copy.body}`,
+          },
+          installerSmsEventId(message.dedupeKey),
+        ),
+      undefined,
+      (error) => this.logger.warn(`installer_sms_failed:${message.dedupeKey}:${errorMessage(error)}`),
+    );
   }
 
   /** False when the same notice was already written. */
@@ -153,10 +153,8 @@ export class InstallerNotifier {
   }
 
   private async quietly(subject: string, work: () => Promise<void>): Promise<void> {
-    try {
-      await work();
-    } catch (error) {
-      this.logger.warn(`installer_notification_failed:${subject}:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    await orFallback(work, undefined, (error) =>
+      this.logger.warn(`installer_notification_failed:${subject}:${errorMessage(error)}`),
+    );
   }
 }

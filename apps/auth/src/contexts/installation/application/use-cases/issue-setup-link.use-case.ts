@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { attempt, errorMessage } from '@shared/errors';
 import {
   AUTH_NOTIFIER,
   INVITE_REPOSITORY,
@@ -59,17 +60,13 @@ export class IssueSetupLinkUseCase {
       createdAt: now,
     });
 
-    try {
-      await this.notifier.sendTenantInviteEmail({
-        email: application.businessEmail,
-        role,
-        inviteToken: token,
-      });
-    } catch (error) {
-      await this.record(application, now, 'failed', errorMessage(error));
-      this.logger.error(
-        `setup_link_failed:${application.reference}:${errorMessage(error)}`,
-      );
+    const sent = await attempt(() =>
+      this.notifier.sendTenantInviteEmail({ email: application.businessEmail, role, inviteToken: token }),
+    );
+    if (!sent.ok) {
+      const reason = errorMessage(sent.error);
+      await this.record(application, now, 'failed', reason);
+      this.logger.error(`setup_link_failed:${application.reference}:${reason}`);
       return { delivered: false };
     }
 
@@ -95,8 +92,4 @@ export class IssueSetupLinkUseCase {
       updatedAt: at,
     });
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'unknown';
 }

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
@@ -97,11 +98,9 @@ export class InstallerProfileUseCases {
   }
 
   private async removeQuietly(key: string): Promise<void> {
-    try {
-      await this.photos.remove(key);
-    } catch (error) {
-      this.logger.warn(`installer_photo_delete_failed:${error instanceof Error ? error.message : 'unknown'}`);
-    }
+    await orFallback(() => this.photos.remove(key), undefined, (error) =>
+      this.logger.warn(`installer_photo_delete_failed:${errorMessage(error)}`),
+    );
   }
 
   private async syncAccountName(installer: StoredInstaller): Promise<void> {
