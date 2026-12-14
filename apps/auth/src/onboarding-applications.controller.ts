@@ -1,4 +1,3 @@
-import { KycUnavailableError } from './kyc-gate';
 import {
   BadRequestException,
   Body,
@@ -65,7 +64,6 @@ import {
   CreateOnboardingApplicationUseCase,
   DeleteOnboardingApplicationDocumentUseCase,
   DeviceRequestNotFoundError,
-  DuplicateIdentityError,
   DuplicateVehicleError,
   ApplicationNotPayableError,
   BillingEmailNotVerifiedError,
@@ -162,6 +160,8 @@ import {
 } from './dto/onboarding-vehicle.dto';
 import { ScheduleInstallationDto } from './dto/schedule-installation.dto';
 import { OnboardingActivityInterceptor, RecordsApplicationActivity } from './onboarding-activity.interceptor';
+import { on, rethrowAs } from '@shared/errors';
+import { duplicateIdentityRule } from './organization-name-conflict';
 
 const APPLICATION_TOKEN_HEADER = 'x-application-token';
 
@@ -223,6 +223,55 @@ type UploadedSignatureFile = {
 };
 
 const MAX_SIGNATURE_UPLOAD_BYTES = 2 * 1024 * 1024;
+
+const checkRefusal = (body: object, unavailable: boolean) =>
+  unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
+
+const fieldRefusal = (e: InvalidInstallationDateError | DeviceAssignmentMismatchError | VehicleAlreadyAssignedError) =>
+  new BadRequestException({
+    message: e.message,
+    field: e.field,
+    ...('deviceIndex' in e && e.deviceIndex !== undefined ? { deviceIndex: e.deviceIndex } : {}),
+  });
+
+const onboardingRules = [
+  on(IdCheckRefusedError, (e) => checkRefusal({ message: e.message, field: e.field, idCheck: e.idCheck }, e.unavailable)),
+  on(VehicleCheckRefusedError, (e) =>
+    checkRefusal({ message: e.message, field: e.field, vehicleCheck: e.vehicleCheck }, e.unavailable),
+  ),
+  on(OnboardingValidationError, (e) => new BadRequestException({ message: e.message, field: e.field })),
+  on(InvalidDocumentFileError, (e) => new BadRequestException(e.message)),
+  on(InvalidVerificationCodeError, (e) => new BadRequestException(e.message)),
+  on(ApplicationIncompleteError, (e) => new BadRequestException({ message: e.message, ...e.details })),
+  on(
+    VerificationResendTooSoonError,
+    (e) => new HttpException({ message: e.message, retryAfterSeconds: e.secondsRemaining }, HttpStatus.TOO_MANY_REQUESTS),
+  ),
+  on(ChannelAlreadyVerifiedError, (e) => new ConflictException(e.message)),
+  on(VerificationSendLimitError, (e) => new HttpException(e.message, HttpStatus.TOO_MANY_REQUESTS)),
+  on(VerificationDispatchError, (e) => new ServiceUnavailableException(e.message)),
+  on(RegistrationClosedError, (e) => new ForbiddenException({ message: e.message, code: e.code })),
+  on(AccountTypeClosedError, (e) => new ForbiddenException({ message: e.message, code: e.code })),
+  on(VehicleCsvEmptyError, (e) => new BadRequestException(e.message)),
+  on(VehicleCsvColumnsMissingError, (e) => new BadRequestException(e.message)),
+  on(ApplicationNotFoundError, (e) => new NotFoundException(e.message)),
+  on(VehicleNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DeviceRequestNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DuplicateVehicleError, (e) => new ConflictException(e.message)),
+  duplicateIdentityRule,
+  on(IndemnityTemplateSupersededError, (e) => new ConflictException(e.message)),
+  on(IndemnityTemplateNotFoundError, (e) => new ServiceUnavailableException(e.message)),
+  on(PaymentProviderUnavailableError, (e) => new ServiceUnavailableException(e.message)),
+  on(ChargeRefusedError, (e) => new HttpException(e.message, HttpStatus.PAYMENT_REQUIRED)),
+  on(ApplicationNotPayableError, (e) => new ConflictException(e.message)),
+  on(InstallationNotSchedulableError, (e) => new ConflictException(e.message)),
+  on(InvalidInstallationDateError, fieldRefusal),
+  on(DeviceAssignmentMismatchError, fieldRefusal),
+  on(VehicleAlreadyAssignedError, fieldRefusal),
+  on(BillingEmailNotVerifiedError, (e) => new BadRequestException(e.message)),
+  on(ApplicationNotEditableError, (e) => new ConflictException(e.message)),
+  on(BusinessEmailInUseError, (e) => new ConflictException(e.message)),
+];
 
 @ApiTags('Onboarding Applications')
 @Portals('public')
@@ -371,18 +420,10 @@ export class OnboardingApplicationsController extends BaseAuthController {
   @ApiErrorResponse(409, '{ message, field: "telecomMasterMsisdn" }: already a Telecom Master or a device SIM', OnboardingFieldErrorBody)
   @RateLimited()
   async verifyTelecomMasterNumber(@Body('msisdn') msisdn?: string) {
-    try {
-      return await this.telecomMaster.verify(msisdn);
-    }
-    catch (error) {
-      if (error instanceof TelecomMasterInvalidInputError) {
-        throw new BadRequestException({ message: error.message, field: 'telecomMasterMsisdn' });
-      }
-      if (error instanceof TelecomMasterNumberUnavailableError) {
-        throw new ConflictException({ message: error.message, field: 'telecomMasterMsisdn' });
-      }
-      throw error;
-    }
+    return rethrowAs(() => this.telecomMaster.verify(msisdn), [
+      on(TelecomMasterInvalidInputError, (e) => new BadRequestException({ message: e.message, field: 'telecomMasterMsisdn' })),
+      on(TelecomMasterNumberUnavailableError, (e) => new ConflictException({ message: e.message, field: 'telecomMasterMsisdn' })),
+    ]);
   }
 
   @Post('resume')
@@ -1372,118 +1413,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
     return token;
   }
 
-  private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      if (error instanceof IdCheckRefusedError) {
-        const body = { message: error.message, field: error.field, idCheck: error.idCheck };
-        throw error.unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
-      }
-      if (error instanceof VehicleCheckRefusedError) {
-        const body = { message: error.message, field: error.field, vehicleCheck: error.vehicleCheck };
-        throw error.unavailable ? new ServiceUnavailableException(body) : new BadRequestException(body);
-      }
-      if (error instanceof OnboardingValidationError) {
-        throw new BadRequestException({
-          message: error.message,
-          field: error.field,
-        });
-      }
-      if (error instanceof InvalidDocumentFileError) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof InvalidVerificationCodeError) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof ApplicationIncompleteError) {
-        throw new BadRequestException({
-          message: error.message,
-          ...error.details,
-        });
-      }
-      if (error instanceof VerificationResendTooSoonError) {
-        throw new HttpException(
-          { message: error.message, retryAfterSeconds: error.secondsRemaining },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-      if (error instanceof ChannelAlreadyVerifiedError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof VerificationSendLimitError) {
-        throw new HttpException(error.message, HttpStatus.TOO_MANY_REQUESTS);
-      }
-      if (error instanceof KycUnavailableError) throw error;
-      if (error instanceof VerificationDispatchError) {
-        throw new ServiceUnavailableException(error.message);
-      }
-      if (error instanceof RegistrationClosedError || error instanceof AccountTypeClosedError) {
-        throw new ForbiddenException({ message: error.message, code: error.code });
-      }
-      if (
-        error instanceof VehicleCsvEmptyError ||
-        error instanceof VehicleCsvColumnsMissingError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      if (
-        error instanceof ApplicationNotFoundError ||
-        error instanceof VehicleNotFoundError ||
-        error instanceof DeviceRequestNotFoundError
-      ) {
-        throw new NotFoundException(error.message);
-      }
-      if (error instanceof DuplicateVehicleError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof DuplicateIdentityError) {
-        throw new ConflictException({
-          message: error.message,
-          claimTypes: error.claimTypes,
-        });
-      }
-      if (error instanceof IndemnityTemplateSupersededError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof IndemnityTemplateNotFoundError) {
-        throw new ServiceUnavailableException(error.message);
-      }
-      if (error instanceof PaymentProviderUnavailableError) {
-        throw new ServiceUnavailableException(error.message);
-      }
-      if (error instanceof ChargeRefusedError) {
-        throw new HttpException(error.message, HttpStatus.PAYMENT_REQUIRED);
-      }
-      if (
-        error instanceof ApplicationNotPayableError ||
-        error instanceof InstallationNotSchedulableError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      if (
-        error instanceof InvalidInstallationDateError ||
-        error instanceof DeviceAssignmentMismatchError ||
-        error instanceof VehicleAlreadyAssignedError
-      ) {
-        throw new BadRequestException({
-          message: error.message,
-          field: error.field,
-          ...('deviceIndex' in error && error.deviceIndex !== undefined
-            ? { deviceIndex: error.deviceIndex }
-            : {}),
-        });
-      }
-      if (error instanceof BillingEmailNotVerifiedError) {
-        throw new BadRequestException(error.message);
-      }
-      if (
-        error instanceof ApplicationNotEditableError ||
-        error instanceof BusinessEmailInUseError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      throw error;
-    }
+  private run<T>(fn: () => Promise<T>): Promise<T> {
+    return rethrowAs(fn, onboardingRules);
   }
 }

@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -23,11 +22,11 @@ import {
 } from '@nestjs/swagger';
 import { OnResource, Portals } from '@shared/access';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import { AssignTenantSupportPartnerDto, SetSupportPartnerTenantsDto } from './dto/support-partners.dto';
 import { NotEnterpriseCustomerError, SupportPartnerNotFoundError, SupportPartnersUseCases } from './support-partners.use-cases';
+import { on, rethrowAs } from '@shared/errors';
 
 @ApiTags('System Support Partners')
 @Portals('admin')
@@ -117,14 +116,10 @@ export class SystemSupportPartnersController extends BaseAuthController {
   private async run<T>(authorization: string | undefined, work: (token: string) => Promise<T>): Promise<T> {
     const token = this.extractBearerToken(authorization);
     if (!token) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await work(token);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SupportPartnerNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof NotEnterpriseCustomerError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => work(token), [
+      ...accessTokenRules,
+      on(SupportPartnerNotFoundError, (e) => new NotFoundException(e.message)),
+      on(NotEnterpriseCustomerError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 }

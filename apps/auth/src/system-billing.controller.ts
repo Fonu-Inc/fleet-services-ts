@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   BadGatewayException,
   ConflictException,
   Body,
@@ -27,8 +26,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BundleCodeTakenError, CreateSystemBundleUseCase } from './create-system-bundle.use-case';
 import { CreateSystemCarrierUseCase } from './create-system-carrier.use-case';
 import { DeleteSystemBundleUseCase } from './delete-system-bundle.use-case';
@@ -47,6 +45,13 @@ import { BUNDLE_TYPES, GetSystemBundleAdoptionUseCase, type BundleType } from '.
 import { SyncMtnBundleCatalogUseCase, MtnBundleSyncBusyError } from './sync-mtn-bundle-catalog.use-case';
 import { MtnApiError } from './contexts/mtn/mtn-m2m.client';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const bundleNotFoundRules = [
+  ...accessTokenRules,
+  on(BundleNotFoundError, (e) => new NotFoundException(e.message)),
+  on(CarrierManagedBundleError, (e) => new ConflictException(e.message)),
+];
 
 @ApiTags('System Billing')
 @Portals('admin')
@@ -74,13 +79,7 @@ export class SystemBillingController extends BaseAuthController {
   async listBundleAdoption(@Query('search') search: string | undefined, @Query('bundleType') bundleType: string | undefined, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemBundleAdoptionUseCase.execute(accessToken, { search, bundleType: parseBundleType(bundleType) });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemBundleAdoptionUseCase.execute(accessToken, { search, bundleType: parseBundleType(bundleType) }));
   }
 
   @Get('bundle-adoption/export')
@@ -90,16 +89,12 @@ export class SystemBillingController extends BaseAuthController {
   async exportBundleAdoption(@Query('search') search: string | undefined, @Query('bundleType') bundleType: string | undefined, @Query('format') format: 'csv' | 'xlsx' | undefined, @Headers('authorization') authorization: string | undefined, @Res() response: any) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const result = await this.getSystemBundleAdoptionUseCase.export(accessToken, { search, bundleType: parseBundleType(bundleType), format });
       response.setHeader('Content-Type', result.contentType);
       response.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
       return response.send(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Post('carriers')
@@ -109,13 +104,7 @@ export class SystemBillingController extends BaseAuthController {
   async createSystemCarrier(@Body() payload: CreateCarrierDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.createSystemCarrierUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.createSystemCarrierUseCase.execute(accessToken, payload));
   }
 
   @Patch('carriers/:id')
@@ -125,14 +114,10 @@ export class SystemBillingController extends BaseAuthController {
   async updateSystemCarrier(@Param('id') id: string, @Body() payload: UpdateCarrierDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.updateSystemCarrierUseCase.execute(accessToken, id, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof CarrierNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.updateSystemCarrierUseCase.execute(accessToken, id, payload), [
+      ...accessTokenRules,
+      on(CarrierNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Get('bundle-catalog')
@@ -145,20 +130,14 @@ export class SystemBillingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemBundleCatalogUseCase.execute(accessToken, {
-        carrierId: query.carrierId,
-        billingCycle: query.billingCycle,
-        search: query.search,
-        active: query.status === 'all' || query.status === undefined ? undefined : query.status === 'active',
-        page: query.page,
-        limit: query.limit,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemBundleCatalogUseCase.execute(accessToken, {
+      carrierId: query.carrierId,
+      billingCycle: query.billingCycle,
+      search: query.search,
+      active: query.status === 'all' || query.status === undefined ? undefined : query.status === 'active',
+      page: query.page,
+      limit: query.limit,
+    }));
   }
 
   @Get('bundle-catalog/summary')
@@ -167,13 +146,7 @@ export class SystemBillingController extends BaseAuthController {
   async getSystemBundleSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemBundleAdoptionUseCase.summary(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemBundleAdoptionUseCase.summary(accessToken));
   }
 
   @Get('bundle-catalog/export')
@@ -187,7 +160,7 @@ export class SystemBillingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const result = await this.listSystemBundleCatalogUseCase.export(accessToken, {
         carrierId: query.carrierId,
         billingCycle: query.billingCycle,
@@ -198,11 +171,7 @@ export class SystemBillingController extends BaseAuthController {
       response.setHeader('Content-Type', result.contentType);
       response.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
       return response.send(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Post('bundle-catalog')
@@ -212,14 +181,10 @@ export class SystemBillingController extends BaseAuthController {
   async createSystemBundle(@Body() payload: CreateBundleDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.createSystemBundleUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof BundleCodeTakenError) throw new ConflictException(error.message);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.createSystemBundleUseCase.execute(accessToken, payload), [
+      ...accessTokenRules,
+      on(BundleCodeTakenError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   @Post('bundle-catalog/sync-mtn')
@@ -232,17 +197,11 @@ export class SystemBillingController extends BaseAuthController {
   async syncMtnBundleCatalog(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.syncMtnBundleCatalogUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof MtnBundleSyncBusyError) throw new ConflictException(error.message);
-      if (error instanceof MtnApiError) {
-        throw new BadGatewayException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => this.syncMtnBundleCatalogUseCase.execute(accessToken), [
+      ...accessTokenRules,
+      on(MtnBundleSyncBusyError, (e) => new ConflictException(e.message)),
+      on(MtnApiError, (e) => new BadGatewayException(e.message)),
+    ]);
   }
 
   @Patch('bundle-catalog/:id')
@@ -252,15 +211,7 @@ export class SystemBillingController extends BaseAuthController {
   async updateSystemBundle(@Param('id') id: string, @Body() payload: UpdateBundleDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.updateSystemBundleUseCase.execute(accessToken, id, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof BundleNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof CarrierManagedBundleError) throw new ConflictException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.updateSystemBundleUseCase.execute(accessToken, id, payload), bundleNotFoundRules);
   }
 
   @Delete('bundle-catalog/:id')
@@ -270,15 +221,7 @@ export class SystemBillingController extends BaseAuthController {
   async deleteSystemBundle(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.deleteSystemBundleUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof BundleNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof CarrierManagedBundleError) throw new ConflictException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.deleteSystemBundleUseCase.execute(accessToken, id), bundleNotFoundRules);
   }
 
   // ─── Data Bundle Dashboard ─────────────────────────────────────────────────

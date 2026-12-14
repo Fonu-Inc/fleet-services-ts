@@ -3,7 +3,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -15,8 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { KycReviewQueueResponse, KycReviewDocumentResponse } from './dto/auth.schema';
 import { KycReviewQueueQueryDto, RejectKycDocumentDto } from './dto/review-kyc-document.dto';
 import {
@@ -28,6 +26,14 @@ import {
   RejectKycDocumentUseCase,
 } from './review-kyc-document.use-cases';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const reviewRules = [
+  ...accessTokenRules,
+  on(KycDocumentNotFoundError, (e) => new NotFoundException(e.message)),
+  on(KycDocumentAlreadyReviewedError, (e) => new ConflictException(e.message)),
+  on(KycRejectionReasonRequiredError, (e) => new BadRequestException(e.message)),
+];
 
 @ApiTags('System KYC')
 @Portals('admin')
@@ -52,12 +58,7 @@ export class SystemKycController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireAccessToken(authorization);
-    try {
-      return await this.listKycReviewQueueUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.mapReviewError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.listKycReviewQueueUseCase.execute(accessToken, query), reviewRules);
   }
 
   @Patch('documents/:documentId/approve')
@@ -69,7 +70,7 @@ export class SystemKycController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireAccessToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.approveKycDocumentUseCase.execute(accessToken, documentId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -83,10 +84,7 @@ export class SystemKycController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.mapReviewError(error);
-      throw error;
-    }
+    }, reviewRules);
   }
 
   @Patch('documents/:documentId/reject')
@@ -99,7 +97,7 @@ export class SystemKycController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireAccessToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.rejectKycDocumentUseCase.execute(
         accessToken,
         documentId,
@@ -118,23 +116,12 @@ export class SystemKycController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.mapReviewError(error);
-      throw error;
-    }
+    }, reviewRules);
   }
 
   private requireAccessToken(authorization?: string): string {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private mapReviewError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof KycDocumentNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof KycDocumentAlreadyReviewedError) throw new ConflictException(error.message);
-    if (error instanceof KycRejectionReasonRequiredError) throw new BadRequestException(error.message);
   }
 }

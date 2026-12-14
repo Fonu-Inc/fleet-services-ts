@@ -1,4 +1,4 @@
-import { rethrowDuplicateIdentity } from './organization-name-conflict';
+import { duplicateIdentityRule } from './organization-name-conflict';
 import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
@@ -50,10 +50,9 @@ import { SettleRenewalPaymentUseCase } from '@auth/onboarding/application/settle
 import { EnforcementRestoreService } from './enforcement-restore.service';
 import { ConfirmApplicationPaymentUseCase, RefundSettlementService } from '@auth/onboarding';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { CompleteOnboardingUseCase } from './complete-onboarding.use-case';
-import { ForbiddenError } from './contexts/auth/session';
 import {
   PlanNotFoundError,
   InvalidPlanPriceError,
@@ -85,7 +84,6 @@ import {
   SaveBusinessInfoDto,
   SaveFeatureTogglesDto,
   KYC_DOCUMENT_TYPE_ENUM,
-  SubmitDeviceProvisioningRequestDto,
 } from './dto/onboarding.dto';
 import { Portals, OnResource, Requires, SignedIn } from '@shared/access';
 import { PaystackWebhookDto } from './dto/paystack-webhook.dto';
@@ -110,6 +108,7 @@ import { SubmitEnterpriseEnquiryUseCase } from './submit-enterprise-enquiry.use-
 import { SubmitSimProvisioningRequestUseCase } from '@auth/sims/application/use-cases/submit-sim-provisioning-request.use-case';
 import { SubscribePaymentEventsUseCase } from './subscribe-payment-events.use-case';
 import { SYSTEM_SETTINGS_REPOSITORY, buildDefaultSystemSettings, type SystemSettingsRepository } from './system-settings.repository';
+import { on, rethrowAs } from '@shared/errors';
 
 @ApiTags('Onboarding')
 @Portals('tenant')
@@ -190,17 +189,13 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.createPaymentIntentUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof PlanNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof OnboardingNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof InvalidPlanPriceError) throw new BadRequestException(error.message);
-      if (error instanceof PlanChangeNotAllowedError) throw new ConflictException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.createPaymentIntentUseCase.execute(accessToken, payload), [
+      ...accessTokenRules,
+      on(PlanNotFoundError, (e) => new NotFoundException(e.message)),
+      on(OnboardingNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidPlanPriceError, (e) => new BadRequestException(e.message)),
+      on(PlanChangeNotAllowedError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   @Sse('payment/events')
@@ -361,13 +356,7 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.submitEnterpriseEnquiryUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.submitEnterpriseEnquiryUseCase.execute(accessToken, payload));
   }
 
   @SignedIn()
@@ -379,13 +368,7 @@ export class OnboardingController extends BaseAuthController {
   async getSubscriptionCaps(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSubscriptionCapsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSubscriptionCapsUseCase.execute(accessToken));
   }
 
   @SignedIn()
@@ -397,13 +380,7 @@ export class OnboardingController extends BaseAuthController {
   async getOnboardingStatus(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getOnboardingStatusUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getOnboardingStatusUseCase.execute(accessToken));
   }
 
   @Get('business-info')
@@ -414,13 +391,7 @@ export class OnboardingController extends BaseAuthController {
   async getBusinessInfo(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getBusinessInfoUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getBusinessInfoUseCase.execute(accessToken));
   }
 
   @Put('business-info')
@@ -435,32 +406,25 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.saveBusinessInfoUseCase.execute(accessToken, {
-        companyName: payload.companyName,
-        registrationNumber: payload.registrationNumber ?? null,
-        taxId: payload.taxId ?? null,
-        businessType: payload.businessType ?? null,
-        industry: payload.industry ?? null,
-        addressLine1: payload.addressLine1 ?? null,
-        addressLine2: payload.addressLine2 ?? null,
-        city: payload.city ?? null,
-        state: payload.state ?? null,
-        postalCode: payload.postalCode ?? null,
-        country: payload.country ?? null,
-        phone: payload.phone ?? null,
-        email: payload.email ?? null,
-        billingEmail: payload.billingEmail ?? null,
-        website: payload.website ?? null,
-        yearEstablished: payload.yearEstablished ?? null,
-        numberOfEmployees: payload.numberOfEmployees ?? null,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      rethrowDuplicateIdentity(error);
-      throw error;
-    }
+    return rethrowAs(() => this.saveBusinessInfoUseCase.execute(accessToken, {
+      companyName: payload.companyName,
+      registrationNumber: payload.registrationNumber ?? null,
+      taxId: payload.taxId ?? null,
+      businessType: payload.businessType ?? null,
+      industry: payload.industry ?? null,
+      addressLine1: payload.addressLine1 ?? null,
+      addressLine2: payload.addressLine2 ?? null,
+      city: payload.city ?? null,
+      state: payload.state ?? null,
+      postalCode: payload.postalCode ?? null,
+      country: payload.country ?? null,
+      phone: payload.phone ?? null,
+      email: payload.email ?? null,
+      billingEmail: payload.billingEmail ?? null,
+      website: payload.website ?? null,
+      yearEstablished: payload.yearEstablished ?? null,
+      numberOfEmployees: payload.numberOfEmployees ?? null,
+    }), [...accessTokenRules, duplicateIdentityRule]);
   }
 
   @Get('kyc/documents')
@@ -471,13 +435,7 @@ export class OnboardingController extends BaseAuthController {
   async listKycDocuments(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listKycDocumentsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listKycDocumentsUseCase.execute(accessToken));
   }
 
   @Post('kyc/documents')
@@ -518,14 +476,9 @@ export class OnboardingController extends BaseAuthController {
 
     // Reserved before the bytes are written, so a refused upload leaves nothing
     // in object storage to clean up.
-    try {
-      await this.storageQuota.assertRoomFor(tenantId, file.buffer.byteLength);
-    } catch (error) {
-      if (error instanceof StorageQuotaExceededError) {
-        throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-      }
-      throw error;
-    }
+    await rethrowAs(() => this.storageQuota.assertRoomFor(tenantId, file.buffer.byteLength), [
+      on(StorageQuotaExceededError, (e) => new HttpException(e.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+    ]);
 
     try {
       await this.objectStorageService.putObject({
@@ -540,18 +493,12 @@ export class OnboardingController extends BaseAuthController {
 
     await this.storageQuota.record(tenantId, 'kyc', file.buffer.byteLength);
 
-    try {
-      return await this.saveKycDocumentUseCase.execute(accessToken, {
-        documentType: documentType as typeof KYC_DOCUMENT_TYPE_ENUM[number],
-        documentName: file.originalname,
-        fileKey: key,
-        fileSize: file.size,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.saveKycDocumentUseCase.execute(accessToken, {
+      documentType: documentType as typeof KYC_DOCUMENT_TYPE_ENUM[number],
+      documentName: file.originalname,
+      fileKey: key,
+      fileSize: file.size,
+    }));
   }
 
   @Delete('kyc/documents/:docId')
@@ -566,14 +513,10 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.deleteKycDocumentUseCase.execute(accessToken, docId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof KycDocumentNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.deleteKycDocumentUseCase.execute(accessToken, docId), [
+      ...accessTokenRules,
+      on(KycDocumentNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Post('sims/register')
@@ -587,14 +530,10 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.registerSimsUseCase.execute(accessToken, payload.sims);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof QuotaExceededError) throw new ConflictException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.registerSimsUseCase.execute(accessToken, payload.sims), [
+      ...accessTokenRules,
+      on(QuotaExceededError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   @Post('sims/import')
@@ -619,14 +558,10 @@ export class OnboardingController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!file?.buffer?.length) throw new BadRequestException('Missing CSV file');
-    try {
-      return await this.importSimsCsvUseCase.execute(accessToken, file.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof InvalidCsvError) throw new BadRequestException(error.message);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.importSimsCsvUseCase.execute(accessToken, file.buffer), [
+      ...accessTokenRules,
+      on(InvalidCsvError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Post('sims/provision')
@@ -640,13 +575,7 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.submitSimProvisioningRequestUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.submitSimProvisioningRequestUseCase.execute(accessToken, payload));
   }
 
   @Put('features')
@@ -661,14 +590,10 @@ export class OnboardingController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.saveFeatureTogglesUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof OnboardingNotFoundForFeaturesError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.saveFeatureTogglesUseCase.execute(accessToken, payload), [
+      ...accessTokenRules,
+      on(OnboardingNotFoundForFeaturesError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Post('complete')
@@ -680,13 +605,7 @@ export class OnboardingController extends BaseAuthController {
   async completeOnboarding(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.completeOnboardingUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.completeOnboardingUseCase.execute(accessToken));
   }
 
   // ─── SIM Inventory (tenant) ───────────────────────────────────────────────

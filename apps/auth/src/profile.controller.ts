@@ -22,7 +22,7 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import {
   GetNotificationPreferencesUseCase,
@@ -43,6 +43,12 @@ import { UpdateDispatcherPreferencesDto } from './dto/update-dispatcher-preferen
 import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { Portals, Requires, SignedIn } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
 
 @ApiTags('Profile')
 @Portals('tenant')
@@ -77,16 +83,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getProfileUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getProfileUseCase.execute(accessToken), userNotFoundRules);
   }
 
   /** Updates current authenticated user's name/contact details */
@@ -109,7 +106,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateProfileUseCase.execute({
         accessToken,
         fullName: payload.fullName,
@@ -131,14 +128,7 @@ export class ProfileController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   @Post('change-password')
@@ -161,7 +151,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const session = await this.changePasswordUseCase.execute({
         accessToken,
         currentPassword: payload.currentPassword,
@@ -176,17 +166,11 @@ export class ProfileController extends BaseAuthController {
         metadata: { email: session.user.email },
       });
       return session;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
+    }, [
+      ...userNotFoundRules,
       // 400, not 401: a 401 would send the client into a token refresh and retry.
-      if (error instanceof IncorrectCurrentPasswordError)
-        throw new BadRequestException({ message: error.message, field: error.field });
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+      on(IncorrectCurrentPasswordError, (e) => new BadRequestException({ message: e.message, field: e.field })),
+    ]);
   }
 
   /** Gets current notification preferences */
@@ -208,16 +192,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getNotificationPreferencesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getNotificationPreferencesUseCase.execute(accessToken), userNotFoundRules);
   }
 
   /** Updates current notification preferences */
@@ -239,7 +214,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateNotificationPreferencesUseCase.execute({
         accessToken,
         smsAlerts: payload.smsAlerts,
@@ -261,14 +236,7 @@ export class ProfileController extends BaseAuthController {
         metadata: result.notificationPreferences,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   /** Gets dispatcher working-hours and timezone preferences */
@@ -291,16 +259,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getDispatcherPreferencesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getDispatcherPreferencesUseCase.execute(accessToken), userNotFoundRules);
   }
 
   /** Updates dispatcher working-hours and timezone preferences */
@@ -327,7 +286,7 @@ export class ProfileController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateDispatcherPreferencesUseCase.execute({
         accessToken,
         timezone: payload.timezone,
@@ -349,16 +308,11 @@ export class ProfileController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof InvalidSettingsError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidSettingsError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   /** Lists users (accepted + invited) for the current tenant */

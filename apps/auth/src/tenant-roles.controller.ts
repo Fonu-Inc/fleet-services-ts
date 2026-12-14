@@ -30,6 +30,7 @@ import {
   TenantRoleNotFoundError,
   TenantRolesUseCases,
 } from './tenant-roles.use-cases';
+import { on, rethrowAs } from '@shared/errors';
 
 function bearer(authorization?: string): string {
   const [scheme, token] = (authorization ?? '').split(' ');
@@ -38,17 +39,13 @@ function bearer(authorization?: string): string {
 }
 
 async function mapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (error instanceof InvalidTenantRoleError) throw new BadRequestException(error.message);
-    if (error instanceof TenantRoleNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof TenantRoleNameTakenError || error instanceof TenantRoleInUseError) {
-      throw new ConflictException(error.message);
-    }
-    if (error instanceof ForbiddenError) throw new ForbiddenException();
-    throw error;
-  }
+  return rethrowAs(() => work(), [
+    on(InvalidTenantRoleError, (e) => new BadRequestException(e.message)),
+    on(TenantRoleNotFoundError, (e) => new NotFoundException(e.message)),
+    on(TenantRoleNameTakenError, (e) => new ConflictException(e.message)),
+    on(TenantRoleInUseError, (e) => new ConflictException(e.message)),
+    on(ForbiddenError, () => new ForbiddenException()),
+  ]);
 }
 
 /** The organisation's custom roles, built next to the predefined ones. */

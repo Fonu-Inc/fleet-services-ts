@@ -24,11 +24,9 @@ import {
 } from '@nestjs/swagger';
 import { OnResource, Portals, Requires } from '@shared/access';
 import { BillingActorResolver } from './billing-actor';
-import { rethrowActorError } from './base.controller';
+import { actorRules } from './base.controller';
 import { assertStaff } from '@auth/onboarding/application/use-cases/billing/enforcement-access';
-import {
-  CreateLicensePlanUseCase,
-} from '@auth/onboarding/application/use-cases/billing/create-license-plan.use-case';
+import { CreateLicensePlanUseCase } from '@auth/onboarding/application/use-cases/billing/create-license-plan.use-case';
 import {
   GetInstallationPriceUseCase,
   UpdateInstallationPriceUseCase,
@@ -59,6 +57,7 @@ import {
   UpdateInstallationPriceDto,
   UpdateLicensePlanDto,
 } from './dto/billing-pricing.dto';
+import { on, rethrowAs } from '@shared/errors';
 
 function bearer(authorization?: string): string {
   const [scheme, token] = (authorization ?? '').split(' ');
@@ -69,15 +68,12 @@ function bearer(authorization?: string): string {
 }
 
 async function mapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    rethrowActorError(error);
-    if (error instanceof BillingValidationError) throw new BadRequestException(error.message);
-    if (error instanceof BillingNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof BillingConflictError) throw new ConflictException(error.message);
-    throw error;
-  }
+  return rethrowAs(() => work(), [
+    ...actorRules,
+    on(BillingValidationError, (e) => new BadRequestException(e.message)),
+    on(BillingNotFoundError, (e) => new NotFoundException(e.message)),
+    on(BillingConflictError, (e) => new ConflictException(e.message)),
+  ]);
 }
 
 @ApiTags('System Billing')

@@ -1,6 +1,5 @@
-import { rethrowDuplicateIdentity } from './organization-name-conflict';
+import { duplicateIdentityRule } from './organization-name-conflict';
 import {
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -29,7 +28,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import {
   ListOrganizationUsersUseCase,
@@ -38,7 +37,6 @@ import {
   GetOrganizationSettingsUseCase,
   UpdateOrganizationUserStatusUseCase,
   UserNotFoundError,
-  ForbiddenError,
   UpdateOrganizationUserUseCase,
   InvalidSettingsError,
   ResendPendingInviteUseCase,
@@ -60,6 +58,17 @@ import { UpdateOrganizationUserStatusDto } from './dto/update-organization-user-
 import { UpdateOrganizationUserDto } from './dto/update-organization-user.dto';
 import { UpdatePendingInviteDto } from './dto/update-pending-invite.dto';
 import { Portals, OnResource, SignedIn } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const inviteNotFoundRules = [
+  ...accessTokenRules,
+  on(InviteNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
 
 @ApiTags('Organization')
 @Portals('tenant')
@@ -101,7 +110,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.resendPendingInviteUseCase.execute({
         accessToken,
         email: payload.email,
@@ -115,14 +124,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: { email: payload.email },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, inviteNotFoundRules);
   }
 
   @Patch('invites/:inviteId')
@@ -145,7 +147,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updatePendingInviteUseCase.execute({ accessToken, inviteId, role: payload.role });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -156,14 +158,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: { email: result.email, role: result.role, previousRole: result.previousRole },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, inviteNotFoundRules);
   }
 
   @Delete('invites/:inviteId')
@@ -184,7 +179,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.revokePendingInviteUseCase.execute({ accessToken, inviteId });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -195,14 +190,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: { email: result.email, role: result.role },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, inviteNotFoundRules);
   }
 
   /** Validate an invite token (called when user clicks the invite link) */
@@ -228,14 +216,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listOrganizationUsersUseCase.execute(accessToken, { search, role, status });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listOrganizationUsersUseCase.execute(accessToken, { search, role, status }));
   }
 
   /** Admin-only update of another tenant user's profile details */
@@ -261,7 +242,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateOrganizationUserUseCase.execute({
         accessToken,
         targetUserId: userId,
@@ -284,14 +265,7 @@ export class OrganizationController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   /** Enterprise-admin-only disabling or re-enabling of a tenant user */
@@ -317,7 +291,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateOrganizationUserStatusUseCase.execute({
         accessToken,
         targetUserId: userId,
@@ -332,14 +306,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: { accountStatus: payload.accountStatus },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   /** Admin-only removal of a tenant user */
@@ -364,7 +331,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.removeOrganizationUserUseCase.execute({
         accessToken,
         targetUserId: userId,
@@ -378,14 +345,7 @@ export class OrganizationController extends BaseAuthController {
         metadata: { email: result.email },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   /** Gets organization-level settings for the caller's tenant (read-only for authenticated tenant users). */
@@ -407,16 +367,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getOrganizationSettingsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getOrganizationSettingsUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Patch('settings')
@@ -439,7 +390,7 @@ export class OrganizationController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateOrganizationSettingsUseCase.execute({
         accessToken,
         branding: payload.branding,
@@ -459,16 +410,11 @@ export class OrganizationController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof InvalidSettingsError)
-        throw new BadRequestException(error.message);
-      rethrowDuplicateIdentity(error);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      duplicateIdentityRule,
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidSettingsError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 }

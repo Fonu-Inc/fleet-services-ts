@@ -1,7 +1,6 @@
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
 import {
   Res,
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -64,9 +63,8 @@ import {
   ConfirmSystemDeviceSetupPaymentUseCase,
   DeviceSetupRequestNotAwaitingPaymentError,
 } from './confirm-system-device-setup-payment.use-case';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import {
   SystemSupportMessagesResponse,
   SystemSupportMessageActionResponse,
@@ -116,6 +114,7 @@ import { InvalidTicketStatusError, UpdateSystemSupportTicketStatusUseCase } from
 import { Portals, OnResource, Requires } from '@shared/access';
 import { DEVICE_SETUP_REQUEST_STATUSES } from '@shared/devices';
 import { SUPPORT_TICKET_REPORTER_TYPES, type SupportTicketReporterType } from './contexts/support/domain/support-ticket.repository';
+import { on, rethrowAs } from '@shared/errors';
 
 function reporterTypeFilter(value?: string): SupportTicketReporterType | undefined {
   if (!value) return undefined;
@@ -124,6 +123,21 @@ function reporterTypeFilter(value?: string): SupportTicketReporterType | undefin
   }
   return value as SupportTicketReporterType;
 }
+
+const deviceSetupRules = [
+  ...accessTokenRules,
+  on(DeviceSetupRequestNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InstallerNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DeviceSetupRequestUnpricedError, (e) =>
+    e.code ? new ConflictException({ message: e.message, code: e.code }) : new ConflictException(e.message),
+  ),
+  on(InstallerStateError, (e) => new ConflictException(e.message)),
+  on(DeviceSetupRequestOutOfStockError, (e) => new ConflictException(e.message)),
+  on(DeviceSetupRequestAlreadyDecidedError, (e) => new BadRequestException(e.message)),
+  on(DeviceSetupRejectionReasonRequiredError, (e) => new BadRequestException(e.message)),
+  on(DeviceSetupRequestNotReadyError, (e) => new BadRequestException(e.message)),
+  on(DeviceSetupRequestNotAwaitingPaymentError, (e) => new BadRequestException(e.message)),
+];
 
 @ApiTags('System Support')
 // Device setup routes carry their own resource: order management reads them without the ticket queue.
@@ -167,13 +181,7 @@ export class SystemSupportController extends BaseAuthController {
   async getSystemSupportDashboard(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSupportDashboardUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSupportDashboardUseCase.execute(accessToken));
   }
 
   @Get('escalated')
@@ -185,13 +193,7 @@ export class SystemSupportController extends BaseAuthController {
   async listSystemEscalatedTickets(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemEscalatedTicketsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemEscalatedTicketsUseCase.execute(accessToken));
   }
 
   @OnResource('admin.device_requests')
@@ -216,19 +218,13 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemDeviceSetupRequestsUseCase.execute(accessToken, {
-        status,
-        search,
-        manufacturer,
-        dateFrom,
-        dateTo,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemDeviceSetupRequestsUseCase.execute(accessToken, {
+      status,
+      search,
+      manufacturer,
+      dateFrom,
+      dateTo,
+    }));
   }
 
   @OnResource('admin.device_requests')
@@ -255,7 +251,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemDeviceSetupRequestsUseCase.execute(accessToken, {
         status,
         search,
@@ -266,11 +262,7 @@ export class SystemSupportController extends BaseAuthController {
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   // Declared AFTER the literal device-setup/export route so :requestId cannot
@@ -289,12 +281,7 @@ export class SystemSupportController extends BaseAuthController {
   async getSystemDeviceSetupSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemDeviceSetupSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceSetupSummaryUseCase.execute(accessToken), deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -311,12 +298,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemDeviceSetupRequestUseCase.execute(accessToken, requestId);
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceSetupRequestUseCase.execute(accessToken, requestId), deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -340,7 +322,7 @@ export class SystemSupportController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!payload?.installerId?.trim()) throw new BadRequestException('installerId is required');
-    try {
+    return rethrowAs(async () => {
       const result = await this.assignSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.installerId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -351,10 +333,7 @@ export class SystemSupportController extends BaseAuthController {
         metadata: { installerId: payload.installerId },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    }, deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -380,7 +359,7 @@ export class SystemSupportController extends BaseAuthController {
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
-    try {
+    return rethrowAs(async () => {
       const result = await this.approveSystemDeviceSetupRequestUseCase.execute(
         accessToken,
         requestId,
@@ -396,10 +375,7 @@ export class SystemSupportController extends BaseAuthController {
         metadata: payload?.m2mPlanCode ? { m2mPlanCode: payload.m2mPlanCode } : undefined,
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    }, deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -409,12 +385,7 @@ export class SystemSupportController extends BaseAuthController {
   async verifySystemDeviceSetupPayment(@Param('requestId') requestId: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.confirmSystemDeviceSetupPaymentUseCase.verify(accessToken, requestId);
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.confirmSystemDeviceSetupPaymentUseCase.verify(accessToken, requestId), deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -439,7 +410,7 @@ export class SystemSupportController extends BaseAuthController {
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
-    try {
+    return rethrowAs(async () => {
       const result = await this.confirmSystemDeviceSetupPaymentUseCase.execute(accessToken, requestId, payload?.note);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -449,10 +420,7 @@ export class SystemSupportController extends BaseAuthController {
         summary: 'Device setup request payment confirmed',
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    }, deviceSetupRules);
   }
 
   @OnResource('admin.device_requests')
@@ -474,7 +442,7 @@ export class SystemSupportController extends BaseAuthController {
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
-    try {
+    return rethrowAs(async () => {
       const result = await this.rejectSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.reason);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -485,10 +453,7 @@ export class SystemSupportController extends BaseAuthController {
         metadata: { reason: payload.reason },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceSetupError(error);
-      throw error;
-    }
+    }, deviceSetupRules);
   }
 
   @Get('tickets/summary')
@@ -500,13 +465,7 @@ export class SystemSupportController extends BaseAuthController {
   async getSystemSupportTicketsSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSupportDashboardUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSupportDashboardUseCase.execute(accessToken));
   }
 
   @Get('tickets/export')
@@ -528,16 +487,12 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemSupportTicketsUseCase.execute(accessToken, { status, category, search });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Get('tickets')
@@ -560,13 +515,7 @@ export class SystemSupportController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     const reporter = reporterTypeFilter(reporterType);
-    try {
-      return await this.listSystemSupportTicketsUseCase.execute(accessToken, { status, category, search, reporterType: reporter });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemSupportTicketsUseCase.execute(accessToken, { status, category, search, reporterType: reporter }));
   }
 
   // Anyone who can see a customer may raise a ticket about it; the use case keeps each caller to their customers.
@@ -586,7 +535,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const data = await this.raiseStaffTicketUseCase.execute(accessToken, body);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -597,12 +546,7 @@ export class SystemSupportController extends BaseAuthController {
         metadata: { tenantId: body.tenantId },
       });
       return { status: true, message: 'Support ticket raised', data };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof InvalidTicketFieldError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [...accessTokenRules, on(InvalidTicketFieldError, (e) => new BadRequestException(e.message))]);
   }
 
   @Requires('admin.tenants.read')
@@ -622,26 +566,20 @@ export class SystemSupportController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!files?.length) throw new BadRequestException('At least one file is required');
-    try {
+    return rethrowAs(async () => {
       const data = await this.addStaffAttachmentUseCase.execute(
         accessToken,
         ticketId,
         files.map((f) => ({ filename: f.originalname, contentType: f.mimetype, buffer: f.buffer })),
       );
       return { status: true, message: 'Attached', data };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (
-        error instanceof TicketAttachmentTooLargeError ||
-        error instanceof TicketAttachmentTypeNotAllowedError ||
-        error instanceof TicketAttachmentRejectedByScannerError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof StorageQuotaExceededError) throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(TicketAttachmentTooLargeError, (e) => new BadRequestException(e.message)),
+      on(TicketAttachmentTypeNotAllowedError, (e) => new BadRequestException(e.message)),
+      on(TicketAttachmentRejectedByScannerError, (e) => new BadRequestException(e.message)),
+      on(StorageQuotaExceededError, (e) => new HttpException(e.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+    ]);
   }
 
   @Get('tickets/:ticketId')
@@ -657,14 +595,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSupportTicketUseCase.execute(accessToken, ticketId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof NotFoundException) throw error;
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSupportTicketUseCase.execute(accessToken, ticketId));
   }
 
   @Patch('tickets/:ticketId/assign')
@@ -682,7 +613,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.assignSystemSupportTicketUseCase.execute(
         accessToken,
         ticketId,
@@ -697,12 +628,7 @@ export class SystemSupportController extends BaseAuthController {
         metadata: { assignedTo: body.assigneeId ?? null },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof AssigneeNotSupportStaffError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [...accessTokenRules, on(AssigneeNotSupportStaffError, (e) => new BadRequestException(e.message))]);
   }
 
   @Patch('tickets/:ticketId/status')
@@ -720,7 +646,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemSupportTicketStatusUseCase.execute(accessToken, ticketId, body.status);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -730,13 +656,7 @@ export class SystemSupportController extends BaseAuthController {
         summary: `Ticket status updated to ${body.status}`,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof NotFoundException) throw error;
-      if (error instanceof InvalidTicketStatusError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [...accessTokenRules, on(InvalidTicketStatusError, (e) => new BadRequestException(e.message))]);
   }
 
   @Patch('tickets/:ticketId/escalate')
@@ -754,7 +674,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.escalateSystemSupportTicketUseCase.execute(
         accessToken,
         ticketId,
@@ -770,13 +690,7 @@ export class SystemSupportController extends BaseAuthController {
         summary: `Ticket escalated to ${body.escalatedTo}`,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof NotFoundException) throw error;
-      if (error instanceof InvalidEscalationTargetError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [...accessTokenRules, on(InvalidEscalationTargetError, (e) => new BadRequestException(e.message))]);
   }
 
   @Get('tickets/:ticketId/messages')
@@ -792,14 +706,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemSupportTicketMessagesUseCase.execute(accessToken, ticketId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof NotFoundException) throw error;
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemSupportTicketMessagesUseCase.execute(accessToken, ticketId));
   }
 
   @Post('tickets/:ticketId/messages')
@@ -816,7 +723,7 @@ export class SystemSupportController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const result = await this.sendSystemSupportMessageUseCase.execute(
         accessToken,
         ticketId,
@@ -831,35 +738,6 @@ export class SystemSupportController extends BaseAuthController {
         summary: body.isInternal ? 'Internal note added to ticket' : 'Message sent on ticket',
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof NotFoundException) throw error;
-      throw error;
-    }
-  }
-
-  /** One mapping for every device-setup route, so the same fault reads the same everywhere. */
-  private rethrowDeviceSetupError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof DeviceSetupRequestNotFoundError || error instanceof InstallerNotFoundError) {
-      throw new NotFoundException(error.message);
-    }
-    if (error instanceof DeviceSetupRequestUnpricedError && error.code) {
-      throw new ConflictException({ message: error.message, code: error.code });
-    }
-    if (error instanceof DeviceSetupRequestUnpricedError || error instanceof InstallerStateError
-      || error instanceof DeviceSetupRequestOutOfStockError) {
-      throw new ConflictException(error.message);
-    }
-    if (
-      error instanceof DeviceSetupRequestAlreadyDecidedError
-      || error instanceof DeviceSetupRejectionReasonRequiredError
-      || error instanceof DeviceSetupRequestNotReadyError
-      || error instanceof DeviceSetupRequestNotAwaitingPaymentError
-    ) {
-      throw new BadRequestException(error.message);
-    }
+    });
   }
 }

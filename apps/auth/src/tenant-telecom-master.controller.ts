@@ -19,7 +19,7 @@ import {
 } from '@nestjs/swagger';
 import { OnResource, Portals } from '@shared/access';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController, rethrowActorError } from './base.controller';
+import { actorRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { SubmitTelecomMasterDto, TenantTelecomMasterResponse } from './dto/telecom-master.dto';
 import {
@@ -28,6 +28,7 @@ import {
   TelecomMasterNumberUnavailableError,
   TenantTelecomMasterUseCases,
 } from '@auth/sims/application/use-cases/telecom-master.use-cases';
+import { on, rethrowAs } from '@shared/errors';
 
 /** The enterprise account's Telecom Master number. Owner-operator accounts are refused. */
 @ApiTags('Telecom Master')
@@ -92,20 +93,11 @@ export class TenantTelecomMasterController extends BaseAuthController {
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      rethrowActorError(error);
-      if (
-        error instanceof TelecomMasterAlreadyRequestedError
-        || error instanceof TelecomMasterNumberUnavailableError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof TelecomMasterInvalidInputError) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => fn(), [
+      ...actorRules,
+      on(TelecomMasterAlreadyRequestedError, (e) => new ConflictException(e.message)),
+      on(TelecomMasterNumberUnavailableError, (e) => new ConflictException(e.message)),
+      on(TelecomMasterInvalidInputError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 }

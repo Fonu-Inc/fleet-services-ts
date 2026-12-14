@@ -1,4 +1,4 @@
-import { rethrowDuplicateIdentity } from './organization-name-conflict';
+import { duplicateIdentityRule } from './organization-name-conflict';
 import {
   BadGatewayException,
   BadRequestException,
@@ -46,7 +46,7 @@ import {
   SetupLinkResentResponse,
 } from './dto/onboarding-review-response.dto';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController, rethrowActorError } from './base.controller';
+import { actorRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import {
   ApplicationDocumentNotFoundError,
@@ -89,6 +89,7 @@ import {
   SetupLinkNotResendableError,
 } from '@auth/onboarding';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
 
 const REFUSED_AS_NOT_FOUND =
   'Under PORTAL_ENFORCEMENT or PERMISSION_ENFORCEMENT=enforce, a refused caller gets "Cannot <METHOD> <path>" here instead of a 403.';
@@ -237,16 +238,11 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
       return date;
     };
 
-    try {
-      return await this.getOnboardingReviewSummaryUseCase.execute(accessToken, {
-        excludeApplicantType: excludeApplicantType as OnboardingApplicantType | undefined,
-        from: dateOf('dateFrom', dateFrom),
-        to: dateOf('dateTo', dateTo),
-      });
-    } catch (error) {
-      rethrowActorError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getOnboardingReviewSummaryUseCase.execute(accessToken, {
+      excludeApplicantType: excludeApplicantType as OnboardingApplicantType | undefined,
+      from: dateOf('dateFrom', dateFrom),
+      to: dateOf('dateTo', dateTo),
+    }), actorRules);
   }
 
   @Get(':applicationId')
@@ -283,18 +279,11 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
   ) {
     const accessToken = this.requireAccessToken(authorization);
     return this.run(async () => {
-      try {
-        return await this.getDocumentLink.execute(
-          accessToken,
-          applicationId,
-          documentId,
-        );
-      } catch (error) {
-        if (error instanceof ApplicationDocumentLinkUnavailableError) {
-          throw new BadGatewayException(error.message);
-        }
-        throw error;
-      }
+      return rethrowAs(() => this.getDocumentLink.execute(
+        accessToken,
+        applicationId,
+        documentId,
+      ), [on(ApplicationDocumentLinkUnavailableError, (e) => new BadGatewayException(e.message))]);
     });
   }
 
@@ -711,44 +700,28 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      rethrowActorError(error);
-      if (error instanceof OnboardingValidationError) {
-        throw new BadRequestException({ message: error.message, field: error.field });
-      }
-      if (
-        error instanceof DecisionReasonRequiredError ||
-        error instanceof ProvisioningReasonRequiredError ||
-        error instanceof ApplicationDocumentsIncompleteError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      if (
-        error instanceof ApplicationNotFoundError ||
-        error instanceof ApplicationDocumentNotFoundError
-      ) {
-        throw new NotFoundException(error.message);
-      }
-      if (
-        error instanceof ApplicationNotUnderReviewError ||
-        error instanceof ApplicationNotProvisionableError ||
-        error instanceof PaymentNotInMismatchError ||
-        error instanceof PaymentNotRefundableError ||
-        error instanceof RefundInProgressError ||
-        error instanceof RefundStateConflictError ||
-        error instanceof BusinessEmailInUseError ||
-        error instanceof SetupLinkNotResendableError ||
-        error instanceof PaymentLinkNotResendableError ||
-        error instanceof ChangesLinkNotResendableError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      rethrowDuplicateIdentity(error);
-      if (error instanceof PaymentLinkResentTooSoonError || error instanceof ChangesLinkResentTooSoonError) throw new HttpException(error.message, HttpStatus.TOO_MANY_REQUESTS);
-      if (error instanceof RefundRefusedError) throw new BadGatewayException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => fn(), [
+      ...actorRules,
+      duplicateIdentityRule,
+      on(OnboardingValidationError, (e) => new BadRequestException({ message: e.message, field: e.field })),
+      on(DecisionReasonRequiredError, (e) => new BadRequestException(e.message)),
+      on(ProvisioningReasonRequiredError, (e) => new BadRequestException(e.message)),
+      on(ApplicationDocumentsIncompleteError, (e) => new BadRequestException(e.message)),
+      on(ApplicationNotFoundError, (e) => new NotFoundException(e.message)),
+      on(ApplicationDocumentNotFoundError, (e) => new NotFoundException(e.message)),
+      on(ApplicationNotUnderReviewError, (e) => new ConflictException(e.message)),
+      on(ApplicationNotProvisionableError, (e) => new ConflictException(e.message)),
+      on(PaymentNotInMismatchError, (e) => new ConflictException(e.message)),
+      on(PaymentNotRefundableError, (e) => new ConflictException(e.message)),
+      on(RefundInProgressError, (e) => new ConflictException(e.message)),
+      on(RefundStateConflictError, (e) => new ConflictException(e.message)),
+      on(BusinessEmailInUseError, (e) => new ConflictException(e.message)),
+      on(SetupLinkNotResendableError, (e) => new ConflictException(e.message)),
+      on(PaymentLinkNotResendableError, (e) => new ConflictException(e.message)),
+      on(ChangesLinkNotResendableError, (e) => new ConflictException(e.message)),
+      on(PaymentLinkResentTooSoonError, (e) => new HttpException(e.message, HttpStatus.TOO_MANY_REQUESTS)),
+      on(ChangesLinkResentTooSoonError, (e) => new HttpException(e.message, HttpStatus.TOO_MANY_REQUESTS)),
+      on(RefundRefusedError, (e) => new BadGatewayException(e.message)),
+    ]);
   }
 }

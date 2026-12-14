@@ -2,21 +2,18 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
   NotFoundException,
   Param,
   Patch,
-  Post,
   Query,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiForbiddenResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { ListSystemAuthEventsUseCase, ListSystemFailedLoginsUseCase } from './list-system-auth-events.use-case';
 import {
   AutoBlockRuleNotFoundError,
@@ -28,6 +25,7 @@ import { ListSecurityEventsUseCase } from './list-security-events.use-case';
 import { GetSecurityOverviewUseCase } from './get-security-overview.use-case';
 import { UpdateAutoBlockRuleDto } from './dto/security.dto';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
 
 @ApiTags('System Security')
 @Portals('admin')
@@ -55,13 +53,7 @@ export class SystemSecurityController extends BaseAuthController {
   async getOverview(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSecurityOverviewUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSecurityOverviewUseCase.execute(accessToken));
   }
 
   @Get('auth-events')
@@ -93,23 +85,17 @@ export class SystemSecurityController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemAuthEventsUseCase.execute(accessToken, {
-        tenantId,
-        eventType: eventType as never,
-        status: status as never,
-        ipAddress,
-        search,
-        from: from ? new Date(from) : undefined,
-        to: to ? new Date(to) : undefined,
-        limit: this.parseNumericQuery(limit),
-        offset: this.parseNumericQuery(offset),
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemAuthEventsUseCase.execute(accessToken, {
+      tenantId,
+      eventType: eventType as never,
+      status: status as never,
+      ipAddress,
+      search,
+      from: from ? new Date(from) : undefined,
+      to: to ? new Date(to) : undefined,
+      limit: this.parseNumericQuery(limit),
+      offset: this.parseNumericQuery(offset),
+    }));
   }
 
   @Get('failed-logins')
@@ -135,20 +121,14 @@ export class SystemSecurityController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemFailedLoginsUseCase.execute(accessToken, {
-        ipAddress,
-        search,
-        from: from ? new Date(from) : undefined,
-        to: to ? new Date(to) : undefined,
-        limit: this.parseNumericQuery(limit),
-        offset: this.parseNumericQuery(offset),
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemFailedLoginsUseCase.execute(accessToken, {
+      ipAddress,
+      search,
+      from: from ? new Date(from) : undefined,
+      to: to ? new Date(to) : undefined,
+      limit: this.parseNumericQuery(limit),
+      offset: this.parseNumericQuery(offset),
+    }));
   }
 
   @Get('auto-block-rules')
@@ -160,13 +140,7 @@ export class SystemSecurityController extends BaseAuthController {
   async listAutoBlockRules(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listAutoBlockRulesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listAutoBlockRulesUseCase.execute(accessToken));
   }
 
   @Patch('auto-block-rules/:id')
@@ -183,7 +157,7 @@ export class SystemSecurityController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!isAutoBlockRuleId(id)) throw new BadRequestException('Unknown auto-block rule');
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateAutoBlockRuleUseCase.execute(accessToken, id, body);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -193,12 +167,7 @@ export class SystemSecurityController extends BaseAuthController {
         summary: `Auto-block rule ${id} updated`,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof AutoBlockRuleNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [...accessTokenRules, on(AutoBlockRuleNotFoundError, (e) => new NotFoundException(e.message))]);
   }
 
   @Get('events')
@@ -226,20 +195,14 @@ export class SystemSecurityController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSecurityEventsUseCase.execute(accessToken, {
-        tenantId,
-        severity: severity as never,
-        eventType: eventType as never,
-        from: from ? new Date(from) : undefined,
-        to: to ? new Date(to) : undefined,
-        limit: this.parseNumericQuery(limit),
-        offset: this.parseNumericQuery(offset),
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSecurityEventsUseCase.execute(accessToken, {
+      tenantId,
+      severity: severity as never,
+      eventType: eventType as never,
+      from: from ? new Date(from) : undefined,
+      to: to ? new Date(to) : undefined,
+      limit: this.parseNumericQuery(limit),
+      offset: this.parseNumericQuery(offset),
+    }));
   }
 }

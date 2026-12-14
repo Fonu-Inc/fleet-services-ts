@@ -31,11 +31,16 @@ import {
 import { WALLET_STATUSES, type WalletStatus } from './wallet-credit';
 import { WALLET_LEDGER_CATEGORIES } from './wallet-ledger.repository';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
 
 /** The interface works in naira; storage is kobo like every amount. */
 function toKobo(naira: number): number {
   return Math.round(naira * 100);
 }
+
+const platformTopUpRules = [
+  on(PlatformTopUpError, (e) => new BadRequestException(e.message)),
+];
 
 @ApiTags('Platform Wallets')
 @Portals('admin')
@@ -199,7 +204,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const data = await this.topUp.execute({
         idempotencyKey: idempotencyKey || payload.idempotencyKey,
         accessToken,
@@ -208,10 +213,7 @@ export class PlatformWalletsController extends BaseAuthController {
         reason: payload.reason,
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      if (error instanceof PlatformTopUpError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, platformTopUpRules);
   }
 
   @Put(':tenantId/credit-settings')
@@ -228,7 +230,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const data = await this.updateSettings.execute({
         accessToken,
         tenantId,
@@ -240,10 +242,7 @@ export class PlatformWalletsController extends BaseAuthController {
         lowBalanceThresholdKobo: toKobo(payload.lowBalanceThreshold),
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      if (error instanceof PlatformTopUpError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, platformTopUpRules);
   }
 
   private requireToken(authorization?: string): string {

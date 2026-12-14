@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -23,10 +22,10 @@ import {
 import { Portals, Requires, SignedIn } from '@shared/access';
 import { ActivityLogService } from './activity-log.service';
 import { AUDIT_VERBS, isAuditVerb } from './audit-verb';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError, UserNotFoundError } from './contexts/auth/session';
+import { actorRules, BaseAuthController } from './base.controller';
 import { exportTimeZone } from './readable-csv';
 import { TenantAuditLogUseCases, type TenantAuditFilters } from './tenant-audit-log.use-cases';
+import { rethrowAs } from '@shared/errors';
 
 const FILTER_QUERIES = [
   { name: 'search', description: 'Free text over action, category, record, details and the actor name or email' },
@@ -74,15 +73,10 @@ export class TenantAuditLogController extends BaseAuthController {
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view activity logs' })
   async events(@Query() query: Record<string, string>, @Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.audit.list(accessToken, toFilters(query), {
-        page: positiveNumber(query['page']),
-        limit: positiveNumber(query['limit']),
-      });
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.audit.list(accessToken, toFilters(query), {
+      page: positiveNumber(query['page']),
+      limit: positiveNumber(query['limit']),
+    }), actorRules);
   }
 
   @Requires('tenant.activity.read')
@@ -106,7 +100,7 @@ export class TenantAuditLogController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    await rethrowAs(async () => {
       const filters = toFilters(query);
       const { csv, rows } = await this.audit.report(accessToken, filters, exportTimeZone(query['timezone']));
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -121,22 +115,13 @@ export class TenantAuditLogController extends BaseAuthController {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename=audit-report-${new Date().toISOString().slice(0, 10)}.csv`);
       res.send(csv);
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    }, actorRules);
   }
 
   private requireToken(authorization?: string): string {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private rethrowAuditError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof UserNotFoundError) throw new UnauthorizedException(error.message);
   }
 }
 

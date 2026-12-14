@@ -13,9 +13,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController, codeCooldownRule } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { ApiErrorBody, ApiErrorResponse, ApiValidationErrorBody, CodeAttemptsLimited } from './dto/api-error.dto';
 import { TwoFactorCodeDto } from './dto/two-factor.dto';
@@ -36,6 +35,7 @@ import {
   TwoFactorRequiredError,
 } from './two-factor.use-cases';
 import { Portals, SignedIn } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
 
 @ApiTags('Two-factor')
 @Portals('tenant', 'admin', 'installer')
@@ -141,23 +141,13 @@ export class TwoFactorController extends BaseAuthController {
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      this.rethrowCodeCooldown(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TwoFactorAlreadyEnrolledError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof TwoFactorRequiredError) throw new ForbiddenException(error.message);
-      if (
-        error instanceof InvalidTwoFactorCodeError
-        || error instanceof TwoFactorNotEnrolledError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => fn(), [
+      ...accessTokenRules,
+      codeCooldownRule,
+      on(TwoFactorAlreadyEnrolledError, (e) => new ConflictException(e.message)),
+      on(TwoFactorRequiredError, (e) => new ForbiddenException(e.message)),
+      on(InvalidTwoFactorCodeError, (e) => new BadRequestException(e.message)),
+      on(TwoFactorNotEnrolledError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 }

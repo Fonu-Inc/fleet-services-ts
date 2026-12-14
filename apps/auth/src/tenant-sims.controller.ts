@@ -1,7 +1,6 @@
 import {
   Res,
   ConflictException,
-  ForbiddenException,
   Body,
   Controller,
   UseGuards,
@@ -32,8 +31,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { DuplicateSimIccidError } from '@auth/sims/domain/sim.repository';
 import { DeleteTenantSimUseCase } from '@auth/sims/application/use-cases/delete-tenant-sim.use-case';
 import {
@@ -76,6 +74,15 @@ import { UpdateTenantSimUseCase } from '@auth/sims/application/use-cases/update-
 import { UploadDeviceMappingCsvUseCase } from './upload-device-mapping-csv.use-case';
 import { Portals, OnResource } from '@shared/access';
 import { OnboardingSettledGuard } from './onboarding-gate';
+import { on, rethrowAs } from '@shared/errors';
+import { InvalidAccessTokenError } from './contexts/auth/session';
+
+const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
+
+const tenantSimNotFoundRules = [
+  ...accessTokenRules,
+  on(TenantSimNotFoundError, (e) => new NotFoundException(e.message)),
+];
 
 @ApiTags('SIMs')
 @Portals('tenant')
@@ -113,13 +120,7 @@ export class TenantSimsController extends BaseAuthController {
   async listTenantSims(@Query() query: ListSimsQueryDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listTenantSimsUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listTenantSimsUseCase.execute(accessToken, query));
   }
 
   @Get('export')
@@ -130,15 +131,11 @@ export class TenantSimsController extends BaseAuthController {
   async exportTenantSims(@Query() query: ListSimsQueryDto, @Headers('authorization') authorization?: string, @Res({ passthrough: true }) res?: Response) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const result = await this.exportTenantSimsUseCase.execute(accessToken, query);
       (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="sims-export.${result.ext}"` });
       return new StreamableFile(result.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Get('import/template')
@@ -163,14 +160,10 @@ export class TenantSimsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!file?.buffer) throw new BadRequestException('Missing file');
-    try {
-      return await this.importTenantSimsCsvUseCase.execute(accessToken, file.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof CsvParseError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.importTenantSimsCsvUseCase.execute(accessToken, file.buffer), [
+      ...accessTokenRules,
+      on(CsvParseError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Get('carriers')
@@ -180,12 +173,7 @@ export class TenantSimsController extends BaseAuthController {
   async listSimCarriers(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listCarriersUseCase.execute(accessToken, true);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    return rethrowAs(() => this.listCarriersUseCase.execute(accessToken, true), [invalidTokenRule]);
   }
 
   @Get('data-bundles')
@@ -195,12 +183,7 @@ export class TenantSimsController extends BaseAuthController {
   async listSimDataBundles(@Query('carrierId') carrierId?: string, @Query('billingCycle') billingCycle?: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listBundleCatalogUseCase.execute(accessToken, { carrierId, billingCycle, activeOnly: true });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    return rethrowAs(() => this.listBundleCatalogUseCase.execute(accessToken, { carrierId, billingCycle, activeOnly: true }), [invalidTokenRule]);
   }
 
   @Get('requests')
@@ -210,13 +193,7 @@ export class TenantSimsController extends BaseAuthController {
   async listTenantSimRequests(@Query() query: PageQueryDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listTenantSimRequestsUseCase.execute(accessToken, query);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listTenantSimRequestsUseCase.execute(accessToken, query));
   }
 
   @Get('requests/device-mapping/template')
@@ -241,13 +218,7 @@ export class TenantSimsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     if (!file?.buffer) throw new BadRequestException('Missing file');
-    try {
-      return await this.uploadDeviceMappingCsvUseCase.execute(accessToken, file.buffer);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.uploadDeviceMappingCsvUseCase.execute(accessToken, file.buffer));
   }
 
   @UseGuards(OnboardingSettledGuard)
@@ -258,14 +229,7 @@ export class TenantSimsController extends BaseAuthController {
   async submitTenantSimRequest(@Body() payload: SubmitSimRequestDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.submitTenantSimRequestUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.submitTenantSimRequestUseCase.execute(accessToken, payload), tenantSimNotFoundRules);
   }
 
   @Get('requests/:id')
@@ -275,14 +239,7 @@ export class TenantSimsController extends BaseAuthController {
   async getTenantSimRequest(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getTenantSimRequestUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getTenantSimRequestUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
   @UseGuards(OnboardingSettledGuard)
@@ -293,14 +250,10 @@ export class TenantSimsController extends BaseAuthController {
   async registerTenantSim(@Body() payload: RegisterTenantSimDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.registerTenantSimUseCase.execute(accessToken, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof DuplicateSimIccidError) throw new ConflictException('This ICCID cannot be added');
-      throw error;
-    }
+    return rethrowAs(() => this.registerTenantSimUseCase.execute(accessToken, payload), [
+      ...accessTokenRules,
+      on(DuplicateSimIccidError, () => new ConflictException('This ICCID cannot be added')),
+    ]);
   }
 
   @Get(':id')
@@ -310,14 +263,7 @@ export class TenantSimsController extends BaseAuthController {
   async getTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getTenantSimUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
   @Patch(':id')
@@ -327,14 +273,7 @@ export class TenantSimsController extends BaseAuthController {
   async updateTenantSim(@Param('id') id: string, @Body() payload: UpdateTenantSimDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.updateTenantSimUseCase.execute(accessToken, id, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.updateTenantSimUseCase.execute(accessToken, id, payload), tenantSimNotFoundRules);
   }
 
   @Post(':id/suspend')
@@ -344,14 +283,7 @@ export class TenantSimsController extends BaseAuthController {
   async suspendTenantSim(@Param('id') id: string, @Body() payload: SuspendSimDto, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.suspendTenantSimUseCase.execute(accessToken, id, payload);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.suspendTenantSimUseCase.execute(accessToken, id, payload), tenantSimNotFoundRules);
   }
 
   @Post(':id/reactivate')
@@ -361,14 +293,7 @@ export class TenantSimsController extends BaseAuthController {
   async reactivateTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.reactivateTenantSimUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.reactivateTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
   @Delete(':id/device')
@@ -378,14 +303,7 @@ export class TenantSimsController extends BaseAuthController {
   async unassignDeviceFromSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.unassignDeviceFromSimUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.unassignDeviceFromSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
   @Delete(':id')
@@ -395,14 +313,7 @@ export class TenantSimsController extends BaseAuthController {
   async deleteTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.deleteTenantSimUseCase.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantSimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.deleteTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
   // ─── System: Carriers & Bundle Catalog ────────────────────────────────────

@@ -1,8 +1,8 @@
-import { Inject,
+import {
+  Inject,
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Put,
@@ -13,7 +13,7 @@ import { Inject,
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SecretCipherNotConfiguredError } from '@shared/crypto';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { UpdatePlatformIntegrationCredentialsDto } from './dto/platform-integration-credentials.dto';
 import {
@@ -22,8 +22,16 @@ import {
   UpdatePlatformIntegrationCredentialsUseCase,
 } from './update-platform-integration-credentials.use-case';
 import { PlatformIntegrationCredentialStorageError } from './platform-integration-credentials.repository';
-import { ForbiddenError } from './contexts/auth/session';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const credentialRules = [
+  ...accessTokenRules,
+  on(IntegrationCredentialKeyError, (e) => new BadRequestException(e.message)),
+  on(SecretCipherNotConfiguredError, (e) => new BadRequestException(e.message)),
+  on(IntegrationCredentialSecretError, (e) => new BadRequestException(e.message)),
+  on(PlatformIntegrationCredentialStorageError, () => new ServiceUnavailableException('Integration credential storage is unavailable')),
+];
 
 @ApiTags('Platform Integrations')
 @Portals('admin')
@@ -43,11 +51,9 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
   @ApiOkResponse()
   async list(@Headers('authorization') authorization?: string) {
     const token = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: 'success', data: await this.credentials.list(token) };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, credentialRules);
   }
 
   @Get(':serviceKey')
@@ -63,15 +69,13 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
     @Param('serviceKey') serviceKey: string,
   ) {
     const token = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       return {
         status: true,
         message: 'success',
         data: await this.credentials.findOne(token, serviceKey),
       };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, credentialRules);
   }
 
   @Put(':serviceKey')
@@ -84,7 +88,7 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
     @Body(BodyOrDataPipe) payload: UpdatePlatformIntegrationCredentialsDto,
   ) {
     const token = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const data = await this.credentials.update({
         accessToken: token,
         serviceKey,
@@ -94,26 +98,12 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
         config: payload.config,
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, credentialRules);
   }
 
   private requireToken(authorization?: string): string {
     const token = this.extractBearerToken(authorization);
     if (!token) throw new UnauthorizedException('Missing authorization');
     return token;
-  }
-
-  private toHttpError(error: unknown): Error {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) return new ForbiddenException(error.message);
-    if (error instanceof IntegrationCredentialKeyError) return new BadRequestException(error.message);
-    if (error instanceof SecretCipherNotConfiguredError) return new BadRequestException(error.message);
-    if (error instanceof IntegrationCredentialSecretError) return new BadRequestException(error.message);
-    if (error instanceof PlatformIntegrationCredentialStorageError) {
-      return new ServiceUnavailableException('Integration credential storage is unavailable');
-    }
-    return error instanceof Error ? error : new Error('Unexpected integration credential failure');
   }
 }

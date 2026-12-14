@@ -46,7 +46,7 @@ import {
   DecommissionSystemDeviceUseCase,
   SuspendSystemDeviceUseCase,
 } from './suspend-system-device.use-cases';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { SuspendSystemDeviceDto } from './dto/device-setup.dto';
 import {
   AssignSystemDevicesDto,
@@ -62,7 +62,7 @@ import {
   UpdateSystemDeviceUseCase,
 } from './update-system-device.use-cases';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { UserNotFoundError, ForbiddenError } from './contexts/auth/session';
+import { UserNotFoundError } from './contexts/auth/session';
 import { DeleteSystemDeviceModelUseCase } from '@auth/device-catalog/application/use-cases/delete-system-device-model.use-case';
 import {
   SystemDeviceCatalogModelResponse,
@@ -97,6 +97,7 @@ import { SystemDeviceModelConflictError, SystemDeviceModelNotFoundError } from '
 import { UpdateSystemDeviceModelUseCase } from '@auth/device-catalog/application/use-cases/update-system-device-model.use-case';
 import { Portals, OnResource } from '@shared/access';
 import { StockCsvError } from '@auth/device-stock/application/support/system-device-stock-csv';
+import { on, rethrowAs } from '@shared/errors';
 
 const MAX_STOCK_CSV_BYTES = 2 * 1024 * 1024;
 
@@ -105,6 +106,29 @@ const QUARANTINE_AUDIT: Record<QuarantineAction, { action: string; summary: stri
   block: { action: 'blocked', summary: 'Unrecognised device blocked' },
   unblock: { action: 'unblocked', summary: 'Unrecognised device unblocked' },
 };
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const refusalStatus: Record<number, new (message: string) => Error> = {
+  403: ForbiddenException,
+  404: NotFoundException,
+  400: BadRequestException,
+  409: ConflictException,
+};
+
+function refusalException(error: DeviceSuspensionRefusedError | SystemDeviceWriteRefusedError): Error {
+  return new (refusalStatus[error.httpStatus] ?? ServiceUnavailableException)(error.message);
+}
+
+const deviceActionRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DeviceSuspensionRefusedError, refusalException),
+  on(SystemDeviceWriteRefusedError, refusalException),
+];
 
 @ApiTags('System Devices')
 @Portals('admin')
@@ -162,16 +186,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemDeviceSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceSummaryUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Get('manufacturers')
@@ -200,16 +215,7 @@ export class SystemDevicesController extends BaseAuthController {
     const scope = (scopeParam ?? 'all') as ManufacturerScope;
     if (!MANUFACTURER_SCOPES.includes(scope)) throw new BadRequestException('scope must be one of all, assigned');
 
-    try {
-      return await this.getSystemDeviceManufacturersUseCase.execute(accessToken, period, scope);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceManufacturersUseCase.execute(accessToken, period, scope), userNotFoundRules);
   }
 
   @Get('messages-per-hour')
@@ -229,16 +235,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemDeviceMessageRateUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceMessageRateUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Get()
@@ -274,19 +271,10 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemDeviceInventoryUseCase.execute(
-        accessToken,
-        parseDeviceInventoryQuery(query ?? {}),
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemDeviceInventoryUseCase.execute(
+      accessToken,
+      parseDeviceInventoryQuery(query ?? {}),
+    ), userNotFoundRules);
   }
 
   @Get('still-reporting')
@@ -304,16 +292,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listStillReportingDevicesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listStillReportingDevicesUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Get('unrecognised')
@@ -331,16 +310,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listUnrecognisedDevicesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listUnrecognisedDevicesUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Post('unrecognised/:imei/dismiss')
@@ -403,7 +373,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const { actorId, ...result } = await this.manageUnrecognisedDeviceUseCase.execute(accessToken, imei, action, payload?.reason);
       const reason = payload.reason.trim();
       const recorded = await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -418,10 +388,7 @@ export class SystemDevicesController extends BaseAuthController {
         this.logger.error(`quarantine_audit_lost:${action}:${imei}:actor=${actorId}:reason=${reason}`);
       }
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Get('export')
@@ -451,7 +418,7 @@ export class SystemDevicesController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
     const { filters } = parseDeviceInventoryQuery(query);
-    try {
+    return rethrowAs(async () => {
       const exported = await this.exportSystemDeviceInventoryUseCase.execute(
         accessToken,
         filters,
@@ -475,14 +442,7 @@ export class SystemDevicesController extends BaseAuthController {
         },
       });
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   @Get('catalog')
@@ -511,19 +471,10 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemDeviceCatalogUseCase.execute(accessToken, {
-        search,
-        status,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemDeviceCatalogUseCase.execute(accessToken, {
+      search,
+      status,
+    }), userNotFoundRules);
   }
 
   @Get('catalog/export')
@@ -543,16 +494,12 @@ export class SystemDevicesController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemDeviceCatalogUseCase.execute(accessToken, { search, status });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Post('catalog')
@@ -589,7 +536,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemDeviceModelUseCase.execute({
         accessToken,
         deviceModelId,
@@ -616,18 +563,12 @@ export class SystemDevicesController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemDeviceModelNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof SystemDeviceModelConflictError)
-        throw new ConflictException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemDeviceModelNotFoundError, (e) => new NotFoundException(e.message)),
+      on(SystemDeviceModelConflictError, (e) => new ConflictException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Delete('catalog/:deviceModelId')
@@ -650,7 +591,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.deleteSystemDeviceModelUseCase.execute(
         accessToken,
         deviceModelId,
@@ -663,16 +604,11 @@ export class SystemDevicesController extends BaseAuthController {
         summary: 'System device catalog model deleted',
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemDeviceModelNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemDeviceModelNotFoundError, (e) => new NotFoundException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Post('assign')
@@ -694,7 +630,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.assignSystemDevicesUseCase.execute(
         accessToken,
         payload.tenantId,
@@ -710,10 +646,7 @@ export class SystemDevicesController extends BaseAuthController {
         metadata: { tenantId: payload.tenantId, deviceIds: payload.deviceIds, notes: payload.notes ?? null },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Post('stock/import')
@@ -762,17 +695,17 @@ export class SystemDevicesController extends BaseAuthController {
         },
       });
 
-    try {
-      const result = await this.importSystemDeviceStockUseCase.execute(accessToken, file.buffer.toString('utf8'));
-      await recordImport(result.data, false);
-      return result;
-    } catch (error) {
-      const partialTotals = (error as PartialStockImportError).partialTotals;
-      if (partialTotals && partialTotals.created > 0) await recordImport(partialTotals, true);
-      if (error instanceof StockCsvError) throw new BadRequestException(error.message);
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    return rethrowAs(async () => {
+      try {
+        const result = await this.importSystemDeviceStockUseCase.execute(accessToken, file.buffer.toString('utf8'));
+        await recordImport(result.data, false);
+        return result;
+      } catch (error) {
+        const partialTotals = (error as PartialStockImportError).partialTotals;
+        if (partialTotals && partialTotals.created > 0) await recordImport(partialTotals, true);
+        throw error;
+      }
+    }, [on(StockCsvError, (e) => new BadRequestException(e.message)), ...deviceActionRules]);
   }
 
   @Post('retry-provisioning')
@@ -793,7 +726,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.retryDeviceProvisioningUseCase.execute(accessToken, payload.deviceIds);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -804,10 +737,7 @@ export class SystemDevicesController extends BaseAuthController {
         metadata: { requeued: result.data.requeued, requested: payload.deviceIds?.length ?? 'all_failed' },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Patch(':deviceId')
@@ -830,7 +760,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemDeviceUseCase.execute(accessToken, deviceId, payload);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -841,10 +771,7 @@ export class SystemDevicesController extends BaseAuthController {
         metadata: { ...payload },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Post(':deviceId/suspend')
@@ -867,7 +794,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.suspendSystemDeviceUseCase.execute(
         accessToken,
         deviceId,
@@ -882,10 +809,7 @@ export class SystemDevicesController extends BaseAuthController {
         metadata: { reason: payload?.reason ?? null },
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Post(':deviceId/reinstate')
@@ -907,7 +831,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.reinstateSystemDeviceUseCase.execute(accessToken, deviceId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -917,10 +841,7 @@ export class SystemDevicesController extends BaseAuthController {
         summary: 'Device reinstated',
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
+    }, deviceActionRules);
   }
 
   @Post(':deviceId/decommission')
@@ -942,7 +863,7 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.decommissionSystemDeviceUseCase.execute(accessToken, deviceId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -952,24 +873,7 @@ export class SystemDevicesController extends BaseAuthController {
         summary: 'Device decommissioned',
       });
       return result;
-    } catch (error) {
-      this.rethrowDeviceActionError(error);
-      throw error;
-    }
-  }
-
-  /** Fleet's refusal is passed through as it came, so the reason survives. */
-  private rethrowDeviceActionError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof UserNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof DeviceSuspensionRefusedError || error instanceof SystemDeviceWriteRefusedError) {
-      if (error.httpStatus === 403) throw new ForbiddenException(error.message);
-      if (error.httpStatus === 404) throw new NotFoundException(error.message);
-      if (error.httpStatus === 400) throw new BadRequestException(error.message);
-      if (error.httpStatus === 409) throw new ConflictException(error.message);
-      throw new ServiceUnavailableException(error.message);
-    }
+    }, deviceActionRules);
   }
 
   // Declared AFTER every literal system/devices/* route so the :deviceId param
@@ -995,20 +899,13 @@ export class SystemDevicesController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemDeviceDetailUseCase.execute(
-        accessToken,
-        deviceId,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemDeviceNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceDetailUseCase.execute(
+      accessToken,
+      deviceId,
+    ), [
+      ...accessTokenRules,
+      on(SystemDeviceNotFoundError, (e) => new NotFoundException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 }

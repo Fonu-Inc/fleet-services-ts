@@ -1,7 +1,6 @@
 import {
   ConflictException,
   Res,
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -34,10 +33,10 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { rethrowDuplicateIdentity } from './organization-name-conflict';
-import { EmailTakenError, UserNotFoundError, ForbiddenError } from './contexts/auth/session';
+import { duplicateIdentityRule } from './organization-name-conflict';
+import { EmailTakenError, UserNotFoundError } from './contexts/auth/session';
 import { CreateSystemTenantUseCase, TenantContactNameRequiredError, InvalidSubscriptionPlanError } from './create-system-tenant.use-case';
 import { DeleteSystemTenantUseCase, SystemTenantDeleteConflictError } from './delete-system-tenant.use-case';
 import {
@@ -103,6 +102,39 @@ import {
 } from './update-system-tenant-status.use-case';
 import { UpdateSystemTenantUseCase, SystemTenantUpdateConflictError } from './update-system-tenant.use-case';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const tenantAndUserNotFoundRules = [
+  ...accessTokenRules,
+  on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const tenantNotFoundRules = [
+  ...accessTokenRules,
+  on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const trialRules = [
+  ...accessTokenRules,
+  on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+  on(TenantTrialNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InvalidTenantTrialError, (e) => new BadRequestException(e.message)),
+  on(TenantTrialStateError, (e) => new ConflictException(e.message)),
+];
+
+const exportRules = [
+  ...accessTokenRules,
+  on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+  on(TenantExportNotFoundError, (e) => new NotFoundException(e.message)),
+  on(InvalidTenantExportError, (e) => new BadRequestException(e.message)),
+  on(TenantExportUnavailableError, (e) => new GoneException(e.message)),
+];
 
 @ApiTags('System Tenants')
 @Portals('admin')
@@ -161,7 +193,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.createSystemTenantUseCase.execute({
         accessToken,
         company: payload.company,
@@ -185,19 +217,13 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result as SystemTenantOnboardingResponse;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InvalidSubscriptionPlanError)
-        throw new BadRequestException(error.message);
-      if (error instanceof TenantContactNameRequiredError)
-        throw new BadRequestException(error.message);
-      if (error instanceof EmailTakenError)
-        throw new ConflictException(error.message);
-      rethrowDuplicateIdentity(error);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      duplicateIdentityRule,
+      on(InvalidSubscriptionPlanError, (e) => new BadRequestException(e.message)),
+      on(TenantContactNameRequiredError, (e) => new BadRequestException(e.message)),
+      on(EmailTakenError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   @Get('summary')
@@ -218,16 +244,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemTenantsSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemTenantsSummaryUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Get('revenue-by-month')
@@ -250,19 +267,10 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemRevenueByMonthUseCase.execute(
-        accessToken,
-        months ? Number(months) : undefined,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemRevenueByMonthUseCase.execute(
+      accessToken,
+      months ? Number(months) : undefined,
+    ), userNotFoundRules);
   }
 
   @Get('growth')
@@ -284,19 +292,10 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemTenantGrowthUseCase.execute(
-        accessToken,
-        months ? Number(months) : undefined,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemTenantGrowthUseCase.execute(
+      accessToken,
+      months ? Number(months) : undefined,
+    ), userNotFoundRules);
   }
 
   @Get()
@@ -367,27 +366,18 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemTenantsUseCase.execute(accessToken, {
-        search,
-        status,
-        plan,
-        planCode: planCode?.trim() || undefined,
-        organizationType,
-        kycStatus,
-        revenueFrom: this.parseNumericQuery(revenueFrom),
-        revenueTo: this.parseNumericQuery(revenueTo),
-        lastActiveFrom,
-        lastActiveTo,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemTenantsUseCase.execute(accessToken, {
+      search,
+      status,
+      plan,
+      planCode: planCode?.trim() || undefined,
+      organizationType,
+      kycStatus,
+      revenueFrom: this.parseNumericQuery(revenueFrom),
+      revenueTo: this.parseNumericQuery(revenueTo),
+      lastActiveFrom,
+      lastActiveTo,
+    }), userNotFoundRules);
   }
 
   @Get('export')
@@ -467,7 +457,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const exported = await this.exportSystemTenantsUseCase.execute(
         accessToken,
         {
@@ -506,14 +496,7 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   @Get(':tenantId')
@@ -536,18 +519,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemTenantUseCase.execute(accessToken, tenantId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemTenantUseCase.execute(accessToken, tenantId), tenantAndUserNotFoundRules);
   }
 
   @Patch(':tenantId')
@@ -575,7 +547,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemTenantUseCase.execute({
         accessToken,
         tenantId,
@@ -602,25 +574,15 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof InvalidSystemDeviceProvisioningError)
-        throw new BadRequestException(error.message);
-      if (
-        error instanceof SystemTenantUpdateConflictError ||
-        error instanceof EmailTakenError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      rethrowDuplicateIdentity(error);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      duplicateIdentityRule,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidSystemDeviceProvisioningError, (e) => new BadRequestException(e.message)),
+      on(SystemTenantUpdateConflictError, (e) => new ConflictException(e.message)),
+      on(EmailTakenError, (e) => new ConflictException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Post(':tenantId/invite/resend')
@@ -647,7 +609,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.resendSystemTenantInviteUseCase.execute({
         accessToken,
         tenantId,
@@ -664,18 +626,12 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof SystemTenantInviteResendConflictError)
-        throw new ConflictException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(SystemTenantInviteResendConflictError, (e) => new ConflictException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Patch(':tenantId/status')
@@ -703,7 +659,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemTenantStatusUseCase.execute({
         accessToken,
         tenantId,
@@ -730,20 +686,13 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof SystemTenantStatusConflictError)
-        throw new ConflictException(error.message);
-      if (error instanceof SystemTenantStatusReasonRequiredError)
-        throw new BadRequestException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(SystemTenantStatusConflictError, (e) => new ConflictException(e.message)),
+      on(SystemTenantStatusReasonRequiredError, (e) => new BadRequestException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Get(':tenantId/billing')
@@ -762,15 +711,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemTenantBillingUseCase.execute(accessToken, tenantId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemTenantBillingUseCase.execute(accessToken, tenantId), tenantAndUserNotFoundRules);
   }
 
   @Patch(':tenantId/quotas')
@@ -792,7 +733,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const { audit, ...result } = await this.updateTenantQuotasUseCase.execute({
         accessToken,
         tenantId,
@@ -813,13 +754,11 @@ export class SystemTenantsController extends BaseAuthController {
         metadata: { before: audit.before, after: audit.after, reason: audit.reason },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof InvalidTenantQuotasError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidTenantQuotasError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Post(':tenantId/trial/extend')
@@ -839,7 +778,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const { audit, ...result } = await this.extendTenantTrialUseCase.execute({
         accessToken,
         tenantId,
@@ -855,9 +794,7 @@ export class SystemTenantsController extends BaseAuthController {
         metadata: audit,
       });
       return result;
-    } catch (error) {
-      this.rethrowTrialError(error);
-    }
+    }, trialRules);
   }
 
   @Post(':tenantId/trial/convert')
@@ -877,7 +814,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const { audit, ...result } = await this.convertTenantTrialUseCase.execute({
         accessToken,
         tenantId,
@@ -892,20 +829,7 @@ export class SystemTenantsController extends BaseAuthController {
         metadata: audit,
       });
       return result;
-    } catch (error) {
-      this.rethrowTrialError(error);
-    }
-  }
-
-  private rethrowTrialError(error: unknown): never {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof SystemTenantNotFoundError || error instanceof TenantTrialNotFoundError) {
-      throw new NotFoundException(error.message);
-    }
-    if (error instanceof InvalidTenantTrialError) throw new BadRequestException(error.message);
-    if (error instanceof TenantTrialStateError) throw new ConflictException(error.message);
-    throw error;
+    }, trialRules);
   }
 
   @Post(':tenantId/exports')
@@ -926,7 +850,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.requestTenantExportUseCase.execute(accessToken, tenantId, payload?.scope);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -942,9 +866,7 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowExportError(error);
-    }
+    }, exportRules);
   }
 
   @Get(':tenantId/exports')
@@ -958,11 +880,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listTenantExportsUseCase.execute(accessToken, tenantId);
-    } catch (error) {
-      this.rethrowExportError(error);
-    }
+    return rethrowAs(() => this.listTenantExportsUseCase.execute(accessToken, tenantId), exportRules);
   }
 
   @Get(':tenantId/exports/:exportId/download')
@@ -983,7 +901,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const file = await this.downloadTenantExportUseCase.execute(accessToken, tenantId, exportId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -997,20 +915,7 @@ export class SystemTenantsController extends BaseAuthController {
       response.setHeader('Content-Disposition', `attachment; filename="${file.job.fileName}"`);
       response.setHeader('Cache-Control', 'no-store');
       return new StreamableFile(file.body);
-    } catch (error) {
-      this.rethrowExportError(error);
-    }
-  }
-
-  private rethrowExportError(error: unknown): never {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof SystemTenantNotFoundError || error instanceof TenantExportNotFoundError) {
-      throw new NotFoundException(error.message);
-    }
-    if (error instanceof InvalidTenantExportError) throw new BadRequestException(error.message);
-    if (error instanceof TenantExportUnavailableError) throw new GoneException(error.message);
-    throw error;
+    }, exportRules);
   }
 
   @Get(':tenantId/resources/:tab')
@@ -1034,20 +939,12 @@ export class SystemTenantsController extends BaseAuthController {
       throw new BadRequestException(`tab must be one of: ${TENANT_RESOURCE_TABS.join(', ')}`);
     }
 
-    try {
-      return await this.getTenantResourceUseCase.execute(
-        accessToken,
-        tenantId,
-        tab,
-        planCode ?? null,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getTenantResourceUseCase.execute(
+      accessToken,
+      tenantId,
+      tab,
+      planCode ?? null,
+    ), tenantNotFoundRules);
   }
 
   @Get(':tenantId/documents')
@@ -1064,14 +961,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getTenantDocumentsUseCase.execute(accessToken, tenantId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getTenantDocumentsUseCase.execute(accessToken, tenantId), tenantNotFoundRules);
   }
 
   @Get(':tenantId/documents/:documentId/link')
@@ -1091,17 +981,12 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getTenantDocumentsUseCase.link(accessToken, tenantId, documentId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError || error instanceof TenantDocumentNotFoundError) {
-        throw new NotFoundException(error.message);
-      }
-      if (error instanceof ApplicationDocumentLinkUnavailableError) throw new BadGatewayException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getTenantDocumentsUseCase.link(accessToken, tenantId, documentId), [
+      ...accessTokenRules,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(TenantDocumentNotFoundError, (e) => new NotFoundException(e.message)),
+      on(ApplicationDocumentLinkUnavailableError, (e) => new BadGatewayException(e.message)),
+    ]);
   }
 
   @Get(':tenantId/audit-log')
@@ -1118,13 +1003,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getTenantAuditLogUseCase.execute(accessToken, tenantId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getTenantAuditLogUseCase.execute(accessToken, tenantId));
   }
 
   @Post(':tenantId/terminate')
@@ -1147,24 +1026,16 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.terminateSystemTenantUseCase.execute({
-        accessToken,
-        tenantId,
-        reason: payload.reason,
-        confirmation: payload.confirmation,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof TenantAlreadyTerminatedError) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof TenantTerminationError) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => this.terminateSystemTenantUseCase.execute({
+      accessToken,
+      tenantId,
+      reason: payload.reason,
+      confirmation: payload.confirmation,
+    }), [
+      ...accessTokenRules,
+      on(TenantAlreadyTerminatedError, (e) => new ConflictException(e.message)),
+      on(TenantTerminationError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Delete(':tenantId')
@@ -1190,7 +1061,7 @@ export class SystemTenantsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.deleteSystemTenantUseCase.execute(
         accessToken,
         tenantId,
@@ -1206,18 +1077,12 @@ export class SystemTenantsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemTenantNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof SystemTenantDeleteConflictError)
-        throw new ConflictException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
+      on(SystemTenantDeleteConflictError, (e) => new ConflictException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   /* ── System SIM Management ─────────────────────────── */

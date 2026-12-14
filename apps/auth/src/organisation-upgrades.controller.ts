@@ -4,7 +4,6 @@ import {
   ConflictException,
   Controller,
   UseGuards,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -22,9 +21,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import { RequestUpgradeDto, ReviewUpgradeDto } from './dto/organisation-upgrade.dto';
 import {
   UpgradeAlreadyDecidedError,
@@ -42,6 +40,20 @@ import {
 } from './organisation-upgrade.use-cases';
 import { Portals, OnResource, Requires } from '@shared/access';
 import { OnboardingSettledGuard } from './onboarding-gate';
+import { on, rethrowAs } from '@shared/errors';
+
+const upgradeRules = [
+  on(UpgradeAlreadyRequestedError, (e) => new ConflictException(e.message)),
+  on(UpgradeAlreadyDecidedError, (e) => new ConflictException(e.message)),
+  on(UpgradeRequestNotFoundError, (e) => new NotFoundException(e.message)),
+  on(NotUpgradeableError, (e) => new BadRequestException(e.message)),
+  on(TargetPlanRequiredError, (e) => new BadRequestException(e.message)),
+  on(TargetPlanNotFoundError, (e) => new BadRequestException(e.message)),
+  on(UpgradeTargetInvalidError, (e) => new ConflictException(e.message)),
+  // 503: the request is fine, the decision waits on fleet answering.
+  on(FleetSizeUnknownError, (e) => new ServiceUnavailableException(e.message)),
+  ...accessTokenRules,
+];
 
 /**
  * An owner-operator's way out of the vehicle cap.
@@ -79,7 +91,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
   ) {
     const accessToken = this.requireToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.requestUpgrade.execute(accessToken, payload.reason);
       await this.tryRecordActivity({
         tenantId: data.tenantId,
@@ -91,9 +103,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
         metadata: { statedVehicleCount: data.statedVehicleCount },
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, upgradeRules);
   }
 
   @Get()
@@ -106,11 +116,9 @@ export class OrganisationUpgradesController extends BaseAuthController {
   async queue(@Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: 'success', data: await this.reviewUpgrade.list(accessToken) };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, upgradeRules);
   }
 
   @Post(':id/approve')
@@ -128,7 +136,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
   ) {
     const accessToken = this.requireToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.reviewUpgrade.approve(
         accessToken,
         id,
@@ -149,9 +157,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
         },
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, upgradeRules);
   }
 
   @Post(':id/reject')
@@ -165,7 +171,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
   ) {
     const accessToken = this.requireToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.reviewUpgrade.reject(accessToken, id, payload.notes ?? null);
       await this.tryRecordActivity({
         tenantId: data.tenantId,
@@ -177,32 +183,12 @@ export class OrganisationUpgradesController extends BaseAuthController {
         metadata: { notes: data.reviewerNotes },
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, upgradeRules);
   }
 
   private requireToken(authorization?: string): string {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private toHttpError(error: unknown): unknown {
-    if (error instanceof UpgradeAlreadyRequestedError) return new ConflictException(error.message);
-    if (error instanceof UpgradeAlreadyDecidedError) return new ConflictException(error.message);
-    if (error instanceof UpgradeRequestNotFoundError) return new NotFoundException(error.message);
-    if (error instanceof NotUpgradeableError) return new BadRequestException(error.message);
-    if (error instanceof TargetPlanRequiredError) return new BadRequestException(error.message);
-    if (error instanceof TargetPlanNotFoundError) return new BadRequestException(error.message);
-    if (error instanceof UpgradeTargetInvalidError) return new ConflictException(error.message);
-    // 503 rather than 500: nothing is wrong with the request, the decision
-    // simply cannot be made until fleet answers.
-    if (error instanceof FleetSizeUnknownError) {
-      return new ServiceUnavailableException(error.message);
-    }
-    if (error instanceof ForbiddenError) return new ForbiddenException(error.message);
-    this.rethrowInvalidAccessToken(error);
-    return error;
   }
 }

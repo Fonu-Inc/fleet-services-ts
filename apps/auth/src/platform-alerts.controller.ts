@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -22,9 +21,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import { SendTestAlertDto, UpdateAlertSettingDto } from './dto/platform-alert-settings.dto';
 import { PLATFORM_ALERT_TYPES } from './platform-alert-settings.repository';
 import {
@@ -34,6 +32,15 @@ import {
   UnknownAlertTypeError,
 } from './platform-alert-settings.use-case';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const alertRules = [
+  on(UnknownAlertTypeError, (e) => new BadRequestException(e.message)),
+  on(UnknownAlertChannelError, (e) => new BadRequestException(e.message)),
+  on(AlertHasNoRecipientError, (e) => new BadRequestException(e.message)),
+  on(NoAlertSwitchedOnError, (e) => new BadRequestException(e.message)),
+  ...accessTokenRules,
+];
 
 /**
  * One store for platform staff alerting, read and written from one place.
@@ -66,11 +73,9 @@ export class PlatformAlertsController extends BaseAuthController {
   async list(@Headers('authorization') authorization?: string) {
     const accessToken = this.requireBearerToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       return { status: true, message: 'success', data: await this.useCase.list(accessToken) };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, alertRules);
   }
 
   @Patch(':alertType')
@@ -91,7 +96,7 @@ export class PlatformAlertsController extends BaseAuthController {
   ) {
     const accessToken = this.requireBearerToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.useCase.update({ accessToken, alertType, ...payload });
       await this.tryRecordActivity({
         tenantId: 'system',
@@ -107,9 +112,7 @@ export class PlatformAlertsController extends BaseAuthController {
         },
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, alertRules);
   }
 
   @Post('test')
@@ -126,31 +129,15 @@ export class PlatformAlertsController extends BaseAuthController {
   ) {
     const accessToken = this.requireBearerToken(authorization);
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.testAlert.execute(accessToken, payload?.alertType);
       return { status: true, message: 'Test alert raised', data };
-    } catch (error) {
-      throw this.toHttpError(error);
-    }
+    }, alertRules);
   }
 
   private requireBearerToken(authorization?: string): string {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private toHttpError(error: unknown): unknown {
-    if (
-      error instanceof UnknownAlertTypeError ||
-      error instanceof UnknownAlertChannelError ||
-      error instanceof AlertHasNoRecipientError ||
-      error instanceof NoAlertSwitchedOnError
-    ) {
-      return new BadRequestException(error.message);
-    }
-    if (error instanceof ForbiddenError) return new ForbiddenException(error.message);
-    this.rethrowInvalidAccessToken(error);
-    return error;
   }
 }

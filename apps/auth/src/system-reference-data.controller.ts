@@ -1,5 +1,4 @@
 import {
-  ForbiddenException,
   Controller,
   Get,
   NotFoundException,
@@ -16,12 +15,18 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
-import { UserNotFoundError, ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
+import { UserNotFoundError } from './contexts/auth/session';
 import { SystemDeviceCatalogReferenceDataResponse, SystemTenantOnboardingReferenceDataResponse } from './dto/auth.schema';
 import { GetSystemDeviceCatalogReferenceDataUseCase } from '@auth/device-catalog/application/use-cases/get-system-device-catalog-reference-data.use-case';
 import { GetSystemTenantOnboardingReferenceDataUseCase } from './get-system-tenant-onboarding-reference-data.use-case';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
 
 @ApiTags('System Reference Data')
 @Portals('admin')
@@ -55,18 +60,9 @@ export class SystemReferenceDataController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemDeviceCatalogReferenceDataUseCase.execute(
-        accessToken,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDeviceCatalogReferenceDataUseCase.execute(
+      accessToken,
+    ), userNotFoundRules);
   }
 
   /** Super admin lists all system admin accounts */
@@ -90,17 +86,8 @@ export class SystemReferenceDataController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemTenantOnboardingReferenceDataUseCase.execute(
-        accessToken,
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemTenantOnboardingReferenceDataUseCase.execute(
+      accessToken,
+    ), userNotFoundRules);
   }
 }

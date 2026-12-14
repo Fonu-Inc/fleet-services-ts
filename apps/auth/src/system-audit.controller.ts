@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -35,7 +34,6 @@ import {
   isAuditSeverity,
 } from './audit-classification';
 import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
 import { Portals, OnResource } from '@shared/access';
 
 @ApiTags('System Audit')
@@ -79,12 +77,7 @@ export class SystemAuditController extends BaseAuthController {
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view the platform audit log' })
   async list(@Query() query: Record<string, string>, @Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.listAuditLog.execute(accessToken, toFilters(query));
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listAuditLog.execute(accessToken, toFilters(query)));
   }
 
   @Get('filters')
@@ -97,12 +90,7 @@ export class SystemAuditController extends BaseAuthController {
   @ApiOkResponse({ description: 'Filter options' })
   async filters(@Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.filterOptions.execute(accessToken);
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    return this.withAccessToken(() => this.filterOptions.execute(accessToken));
   }
 
   @Get('verify')
@@ -115,12 +103,7 @@ export class SystemAuditController extends BaseAuthController {
   @ApiOkResponse({ description: 'Chain verification result' })
   async verify(@Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.verifyChains.execute(accessToken);
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    return this.withAccessToken(() => this.verifyChains.execute(accessToken));
   }
 
   @Get('export')
@@ -138,13 +121,7 @@ export class SystemAuditController extends BaseAuthController {
   ) {
     const accessToken = this.requireToken(authorization);
     const batches = this.listAuditLog.allRows(accessToken, { ...toFilters(query), offset: undefined });
-    let first: IteratorResult<AuditLogRow[]>;
-    try {
-      first = await batches.next();
-    } catch (error) {
-      this.rethrowAuditError(error);
-      throw error;
-    }
+    const first = await this.withAccessToken(() => batches.next());
 
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', 'attachment; filename=audit-log.csv');
@@ -158,11 +135,6 @@ export class SystemAuditController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private rethrowAuditError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
   }
 }
 

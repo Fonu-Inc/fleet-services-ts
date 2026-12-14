@@ -27,6 +27,7 @@ import {
 } from './contexts/installation/domain/installer';
 import { ManageInstallersUseCases } from './contexts/installation/application/use-cases/manage-installers.use-cases';
 import { CreateInstallerDto, ReportInstallerDto, UpdateInstallerDto } from './dto/installers.dto';
+import { on, rethrowAs } from '@shared/errors';
 
 function bearer(authorization?: string): string {
   const [scheme, token] = (authorization ?? '').split(' ');
@@ -35,15 +36,13 @@ function bearer(authorization?: string): string {
 }
 
 async function mapped<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    if (error instanceof OnboardingValidationError) throw new BadRequestException(error.message);
-    if (error instanceof InstallerNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof InstallerStateError || error instanceof EmailTakenError) throw new ConflictException(error.message);
-    if (error instanceof ForbiddenError) throw new ForbiddenException();
-    throw error;
-  }
+  return rethrowAs(() => work(), [
+    on(OnboardingValidationError, (e) => new BadRequestException(e.message)),
+    on(InstallerNotFoundError, (e) => new NotFoundException(e.message)),
+    on(InstallerStateError, (e) => new ConflictException(e.message)),
+    on(EmailTakenError, (e) => new ConflictException(e.message)),
+    on(ForbiddenError, () => new ForbiddenException()),
+  ]);
 }
 
 function statusFilter(value?: string): InstallerStatus | undefined {

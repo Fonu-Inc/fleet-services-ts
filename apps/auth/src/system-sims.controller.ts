@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   Res,
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -32,9 +31,8 @@ import {
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
 import { SimRequestAlreadyProcessedError, SimRequestNotFoundError, ApproveSystemSimRequestUseCase } from '@auth/sims/application/use-cases/approve-system-sim-request.use-case';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ForbiddenError } from './contexts/auth/session';
 import {
   SystemSimSummaryResponse,
   SystemSimCarrierBreakdownResponse,
@@ -98,6 +96,26 @@ function simAssignment(value: string | undefined): SimAssignment | undefined {
   return value as SimAssignment;
 }
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const simRequestNotFoundRules = [
+  ...accessTokenRules,
+  on(SimRequestNotFoundError, (e) => new NotFoundException(e.message)),
+  on(SimRequestAlreadyProcessedError, (e) => new ConflictException(e.message)),
+];
+
+const simNotFoundRules = [
+  ...accessTokenRules,
+  on(SimNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const simRules = [
+  ...accessTokenRules,
+  on(SimNotFoundError, (e) => new NotFoundException(e.message)),
+  on(DuplicateSimIccidError, (e) => new ConflictException(e.message)),
+  on(SimInUseError, (e) => new ConflictException(e.message)),
+  on(SimStatusNotAllowedError, (e) => new ConflictException(e.message)),
+];
 
 @ApiTags('System SIMs')
 @Portals('admin')
@@ -155,13 +173,7 @@ export class SystemSimsController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemSimDataUsageUseCase.execute(accessToken, days ? Number(days) : undefined);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSimDataUsageUseCase.execute(accessToken, days ? Number(days) : undefined));
   }
 
   @Get('summary')
@@ -173,13 +185,7 @@ export class SystemSimsController extends BaseAuthController {
   async getSystemSimSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSimSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSimSummaryUseCase.execute(accessToken));
   }
 
   @Get('by-carrier')
@@ -201,13 +207,7 @@ export class SystemSimsController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     const period = parseSnapshotPeriod(periodParam);
     if (!period) throw new BadRequestException('period must be one of 7d, 30d, 90d, all');
-    try {
-      return await this.getSystemSimCarrierBreakdownUseCase.execute(accessToken, period);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSimCarrierBreakdownUseCase.execute(accessToken, period));
   }
 
   @Get()
@@ -239,21 +239,15 @@ export class SystemSimsController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     const deviceIdList = deviceIds === undefined ? undefined : deviceIds.split(',').map((id) => id.trim()).filter(Boolean);
     if (deviceIdList && deviceIdList.length > 100) throw new BadRequestException('deviceIds accepts at most 100 ids');
-    try {
-      return await this.listSystemSimsUseCase.execute(accessToken, {
-        search,
-        status,
-        assignment: simAssignment(assignment),
-        carrier,
-        tenantId,
-        deviceIds: deviceIdList,
-        ...this.parsePaging(page, limit),
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemSimsUseCase.execute(accessToken, {
+      search,
+      status,
+      assignment: simAssignment(assignment),
+      carrier,
+      tenantId,
+      deviceIds: deviceIdList,
+      ...this.parsePaging(page, limit),
+    }));
   }
 
   @Get('export')
@@ -279,7 +273,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimsUseCase.execute(accessToken, { search, status, carrier, tenantId, assignment: simAssignment(assignment) });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
@@ -291,11 +285,7 @@ export class SystemSimsController extends BaseAuthController {
         summary: 'Exported system SIM inventory',
       });
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Get('requests')
@@ -319,19 +309,13 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemSimRequestsUseCase.execute(accessToken, {
-        status,
-        search,
-        organisation,
-        carrier,
-        useCase,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemSimRequestsUseCase.execute(accessToken, {
+      status,
+      search,
+      organisation,
+      carrier,
+      useCase,
+    }));
   }
 
   @Get('requests/summary')
@@ -343,13 +327,7 @@ export class SystemSimsController extends BaseAuthController {
   async getSystemSimRequestsSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSimRequestsSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSimRequestsSummaryUseCase.execute(accessToken));
   }
 
   @Get('requests/export')
@@ -375,7 +353,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimRequestsUseCase.execute(accessToken, {
         status,
         search,
@@ -386,11 +364,7 @@ export class SystemSimsController extends BaseAuthController {
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Post('requests/:requestId/approve')
@@ -407,7 +381,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.approveSystemSimRequestUseCase.execute(accessToken, requestId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -418,13 +392,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { batchId: result.data.batchId },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimRequestNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof SimRequestAlreadyProcessedError) throw new ConflictException(error.message);
-      throw error;
-    }
+    }, simRequestNotFoundRules);
   }
 
   @Post('requests/:requestId/reject')
@@ -443,7 +411,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.rejectSystemSimRequestUseCase.execute(accessToken, requestId, payload.reason);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -454,13 +422,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { reason: payload.reason },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimRequestNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof SimRequestAlreadyProcessedError) throw new ConflictException(error.message);
-      throw error;
-    }
+    }, simRequestNotFoundRules);
   }
 
   @Get('batches')
@@ -482,13 +444,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.listSystemSimBatchesUseCase.execute(accessToken, { status: normalizeBatchStatus(status), search, operator, mode });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.listSystemSimBatchesUseCase.execute(accessToken, { status: normalizeBatchStatus(status), search, operator, mode }));
   }
 
   @Get('batches/summary')
@@ -500,13 +456,7 @@ export class SystemSimsController extends BaseAuthController {
   async getSystemSimBatchesSummary(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSimBatchesSummaryUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemSimBatchesSummaryUseCase.execute(accessToken));
   }
 
   @Get('batches/export')
@@ -530,16 +480,12 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimBatchesUseCase.execute(accessToken, { status: normalizeBatchStatus(status), search, operator, mode });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
       return new StreamableFile(Buffer.from(exported.csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Get('batches/:batchId')
@@ -555,14 +501,10 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSimBatchDetailUseCase.execute(accessToken, batchId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimBatchNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemSimBatchDetailUseCase.execute(accessToken, batchId), [
+      ...accessTokenRules,
+      on(SimBatchNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   @Post('batches/:batchId/retry')
@@ -579,7 +521,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.retrySystemSimBatchUseCase.execute(accessToken, batchId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -589,13 +531,11 @@ export class SystemSimsController extends BaseAuthController {
         summary: 'SIM activation batch queued for retry',
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimBatchNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof SimBatchNotRetryableError) throw new ConflictException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SimBatchNotFoundError, (e) => new NotFoundException(e.message)),
+      on(SimBatchNotRetryableError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   @Post()
@@ -612,7 +552,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.createSystemSimUseCase.execute(accessToken, payload);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -623,9 +563,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { iccid: result.data.iccid, carrier: result.data.carrier },
       });
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   @Get('import/template')
@@ -639,16 +577,12 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const { csv, filename } = await this.getSystemSimImportTemplateUseCase.execute(accessToken);
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       return new StreamableFile(Buffer.from(csv, 'utf8'));
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Post('import')
@@ -667,7 +601,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.importSystemSimsUseCase.execute(accessToken, payload.rows);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -682,9 +616,7 @@ export class SystemSimsController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   @Post('bulk-status')
@@ -704,15 +636,13 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.bulkSystemSimStatusUseCase.execute(accessToken, payload.ids, payload.action);
       for (const item of result.data.results.filter((r) => r.outcome === 'changed')) {
         await this.recordStatusChange(accessToken, item.id, payload.action, { bulk: true, iccid: item.iccid });
       }
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   // Declared AFTER every literal system/sims/* route so :simId cannot swallow
@@ -731,14 +661,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemSimDetailUseCase.execute(accessToken, simId);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemSimDetailUseCase.execute(accessToken, simId), simNotFoundRules);
   }
 
   @Post('readings')
@@ -756,7 +679,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return this.withAccessToken(async () => {
       const result = await this.recordSimReadingsUseCase.execute(accessToken, payload.readings);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -766,11 +689,7 @@ export class SystemSimsController extends BaseAuthController {
         summary: `Recorded readings for ${result.data.updated} SIMs`,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    });
   }
 
   @Patch(':simId')
@@ -789,7 +708,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemSimUseCase.execute(accessToken, simId, payload);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -800,9 +719,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { changedFields: Object.keys(payload) },
       });
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   @Patch(':simId/reassign')
@@ -819,7 +736,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.reassignSystemSimUseCase.execute(accessToken, simId, {
         tenantId: payload.tenantId,
         deviceId: payload.deviceId,
@@ -833,12 +750,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { tenantId: payload.tenantId },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, simNotFoundRules);
   }
 
   @Patch(':simId/suspend')
@@ -855,7 +767,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.suspendSystemSimUseCase.execute(accessToken, simId, payload.suspend);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -865,12 +777,7 @@ export class SystemSimsController extends BaseAuthController {
         summary: result.message,
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SimNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, simNotFoundRules);
   }
 
   @Patch(':simId/activate')
@@ -887,13 +794,11 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.bulkSystemSimStatusUseCase.executeOne(accessToken, simId, 'activate');
       await this.recordStatusChange(accessToken, simId, 'activate', { iccid: result.data.iccid });
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   @Delete(':simId')
@@ -910,7 +815,7 @@ export class SystemSimsController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
+    return rethrowAs(async () => {
       const result = await this.deleteSystemSimUseCase.execute(accessToken, simId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -921,9 +826,7 @@ export class SystemSimsController extends BaseAuthController {
         metadata: { iccid: result.data.iccid },
       });
       return result;
-    } catch (error) {
-      this.rethrowSimError(error);
-    }
+    }, simRules);
   }
 
   private recordStatusChange(
@@ -947,16 +850,6 @@ export class SystemSimsController extends BaseAuthController {
     const parsedPage = Math.max(1, Math.floor(Number(page)) || 1);
     const parsedLimit = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 25));
     return { page: parsedPage, limit: parsedLimit };
-  }
-
-  private rethrowSimError(error: unknown): never {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof SimNotFoundError) throw new NotFoundException(error.message);
-    if (error instanceof DuplicateSimIccidError) throw new ConflictException(error.message);
-    if (error instanceof SimInUseError) throw new ConflictException(error.message);
-    if (error instanceof SimStatusNotAllowedError) throw new ConflictException(error.message);
-    throw error;
   }
 
   /** Updates organization-level settings for current tenant (enterprise admin only). */

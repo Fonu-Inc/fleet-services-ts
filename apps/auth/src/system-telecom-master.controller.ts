@@ -20,7 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { Portals, OnResource } from '@shared/access';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController, rethrowActorError } from './base.controller';
+import { actorRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import {
   ResolveTelecomMasterDto,
@@ -38,6 +38,7 @@ import {
   TelecomMasterResolveNotAllowedError,
   TelecomMasterRetryNotAllowedError,
 } from '@auth/sims/application/use-cases/telecom-master.use-cases';
+import { on, rethrowAs } from '@shared/errors';
 
 @ApiTags('System Telecom Master')
 @Portals('admin')
@@ -128,24 +129,13 @@ export class SystemTelecomMasterController extends BaseAuthController {
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      rethrowActorError(error);
-      if (error instanceof TelecomMasterRequestNotFoundError) {
-        throw new NotFoundException(error.message);
-      }
-      if (
-        error instanceof TelecomMasterRetryNotAllowedError
-        || error instanceof TelecomMasterResolveNotAllowedError
-        || error instanceof TelecomMasterNumberUnavailableError
-      ) {
-        throw new ConflictException(error.message);
-      }
-      if (error instanceof TelecomMasterInvalidInputError) {
-        throw new BadRequestException(error.message);
-      }
-      throw error;
-    }
+    return rethrowAs(() => fn(), [
+      ...actorRules,
+      on(TelecomMasterRequestNotFoundError, (e) => new NotFoundException(e.message)),
+      on(TelecomMasterRetryNotAllowedError, (e) => new ConflictException(e.message)),
+      on(TelecomMasterResolveNotAllowedError, (e) => new ConflictException(e.message)),
+      on(TelecomMasterNumberUnavailableError, (e) => new ConflictException(e.message)),
+      on(TelecomMasterInvalidInputError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 }

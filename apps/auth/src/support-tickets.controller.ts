@@ -62,9 +62,18 @@ import { MyTicketCsatUseCases } from './contexts/support/application/use-cases/m
 import { TicketCsatAlreadySubmittedError } from './contexts/support/domain/support-ticket-csat.repository';
 import { Portals, OnResource } from '@shared/access';
 import { numeric } from './installation-http';
+import { on, rethrowAs } from '@shared/errors';
+import { InvalidAccessTokenError } from './contexts/auth/session';
 
 /** Up to 5 files per attach call — the requirements name a per-file cap, not a count, so this is a sane bound rather than a stated one. */
 const MAX_ATTACHMENTS_PER_CALL = 5;
+
+const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
+
+const ticketActionNotAllowedRules = [
+  invalidTokenRule,
+  on(TicketActionNotAllowedError, (e) => new BadRequestException(e.message)),
+];
 
 @ApiTags('Support Tickets')
 @Portals('tenant')
@@ -114,16 +123,11 @@ export class SupportTicketsController extends BaseAuthController {
   ) {
     const accessToken = this.requireToken(authorization);
     if (createdBy && createdBy !== 'me') throw new BadRequestException('createdBy only accepts "me"');
-    try {
-      return await this.listTickets.execute(
-        accessToken,
-        { status, category, priority, search, createdBy, channel },
-        { page: numeric(page), limit: numeric(limit) },
-      );
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    return rethrowAs(() => this.listTickets.execute(
+      accessToken,
+      { status, category, priority, search, createdBy, channel },
+      { page: numeric(page), limit: numeric(limit) },
+    ), [invalidTokenRule]);
   }
 
   @Post()
@@ -134,14 +138,10 @@ export class SupportTicketsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.createTicket.execute({ accessToken, ...payload });
       return { status: true, message: 'Ticket raised', data: result.ticket };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof InvalidTicketFieldError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [invalidTokenRule, on(InvalidTicketFieldError, (e) => new BadRequestException(e.message))]);
   }
 
   @Get('summary')
@@ -225,12 +225,7 @@ export class SupportTicketsController extends BaseAuthController {
   @ApiOperation({ summary: 'One ticket, its conversation and attachments' })
   async getOne(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.getTicket.execute(accessToken, id);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getTicket.execute(accessToken, id), [invalidTokenRule]);
   }
 
   @Post(':id/reply')
@@ -245,14 +240,10 @@ export class SupportTicketsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.replyToTicket.execute({ accessToken, ticketId: id, message: payload.message });
       return { status: true, message: 'Reply sent', data: result };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof TicketActionNotAllowedError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, ticketActionNotAllowedRules);
   }
 
   @Post(':id/close')
@@ -260,14 +251,10 @@ export class SupportTicketsController extends BaseAuthController {
   @ApiOperation({ summary: 'Close a resolved ticket' })
   async close(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.closeTicket.execute({ accessToken, ticketId: id });
       return { status: true, message: 'Ticket closed', data: result.ticket };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof TicketActionNotAllowedError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, ticketActionNotAllowedRules);
   }
 
   @Post(':id/reopen')
@@ -279,14 +266,10 @@ export class SupportTicketsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.reopenTicket.execute({ accessToken, ticketId: id, reason: payload.reason });
       return { status: true, message: 'Ticket reopened', data: result.ticket };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof TicketActionNotAllowedError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, ticketActionNotAllowedRules);
   }
 
   @Post(':id/attachments')
@@ -319,7 +302,7 @@ export class SupportTicketsController extends BaseAuthController {
     const accessToken = this.requireToken(authorization);
     if (!files?.length) throw new BadRequestException('At least one file is required');
 
-    try {
+    return rethrowAs(async () => {
       const attachments = await this.addAttachment.execute({
         accessToken,
         ticketId: id,
@@ -327,20 +310,13 @@ export class SupportTicketsController extends BaseAuthController {
         files: files.map((f) => ({ filename: f.originalname, contentType: f.mimetype, buffer: f.buffer })),
       });
       return { status: true, message: 'Attached', data: attachments };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (
-        error instanceof TicketAttachmentTooLargeError ||
-        error instanceof TicketAttachmentTypeNotAllowedError ||
-        error instanceof TicketAttachmentRejectedByScannerError
-      ) {
-        throw new BadRequestException(error.message);
-      }
-      if (error instanceof StorageQuotaExceededError) {
-        throw new HttpException(error.message, HttpStatus.PAYLOAD_TOO_LARGE);
-      }
-      throw error;
-    }
+    }, [
+      invalidTokenRule,
+      on(TicketAttachmentTooLargeError, (e) => new BadRequestException(e.message)),
+      on(TicketAttachmentTypeNotAllowedError, (e) => new BadRequestException(e.message)),
+      on(TicketAttachmentRejectedByScannerError, (e) => new BadRequestException(e.message)),
+      on(StorageQuotaExceededError, (e) => new HttpException(e.message, HttpStatus.PAYLOAD_TOO_LARGE)),
+    ]);
   }
 
   @Get(':id/attachments/:attachmentId')
@@ -383,24 +359,18 @@ export class SupportTicketsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ): Promise<SupportTicketCsatResponse> {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const data = await this.csat.submit({ accessToken, ticketId: id, ...payload });
       return { status: true, message: 'Thanks for your feedback', data };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof TicketActionNotAllowedError) throw new BadRequestException(error.message);
-      if (error instanceof TicketCsatAlreadySubmittedError) throw new ConflictException(error.message);
-      throw error;
-    }
+    }, [
+      invalidTokenRule,
+      on(TicketActionNotAllowedError, (e) => new BadRequestException(e.message)),
+      on(TicketCsatAlreadySubmittedError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   private async runSupport<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      throw error;
-    }
+    return rethrowAs(() => fn(), [invalidTokenRule]);
   }
 
   private requireToken(authorization?: string): string {

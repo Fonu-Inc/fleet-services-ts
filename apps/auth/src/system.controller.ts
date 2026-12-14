@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -31,7 +30,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController, codeCooldownRule } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { ApiErrorResponse, CodeAttemptsLimited } from './dto/api-error.dto';
 import { CancelSystemAdminInviteUseCase } from './cancel-system-admin-invite.use-case';
@@ -43,7 +42,6 @@ import {
   LoginUseCase,
   ChangeSystemPasswordUseCase,
   UserNotFoundError,
-  ForbiddenError,
   InvalidSettingsError,
   InviteNotFoundError,
   CreateSystemAdminUseCase,
@@ -106,6 +104,18 @@ import { SystemFeatureFlagNotFoundError, UpdateSystemFeatureFlagUseCase } from '
 import { FEATURE_FLAG_UPDATED_ACTION, FeatureFlagHistoryUseCase } from './feature-flag-history.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { UnsupportedPlatformCurrencyError } from './platform-currency.errors';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
+
+const userNotFoundRules = [
+  ...accessTokenRules,
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
+
+const inviteNotFoundRules = [
+  ...accessTokenRules,
+  on(InviteNotFoundError, (e) => new NotFoundException(e.message)),
+  on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+];
 
 @ApiTags('System')
 @Portals('admin')
@@ -151,13 +161,7 @@ export class SystemController extends BaseAuthController {
   async getSystemHealth(@Headers('authorization') authorization?: string) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.getSystemHealthUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      throw error;
-    }
+    return this.withAccessToken(() => this.getSystemHealthUseCase.execute(accessToken));
   }
 
   @Portals('public')
@@ -199,18 +203,16 @@ export class SystemController extends BaseAuthController {
     @Headers('user-agent') userAgent?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
-    try {
+    return rethrowAs(async () => {
       const { session } = await this.loginEvents.recordingFailure(origin, null, () =>
         this.twoFactorLogin.complete('system', payload.challengeToken, payload.code),
       );
       return await this.signedIn(session, origin);
-    } catch (error) {
-      this.rethrowCodeCooldown(error);
-      if (error instanceof InvalidChallengeError || error instanceof InvalidTwoFactorCodeError) {
-        throw new UnauthorizedException(error.message);
-      }
-      throw error;
-    }
+    }, [
+      codeCooldownRule,
+      on(InvalidChallengeError, (e) => new UnauthorizedException(e.message)),
+      on(InvalidTwoFactorCodeError, (e) => new UnauthorizedException(e.message)),
+    ]);
   }
 
   private async signedIn<T extends { user: { id: string; tenantId: string; role: string; email: string } }>(
@@ -294,16 +296,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemSettingsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemSettingsUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Patch('settings')
@@ -326,7 +319,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemSettingsUseCase.execute({
         accessToken,
         platformName: payload.platformName,
@@ -363,19 +356,12 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (
-        error instanceof InvalidSettingsError ||
-        error instanceof UnsupportedPlatformCurrencyError
-      )
-        throw new BadRequestException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(InvalidSettingsError, (e) => new BadRequestException(e.message)),
+      on(UnsupportedPlatformCurrencyError, (e) => new BadRequestException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 
   /** Decode the bearer token and return the authenticated user's claims */
@@ -403,7 +389,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.createSystemAdminUseCase.execute({
         accessToken,
         fullName: payload.fullName,
@@ -419,16 +405,11 @@ export class SystemController extends BaseAuthController {
         metadata: { email: result.user.email },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InvalidSystemDeviceProvisioningError)
-        throw new BadRequestException(error.message);
-      if (error instanceof EmailTakenError)
-        throw new ConflictException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(InvalidSystemDeviceProvisioningError, (e) => new BadRequestException(e.message)),
+      on(EmailTakenError, (e) => new ConflictException(e.message)),
+    ]);
   }
 
   /** System admin or super admin creates a tenant onboarding record and bootstrap invite */
@@ -450,16 +431,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemAdminsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemAdminsUseCase.execute(accessToken), userNotFoundRules);
   }
 
   /** Super admin suspends or reactivates a system admin account */
@@ -486,7 +458,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateSystemAdminStatusUseCase.execute({
         accessToken,
         targetUserId: userId,
@@ -510,14 +482,7 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   /** Super admin permanently deletes a system admin account */
@@ -543,7 +508,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.deleteSystemAdminUseCase.execute({
         accessToken,
         targetUserId: userId,
@@ -560,14 +525,7 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, userNotFoundRules);
   }
 
   @Requires('admin.staff.read')
@@ -589,16 +547,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemAdminInvitesUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemAdminInvitesUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Requires('admin.governance.read')
@@ -618,16 +567,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listMisplacedSystemAccountsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listMisplacedSystemAccountsUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Requires('admin.staff.manage')
@@ -653,7 +593,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.createSystemAdminInviteUseCase.execute({
         accessToken,
         email: payload.email,
@@ -672,18 +612,12 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof EmailTakenError)
-        throw new ConflictException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof InvalidStaffInviteRoleError)
-        throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(EmailTakenError, (e) => new ConflictException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidStaffInviteRoleError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Requires('admin.staff.manage')
@@ -707,7 +641,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.resendSystemAdminInviteUseCase.execute({
         accessToken,
         inviteId,
@@ -724,16 +658,7 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, inviteNotFoundRules);
   }
 
   @Requires('admin.staff.manage')
@@ -757,7 +682,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const result = await this.cancelSystemAdminInviteUseCase.execute(
         accessToken,
         inviteId,
@@ -773,16 +698,7 @@ export class SystemController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof InviteNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, inviteNotFoundRules);
   }
 
   /** Resend a pending invite to a user who has not accepted yet */
@@ -827,25 +743,16 @@ export class SystemController extends BaseAuthController {
       throw new BadRequestException('from and to must be ISO dates');
     }
 
-    try {
-      return await this.getSystemActivityLogUseCase.execute(accessToken, {
-        service,
-        entityType,
-        entityId,
-        action,
-        actorId,
-        from: fromDate,
-        to: toDate,
-        limit: limit ? parseInt(limit, 10) : undefined,
-      });
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemActivityLogUseCase.execute(accessToken, {
+      service,
+      entityType,
+      entityId,
+      action,
+      actorId,
+      from: fromDate,
+      to: toDate,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    }), userNotFoundRules);
   }
 
   @Requires('admin.dashboard.read')
@@ -875,19 +782,10 @@ export class SystemController extends BaseAuthController {
     try {
       range = parseDashboardRange(from, to);
     } catch (error) {
-      throw new BadRequestException((error as Error).message);
+      throw new BadRequestException(errorMessage(error));
     }
 
-    try {
-      return await this.getSystemDashboardUseCase.execute(accessToken, range);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemDashboardUseCase.execute(accessToken, range), userNotFoundRules);
   }
 
   @Requires('admin.plans.read')
@@ -909,16 +807,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.getSystemSubscriptionPlansUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.getSystemSubscriptionPlansUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Requires('admin.plans.manage')
@@ -940,7 +829,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.updateSubscriptionPlanPriceUseCase.execute({
         accessToken,
         planId: id,
@@ -948,13 +837,11 @@ export class SystemController extends BaseAuthController {
         yearlyMonthlyEquivalentNgn: payload.yearlyMonthlyEquivalentNgn,
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof SubscriptionPlanNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof InvalidSubscriptionPlanPriceError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SubscriptionPlanNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidSubscriptionPlanPriceError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Requires('admin.plans.manage')
@@ -973,20 +860,18 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const data = await this.updatePlanEntitlementsUseCase.execute({
         accessToken,
         planId: id,
         patch: payload,
       });
       return { status: true, message: 'success', data };
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof PlanEntitlementsNotFoundError) throw new NotFoundException(error.message);
-      if (error instanceof InvalidPlanEntitlementsError) throw new BadRequestException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(PlanEntitlementsNotFoundError, (e) => new NotFoundException(e.message)),
+      on(InvalidPlanEntitlementsError, (e) => new BadRequestException(e.message)),
+    ]);
   }
 
   @Get('feature-flags')
@@ -1007,16 +892,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
-      return await this.listSystemFeatureFlagsUseCase.execute(accessToken);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.listSystemFeatureFlagsUseCase.execute(accessToken), userNotFoundRules);
   }
 
   @Get('feature-flags/history')
@@ -1030,14 +906,7 @@ export class SystemController extends BaseAuthController {
   ) {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    try {
-      return await this.featureFlagHistoryUseCase.execute(accessToken, limit ? Number.parseInt(limit, 10) || 50 : 50);
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-      if (error instanceof UserNotFoundError) throw new NotFoundException(error.message);
-      throw error;
-    }
+    return rethrowAs(() => this.featureFlagHistoryUseCase.execute(accessToken, limit ? Number.parseInt(limit, 10) || 50 : 50), userNotFoundRules);
   }
 
   @Patch('feature-flags/:featureKey')
@@ -1061,7 +930,7 @@ export class SystemController extends BaseAuthController {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
 
-    try {
+    return rethrowAs(async () => {
       const { before, after, ...result } = await this.updateSystemFeatureFlagUseCase.execute({
         accessToken,
         featureKey,
@@ -1078,15 +947,10 @@ export class SystemController extends BaseAuthController {
         metadata: { before, after },
       });
       return result;
-    } catch (error) {
-      this.rethrowInvalidAccessToken(error);
-      if (error instanceof ForbiddenError)
-        throw new ForbiddenException(error.message);
-      if (error instanceof SystemFeatureFlagNotFoundError)
-        throw new NotFoundException(error.message);
-      if (error instanceof UserNotFoundError)
-        throw new NotFoundException(error.message);
-      throw error;
-    }
+    }, [
+      ...accessTokenRules,
+      on(SystemFeatureFlagNotFoundError, (e) => new NotFoundException(e.message)),
+      on(UserNotFoundError, (e) => new NotFoundException(e.message)),
+    ]);
   }
 }

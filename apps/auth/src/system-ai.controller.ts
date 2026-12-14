@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -31,11 +30,16 @@ import {
   ListAiRequestsUseCase,
   UpdateAiGovernanceUseCase,
 } from './ai-governance.use-cases';
-import { BaseAuthController } from './base.controller';
-import { ForbiddenError } from './contexts/auth/session';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { UpdateAiGovernanceDto } from './dto/ai-governance.dto';
 import { Portals, OnResource } from '@shared/access';
+import { on, rethrowAs } from '@shared/errors';
+
+const aiRules = [
+  ...accessTokenRules,
+  on(InvalidAiSettingsError, (e) => new BadRequestException(e.message)),
+];
 
 @ApiTags('System AI')
 @Portals('admin')
@@ -63,12 +67,7 @@ export class SystemAiController extends BaseAuthController {
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view AI settings' })
   async governance(@Headers('authorization') authorization?: string) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.getAiGovernance.execute(accessToken);
-    } catch (error) {
-      this.rethrowAiError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getAiGovernance.execute(accessToken), aiRules);
   }
 
   @Patch('governance')
@@ -87,7 +86,7 @@ export class SystemAiController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    return rethrowAs(async () => {
       const result = await this.updateAiGovernance.execute({ accessToken, ...payload });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -103,10 +102,7 @@ export class SystemAiController extends BaseAuthController {
         },
       });
       return result;
-    } catch (error) {
-      this.rethrowAiError(error);
-      throw error;
-    }
+    }, aiRules);
   }
 
   @Get('usage')
@@ -124,12 +120,7 @@ export class SystemAiController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.getAiUsage.execute(accessToken, parseDate(from, 'from'), parseDate(to, 'to'));
-    } catch (error) {
-      this.rethrowAiError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.getAiUsage.execute(accessToken, parseDate(from, 'from'), parseDate(to, 'to')), aiRules);
   }
 
   @Get('requests')
@@ -151,17 +142,12 @@ export class SystemAiController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
-      return await this.listAiRequests.execute(accessToken, {
-        search,
-        provider,
-        status,
-        limit: parseLimit(limit),
-      });
-    } catch (error) {
-      this.rethrowAiError(error);
-      throw error;
-    }
+    return rethrowAs(() => this.listAiRequests.execute(accessToken, {
+      search,
+      provider,
+      status,
+      limit: parseLimit(limit),
+    }), aiRules);
   }
 
   @Get('requests/export')
@@ -177,7 +163,7 @@ export class SystemAiController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireToken(authorization);
-    try {
+    await rethrowAs(async () => {
       const result = await this.listAiRequests.execute(accessToken, {
         search,
         provider,
@@ -215,22 +201,13 @@ export class SystemAiController extends BaseAuthController {
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename=ai-requests.csv');
       res.send([headers.join(','), ...rows].join('\n'));
-    } catch (error) {
-      this.rethrowAiError(error);
-      throw error;
-    }
+    }, aiRules);
   }
 
   private requireToken(authorization?: string): string {
     const accessToken = this.extractBearerToken(authorization);
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return accessToken;
-  }
-
-  private rethrowAiError(error: unknown): void {
-    this.rethrowInvalidAccessToken(error);
-    if (error instanceof ForbiddenError) throw new ForbiddenException(error.message);
-    if (error instanceof InvalidAiSettingsError) throw new BadRequestException(error.message);
   }
 }
 
