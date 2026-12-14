@@ -2,6 +2,7 @@ import { sql } from "@mikro-orm/core";
 import { Inject, Injectable } from "@nestjs/common";
 import { NON_TENANT_ROLE_IDS, type AccountScope } from "@shared/access";
 import { AppConfigService } from "@shared/config";
+import { roleFromId, roleToId } from "@shared/rbac";
 import {
   type DispatcherPreferences,
   type NotificationPreferences,
@@ -13,8 +14,6 @@ import {
 import {
   AuthUserRecord,
   getAuthOrm,
-  mapRoleIdToName,
-  mapRoleNameToId,
 } from "./persistence/auth-orm";
 
 /** Matches the roles of one account scope; the auth_users_email_scope_unique index uses the same split. */
@@ -26,7 +25,7 @@ export function roleIdsOf(scope: AccountScope) {
 function toStoredUser(record: AuthUserRecord): StoredUser {
   return {
     ...record,
-    role: mapRoleIdToName(record.roleId),
+    role: roleFromId(record.roleId),
     accountStatus: record.accountStatus as "enabled" | "disabled",
     emailVerificationToken: record.emailVerificationToken ?? null,
   } as unknown as StoredUser;
@@ -71,7 +70,7 @@ export class MikroUserRepository implements UserRepository {
   async findByRoles(roles: readonly string[]): Promise<StoredUser[]> {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
-    const records = await em.find(AuthUserRecord, { roleId: { $in: roles.map(mapRoleNameToId) } }, {
+    const records = await em.find(AuthUserRecord, { roleId: { $in: roles.map(roleToId) } }, {
       orderBy: { email: "asc" },
     });
     return records.map((record) => normalizeStoredUser(toStoredUser(record)));
@@ -85,7 +84,7 @@ export class MikroUserRepository implements UserRepository {
 
     if (!filters.search) {
       const where: Record<string, unknown> = { tenantId };
-      if (filters.role) where.roleId = mapRoleNameToId(filters.role);
+      if (filters.role) where.roleId = roleToId(filters.role);
       if (filters.accountStatus) where.accountStatus = filters.accountStatus;
       const em = orm.em.fork();
       const records = await em.find(AuthUserRecord, where, { orderBy: { email: 'asc' } });
@@ -101,7 +100,7 @@ export class MikroUserRepository implements UserRepository {
     let paramIdx = params.length + 1;
     if (filters.role) {
       conditions.push(`role_id = $${paramIdx}`);
-      params.push(mapRoleNameToId(filters.role));
+      params.push(roleToId(filters.role));
       paramIdx++;
     }
     if (filters.accountStatus) {
@@ -156,7 +155,7 @@ export class MikroUserRepository implements UserRepository {
       id: normalized.id,
       email: normalized.email,
       passwordHash: normalized.passwordHash,
-      roleId: mapRoleNameToId(normalized.role),
+      roleId: roleToId(normalized.role),
       tenantId: normalized.tenantId,
       accountStatus: normalized.accountStatus,
       emailVerificationToken: normalized.emailVerificationToken ?? null,
@@ -170,7 +169,7 @@ export class MikroUserRepository implements UserRepository {
     const orm = await getAuthOrm(this.config.db);
     const em = orm.em.fork();
     await em.nativeUpdate(AuthUserRecord, { id: userId }, {
-      roleId: mapRoleNameToId(role),
+      roleId: roleToId(role),
     });
   }
 

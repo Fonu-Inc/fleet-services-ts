@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
+import { roleFromId, roleToId } from "@shared/rbac";
 import { AuthUser } from "../domain/entities/auth-user.entity";
 import type {
   SessionStore,
@@ -9,8 +10,6 @@ import type {
 import {
   AuthSessionRecord,
   getAuthOrm,
-  mapRoleIdToName,
-  mapRoleNameToId,
 } from "./persistence/auth-orm";
 
 /**
@@ -47,7 +46,7 @@ export class MikroSessionStore implements SessionStore {
       refreshToken: hashed(refreshToken),
       userId: user.id,
       email: user.email,
-      roleId: mapRoleNameToId(user.role),
+      roleId: roleToId(user.role),
       tenantId: user.tenantId,
       updatedAt: new Date(),
       familyId,
@@ -142,7 +141,7 @@ export class MikroSessionStore implements SessionStore {
     return AuthUser.create({
       id: record.userId,
       email: record.email,
-      role: mapRoleIdToName(record.roleId),
+      role: roleFromId(record.roleId),
       tenantId: record.tenantId,
     });
   }
