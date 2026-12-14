@@ -1,16 +1,16 @@
 import { NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
-import { DriversController } from "../../../apps/fleet/src/drivers.controller";
+import { DriverProfileController } from "../../../apps/fleet/src/driver-profile.controller";
 
 function controller(owned: Set<string> | null) {
   const getDriverUseCase = { execute: vi.fn(async (id: string) => ({ id, name: "Driver" })) };
-  const instance = Object.assign(Object.create(DriversController.prototype), {
+  const instance = Object.assign(Object.create(DriverProfileController.prototype), {
     getDriverUseCase,
     driverBehaviorUseCase: { scoresForDrivers: vi.fn(async () => new Map()) },
     ownedDriverIds: vi.fn(async () => owned),
     tenantIdFromRequest: () => "t1",
     runFleetUseCase: (fn: () => Promise<unknown>) => fn(),
-  }) as DriversController;
+  }) as DriverProfileController;
   return { instance, getDriverUseCase };
 }
 

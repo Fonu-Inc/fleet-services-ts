@@ -172,6 +172,9 @@ import { CarriersController } from "./carriers.controller";
 import { DataBundlesController } from "./data-bundles.controller";
 import { GpsDevicesController } from "./gps-devices.controller";
 import { DriversController } from "./drivers.controller";
+import { DriverMessagingController } from "./driver-messaging.controller";
+import { DriverBehaviorController } from "./driver-behavior.controller";
+import { DriverProfileController } from "./driver-profile.controller";
 import { DispatchController } from "./dispatch.controller";
 import { AlertsController } from "./alerts.controller";
 import { ReportsController } from "./reports.controller";
@@ -395,6 +398,9 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     DataBundlesController,
     GpsDevicesController,
     DriversController,
+    DriverMessagingController,
+    DriverBehaviorController,
+    DriverProfileController,
     DispatchController,
     AlertsController,
     ReportsController,
@@ -1043,6 +1049,9 @@ export class AppModule implements NestModule {
         DataBundlesController,
         GpsDevicesController,
         DriversController,
+        DriverMessagingController,
+        DriverBehaviorController,
+        DriverProfileController,
         DispatchController,
         AlertsController,
         ReportsController,

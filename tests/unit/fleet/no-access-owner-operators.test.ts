@@ -9,6 +9,9 @@ import { DispatchController } from "../../../apps/fleet/src/dispatch.controller"
 import { DriverGroupsController } from "../../../apps/fleet/src/driver-groups.controller";
 import { DriverLicenceRemindersController } from "../../../apps/fleet/src/driver-licence-reminders.controller";
 import { DriversController } from "../../../apps/fleet/src/drivers.controller";
+import { DriverMessagingController } from "../../../apps/fleet/src/driver-messaging.controller";
+import { DriverBehaviorController } from "../../../apps/fleet/src/driver-behavior.controller";
+import { DriverProfileController } from "../../../apps/fleet/src/driver-profile.controller";
 import { WaybillsController } from "../../../apps/fleet/src/waybills.controller";
 import { ViolationRulesController, ViolationsController } from "../../../apps/fleet/src/violations.controller";
 import { InMemoryAuditLogRepository } from "../../../apps/fleet/src/in-memory-audit-log.repository";
@@ -44,7 +47,16 @@ describe("owner operators have no drivers and no jobs", () => {
       .filter((handler) => typeof handler === "function" && Reflect.getMetadata(METHOD_METADATA, handler) !== undefined) as object[];
   const owner = PREDEFINED_ROLES[Role.OWNER_OPERATOR].permissions;
 
-  it.each([DriversController, DriverGroupsController, DriverLicenceRemindersController, DispatchController, WaybillsController])(
+  it.each([
+    DriversController,
+    DriverMessagingController,
+    DriverBehaviorController,
+    DriverProfileController,
+    DriverGroupsController,
+    DriverLicenceRemindersController,
+    DispatchController,
+    WaybillsController,
+  ])(
     "%o is refused to an owner operator by role and by permission",
     (controller) => {
       for (const handler of routes(controller)) {

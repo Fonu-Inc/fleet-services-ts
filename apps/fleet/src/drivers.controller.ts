@@ -2,16 +2,11 @@ import { randomUUID } from "node:crypto";
 import {
   BadRequestException,
   Body,
-  NotFoundException,
-  ConflictException,
-  ServiceUnavailableException,
   Param,
   Inject,
   Get,
   Req,
   Res,
-  Patch,
-  Delete,
   Controller,
   UseGuards,
   UseInterceptors,
@@ -29,40 +24,18 @@ import {
   ApiOperation,
   ApiQuery,
   ApiBadRequestResponse,
-  ApiNotFoundResponse,
   ApiOkResponse,
-  ApiServiceUnavailableResponse,
   ApiTags,
 } from "@nestjs/swagger";
-import { ErrorResponse } from "@shared/openapi";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
-import {
-  RequireIdempotency,
-  Roles,
-  Role,
-  IdempotencyGuard,
-  RolesGuard,
-} from "@shared/rbac";
+import { RequireIdempotency, Roles, Role, IdempotencyGuard, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
-import type { ViolationType } from "./violations.domain";
-import { ViolationsService } from "./violations.service";
 import {
   VEHICLE_REPOSITORY,
   type VehicleRepository,
 } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
-import {
-  CONSENT_CHANNELS,
-  type ConsentChannel,
-} from "./contexts/fleet/drivers/domain/driver-consent.repository";
-import {
-  DriverConsentRequiredError,
-  DriverMessagingUseCase,
-} from "./contexts/fleet/drivers/application/use-cases/driver-messaging.use-case";
-import { DriverMessageDispatchError } from "./contexts/fleet/drivers/infrastructure/http-driver-messenger";
-import { buildLicense, DriverDetailUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-detail.use-case";
+import { buildLicense } from "./contexts/fleet/drivers/application/use-cases/driver-detail.use-case";
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
-import { DriverFatigueUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-fatigue.use-case";
-import { BEHAVIOR_SEVERITIES, type StoredBehaviorEvent } from "./contexts/fleet/drivers/domain/driver-behavior";
 import {
   buildDriverCsvExport,
   buildDriverCsvTemplate,
@@ -72,7 +45,6 @@ import {
 import {
   applyDriverRosterFilters,
   buildDriverAllowance,
-  ownedDriverIdsFrom,
   scoreBandFor,
   summarizeDriverLicences,
   summarizeDriverStatuses,
@@ -87,67 +59,27 @@ import {
   DRIVER_QUOTA_READER,
   type DriverQuotaReader,
 } from "./contexts/fleet/drivers/domain/ports/driver-quota-reader.port";
-import { Portals, OnResource, Requires } from "@shared/access";
+import { Portals, OnResource } from "@shared/access";
 import { paginate, parseIdsQuery } from "@shared/pagination";
 import {
   DISPATCH_JOBS_READER,
   type DispatchJobsReader,
 } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
-import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
+import { FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
-  GetDriverUseCase,
   BulkImportDriversUseCase,
-  DeleteDriverUseCase,
   CreateDriverUseCase,
   ListDriversUseCase,
   SetDriverStatusUseCase,
-  UpdateDriverContactChannelsUseCase,
-  UpdateDriverUseCase,
 } from "./contexts/fleet/drivers";
 import { normalizeDriverStatus, DRIVER_STATUS_INPUTS } from "./contexts/fleet/drivers/domain/entities/driver.entity";
-import {
-  SetDriverStatusDto,
-  UpdateDriverContactChannelsDto,
-  CreateDriverDto,
-  DriverListQueryDto,
-  DriverRankingQueryDto,
-  UpdateDriverDto,
-  SuspendDriverDto,
-  RecordDriverConsentDto,
-  SendDriverMessageDto,
-  RecordBehaviorEventDto,
-  MarkAlertsReadDto,
-  RunFatigueAnalysisDto,
-} from "./dto/driver.dto";
-import {
-  BehaviorEventListResponse,
-  BulkDriverImportResponse,
-  DeletedBehaviorEventResponse,
-  DriverBehaviorRankingResponse,
-  DriverBehaviorResponse,
-  DriverBehaviorSummaryResponse,
-  DriverFatigueResponse,
-  DriverListResponse,
-  DriverResponse,
-  FatigueAnalysisResponse,
-  FatigueSummaryResponse,
-  FeatureDisabledErrorResponse,
-  GeofenceAlertFeedResponse,
-  GeofenceAlertsMarkedReadResponse,
-  RecordedBehaviorEventResponse,
-  ScoredDriverResponse,
-} from "./dto/fleet.schema";
+import { CreateDriverDto, DriverListQueryDto, SuspendDriverDto } from "./dto/driver.dto";
+import { BulkDriverImportResponse, DriverListResponse, DriverResponse } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
 import { parseUploadedCsv } from "./fleet-error-rules";
-import { on, rethrowAs } from "@shared/errors";
-
-const messageRules = [
-  on(DriverConsentRequiredError, (error) =>
-    new ConflictException({ message: error.message, channel: error.channel, consentState: error.state }),
-  ),
-  on(DriverMessageDispatchError, (error) => new ServiceUnavailableException(error.message)),
-];
+import { on } from "@shared/errors";
+import { DriversControllerBase } from "./drivers-base.controller";
 
 @ApiTags("Drivers")
 @Portals("tenant")
@@ -155,29 +87,21 @@ const messageRules = [
 @Controller("drivers")
 @TenantScoped()
 @UseGuards(RolesGuard)
-export class DriversController extends BaseFleetController {
+export class DriversController extends DriversControllerBase {
   constructor(
-    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
-    @Inject(EVENT_BUS) protected readonly bus: EventBus,
-    @Inject(ListDriversUseCase) private readonly listDriversUseCase: ListDriversUseCase,
+    @Inject(AuditLogService) auditLog: AuditLogService,
+    @Inject(EVENT_BUS) bus: EventBus,
+    @Inject(ListDriversUseCase) listDriversUseCase: ListDriversUseCase,
+    @Inject(VEHICLE_REPOSITORY) vehicleRepository: VehicleRepository,
     @Inject(CreateDriverUseCase) private readonly createDriverUseCase: CreateDriverUseCase,
-    @Inject(GetDriverUseCase) private readonly getDriverUseCase: GetDriverUseCase,
-    @Inject(UpdateDriverUseCase) private readonly updateDriverUseCase: UpdateDriverUseCase,
-    @Inject(DeleteDriverUseCase) private readonly deleteDriverUseCase: DeleteDriverUseCase,
     @Inject(SetDriverStatusUseCase) private readonly setDriverStatusUseCase: SetDriverStatusUseCase,
-    @Inject(UpdateDriverContactChannelsUseCase) private readonly updateDriverContactChannelsUseCase: UpdateDriverContactChannelsUseCase,
     @Inject(BulkImportDriversUseCase) private readonly bulkImportDriversUseCase: BulkImportDriversUseCase,
     @Inject(DRIVER_QUOTA_READER) private readonly driverQuotaReader: DriverQuotaReader,
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
-    @Inject(DriverMessagingUseCase) private readonly driverMessagingUseCase: DriverMessagingUseCase,
-    @Inject(DriverDetailUseCase) private readonly driverDetailUseCase: DriverDetailUseCase,
     @Inject(DriverBehaviorUseCase) private readonly driverBehaviorUseCase: DriverBehaviorUseCase,
-    @Inject(DriverFatigueUseCase) private readonly driverFatigueUseCase: DriverFatigueUseCase,
-    @Inject(VEHICLE_REPOSITORY) private readonly vehicleRepository: VehicleRepository,
-    @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(InsightsHistoryUseCase) private readonly insights: InsightsHistoryUseCase,
   ) {
-    super(auditLog, bus);
+    super(auditLog, bus, listDriversUseCase, vehicleRepository);
   }
 
   @Get()
@@ -549,581 +473,4 @@ export class DriversController extends BaseFleetController {
     return result as unknown as DriverResponse;
   }
 
-  @Get(":id/consent")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @ApiOperation({
-    summary: "Messaging consent for a driver",
-    description:
-      "WhatsApp and SMS consent state. WhatsApp needs an explicit opt-in before anything can be sent; SMS is permitted until the driver opts out.",
-  })
-  @ApiOkResponse({ description: "Consent state per channel" })
-  async getDriverConsent(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverMessagingUseCase.listConsent(tenantId, id);
-    return { status: true, message: "success", data };
-  }
-
-  @Requires("tenant.drivers.read", "tenant.messaging.manage")
-  @Post(":id/consent/:channel/request")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @ApiOperation({
-    summary: "Ask a driver to opt in",
-    description:
-      "Sends the opt-in request and marks consent pending. Pending is not consent — the driver's reply is what grants it, so sending stays blocked until they answer.",
-  })
-  @ApiOkResponse({ description: "Opt-in requested" })
-  @ApiBadRequestResponse({ description: "Unknown channel, or the driver has no number on that channel" })
-  async requestDriverConsent(
-    @Param("id") id: string,
-    @Param("channel") channel: string,
-    @Req() req: FleetRequestContext,
-  ) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverMessagingUseCase.requestConsent(
-      tenantId,
-      id,
-      this.parseConsentChannel(channel),
-    );
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: "driver.consent_requested",
-      summary: `Opt-in requested on ${channel}`,
-      metadata: { channel },
-    });
-    return { status: true, message: "Opt-in request sent", data };
-  }
-
-  @Patch(":id/consent/:channel")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @ApiOperation({
-    summary: "Record a consent answer",
-    description:
-      "Records what the driver said, whether they replied on the channel or told an operator directly. Also used to honour an opt-out.",
-  })
-  @ApiOkResponse({ description: "Consent recorded" })
-  async recordDriverConsent(
-    @Param("id") id: string,
-    @Param("channel") channel: string,
-    @Body() payload: RecordDriverConsentDto,
-    @Req() req: FleetRequestContext,
-  ) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverMessagingUseCase.recordResponse(
-      tenantId,
-      id,
-      this.parseConsentChannel(channel),
-      payload.state,
-      payload.source ?? "operator",
-    );
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: `driver.consent_${payload.state}`,
-      summary: `Driver ${payload.state === "opted_in" ? "opted in to" : "opted out of"} ${channel}`,
-      metadata: { channel, source: payload.source ?? "operator" },
-    });
-    return { status: true, message: "Consent recorded", data };
-  }
-
-  @Requires("tenant.drivers.read", "tenant.messaging.manage")
-  @Post(":id/messages/:channel")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @ApiOperation({
-    summary: "Message a driver",
-    description:
-      "Sends on WhatsApp or SMS through the configured provider. Refused with 409 when consent does not allow it, so the caller can prompt for an opt-in rather than silently failing.",
-  })
-  @ApiCreatedResponse({ description: "Message sent" })
-  @ApiBadRequestResponse({ description: "Empty message, or no number on that channel" })
-  async messageDriver(
-    @Param("id") id: string,
-    @Param("channel") channel: string,
-    @Body() payload: SendDriverMessageDto,
-    @Req() req: FleetRequestContext,
-  ) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const parsedChannel = this.parseConsentChannel(channel);
-
-    return rethrowAs(async () => {
-      const data = await this.driverMessagingUseCase.sendMessage(tenantId, id, parsedChannel, payload.message);
-      await this.recordActivity(req, {
-        entityType: "driver",
-        entityId: id,
-        action: "driver.messaged",
-        summary: `Message sent on ${parsedChannel}`,
-        metadata: { channel: parsedChannel, reference: data.reference },
-      });
-      return { status: true, message: "Message sent", data };
-    }, messageRules);
-  }
-
-  private parseConsentChannel(raw: string): ConsentChannel {
-    const channel = raw?.trim().toLowerCase();
-    if (!(CONSENT_CHANNELS as readonly string[]).includes(channel)) {
-      throw new BadRequestException(`Channel must be one of: ${CONSENT_CHANNELS.join(", ")}`);
-    }
-    return channel as ConsentChannel;
-  }
-
-  @Get("behavior/summary")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({
-    summary: "Behaviour tab summary",
-    description: "Average score, 24-hour event counts, zone entries and exits, and unread geofence alerts.",
-  })
-  @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiOkResponse({ type: DriverBehaviorSummaryResponse })
-  async getBehaviorSummary(@Query("period_days") periodDays: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.driverBehaviorUseCase.summary(
-      tenantId,
-      parseInt(periodDays ?? "30", 10),
-      req.user?.userId ?? "system",
-      await this.ownedDriverIds(tenantId, req),
-      await this.ownedVehicleIds(tenantId, req),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  @Get("behavior/ranking")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({
-    summary: "Driver performance ranking",
-    description:
-      "Drivers ranked by behaviour score, with the four dimension scores and event counts. Scored drivers come first by score; drivers with no events in the period follow by name, with rank, scores.overall null and band unscored.",
-  })
-  @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiOkResponse({ type: DriverBehaviorRankingResponse })
-  async getBehaviorRanking(@Query() query: DriverRankingQueryDto, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const ranking = await this.driverBehaviorUseCase.ranking(
-      tenantId,
-      parseInt(query.period_days ?? "30", 10),
-      await this.ownedDriverIds(tenantId, req),
-    );
-    const { items, meta } = paginate(ranking.items, query);
-    return { status: true, message: "success", data: { ...ranking, items }, meta };
-  }
-
-  @Get("behavior/events")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({
-    summary: "Recent behaviour events",
-    description: "Telemetry-derived events with speed and severity, plus the critical counter on the tab.",
-  })
-  @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiQuery({ name: "severity", required: false, enum: BEHAVIOR_SEVERITIES })
-  @ApiQuery({ name: "driverId", required: false, type: String })
-  @ApiQuery({ name: "limit", required: false, type: Number })
-  @ApiOkResponse({ type: BehaviorEventListResponse })
-  async getBehaviorEvents(
-    @Query("period_days") periodDays: string,
-    @Query("severity") severity: string,
-    @Query("driverId") driverId: string,
-    @Query("limit") limit: string,
-    @Req() req: FleetRequestContext,
-  ) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.driverBehaviorUseCase.listEvents(
-      tenantId,
-      {
-        periodDays: parseInt(periodDays ?? "30", 10),
-        severity: severity || undefined,
-        driverId: driverId || undefined,
-        limit: limit ? parseInt(limit, 10) : undefined,
-      },
-      await this.ownedDriverIds(tenantId, req),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  @Post("behavior/events")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @ApiOperation({
-    summary: "Record a behaviour event",
-    description:
-      "Ingest point for telemetry-derived events. The producer that classifies harsh driving from position deltas is not built yet (TD-3), so today this is written by integrations and tests.",
-  })
-  @ApiCreatedResponse({ type: RecordedBehaviorEventResponse })
-  @ApiBadRequestResponse({ description: "Unknown type or severity" })
-  async recordBehaviorEvent(@Body() payload: RecordBehaviorEventDto, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, payload.driverId);
-    if (payload.vehicleId) this.assertAmongOwned(await this.ownedVehicleIdsFor(this.vehicleRepository, tenantId, req), [payload.vehicleId]);
-    const data = await this.driverBehaviorUseCase.recordEvent(tenantId, payload);
-    await this.violations.onHarshEvent({
-      tenantId,
-      type: payload.type as ViolationType,
-      vehicleId: payload.vehicleId ?? null,
-      driverId: payload.driverId,
-      latitude: payload.latitude ?? null,
-      longitude: payload.longitude ?? null,
-      at: new Date(data.occurredAt),
-      sourceKey: `event:${data.id}`,
-    });
-    return { status: true, message: "Event recorded", data };
-  }
-
-  @Delete("behavior/events/:eventId")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @ApiOperation({
-    summary: "Delete a behaviour event",
-    description:
-      "Removes an event recorded by mistake, such as a test event skewing a driver's score. Audit-logged against the driver.",
-  })
-  @ApiOkResponse({ type: DeletedBehaviorEventResponse })
-  @ApiNotFoundResponse({
-    type: ErrorResponse,
-    description: "Unknown id, another tenant's event, or an event on a driver outside the caller's scope",
-  })
-  async deleteBehaviorEvent(@Param("eventId") eventId: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const event = await this.driverBehaviorUseCase.deleteEvent(
-      tenantId,
-      eventId,
-      await this.ownedDriverIds(tenantId, req),
-    );
-    await this.auditBehaviorEventDeleted(req, event);
-    return { status: true, message: "Event deleted", data: { id: event.id, driverId: event.driverId } };
-  }
-
-  private auditBehaviorEventDeleted(req: FleetRequestContext, event: StoredBehaviorEvent): Promise<void> {
-    return this.recordActivity(req, {
-      entityType: "driver",
-      entityId: event.driverId,
-      action: "driver.behavior_event.deleted",
-      summary: "Behaviour event deleted",
-      metadata: {
-        eventId: event.id,
-        vehicleId: event.vehicleId,
-        type: event.type,
-        severity: event.severity,
-        occurredAt: event.occurredAt.toISOString(),
-      },
-    });
-  }
-
-  @Get("behavior/geofence-alerts")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
-  @ApiOperation({
-    summary: "Geofence alert feed",
-    description: "Zone entry, exit and dwell alerts with per-user read state.",
-  })
-  @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiOkResponse({ type: GeofenceAlertFeedResponse })
-  async getGeofenceAlerts(@Query("period_days") periodDays: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.driverBehaviorUseCase.geofenceAlertFeed(
-      tenantId,
-      parseInt(periodDays ?? "7", 10),
-      req.user?.userId ?? "system",
-      await this.ownedVehicleIds(tenantId, req),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  @Post("behavior/geofence-alerts/read")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
-  // Read state is the caller's own, so whoever may read the feed may mark it.
-  @Requires("tenant.drivers.read")
-  @ApiOperation({
-    summary: "Mark geofence alerts read",
-    description: "Read state is per person: clearing the panel does not clear it for colleagues.",
-  })
-  @ApiOkResponse({ type: GeofenceAlertsMarkedReadResponse })
-  async markGeofenceAlertsRead(@Body() payload: MarkAlertsReadDto, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.driverBehaviorUseCase.markGeofenceAlertsRead(
-      tenantId,
-      req.user?.userId ?? "system",
-      payload.alertIds,
-      await this.ownedVehicleIds(tenantId, req),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  @Get("fatigue/summary")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({
-    summary: "Fatigue AI summary",
-    description:
-      "Optional feature, off unless DRIVER_FATIGUE_ENABLED is set. Returns 503 when disabled so the tab can render its own empty state.",
-  })
-  @ApiOkResponse({ type: FatigueSummaryResponse })
-  @ApiServiceUnavailableResponse({ type: FeatureDisabledErrorResponse, description: "Fatigue detection is switched off" })
-  async getFatigueSummary(@Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const data = await this.driverFatigueUseCase.summary(
-      tenantId,
-      await this.ownedDriverIds(tenantId, req),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  @Get(":id/fatigue")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "Fatigue status and history for one driver" })
-  @ApiOkResponse({ type: DriverFatigueResponse })
-  @ApiServiceUnavailableResponse({ type: FeatureDisabledErrorResponse, description: "Fatigue detection is switched off" })
-  async getDriverFatigue(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverFatigueUseCase.forDriver(tenantId, id);
-    return { status: true, message: "success", data };
-  }
-
-  @Post(":id/fatigue/run")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({
-    summary: "Run a fatigue analysis",
-    description:
-      "The Run Analysis button. Scores from recorded driving time and behaviour events only; dataQuality is always partial until driver-facing hardware exists.",
-  })
-  @ApiCreatedResponse({ type: FatigueAnalysisResponse })
-  @ApiServiceUnavailableResponse({ type: FeatureDisabledErrorResponse, description: "Fatigue detection is switched off" })
-  async runFatigueAnalysis(
-    @Param("id") id: string,
-    @Body() payload: RunFatigueAnalysisDto,
-    @Req() req: FleetRequestContext,
-  ) {
-    const scopedTenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(scopedTenantId, req, id);
-    const data = await this.driverFatigueUseCase.run(
-      scopedTenantId,
-      id,
-      payload?.drivingMinutes,
-      payload?.breakMinutes ?? null,
-    );
-    return { status: true, message: "Analysis complete", data };
-  }
-
-  @Get(":id/detail")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @ApiOperation({
-    summary: "Driver detail",
-    description:
-      "Everything behind View Details: header counters, score breakdown with its inputs, contact and consent, licence state, safety overview and recent trips.",
-  })
-  @ApiOkResponse({ description: "Driver detail" })
-  async getDriverDetail(@Param("id") id: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverDetailUseCase.execute(tenantId, id);
-    return { status: true, message: "success", data };
-  }
-
-  @Get(":id/behavior")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "Behaviour scores and recent events for one driver" })
-  @ApiQuery({ name: "period_days", required: false, type: Number })
-  @ApiOkResponse({ type: DriverBehaviorResponse })
-  async getDriverBehavior(
-    @Param("id") id: string,
-    @Query("period_days") periodDays: string,
-    @Req() req: FleetRequestContext,
-  ) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const data = await this.driverBehaviorUseCase.driverBehavior(
-      tenantId,
-      id,
-      parseInt(periodDays ?? "30", 10),
-    );
-    return { status: true, message: "success", data };
-  }
-
-  /**
-   * The drivers an owner operator may see: those assigned to one of their own
-   * vehicles. Tenant is the outer boundary, this is the inner one, because an
-   * owner operator can hold a seat inside an enterprise or aggregator tenant.
-   * Returns null for every other role, meaning no scoping beyond tenant.
-   */
-  private async ownedDriverIds(
-    tenantId: string,
-    req: FleetRequestContext,
-  ): Promise<Set<string> | null> {
-    const ownerOperatorId = this.ownerOperatorIdFromRequest(req);
-    if (!ownerOperatorId) return null;
-
-    const [vehicles, drivers] = await Promise.all([
-      this.vehicleRepository.findAllByOwnerOperatorId(ownerOperatorId, tenantId),
-      this.listDriversUseCase.execute({ tenantId }),
-    ]);
-    return ownedDriverIdsFrom(
-      vehicles.map((vehicle) => vehicle.id),
-      (drivers as unknown as Array<Record<string, unknown>>).map((driver) => ({
-        id: String(driver["id"]),
-        assignedVehicleId: (driver["assignedVehicleId"] as string | null) ?? null,
-      })),
-    );
-  }
-
-  /** Alerts are keyed on the vehicle, so geofence scoping needs vehicle ids. */
-  private async ownedVehicleIds(
-    tenantId: string,
-    req: FleetRequestContext,
-  ): Promise<Set<string> | null> {
-    return this.ownedVehicleIdsFor(this.vehicleRepository, tenantId, req);
-  }
-
-  /**
-   * A driver outside the caller's scope is reported as missing rather than
-   * forbidden: telling a caller that an id exists but is not theirs is what
-   * makes ids worth guessing.
-   */
-  private async assertDriverInScope(
-    tenantId: string,
-    req: FleetRequestContext,
-    driverId: string,
-  ): Promise<void> {
-    const owned = await this.ownedDriverIds(tenantId, req);
-    if (owned && !owned.has(driverId)) {
-      throw new NotFoundException("Driver not found");
-    }
-  }
-
-  /** Retrieve a driver by ID */
-
-  @Portals("tenant", "service")
-  @Get(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @ApiOperation({ summary: "Get driver by ID" })
-  @ApiOkResponse({ type: ScoredDriverResponse })
-  async getDriver(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<ScoredDriverResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const driver = await this.runFleetUseCase(() => this.getDriverUseCase.execute(id, tenantId));
-    const scores = await this.driverBehaviorUseCase.scoresForDrivers(tenantId, [id]);
-    const behaviorScore = scores.get(id)?.overall ?? null;
-    return { ...driver, behaviorScore, scoreBand: scoreBandFor(behaviorScore) } as unknown as ScoredDriverResponse;
-  }
-
-  /** Partially update a driver's details */
-
-  @Patch(":id")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Update driver" })
-  @ApiOkResponse({ type: DriverResponse })
-  async updateDriver(
-    @Param("id") id: string,
-    @Body() payload: UpdateDriverDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<DriverResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const result = await this.runFleetUseCase(() =>
-      this.updateDriverUseCase.execute({ id, ...payload, tenantId }),
-    ) as unknown as DriverResponse;
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: "driver.updated",
-      summary: "Driver updated",
-      metadata: payload as Record<string, unknown>,
-    });
-    return result;
-  }
-
-  /** Activate/deactivate driver availability for dispatch */
-
-  @Patch(":id/status")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({
-    summary: "Set driver status",
-    description: "Epic C (US-C04): activate/deactivate driver availability.",
-  })
-  @ApiOkResponse({ type: DriverResponse })
-  async setDriverStatus(
-    @Param("id") id: string,
-    @Body() payload: SetDriverStatusDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<DriverResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const result = await this.runFleetUseCase(() =>
-      this.setDriverStatusUseCase.execute({
-        id,
-        tenantId,
-        status: normalizeDriverStatus(payload.status) ?? "active",
-      }),
-    ) as unknown as DriverResponse;
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: "driver.status.updated",
-      summary: "Driver status updated",
-      metadata: {
-        status: normalizeDriverStatus(payload.status) ?? "active",
-      },
-    });
-    return result;
-  }
-
-  /** Manage WhatsApp/SMS/voice contact channels used for dispatch communication */
-
-  @Requires("tenant.drivers.read", "tenant.messaging.manage")
-  @Patch(":id/contact-channels")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({
-    summary: "Update driver contact channels",
-    description: "Epic C (US-C07): manage driver WhatsApp/SMS/voice channels.",
-  })
-  @ApiOkResponse({ type: DriverResponse })
-  async updateDriverContactChannels(
-    @Param("id") id: string,
-    @Body() payload: UpdateDriverContactChannelsDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<DriverResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertDriverInScope(tenantId, req, id);
-    const result = await this.runFleetUseCase(() =>
-      this.updateDriverContactChannelsUseCase.execute({
-        id,
-        tenantId,
-        channels: payload,
-      }),
-    ) as unknown as DriverResponse;
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: "driver.contact_channels.updated",
-      summary: "Driver contact channels updated",
-      metadata: payload as Record<string, unknown>,
-    });
-    return result;
-  }
-
-  /** Remove a driver record */
-
-  @Delete(":id")
-  @Roles(Role.ENTERPRISE_ADMIN)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Delete driver" })
-  @ApiOkResponse({ type: DriverResponse })
-  async deleteDriver(@Param("id") id: string, @Req() req: FleetRequestContext): Promise<DriverResponse> {
-    const result = await this.runFleetUseCase(() =>
-      this.deleteDriverUseCase.execute(id, this.tenantIdFromRequest(req)),
-    ) as unknown as DriverResponse;
-    await this.recordActivity(req, {
-      entityType: "driver",
-      entityId: id,
-      action: "driver.deleted",
-      summary: "Driver deleted",
-    });
-    return result;
-  }
-
-  /** Combined dispatcher search over vehicles and drivers */
 }

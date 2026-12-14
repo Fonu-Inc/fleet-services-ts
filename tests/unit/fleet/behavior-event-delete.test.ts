@@ -1,6 +1,6 @@
 import { NotFoundException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
-import { DriversController } from "../../../apps/fleet/src/drivers.controller";
+import { DriverBehaviorController } from "../../../apps/fleet/src/driver-behavior.controller";
 import { DriverBehaviorUseCase } from "../../../apps/fleet/src/contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import type { StoredBehaviorEvent } from "../../../apps/fleet/src/contexts/fleet/drivers/domain/driver-behavior";
 import { InMemoryBehaviorEventRepository } from "../../../apps/fleet/src/in-memory-driver-behavior.repository";
@@ -27,12 +27,12 @@ async function setup(owned: Set<string> | null, events: StoredBehaviorEvent[] = 
   const repository = new InMemoryBehaviorEventRepository();
   for (const stored of events) await repository.save(stored);
   const recordActivity = vi.fn(async () => undefined);
-  const instance = Object.assign(Object.create(DriversController.prototype), {
+  const instance = Object.assign(Object.create(DriverBehaviorController.prototype), {
     driverBehaviorUseCase: new DriverBehaviorUseCase(repository, {} as never, {} as never, {} as never),
     ownedDriverIds: vi.fn(async () => owned),
     tenantIdFromRequest: () => "t1",
     recordActivity,
-  }) as DriversController;
+  }) as DriverBehaviorController;
   const remaining = async (tenantId = "t1") => (await repository.findAll(tenantId)).map((stored) => stored.id);
   return { instance, recordActivity, remaining };
 }

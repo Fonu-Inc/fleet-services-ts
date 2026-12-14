@@ -2,14 +2,16 @@ import "reflect-metadata";
 import { describe, expect, it } from "vitest";
 import { DECORATORS } from "@nestjs/swagger";
 import { toErrorBody } from "@shared/openapi";
-import { DriversController } from "../../../apps/fleet/src/drivers.controller";
+import { DriverBehaviorController } from "../../../apps/fleet/src/driver-behavior.controller";
+import { DriverProfileController } from "../../../apps/fleet/src/driver-profile.controller";
 import { DriverFatigueUseCase } from "../../../apps/fleet/src/contexts/fleet/drivers/application/use-cases/driver-fatigue.use-case";
 import { FeatureDisabledErrorResponse } from "../../../apps/fleet/src/dto/fleet.schema";
 
 type Documented = { type?: unknown };
 
-function responses(name: keyof DriversController): Record<string, Documented> {
-  return Reflect.getMetadata(DECORATORS.API_RESPONSE, DriversController.prototype[name]) ?? {};
+function responses(name: keyof DriverBehaviorController | "getDriverBehavior"): Record<string, Documented> {
+  const handler = name === "getDriverBehavior" ? DriverProfileController.prototype[name] : DriverBehaviorController.prototype[name];
+  return Reflect.getMetadata(DECORATORS.API_RESPONSE, handler) ?? {};
 }
 
 const FATIGUE_ROUTES = [
