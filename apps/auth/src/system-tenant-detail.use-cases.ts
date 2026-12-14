@@ -51,9 +51,7 @@ export class GetTenantResourceUseCase {
   ) {}
 
   async execute(accessToken: string, tenantId: string, tab: TenantResourceTab, planCode: string | null) {
-    // Without this a mistyped id answers exactly like a real tenant whose
-    // fleet service is down, and the drawer cannot tell the two apart. It also
-    // keeps back-office staff to the customers they look after.
+    // Tells a mistyped id from a tenant whose fleet is down, and scopes staff to their customers.
     const tenant = (await this.tenants.listVisible(accessToken, {})).find((row) => row.id === tenantId);
     if (!tenant) throw new SystemTenantNotFoundError();
 

@@ -177,17 +177,12 @@ export class ReviewOrganisationUpgradeUseCase {
     const onboarding = await this.onboarding.findByTenantId(request.tenantId);
     if (!onboarding) throw new UpgradeRequestNotFoundError();
 
-    // Promotion is a plan change, not just a label: enterprise carries
-    // different pricing and caps than owner_operator, so approving without a
-    // target plan would promote the organisation onto a plan nothing chose.
+    // Enterprise has its own pricing and caps, so a promotion needs a target plan.
     if (!targetPlanCode?.trim()) throw new TargetPlanRequiredError();
     const plan = await this.plans.findByCode(targetPlanCode.trim());
     if (!plan) throw new TargetPlanNotFoundError(targetPlanCode.trim());
 
-    // Promotion changes the organisation's type, its plan and every
-    // owner-operator role in it. A half-promoted organisation is badly broken,
-    // so the type change, the plan change, the role change and the decision
-    // are one unit of work.
+    // Type, plan, roles and decision change in one transaction: a half-promoted organisation is broken.
     await this.onboarding.save({
       ...onboarding,
       organizationType: request.toOrganisationType,

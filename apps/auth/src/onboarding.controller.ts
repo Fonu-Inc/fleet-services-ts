@@ -607,6 +607,4 @@ export class OnboardingController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return this.withAccessToken(() => this.completeOnboardingUseCase.execute(accessToken));
   }
-
-  // ─── SIM Inventory (tenant) ───────────────────────────────────────────────
 }

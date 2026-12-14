@@ -223,8 +223,6 @@ export class SystemBillingController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return rethrowAs(() => this.deleteSystemBundleUseCase.execute(accessToken, id), bundleNotFoundRules);
   }
-
-  // ─── Data Bundle Dashboard ─────────────────────────────────────────────────
 }
 
 function parseBundleType(value: string | undefined): BundleType | undefined {

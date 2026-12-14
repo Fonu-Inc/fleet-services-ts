@@ -315,6 +315,4 @@ export class TenantSimsController extends BaseAuthController {
     if (!accessToken) throw new UnauthorizedException('Missing authorization');
     return rethrowAs(() => this.deleteTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
-
-  // ─── System: Carriers & Bundle Catalog ────────────────────────────────────
 }

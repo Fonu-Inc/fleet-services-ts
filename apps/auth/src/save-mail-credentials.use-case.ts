@@ -57,9 +57,7 @@ export class SaveMailCredentialsUseCase {
       throw new ForbiddenError('You are not permitted to configure the mailbox');
     }
 
-    // The tenant chooses a host this server will then connect to, which is the
-    // same vector as a webhook URL: an internal admin port or the cloud
-    // metadata endpoint reached from inside the cluster.
+    // A tenant-chosen host is an SSRF vector, like a webhook URL.
     this.assertReachable(command.imap.host, command.imap.port);
     this.assertReachable(command.smtp.host, command.smtp.port);
 

@@ -179,9 +179,7 @@ async function applyMovement(
   };
 }
 
-// The credit floor is read and applied inside the same lock as the balance.
-// Checking it anywhere else would let two concurrent debits both pass a limit
-// that only one of them fits under.
+// The credit floor is checked inside the balance lock so two concurrent debits cannot both pass it.
 function canMove(record: TenantWalletRecord, direction: 'debit' | 'credit', amountKobo: number) {
   if (direction === 'credit') return true;
   return Number(record.balanceKobo) - amountKobo >= walletCreditFloorKobo(toStored(record));

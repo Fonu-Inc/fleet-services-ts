@@ -85,9 +85,7 @@ export class TenantRolesUseCases {
   async update(accessToken: string, id: string, input: TenantRoleInput) {
     const actor = await this.actor(accessToken);
     const existing = await this.shared(actor, id);
-    // Editing a role hands its new permissions to everyone holding it, so the
-    // editor must hold the old ones too: otherwise they could strip what they
-    // cannot grant back.
+    // The editor must hold the old permissions too, or they could strip what they cannot grant back.
     this.assertHolds(actor, existing.permissions);
     const { name, permissions } = this.validated(actor, input);
     const clash = await this.roles.findByName(actor.tenantId, name);

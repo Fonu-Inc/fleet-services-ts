@@ -196,9 +196,7 @@ export function buildDefaultSystemSettings(): SystemSettings {
  * object without it. Fill it on read so callers never see it missing.
  */
 export function normalizeSystemSettings(settings: SystemSettings): SystemSettings {
-  // Each key is filled on its own. A row written before one setting existed can
-  // still carry the others, so a single check on one key would leave the rest
-  // undefined.
+  // Each key is defaulted on its own: older rows may carry some settings and not others.
   const defaults = settings.defaults ?? ({} as SystemSettings['defaults']);
   const features = settings.features ?? ({} as SystemSettings['features']);
   const security = settings.security ?? ({} as SystemSettings['security']);

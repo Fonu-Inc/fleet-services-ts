@@ -47,9 +47,7 @@ export class TopupWalletUseCase {
 
     const amountKobo = Math.round(payload.amount * 100);
 
-    // The bounds are platform configuration rather than a constant, so they can
-    // be moved without a deploy. Checked here as well as in the request schema,
-    // because the schema cannot read a setting.
+    // Bounds come from platform settings, which the request schema cannot read.
     const settings =
       normalizeSystemSettings(
         (await this.systemSettingsRepository.get()) ?? buildDefaultSystemSettings(),
@@ -68,9 +66,7 @@ export class TopupWalletUseCase {
     const reference = `TOPUP-${randomUUID().replaceAll('-', '').toUpperCase()}`;
     const now = new Date();
 
-    // Recorded before the charge is initiated, never after. The provider's
-    // callback arrives against this reference, and a callback for a row that
-    // does not exist yet is settled as an unknown reference and lost.
+    // Recorded before charging: a callback for an unknown reference is lost.
     await this.walletTopUpRepository.save({
       id,
       tenantId: actor.tenantId!,
@@ -108,8 +104,6 @@ export class TopupWalletUseCase {
       };
     }
 
-    // Until this existed, a top-up recorded a pending row and charged nobody:
-    // the wallet could only ever be credited by a callback that never came.
     const charge = await this.paymentGateway.initiateCharge({
       reference,
       amountKobo,

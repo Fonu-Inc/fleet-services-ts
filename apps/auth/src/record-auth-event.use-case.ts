@@ -40,10 +40,7 @@ export type RecordAuthEventCommand = {
   userAgent: string | null;
 };
 
-// account_locked covers both a disabled account and an audience mismatch
-// (e.g. a superadmin hitting the tenant login endpoint with their correct
-// password) — neither is a credential-guessing signal. A wrong second-factor
-// code has its own per-account cooldown, which a block would pre-empt.
+// Not credential guesses: account_locked is a disabled account or wrong portal; 2FA has its own cooldown.
 const NON_BLOCKING_FAILURES: ReadonlyArray<AuthFailureReason | null | undefined> = ['account_locked', 'mfa_failed', 'rate_limited'];
 
 // Refused requests are logged but never counted: a signed-in user's page that

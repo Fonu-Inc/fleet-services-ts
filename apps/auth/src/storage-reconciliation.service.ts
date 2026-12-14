@@ -83,9 +83,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
       let sources = 0;
 
       for (const tenantId of tenantIds) {
-        // setBytes, not addBytes: this replaces the counter rather than moving
-        // it, which is the only way a drifted total comes back to the truth.
-        // A source whose query failed keeps its previous value this run.
+        // setBytes replaces a drifted counter; a source whose query failed keeps its previous value.
         for (const [source, totals] of [['kyc', kyc], ['mailbox', mailbox], ['support_tickets', tickets]] as const) {
           if (!totals) continue;
           await this.usage.setBytes(tenantId, source, totals.get(tenantId) ?? 0);
@@ -97,9 +95,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
           await this.usage.setBytes(tenantId, 'media', mediaBytes);
           sources += 1;
         } catch (error) {
-          // Object storage unreachable. The media subtotal keeps its previous
-          // value rather than being zeroed, which would hand the tenant space
-          // they are actually using.
+          // Keep the previous media subtotal: zeroing it would hand the tenant space they use.
           this.logger.warn(
             `storage_media_reconcile_failed:${tenantId}:${errorMessage(error)}`,
           );
