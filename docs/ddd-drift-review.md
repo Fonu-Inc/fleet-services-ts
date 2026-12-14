@@ -42,7 +42,7 @@ Example: any rule added to `Device` (IMEI checks, identity events, Traccar provi
 Smallest fix: auth calls fleet's import use-case through an internal endpoint and drops its own `insert into fleet_devices`.
 
 ### 3. Device catalog, SIMs, stock and telecom have no bounded context
-Around 130 of auth's 531 root files are device, SIM, stock, installer or telecom code: `create-system-device-model.use-case.ts`, `device-model-catalog.repository.ts`, `system-devices.controller.ts` (1,053 lines), `device-stock-waitlist.service.ts` (555 lines), `telecom-master.use-cases.ts` (474 lines), about 50 `*-sim*` files, plus `in-memory-*` and `mikro-*` repositories side by side at the root.
+Around 130 of auth's 531 root files are device, SIM, stock, installer or telecom code: `create-system-device-model.use-case.ts`, `device-model-catalog.repository.ts`, `system-devices.controller.ts` (since split into device, catalog and action controllers), `device-stock-waitlist.service.ts` (555 lines), `telecom-master.use-cases.ts` (474 lines), about 50 `*-sim*` files, plus `in-memory-*` and `mikro-*` repositories side by side at the root.
 
 Example: a device model is `StoredSystemDeviceModel` in `device-model-catalog.repository.ts` — a row type with `smsCommands: string[]` and no entity. Its rules are spread over `system-device-catalog.validation.ts`, the create/update use-cases and `manufacturer-stock-import.service.ts`. This is exactly what partner companies will own (models and SMS setup commands).
 

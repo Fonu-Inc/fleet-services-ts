@@ -920,9 +920,10 @@ Each item now works end to end; the notes below are what it does not do.
   `entitlement.service.ts` (`effectiveForTenant`), `tenant-trial.use-cases.ts`,
   `tenant-trial.repository.ts`, `tenant-data-export.use-cases.ts`,
   `tenant-export-builder.ts`, `zip-archive.ts`; routes in
-  `system-tenants.controller.ts` (`PATCH :tenantId/quotas`,
-  `POST :tenantId/trial/extend`, `POST :tenantId/trial/convert`,
-  `POST|GET :tenantId/exports`, `GET :tenantId/exports/:exportId/download`).
+  `system-tenant-account.controller.ts` (`PATCH :tenantId/quotas`,
+  `POST :tenantId/trial/extend`, `POST :tenantId/trial/convert`) and
+  `system-tenant-records.controller.ts` (`POST|GET :tenantId/exports`,
+  `GET :tenantId/exports/:exportId/download`).
   Fleet side: `apps/fleet/src/internal-fleet.controller.ts`
   (`tenants/:tenantId/export/:scope`) and `tenant-export-rows.ts`.
   Tables (migrations `20261006010000`, `020000`, `030000`):
@@ -1006,7 +1007,9 @@ rough edges.
   `apps/admin/src/pages/platform/PlatformSIMs.tsx`. Typed client:
   `packages/api/src/auth` (system sims requests and hooks).
 - **Backend:** `truckmoov-services-ts/apps/auth/src/`:
-  `system-sims.controller.ts` (routes under `/auth/system/sims`),
+  `system-sims.controller.ts`, `system-sim-requests.controller.ts`,
+  `system-sim-batches.controller.ts` and `system-sim-management.controller.ts`
+  (routes under `/auth/system/sims`),
   `suspend-system-sim.use-case.ts`, `bulk-system-sim-status.use-case.ts`,
   `create`/`import-system-sims.use-case.ts`, `delete-system-sim.use-case.ts`,
   `mikro-sim.repository.ts`, ORM record `iot_sims` in
