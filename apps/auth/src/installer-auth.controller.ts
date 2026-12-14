@@ -1,4 +1,4 @@
-import { on, rethrowAs } from '@shared/errors';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { Body, Controller, Headers, Inject, NotFoundException, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Portals } from '@shared/access';
@@ -101,7 +101,7 @@ export class InstallerAuthController extends BaseAuthController {
   /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */
   private recordSignInLater(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
     void this.signedIn(session, origin, secondFactor).catch((error: unknown) =>
-      this.logger.warn(`sign_in_record_failed:${(error as Error).message}`));
+      this.logger.warn(`sign_in_record_failed:${errorMessage(error)}`));
   }
 
   private async signedIn(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
