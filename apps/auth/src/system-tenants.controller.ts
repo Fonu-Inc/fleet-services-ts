@@ -92,7 +92,13 @@ import { GetSystemTenantBillingUseCase } from './get-system-tenant-billing.use-c
 import { GetSystemRevenueByMonthUseCase } from './get-system-revenue-by-month.use-case';
 import { GetSystemTenantGrowthUseCase } from './get-system-tenant-growth.use-case';
 import { GetSystemTenantsSummaryUseCase } from './get-system-tenants-summary.use-case';
-import { ListSystemTenantsUseCase } from './list-system-tenants.use-case';
+import {
+  ListSystemTenantsUseCase,
+  type SystemTenantKycStatus,
+  type SystemTenantPlan,
+  type SystemTenantStatus,
+} from './list-system-tenants.use-case';
+import type { TenantOrganizationType } from './tenant-onboarding.repository';
 import { SystemTenantInviteResendConflictError, ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
 import { InvalidSystemDeviceProvisioningError } from '@auth/device-catalog/domain/system-device-model.errors';
 import {
@@ -344,20 +350,11 @@ export class SystemTenantsController extends BaseAuthController {
   async listSystemTenants(
     @Headers('authorization') authorization?: string,
     @Query('search') search?: string,
-    @Query('status') status?: 'active' | 'pending' | 'suspended' | 'inactive',
-    @Query('plan') plan?: 'starter' | 'professional' | 'enterprise',
+    @Query('status') status?: SystemTenantStatus,
+    @Query('plan') plan?: SystemTenantPlan,
     @Query('planCode') planCode?: string,
-    @Query('organizationType')
-    organizationType?:
-      | 'enterprise'
-      | 'owner_operator',
-    @Query('kycStatus')
-    kycStatus?:
-      | 'not_submitted'
-      | 'pending'
-      | 'under_review'
-      | 'verified'
-      | 'rejected',
+    @Query('organizationType') organizationType?: TenantOrganizationType,
+    @Query('kycStatus') kycStatus?: SystemTenantKycStatus,
     @Query('revenueFrom') revenueFrom?: string,
     @Query('revenueTo') revenueTo?: string,
     @Query('lastActiveFrom') lastActiveFrom?: string,
@@ -430,23 +427,11 @@ export class SystemTenantsController extends BaseAuthController {
   async exportSystemTenants(
     @Headers('authorization') authorization: string | undefined,
     @Query('search') search: string | undefined,
-    @Query('status')
-    status: 'active' | 'pending' | 'suspended' | 'inactive' | undefined,
-    @Query('plan') plan: 'starter' | 'professional' | 'enterprise' | undefined,
+    @Query('status') status: SystemTenantStatus | undefined,
+    @Query('plan') plan: SystemTenantPlan | undefined,
     @Query('planCode') planCode: string | undefined,
-    @Query('organizationType')
-    organizationType:
-      | 'enterprise'
-      | 'owner_operator'
-      | undefined,
-    @Query('kycStatus')
-    kycStatus:
-      | 'not_submitted'
-      | 'pending'
-      | 'under_review'
-      | 'verified'
-      | 'rejected'
-      | undefined,
+    @Query('organizationType') organizationType: TenantOrganizationType | undefined,
+    @Query('kycStatus') kycStatus: SystemTenantKycStatus | undefined,
     @Query('revenueFrom') revenueFrom: string | undefined,
     @Query('revenueTo') revenueTo: string | undefined,
     @Query('lastActiveFrom') lastActiveFrom: string | undefined,

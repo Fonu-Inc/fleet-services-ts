@@ -13,7 +13,12 @@ import type {
   WalletMovementResult,
 } from './tenant-wallet.repository';
 import { toStoredLedgerEntry } from './mikro-wallet-ledger.repository';
-import { withNormalizedKey, type StoredWalletLedgerEntry, type WalletLedgerDraft } from './wallet-ledger.repository';
+import {
+  withNormalizedKey,
+  type StoredWalletLedgerEntry,
+  type WalletLedgerDirection,
+  type WalletLedgerDraft,
+} from './wallet-ledger.repository';
 import {
   DEFAULT_LOW_BALANCE_THRESHOLD_KOBO,
   walletCreditFloorKobo,
@@ -111,7 +116,7 @@ export class MikroTenantWalletRepository implements TenantWalletRepository {
 
   private async move(
     tenantId: string,
-    direction: 'debit' | 'credit',
+    direction: WalletLedgerDirection,
     amountKobo: number,
     entry: WalletLedgerDraft,
   ): Promise<WalletMovementResult> {
@@ -152,7 +157,7 @@ function replayResult(original: StoredWalletLedgerEntry): WalletMovementResult {
 async function applyMovement(
   em: EntityManager,
   tenantId: string,
-  direction: 'debit' | 'credit',
+  direction: WalletLedgerDirection,
   amountKobo: number,
   entry: WalletLedgerDraft,
 ): Promise<WalletMovementResult> {
@@ -180,7 +185,7 @@ async function applyMovement(
 }
 
 // The credit floor is checked inside the balance lock so two concurrent debits cannot both pass it.
-function canMove(record: TenantWalletRecord, direction: 'debit' | 'credit', amountKobo: number) {
+function canMove(record: TenantWalletRecord, direction: WalletLedgerDirection, amountKobo: number) {
   if (direction === 'credit') return true;
   return Number(record.balanceKobo) - amountKobo >= walletCreditFloorKobo(toStored(record));
 }
@@ -199,7 +204,7 @@ const NOT_APPLIED: WalletMovementResult = {
 function writeLedgerEntry(
   em: EntityManager,
   tenantId: string,
-  direction: 'debit' | 'credit',
+  direction: WalletLedgerDirection,
   amountKobo: number,
   balanceAfterKobo: number,
   entry: WalletLedgerDraft,

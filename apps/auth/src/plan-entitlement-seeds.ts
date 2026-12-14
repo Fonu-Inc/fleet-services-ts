@@ -1,4 +1,5 @@
 import type { PlanEntitlements } from './plan-entitlements';
+import type { SubscriptionPlanTier } from './subscription-plan.repository';
 
 /**
  * The entitlements each seeded plan starts with.
@@ -13,7 +14,7 @@ import type { PlanEntitlements } from './plan-entitlements';
  * tiers are stable.
  */
 export type PlanEntitlementSeed = Omit<PlanEntitlements, 'planCode'> & {
-  tier: 'starter' | 'professional' | 'enterprise';
+  tier: SubscriptionPlanTier;
 };
 
 export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
