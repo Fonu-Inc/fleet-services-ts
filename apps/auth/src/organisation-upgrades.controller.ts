@@ -89,7 +89,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RequestUpgradeDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const data = await this.requestUpgrade.execute(accessToken, payload.reason);
@@ -114,7 +114,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
   })
   @ApiOkResponse({ description: 'Pending requests and recent decisions' })
   async queue(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       return { status: true, message: 'success', data: await this.reviewUpgrade.list(accessToken) };
@@ -134,7 +134,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ReviewUpgradeDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const data = await this.reviewUpgrade.approve(
@@ -169,7 +169,7 @@ export class OrganisationUpgradesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ReviewUpgradeDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const data = await this.reviewUpgrade.reject(accessToken, id, payload.notes ?? null);
@@ -184,11 +184,5 @@ export class OrganisationUpgradesController extends BaseAuthController {
       });
       return { status: true, message: 'success', data };
     }, upgradeRules);
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 }

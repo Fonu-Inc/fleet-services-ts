@@ -77,8 +77,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'List cross-tenant bundle adoption (system admin)', description: 'Each tenant with, per line, the bundle on it: kind (subscription or top_up), price, days until expiry and the vehicle plate. Search and bundleType keep whole SIMs.' })
   @ApiQuery({ name: 'bundleType', required: false, enum: BUNDLE_TYPES, description: 'Only SIMs with a bundle of this kind' })
   async listBundleAdoption(@Query('search') search: string | undefined, @Query('bundleType') bundleType: string | undefined, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemBundleAdoptionUseCase.execute(accessToken, { search, bundleType: parseBundleType(bundleType) }));
   }
 
@@ -87,8 +86,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Export cross-tenant bundle adoption (system admin)', description: 'One row per live bundle on a SIM, for the same search and bundleType as the list.' })
   @ApiQuery({ name: 'bundleType', required: false, enum: BUNDLE_TYPES })
   async exportBundleAdoption(@Query('search') search: string | undefined, @Query('bundleType') bundleType: string | undefined, @Query('format') format: 'csv' | 'xlsx' | undefined, @Headers('authorization') authorization: string | undefined, @Res() response: any) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const result = await this.getSystemBundleAdoptionUseCase.export(accessToken, { search, bundleType: parseBundleType(bundleType), format });
       response.setHeader('Content-Type', result.contentType);
@@ -102,8 +100,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Create carrier (system admin)' })
   @ApiCreatedResponse({ type: SystemCarrierActionResponse })
   async createSystemCarrier(@Body() payload: CreateCarrierDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.createSystemCarrierUseCase.execute(accessToken, payload));
   }
 
@@ -112,8 +109,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Update carrier (system admin)' })
   @ApiOkResponse({ type: SystemCarrierActionResponse })
   async updateSystemCarrier(@Param('id') id: string, @Body() payload: UpdateCarrierDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.updateSystemCarrierUseCase.execute(accessToken, id, payload), [
       ...accessTokenRules,
       on(CarrierNotFoundError, (e) => new NotFoundException(e.message)),
@@ -128,8 +124,7 @@ export class SystemBillingController extends BaseAuthController {
     @Query() query: ListSystemBundleCatalogQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemBundleCatalogUseCase.execute(accessToken, {
       carrierId: query.carrierId,
       billingCycle: query.billingCycle,
@@ -144,8 +139,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Bundle figures for the M2M bundles page (system admin)', description: 'Active bundles in the catalogue, live bundles expiring within 7 days, SIMs across tenants with bundles, and what live bundles cost per month.' })
   async getSystemBundleSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemBundleAdoptionUseCase.summary(accessToken));
   }
 
@@ -158,8 +152,7 @@ export class SystemBillingController extends BaseAuthController {
     @Headers('authorization') authorization: string | undefined,
     @Res() response: any,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const result = await this.listSystemBundleCatalogUseCase.export(accessToken, {
         carrierId: query.carrierId,
@@ -179,8 +172,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Create bundle plan (system admin)' })
   @ApiCreatedResponse({ type: SystemBundleActionResponse })
   async createSystemBundle(@Body() payload: CreateBundleDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.createSystemBundleUseCase.execute(accessToken, payload), [
       ...accessTokenRules,
       on(BundleCodeTakenError, (e) => new ConflictException(e.message)),
@@ -195,8 +187,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOkResponse({ description: 'Sync summary: fetched, created, updated, deactivated, skipped.' })
   @ApiConflictResponse({ description: 'Another MTN catalogue sync is already running.' })
   async syncMtnBundleCatalog(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.syncMtnBundleCatalogUseCase.execute(accessToken), [
       ...accessTokenRules,
       on(MtnBundleSyncBusyError, (e) => new ConflictException(e.message)),
@@ -209,8 +200,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Update bundle plan (system admin)' })
   @ApiOkResponse({ type: SystemBundleActionResponse })
   async updateSystemBundle(@Param('id') id: string, @Body() payload: UpdateBundleDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.updateSystemBundleUseCase.execute(accessToken, id, payload), bundleNotFoundRules);
   }
 
@@ -219,8 +209,7 @@ export class SystemBillingController extends BaseAuthController {
   @ApiOperation({ summary: 'Delete bundle plan (system admin)' })
   @ApiOkResponse({ type: MessageResponse })
   async deleteSystemBundle(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.deleteSystemBundleUseCase.execute(accessToken, id), bundleNotFoundRules);
   }
 }

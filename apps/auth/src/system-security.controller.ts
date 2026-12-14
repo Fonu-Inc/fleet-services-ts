@@ -51,8 +51,7 @@ export class SystemSecurityController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async getOverview(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSecurityOverviewUseCase.execute(accessToken));
   }
 
@@ -83,8 +82,7 @@ export class SystemSecurityController extends BaseAuthController {
     @Query('limit') limit: string | undefined,
     @Query('offset') offset: string | undefined,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemAuthEventsUseCase.execute(accessToken, {
       tenantId,
       eventType: eventType as never,
@@ -119,8 +117,7 @@ export class SystemSecurityController extends BaseAuthController {
     @Query('limit') limit: string | undefined,
     @Query('offset') offset: string | undefined,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemFailedLoginsUseCase.execute(accessToken, {
       ipAddress,
       search,
@@ -138,8 +135,7 @@ export class SystemSecurityController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async listAutoBlockRules(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listAutoBlockRulesUseCase.execute(accessToken));
   }
 
@@ -154,8 +150,7 @@ export class SystemSecurityController extends BaseAuthController {
     @Body() body: UpdateAutoBlockRuleDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!isAutoBlockRuleId(id)) throw new BadRequestException('Unknown auto-block rule');
     return rethrowAs(async () => {
       const result = await this.updateAutoBlockRuleUseCase.execute(accessToken, id, body);
@@ -193,8 +188,7 @@ export class SystemSecurityController extends BaseAuthController {
     @Query('limit') limit: string | undefined,
     @Query('offset') offset: string | undefined,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSecurityEventsUseCase.execute(accessToken, {
       tenantId,
       severity: severity as never,

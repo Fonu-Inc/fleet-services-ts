@@ -76,7 +76,7 @@ export class SystemAuditController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view the platform audit log' })
   async list(@Query() query: Record<string, string>, @Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listAuditLog.execute(accessToken, toFilters(query)));
   }
 
@@ -89,7 +89,7 @@ export class SystemAuditController extends BaseAuthController {
   })
   @ApiOkResponse({ description: 'Filter options' })
   async filters(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.filterOptions.execute(accessToken));
   }
 
@@ -102,7 +102,7 @@ export class SystemAuditController extends BaseAuthController {
   })
   @ApiOkResponse({ description: 'Chain verification result' })
   async verify(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.verifyChains.execute(accessToken));
   }
 
@@ -119,7 +119,7 @@ export class SystemAuditController extends BaseAuthController {
     @Query() query: Record<string, string>,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const batches = this.listAuditLog.allRows(accessToken, { ...toFilters(query), offset: undefined });
     const first = await this.withAccessToken(() => batches.next());
 
@@ -131,11 +131,6 @@ export class SystemAuditController extends BaseAuthController {
     res.end();
   }
 
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
-  }
 }
 
 function toFilters(query: Record<string, string>): AuditLogQuery {

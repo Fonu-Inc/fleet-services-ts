@@ -170,8 +170,7 @@ export class SystemSimsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('days') days?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return this.withAccessToken(() => this.getSystemSimDataUsageUseCase.execute(accessToken, days ? Number(days) : undefined));
   }
@@ -183,8 +182,7 @@ export class SystemSimsController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view SIM summary' })
   async getSystemSimSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSimSummaryUseCase.execute(accessToken));
   }
 
@@ -203,8 +201,7 @@ export class SystemSimsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('period') periodParam?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     const period = parseSnapshotPeriod(periodParam);
     if (!period) throw new BadRequestException('period must be one of 7d, 30d, 90d, all');
     return this.withAccessToken(() => this.getSystemSimCarrierBreakdownUseCase.execute(accessToken, period));
@@ -235,8 +232,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('limit') limit?: string,
     @Query('assignment') assignment?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     const deviceIdList = deviceIds === undefined ? undefined : deviceIds.split(',').map((id) => id.trim()).filter(Boolean);
     if (deviceIdList && deviceIdList.length > 100) throw new BadRequestException('deviceIds accepts at most 100 ids');
     return this.withAccessToken(() => this.listSystemSimsUseCase.execute(accessToken, {
@@ -271,8 +267,7 @@ export class SystemSimsController extends BaseAuthController {
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
     @Query('assignment') assignment?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimsUseCase.execute(accessToken, { search, status, carrier, tenantId, assignment: simAssignment(assignment) });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -307,8 +302,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('carrier') carrier?: string,
     @Query('useCase') useCase?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemSimRequestsUseCase.execute(accessToken, {
       status,
       search,
@@ -325,8 +319,7 @@ export class SystemSimsController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view SIM requests' })
   async getSystemSimRequestsSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSimRequestsSummaryUseCase.execute(accessToken));
   }
 
@@ -351,8 +344,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('useCase') useCase: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimRequestsUseCase.execute(accessToken, {
         status,
@@ -379,8 +371,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('requestId') requestId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.approveSystemSimRequestUseCase.execute(accessToken, requestId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -409,8 +400,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RejectSimRequestDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.rejectSystemSimRequestUseCase.execute(accessToken, requestId, payload.reason);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -442,8 +432,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('operator') operator?: string,
     @Query('mode') mode?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemSimBatchesUseCase.execute(accessToken, { status: normalizeBatchStatus(status), search, operator, mode }));
   }
 
@@ -454,8 +443,7 @@ export class SystemSimsController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view SIM batches' })
   async getSystemSimBatchesSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSimBatchesSummaryUseCase.execute(accessToken));
   }
 
@@ -478,8 +466,7 @@ export class SystemSimsController extends BaseAuthController {
     @Query('mode') mode: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemSimBatchesUseCase.execute(accessToken, { status: normalizeBatchStatus(status), search, operator, mode });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -499,8 +486,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('batchId') batchId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getSystemSimBatchDetailUseCase.execute(accessToken, batchId), [
       ...accessTokenRules,
       on(SimBatchNotFoundError, (e) => new NotFoundException(e.message)),
@@ -519,8 +505,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('batchId') batchId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.retrySystemSimBatchUseCase.execute(accessToken, batchId);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -550,8 +535,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateSystemSimDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.createSystemSimUseCase.execute(accessToken, payload);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -575,8 +559,7 @@ export class SystemSimsController extends BaseAuthController {
     @Headers('authorization') authorization: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const { csv, filename } = await this.getSystemSimImportTemplateUseCase.execute(accessToken);
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -599,8 +582,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ImportSystemSimsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.importSystemSimsUseCase.execute(accessToken, payload.rows);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -634,8 +616,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: BulkSystemSimStatusDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.bulkSystemSimStatusUseCase.execute(accessToken, payload.ids, payload.action);
       for (const item of result.data.results.filter((r) => r.outcome === 'changed')) {
@@ -659,8 +640,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('simId') simId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getSystemSimDetailUseCase.execute(accessToken, simId), simNotFoundRules);
   }
 
@@ -677,8 +657,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RecordSimReadingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const result = await this.recordSimReadingsUseCase.execute(accessToken, payload.readings);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -706,8 +685,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemSimDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.updateSystemSimUseCase.execute(accessToken, simId, payload);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -734,8 +712,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ReassignSystemSimDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.reassignSystemSimUseCase.execute(accessToken, simId, {
         tenantId: payload.tenantId,
@@ -765,8 +742,7 @@ export class SystemSimsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SuspendSystemSimDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.suspendSystemSimUseCase.execute(accessToken, simId, payload.suspend);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -792,8 +768,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('simId') simId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.bulkSystemSimStatusUseCase.executeOne(accessToken, simId, 'activate');
       await this.recordStatusChange(accessToken, simId, 'activate', { iccid: result.data.iccid });
@@ -813,8 +788,7 @@ export class SystemSimsController extends BaseAuthController {
     @Param('simId') simId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.deleteSystemSimUseCase.execute(accessToken, simId);
       await this.tryRecordActivityFromAccessToken(accessToken, {

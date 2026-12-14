@@ -187,8 +187,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreatePaymentIntentDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.createPaymentIntentUseCase.execute(accessToken, payload), [
       ...accessTokenRules,
       on(PlanNotFoundError, (e) => new NotFoundException(e.message)),
@@ -205,8 +204,7 @@ export class OnboardingController extends BaseAuthController {
   onboardingPaymentEvents(
     @Headers('authorization') authorization?: string,
   ): Observable<{ data: unknown }> {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.subscribePaymentEventsUseCase.execute(accessToken);
   }
 
@@ -354,8 +352,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: EnterpriseEnquiryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.submitEnterpriseEnquiryUseCase.execute(accessToken, payload));
   }
 
@@ -366,8 +363,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiOkResponse({ description: 'Subscription capability limits', type: SubscriptionCapsResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async getSubscriptionCaps(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSubscriptionCapsUseCase.execute(accessToken));
   }
 
@@ -378,8 +374,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiOkResponse({ type: OnboardingStatusResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async getOnboardingStatus(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getOnboardingStatusUseCase.execute(accessToken));
   }
 
@@ -389,8 +384,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiOkResponse({ type: BusinessInfoResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async getBusinessInfo(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getBusinessInfoUseCase.execute(accessToken));
   }
 
@@ -404,8 +398,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SaveBusinessInfoDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.saveBusinessInfoUseCase.execute(accessToken, {
       companyName: payload.companyName,
       registrationNumber: payload.registrationNumber ?? null,
@@ -433,8 +426,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiOkResponse({ type: KycDocumentsResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   async listKycDocuments(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listKycDocumentsUseCase.execute(accessToken));
   }
 
@@ -461,8 +453,7 @@ export class OnboardingController extends BaseAuthController {
     @Body('document_type') documentType?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!file?.buffer?.length) throw new BadRequestException('Missing upload file');
     if (!documentType || !KYC_DOCUMENT_TYPE_ENUM.includes(documentType as typeof KYC_DOCUMENT_TYPE_ENUM[number])) {
       throw new BadRequestException('Invalid or missing document_type');
@@ -511,8 +502,7 @@ export class OnboardingController extends BaseAuthController {
     @Param('docId') docId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.deleteKycDocumentUseCase.execute(accessToken, docId), [
       ...accessTokenRules,
       on(KycDocumentNotFoundError, (e) => new NotFoundException(e.message)),
@@ -528,8 +518,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RegisterSimsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.registerSimsUseCase.execute(accessToken, payload.sims), [
       ...accessTokenRules,
       on(QuotaExceededError, (e) => new ConflictException(e.message)),
@@ -555,8 +544,7 @@ export class OnboardingController extends BaseAuthController {
     @UploadedFile() file?: { buffer: Buffer },
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!file?.buffer?.length) throw new BadRequestException('Missing CSV file');
     return rethrowAs(() => this.importSimsCsvUseCase.execute(accessToken, file.buffer), [
       ...accessTokenRules,
@@ -573,8 +561,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SubmitSimProvisioningRequestDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.submitSimProvisioningRequestUseCase.execute(accessToken, payload));
   }
 
@@ -588,8 +575,7 @@ export class OnboardingController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SaveFeatureTogglesDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.saveFeatureTogglesUseCase.execute(accessToken, payload), [
       ...accessTokenRules,
       on(OnboardingNotFoundForFeaturesError, (e) => new NotFoundException(e.message)),
@@ -603,8 +589,7 @@ export class OnboardingController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiConflictResponse({ description: 'Onboarding already completed' })
   async completeOnboarding(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.completeOnboardingUseCase.execute(accessToken));
   }
 }

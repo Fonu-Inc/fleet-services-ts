@@ -53,7 +53,7 @@ export class TenantTelecomMasterController extends BaseAuthController {
   @ApiOkResponse({ type: TenantTelecomMasterResponse })
   @ApiForbiddenResponse({ description: 'Not an enterprise account' })
   async current(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.run(() => this.telecomMaster.current(accessToken));
   }
 
@@ -71,7 +71,7 @@ export class TenantTelecomMasterController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SubmitTelecomMasterDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const result = await this.run(() => this.telecomMaster.submit(accessToken, payload));
     const request = result.data.request;
     await this.tryRecordActivity({
@@ -84,12 +84,6 @@ export class TenantTelecomMasterController extends BaseAuthController {
       metadata: { numberType: request.numberType, status: request.status },
     });
     return result;
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {

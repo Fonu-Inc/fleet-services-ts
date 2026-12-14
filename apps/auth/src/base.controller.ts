@@ -23,8 +23,10 @@ import { InvalidChallengeError } from './two-factor-login.use-case';
 import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
 import { TwoFactorCooldownError } from './two-factor-attempts';
 
+export const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
+
 export const accessTokenRules: readonly ErrorRule[] = [
-  on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message)),
+  invalidTokenRule,
   on(ForbiddenError, (e) => new ForbiddenException(e.message)),
 ];
 
@@ -76,6 +78,11 @@ export abstract class BaseAuthController {
 
   protected rethrowInvalidAccessToken(error: unknown): void {
     if (error instanceof InvalidAccessTokenError) throw new UnauthorizedException(error.message);
+  }
+
+  protected requireAccessToken(header?: string): string {
+    const token = this.requireAccessToken(header);
+    return token;
   }
 
   protected extractBearerToken(header?: string): string | null {

@@ -179,8 +179,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async getSystemSupportDashboard(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSupportDashboardUseCase.execute(accessToken));
   }
 
@@ -191,8 +190,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async listSystemEscalatedTickets(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemEscalatedTicketsUseCase.execute(accessToken));
   }
 
@@ -216,8 +214,7 @@ export class SystemSupportController extends BaseAuthController {
     @Query('dateFrom') dateFrom: string | undefined,
     @Query('dateTo') dateTo: string | undefined,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemDeviceSetupRequestsUseCase.execute(accessToken, {
       status,
       search,
@@ -249,8 +246,7 @@ export class SystemSupportController extends BaseAuthController {
     @Query('dateTo') dateTo: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemDeviceSetupRequestsUseCase.execute(accessToken, {
         status,
@@ -279,8 +275,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view device setup requests' })
   async getSystemDeviceSetupSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getSystemDeviceSetupSummaryUseCase.execute(accessToken), deviceSetupRules);
   }
 
@@ -296,8 +291,7 @@ export class SystemSupportController extends BaseAuthController {
     @Param('requestId') requestId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getSystemDeviceSetupRequestUseCase.execute(accessToken, requestId), deviceSetupRules);
   }
 
@@ -319,8 +313,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: AssignDeviceSetupRequestDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!payload?.installerId?.trim()) throw new BadRequestException('installerId is required');
     return rethrowAs(async () => {
       const result = await this.assignSystemDeviceSetupRequestUseCase.execute(accessToken, requestId, payload.installerId);
@@ -354,8 +347,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ApproveDeviceSetupRequestDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
@@ -383,8 +375,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Recheck a device request payment with the payment provider' })
   async verifySystemDeviceSetupPayment(@Param('requestId') requestId: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.confirmSystemDeviceSetupPaymentUseCase.verify(accessToken, requestId), deviceSetupRules);
   }
 
@@ -405,8 +396,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ConfirmDeviceSetupPaymentDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
@@ -437,8 +427,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RejectDeviceSetupRequestDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (await this.stockWaitlist?.managed(requestId)) {
       throw new ConflictException('Manage offers, payment and assignment for this request in Stock Waitlist');
     }
@@ -463,8 +452,7 @@ export class SystemSupportController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async getSystemSupportTicketsSummary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSupportDashboardUseCase.execute(accessToken));
   }
 
@@ -485,8 +473,7 @@ export class SystemSupportController extends BaseAuthController {
     @Query('search') search: string | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemSupportTicketsUseCase.execute(accessToken, { status, category, search });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -512,8 +499,7 @@ export class SystemSupportController extends BaseAuthController {
     @Query('reporterType') reporterType?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     const reporter = reporterTypeFilter(reporterType);
     return this.withAccessToken(() => this.listSystemSupportTicketsUseCase.execute(accessToken, { status, category, search, reporterType: reporter }));
   }
@@ -533,8 +519,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body(BodyOrDataPipe) body: RaiseStaffSupportTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const data = await this.raiseStaffTicketUseCase.execute(accessToken, body);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -563,8 +548,7 @@ export class SystemSupportController extends BaseAuthController {
     @UploadedFiles() files: Array<{ originalname: string; mimetype: string; buffer: Buffer }>,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!files?.length) throw new BadRequestException('At least one file is required');
     return rethrowAs(async () => {
       const data = await this.addStaffAttachmentUseCase.execute(
@@ -593,8 +577,7 @@ export class SystemSupportController extends BaseAuthController {
     @Param('ticketId') ticketId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemSupportTicketUseCase.execute(accessToken, ticketId));
   }
 
@@ -611,8 +594,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body() body: AssignTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.assignSystemSupportTicketUseCase.execute(
         accessToken,
@@ -644,8 +626,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body() body: UpdateTicketStatusDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.updateSystemSupportTicketStatusUseCase.execute(accessToken, ticketId, body.status);
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -672,8 +653,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body() body: EscalateTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.escalateSystemSupportTicketUseCase.execute(
         accessToken,
@@ -704,8 +684,7 @@ export class SystemSupportController extends BaseAuthController {
     @Param('ticketId') ticketId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listSystemSupportTicketMessagesUseCase.execute(accessToken, ticketId));
   }
 
@@ -721,8 +700,7 @@ export class SystemSupportController extends BaseAuthController {
     @Body() body: SendSupportMessageDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const result = await this.sendSystemSupportMessageUseCase.execute(
         accessToken,

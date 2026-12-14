@@ -136,8 +136,7 @@ export class PlatformAlertsController extends BaseAuthController {
   }
 
   private requireBearerToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return accessToken;
   }
 }

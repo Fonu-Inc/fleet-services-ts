@@ -66,7 +66,7 @@ export class SystemAiController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view AI settings' })
   async governance(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getAiGovernance.execute(accessToken), aiRules);
   }
 
@@ -85,7 +85,7 @@ export class SystemAiController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateAiGovernanceDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.updateAiGovernance.execute({ accessToken, ...payload });
       await this.tryRecordActivityFromAccessToken(accessToken, {
@@ -119,7 +119,7 @@ export class SystemAiController extends BaseAuthController {
     @Query('to') to?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getAiUsage.execute(accessToken, parseDate(from, 'from'), parseDate(to, 'to')), aiRules);
   }
 
@@ -141,7 +141,7 @@ export class SystemAiController extends BaseAuthController {
     @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.listAiRequests.execute(accessToken, {
       search,
       provider,
@@ -162,7 +162,7 @@ export class SystemAiController extends BaseAuthController {
     @Query('status') status?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     await rethrowAs(async () => {
       const result = await this.listAiRequests.execute(accessToken, {
         search,
@@ -204,11 +204,6 @@ export class SystemAiController extends BaseAuthController {
     }, aiRules);
   }
 
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
-  }
 }
 
 function parseDate(raw: string | undefined, field: string): Date | undefined {

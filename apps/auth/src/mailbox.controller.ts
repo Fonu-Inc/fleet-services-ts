@@ -21,7 +21,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { on, rethrowAs } from '@shared/errors';
-import { BaseAuthController } from './base.controller';
+import { BaseAuthController, invalidTokenRule } from './base.controller';
 import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { ActivityLogService } from './activity-log.service';
@@ -48,7 +48,6 @@ import type { TokenService } from './contexts/auth/session/domain/ports/token-se
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { Portals, OnResource } from '@shared/access';
 
-const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 
 const attachmentRules = [on(AttachmentNotFoundError, (e) => new NotFoundException(e.message)), invalidTokenRule];
 

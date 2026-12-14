@@ -119,9 +119,4 @@ export class SystemKycController extends BaseAuthController {
     }, reviewRules);
   }
 
-  private requireAccessToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
-  }
 }

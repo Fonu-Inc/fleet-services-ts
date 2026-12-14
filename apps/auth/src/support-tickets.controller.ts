@@ -28,7 +28,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { BaseAuthController } from './base.controller';
+import { BaseAuthController, invalidTokenRule } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { AddMyTicketAttachmentUseCase } from './contexts/support/application/use-cases/add-my-ticket-attachment.use-case';
 import { CreateSupportTicketUseCase, InvalidTicketFieldError } from './contexts/support/application/use-cases/create-support-ticket.use-case';
@@ -67,8 +67,6 @@ import { InvalidAccessTokenError } from './contexts/auth/session';
 
 /** Up to 5 files per attach call — the requirements name a per-file cap, not a count, so this is a sane bound rather than a stated one. */
 const MAX_ATTACHMENTS_PER_CALL = 5;
-
-const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 
 const ticketActionNotAllowedRules = [
   invalidTokenRule,
@@ -121,7 +119,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     if (createdBy && createdBy !== 'me') throw new BadRequestException('createdBy only accepts "me"');
     return rethrowAs(() => this.listTickets.execute(
       accessToken,
@@ -137,7 +135,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateSupportTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.createTicket.execute({ accessToken, ...payload });
       return { status: true, message: 'Ticket raised', data: result.ticket };
@@ -152,7 +150,7 @@ export class SupportTicketsController extends BaseAuthController {
   })
   @ApiOkResponse({ description: 'Ticket counters' })
   async summary(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.runSupport(() => this.getMySupportSummaryUseCase.execute(accessToken));
   }
 
@@ -165,7 +163,7 @@ export class SupportTicketsController extends BaseAuthController {
   })
   @ApiOkResponse({ description: 'Dropdown options' })
   async options(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.runSupport(() => this.getSupportOptionsUseCase.execute(accessToken));
   }
 
@@ -182,7 +180,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Param('contextId') contextId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.runSupport(() =>
       this.previewTicketContextUseCase.execute(accessToken, contextType, contextId),
     );
@@ -210,7 +208,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Query('channel') channel?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const csv = await this.runSupport(() =>
       this.exportMySupportTicketsUseCase.execute(accessToken, { status, search, category, priority, channel }, timezone),
     );
@@ -224,7 +222,7 @@ export class SupportTicketsController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'One ticket, its conversation and attachments' })
   async getOne(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getTicket.execute(accessToken, id), [invalidTokenRule]);
   }
 
@@ -239,7 +237,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ReplyToTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.replyToTicket.execute({ accessToken, ticketId: id, message: payload.message });
       return { status: true, message: 'Reply sent', data: result };
@@ -250,7 +248,7 @@ export class SupportTicketsController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Close a resolved ticket' })
   async close(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.closeTicket.execute({ accessToken, ticketId: id });
       return { status: true, message: 'Ticket closed', data: result.ticket };
@@ -265,7 +263,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ReopenTicketDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const result = await this.reopenTicket.execute({ accessToken, ticketId: id, reason: payload.reason });
       return { status: true, message: 'Ticket reopened', data: result.ticket };
@@ -299,7 +297,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('messageId') messageId?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     if (!files?.length) throw new BadRequestException('At least one file is required');
 
     return rethrowAs(async () => {
@@ -328,7 +326,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Param('attachmentId') attachmentId: string,
     @Headers('authorization') authorization?: string,
   ): Promise<SupportTicketAttachmentLinkResponse> {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const data = await this.runSupport(() => this.attachmentLink.execute(accessToken, id, attachmentId));
     return { status: true, message: 'success', data };
   }
@@ -341,7 +339,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
   ): Promise<SupportTicketCsatResponse> {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const data = await this.runSupport(() => this.csat.get(accessToken, id));
     return { status: true, message: 'success', data };
   }
@@ -358,7 +356,7 @@ export class SupportTicketsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SubmitTicketCsatDto,
     @Headers('authorization') authorization?: string,
   ): Promise<SupportTicketCsatResponse> {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const data = await this.csat.submit({ accessToken, ticketId: id, ...payload });
       return { status: true, message: 'Thanks for your feedback', data };
@@ -371,11 +369,5 @@ export class SupportTicketsController extends BaseAuthController {
 
   private async runSupport<T>(fn: () => Promise<T>): Promise<T> {
     return rethrowAs(() => fn(), [invalidTokenRule]);
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 }

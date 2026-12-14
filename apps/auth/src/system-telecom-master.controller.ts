@@ -68,7 +68,7 @@ export class SystemTelecomMasterController extends BaseAuthController {
   })
   @ApiOkResponse({ type: TelecomMasterListResponse })
   async findAll(@Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.run(() => this.list.execute(accessToken));
   }
 
@@ -83,7 +83,7 @@ export class SystemTelecomMasterController extends BaseAuthController {
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.run(() => this.get.execute(accessToken, id));
   }
 
@@ -100,7 +100,7 @@ export class SystemTelecomMasterController extends BaseAuthController {
     @Param('id') id: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.run(() => this.retry.execute(accessToken, id));
   }
 
@@ -118,14 +118,8 @@ export class SystemTelecomMasterController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ResolveTelecomMasterDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return this.run(() => this.resolve.execute(accessToken, id, payload));
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {

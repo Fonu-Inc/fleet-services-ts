@@ -50,7 +50,7 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
   @ApiOperation({ summary: 'List platform integration configuration without secrets' })
   @ApiOkResponse()
   async list(@Headers('authorization') authorization?: string) {
-    const token = this.requireToken(authorization);
+    const token = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       return { status: true, message: 'success', data: await this.credentials.list(token) };
     }, credentialRules);
@@ -68,7 +68,7 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
     @Headers('authorization') authorization: string | undefined,
     @Param('serviceKey') serviceKey: string,
   ) {
-    const token = this.requireToken(authorization);
+    const token = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       return {
         status: true,
@@ -87,7 +87,7 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
     @Param('serviceKey') serviceKey: string,
     @Body(BodyOrDataPipe) payload: UpdatePlatformIntegrationCredentialsDto,
   ) {
-    const token = this.requireToken(authorization);
+    const token = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const data = await this.credentials.update({
         accessToken: token,
@@ -99,11 +99,5 @@ export class PlatformIntegrationCredentialsController extends BaseAuthController
       });
       return { status: true, message: 'success', data };
     }, credentialRules);
-  }
-
-  private requireToken(authorization?: string): string {
-    const token = this.extractBearerToken(authorization);
-    if (!token) throw new UnauthorizedException('Missing authorization');
-    return token;
   }
 }

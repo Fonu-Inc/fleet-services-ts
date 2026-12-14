@@ -30,8 +30,7 @@ export class ManufacturerStockImportController extends BaseAuthController {
   }
 
   private async actor(auth?: string) {
-    const token = this.extractBearerToken(auth);
-    if (!token) throw new UnauthorizedException('Missing authorization');
+    const token = this.requireAccessToken(auth);
     try {
       return { token, actor: await ensureSystemActor(token, this.tokens, this.users) };
     } catch (error) {

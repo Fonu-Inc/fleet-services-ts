@@ -196,8 +196,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateSystemTenantDto,
     @Headers('authorization') authorization?: string,
   ): Promise<SystemTenantOnboardingResponse> {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.createSystemTenantUseCase.execute({
@@ -247,8 +246,7 @@ export class SystemTenantsController extends BaseAuthController {
   async getSystemTenantsSummary(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemTenantsSummaryUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -270,8 +268,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('months') months?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemRevenueByMonthUseCase.execute(
       accessToken,
@@ -295,8 +292,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query('months') months?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemTenantGrowthUseCase.execute(
       accessToken,
@@ -360,8 +356,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Query('lastActiveFrom') lastActiveFrom?: string,
     @Query('lastActiveTo') lastActiveTo?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemTenantsUseCase.execute(accessToken, {
       search,
@@ -439,8 +434,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Res({ passthrough: true })
     response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const exported = await this.exportSystemTenantsUseCase.execute(
@@ -501,8 +495,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemTenantUseCase.execute(accessToken, tenantId), tenantAndUserNotFoundRules);
   }
@@ -529,8 +522,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemTenantDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemTenantUseCase.execute({
@@ -591,8 +583,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.resendSystemTenantInviteUseCase.execute({
@@ -641,8 +632,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemTenantStatusDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemTenantStatusUseCase.execute({
@@ -693,8 +683,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemTenantBillingUseCase.execute(accessToken, tenantId), tenantAndUserNotFoundRules);
   }
@@ -715,8 +704,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateTenantQuotasDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const { audit, ...result } = await this.updateTenantQuotasUseCase.execute({
@@ -760,8 +748,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ExtendTenantTrialDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const { audit, ...result } = await this.extendTenantTrialUseCase.execute({
@@ -796,8 +783,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ConvertTenantTrialDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const { audit, ...result } = await this.convertTenantTrialUseCase.execute({
@@ -832,8 +818,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateTenantExportDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.requestTenantExportUseCase.execute(accessToken, tenantId, payload?.scope);
@@ -862,8 +847,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listTenantExportsUseCase.execute(accessToken, tenantId), exportRules);
   }
@@ -883,8 +867,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const file = await this.downloadTenantExportUseCase.execute(accessToken, tenantId, exportId);
@@ -918,8 +901,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Query('planCode') planCode?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!isTenantResourceTab(tab)) {
       throw new BadRequestException(`tab must be one of: ${TENANT_RESOURCE_TABS.join(', ')}`);
     }
@@ -943,8 +925,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getTenantDocumentsUseCase.execute(accessToken, tenantId), tenantNotFoundRules);
   }
@@ -963,8 +944,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('documentId') documentId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getTenantDocumentsUseCase.link(accessToken, tenantId, documentId), [
       ...accessTokenRules,
@@ -985,8 +965,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return this.withAccessToken(() => this.getTenantAuditLogUseCase.execute(accessToken, tenantId));
   }
@@ -1008,8 +987,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: TerminateTenantDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.terminateSystemTenantUseCase.execute({
       accessToken,
@@ -1043,8 +1021,7 @@ export class SystemTenantsController extends BaseAuthController {
     @Param('tenantId') tenantId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.deleteSystemTenantUseCase.execute(

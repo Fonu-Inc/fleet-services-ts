@@ -107,8 +107,7 @@ export class OrganizationController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ResendInviteDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.resendPendingInviteUseCase.execute({
@@ -144,8 +143,7 @@ export class OrganizationController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdatePendingInviteDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updatePendingInviteUseCase.execute({ accessToken, inviteId, role: payload.role });
@@ -176,8 +174,7 @@ export class OrganizationController extends BaseAuthController {
     @Param('inviteId') inviteId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.revokePendingInviteUseCase.execute({ accessToken, inviteId });
@@ -213,8 +210,7 @@ export class OrganizationController extends BaseAuthController {
     @Query('status') status?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return this.withAccessToken(() => this.listOrganizationUsersUseCase.execute(accessToken, { search, role, status }));
   }
@@ -239,8 +235,7 @@ export class OrganizationController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateOrganizationUserDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateOrganizationUserUseCase.execute({
@@ -288,8 +283,7 @@ export class OrganizationController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateOrganizationUserStatusDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateOrganizationUserStatusUseCase.execute({
@@ -328,8 +322,7 @@ export class OrganizationController extends BaseAuthController {
     @Param('userId') userId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.removeOrganizationUserUseCase.execute({
@@ -364,8 +357,7 @@ export class OrganizationController extends BaseAuthController {
   async getOrganizationSettings(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getOrganizationSettingsUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -387,8 +379,7 @@ export class OrganizationController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateOrganizationSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateOrganizationSettingsUseCase.execute({

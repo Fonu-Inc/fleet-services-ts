@@ -59,7 +59,7 @@ export class TwoFactorController extends BaseAuthController {
   @ApiErrorResponse(401, 'Missing or invalid bearer token')
   @ApiErrorResponse(404, 'Not open to the caller\'s portal')
   async getStatus(@Headers('authorization') authorization?: string) {
-    return this.run(() => this.status.execute(this.requireToken(authorization)));
+    return this.run(() => this.status.execute(this.requireAccessToken(authorization)));
   }
 
   @Post('enrol')
@@ -73,7 +73,7 @@ export class TwoFactorController extends BaseAuthController {
   @ApiErrorResponse(404, 'Not open to the caller\'s portal')
   @ApiErrorResponse(409, '"Two-factor is already set up for this account"')
   async beginEnrolment(@Headers('authorization') authorization?: string) {
-    return this.run(() => this.begin.execute(this.requireToken(authorization)));
+    return this.run(() => this.begin.execute(this.requireAccessToken(authorization)));
   }
 
   // Rate limited like sign-in: a six-digit code is guessable without it.
@@ -94,7 +94,7 @@ export class TwoFactorController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: TwoFactorCodeDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const result = await this.run(() => this.confirm.execute(accessToken, payload.code));
     await this.tryRecordActivityFromAccessToken(accessToken, {
       service: 'auth',
@@ -122,7 +122,7 @@ export class TwoFactorController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: TwoFactorCodeDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const result = await this.run(() => this.disable.execute(accessToken, payload.code));
     await this.tryRecordActivityFromAccessToken(accessToken, {
       service: 'auth',
@@ -132,12 +132,6 @@ export class TwoFactorController extends BaseAuthController {
       summary: 'Two-factor disabled',
     });
     return result;
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T> {

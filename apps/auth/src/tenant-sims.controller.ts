@@ -31,7 +31,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { accessTokenRules, BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController, invalidTokenRule } from './base.controller';
 import { DuplicateSimIccidError } from '@auth/sims/domain/sim.repository';
 import { DeleteTenantSimUseCase } from '@auth/sims/application/use-cases/delete-tenant-sim.use-case';
 import {
@@ -77,7 +77,6 @@ import { OnboardingSettledGuard } from './onboarding-gate';
 import { on, rethrowAs } from '@shared/errors';
 import { InvalidAccessTokenError } from './contexts/auth/session';
 
-const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 
 const tenantSimNotFoundRules = [
   ...accessTokenRules,
@@ -118,8 +117,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'List tenant SIMs' })
   @ApiOkResponse({ type: TenantSimsListResponse })
   async listTenantSims(@Query() query: ListSimsQueryDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listTenantSimsUseCase.execute(accessToken, query));
   }
 
@@ -129,8 +127,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOkResponse({ description: 'CSV/xlsx file', schema: { type: 'string', format: 'binary' } })
   @ApiProduces('text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   async exportTenantSims(@Query() query: ListSimsQueryDto, @Headers('authorization') authorization?: string, @Res({ passthrough: true }) res?: Response) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const result = await this.exportTenantSimsUseCase.execute(accessToken, query);
       (res as any).set({ 'Content-Type': result.contentType, 'Content-Disposition': `attachment; filename="sims-export.${result.ext}"` });
@@ -157,8 +154,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', uploadLimits(MAX_CSV_IMPORT_BYTES)))
   async importTenantSimsCsv(@UploadedFile() file: { buffer: Buffer }, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!file?.buffer) throw new BadRequestException('Missing file');
     return rethrowAs(() => this.importTenantSimsCsvUseCase.execute(accessToken, file.buffer), [
       ...accessTokenRules,
@@ -171,8 +167,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'List active carriers for tenants' })
   @ApiOkResponse({ type: CarriersListResponse })
   async listSimCarriers(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.listCarriersUseCase.execute(accessToken, true), [invalidTokenRule]);
   }
 
@@ -181,8 +176,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'List bundle plans for tenants' })
   @ApiOkResponse({ type: BundlePlansListResponse })
   async listSimDataBundles(@Query('carrierId') carrierId?: string, @Query('billingCycle') billingCycle?: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.listBundleCatalogUseCase.execute(accessToken, { carrierId, billingCycle, activeOnly: true }), [invalidTokenRule]);
   }
 
@@ -191,8 +185,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'List tenant SIM requests' })
   @ApiOkResponse({ type: TenantSimRequestsListResponse })
   async listTenantSimRequests(@Query() query: PageQueryDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.listTenantSimRequestsUseCase.execute(accessToken, query));
   }
 
@@ -215,8 +208,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', uploadLimits(MAX_CSV_IMPORT_BYTES)))
   async uploadDeviceMappingCsv(@UploadedFile() file: { buffer: Buffer }, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!file?.buffer) throw new BadRequestException('Missing file');
     return this.withAccessToken(() => this.uploadDeviceMappingCsvUseCase.execute(accessToken, file.buffer));
   }
@@ -227,8 +219,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Submit SIM provisioning request' })
   @ApiCreatedResponse({ type: RequestIdResponse })
   async submitTenantSimRequest(@Body() payload: SubmitSimRequestDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.submitTenantSimRequestUseCase.execute(accessToken, payload), tenantSimNotFoundRules);
   }
 
@@ -237,8 +228,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Get tenant SIM request detail' })
   @ApiOkResponse({ type: TenantSimRequestDetailResponse })
   async getTenantSimRequest(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getTenantSimRequestUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
@@ -248,8 +238,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Register a SIM' })
   @ApiCreatedResponse({ type: IdResponse })
   async registerTenantSim(@Body() payload: RegisterTenantSimDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.registerTenantSimUseCase.execute(accessToken, payload), [
       ...accessTokenRules,
       on(DuplicateSimIccidError, () => new ConflictException('This ICCID cannot be added')),
@@ -261,8 +250,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Get SIM detail' })
   @ApiOkResponse({ type: TenantSimDetailResponse })
   async getTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.getTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
@@ -271,8 +259,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Update SIM' })
   @ApiOkResponse({ type: TenantSimDetailResponse })
   async updateTenantSim(@Param('id') id: string, @Body() payload: UpdateTenantSimDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.updateTenantSimUseCase.execute(accessToken, id, payload), tenantSimNotFoundRules);
   }
 
@@ -281,8 +268,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Suspend SIM' })
   @ApiOkResponse({ type: TenantSimActionResponse })
   async suspendTenantSim(@Param('id') id: string, @Body() payload: SuspendSimDto, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.suspendTenantSimUseCase.execute(accessToken, id, payload), tenantSimNotFoundRules);
   }
 
@@ -291,8 +277,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Reactivate SIM' })
   @ApiOkResponse({ type: TenantSimActionResponse })
   async reactivateTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.reactivateTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
@@ -301,8 +286,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Unassign device from SIM' })
   @ApiOkResponse({ type: TenantSimActionResponse })
   async unassignDeviceFromSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.unassignDeviceFromSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 
@@ -311,8 +295,7 @@ export class TenantSimsController extends BaseAuthController {
   @ApiOperation({ summary: 'Delete SIM' })
   @ApiOkResponse({ type: TenantSimActionResponse })
   async deleteTenantSim(@Param('id') id: string, @Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.deleteTenantSimUseCase.execute(accessToken, id), tenantSimNotFoundRules);
   }
 }

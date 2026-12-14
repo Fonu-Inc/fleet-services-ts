@@ -40,7 +40,7 @@ import {
 import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import { ActivityLogService } from './activity-log.service';
-import { accessTokenRules, BaseAuthController } from './base.controller';
+import { accessTokenRules, BaseAuthController, invalidTokenRule } from './base.controller';
 import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { TenantSeatLimitReachedError, CheckTenantSeatLimitUseCase } from './check-tenant-seat-limit.use-case';
@@ -116,7 +116,6 @@ const MEDIA_TYPES = {
   pdf: { mimeType: 'application/pdf', extension: '.pdf' },
 } as const;
 
-const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 const inviteNotFoundRule = on(InviteNotFoundError, (e) => new NotFoundException(e.message));
 const invalidResetTokenRule = on(InvalidResetTokenError, (e) => new BadRequestException(e.message));
 const invalidVerificationTokenRule = on(InvalidVerificationTokenError, (e) => new BadRequestException(e.message));

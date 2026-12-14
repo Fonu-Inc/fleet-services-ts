@@ -114,8 +114,7 @@ export class SystemSupportPartnersController extends BaseAuthController {
   }
 
   private async run<T>(authorization: string | undefined, work: (token: string) => Promise<T>): Promise<T> {
-    const token = this.extractBearerToken(authorization);
-    if (!token) throw new UnauthorizedException('Missing authorization');
+    const token = this.requireAccessToken(authorization);
     return rethrowAs(() => work(token), [
       ...accessTokenRules,
       on(SupportPartnerNotFoundError, (e) => new NotFoundException(e.message)),

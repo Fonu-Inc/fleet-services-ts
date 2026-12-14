@@ -183,8 +183,7 @@ export class SystemDevicesController extends BaseAuthController {
   async getSystemDeviceSummary(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemDeviceSummaryUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -208,8 +207,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Query('period') periodParam?: string,
     @Query('scope') scopeParam?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     const period = parseSnapshotPeriod(periodParam);
     if (!period) throw new BadRequestException('period must be one of 7d, 30d, 90d, all');
     const scope = (scopeParam ?? 'all') as ManufacturerScope;
@@ -232,8 +230,7 @@ export class SystemDevicesController extends BaseAuthController {
   async getSystemDeviceMessageRate(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemDeviceMessageRateUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -268,8 +265,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Query() query?: Record<string, unknown>,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemDeviceInventoryUseCase.execute(
       accessToken,
@@ -289,8 +285,7 @@ export class SystemDevicesController extends BaseAuthController {
     description: 'Caller is not permitted to view device inventory',
   })
   async listStillReporting(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listStillReportingDevicesUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -307,8 +302,7 @@ export class SystemDevicesController extends BaseAuthController {
     description: 'Caller is not permitted to view device inventory',
   })
   async listUnrecognised(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listUnrecognisedDevicesUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -370,8 +364,7 @@ export class SystemDevicesController extends BaseAuthController {
     payload: UnrecognisedDeviceActionDto,
     authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const { actorId, ...result } = await this.manageUnrecognisedDeviceUseCase.execute(accessToken, imei, action, payload?.reason);
@@ -414,8 +407,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Res({ passthrough: true })
     response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     const { filters } = parseDeviceInventoryQuery(query);
     return rethrowAs(async () => {
@@ -468,8 +460,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Query('search') search?: string,
     @Query('status') status?: 'supported' | 'deprecated' | 'blocked',
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemDeviceCatalogUseCase.execute(accessToken, {
       search,
@@ -492,8 +483,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Query('status') status: 'supported' | 'deprecated' | 'blocked' | undefined,
     @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(async () => {
       const exported = await this.exportSystemDeviceCatalogUseCase.execute(accessToken, { search, status });
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -533,8 +523,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemDeviceModelDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemDeviceModelUseCase.execute({
@@ -588,8 +577,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Param('deviceModelId') deviceModelId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.deleteSystemDeviceModelUseCase.execute(
@@ -627,8 +615,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: AssignSystemDevicesDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.assignSystemDevicesUseCase.execute(
@@ -672,8 +659,7 @@ export class SystemDevicesController extends BaseAuthController {
     @UploadedFile() file?: { buffer: Buffer },
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (!file?.buffer?.length) throw new BadRequestException('Missing CSV file');
 
     const recordImport = (
@@ -723,8 +709,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: RetryDeviceProvisioningDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.retryDeviceProvisioningUseCase.execute(accessToken, payload.deviceIds);
@@ -757,8 +742,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemDeviceDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemDeviceUseCase.execute(accessToken, deviceId, payload);
@@ -791,8 +775,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: SuspendSystemDeviceDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.suspendSystemDeviceUseCase.execute(
@@ -828,8 +811,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Param('deviceId') deviceId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.reinstateSystemDeviceUseCase.execute(accessToken, deviceId);
@@ -860,8 +842,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Param('deviceId') deviceId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.decommissionSystemDeviceUseCase.execute(accessToken, deviceId);
@@ -896,8 +877,7 @@ export class SystemDevicesController extends BaseAuthController {
     @Param('deviceId') deviceId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemDeviceDetailUseCase.execute(
       accessToken,

@@ -77,7 +77,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Query('query') query?: string,
     @Query('status') status?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     if (status && !WALLET_STATUSES.includes(status as WalletStatus)) {
       throw new BadRequestException(`status must be one of: ${WALLET_STATUSES.join(', ')}`);
     }
@@ -107,7 +107,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Query() query: CrossTenantLedgerQueryDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const data = await this.listLedger.execute(accessToken, {
       query: query.query,
       tenantId: query.tenantId,
@@ -134,7 +134,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Query('format') format?: 'csv' | 'xlsx',
     @Res({ passthrough: true }) res?: Response,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     if (status && !WALLET_STATUSES.includes(status as WalletStatus)) {
       throw new BadRequestException(`status must be one of: ${WALLET_STATUSES.join(', ')}`);
     }
@@ -169,7 +169,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Query('format') format?: 'csv' | 'xlsx',
     @Res({ passthrough: true }) res?: Response,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     const result = await this.exportLedger.execute(accessToken, {
       query,
       tenantId,
@@ -203,7 +203,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const data = await this.topUp.execute({
         idempotencyKey: idempotencyKey || payload.idempotencyKey,
@@ -229,7 +229,7 @@ export class PlatformWalletsController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: WalletCreditSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(async () => {
       const data = await this.updateSettings.execute({
         accessToken,
@@ -243,11 +243,5 @@ export class PlatformWalletsController extends BaseAuthController {
       });
       return { status: true, message: 'success', data };
     }, platformTopUpRules);
-  }
-
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 }

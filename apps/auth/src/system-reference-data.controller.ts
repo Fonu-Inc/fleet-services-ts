@@ -57,8 +57,7 @@ export class SystemReferenceDataController extends BaseAuthController {
   async getSystemDeviceCatalogReferenceData(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemDeviceCatalogReferenceDataUseCase.execute(
       accessToken,
@@ -83,8 +82,7 @@ export class SystemReferenceDataController extends BaseAuthController {
   async getSystemTenantOnboardingReferenceData(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemTenantOnboardingReferenceDataUseCase.execute(
       accessToken,

@@ -72,7 +72,7 @@ export class TenantAuditLogController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view activity logs' })
   async events(@Query() query: Record<string, string>, @Headers('authorization') authorization?: string) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.audit.list(accessToken, toFilters(query), {
       page: positiveNumber(query['page']),
       limit: positiveNumber(query['limit']),
@@ -99,7 +99,7 @@ export class TenantAuditLogController extends BaseAuthController {
     @Query() query: Record<string, string>,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.requireToken(authorization);
+    const accessToken = this.requireAccessToken(authorization);
     await rethrowAs(async () => {
       const filters = toFilters(query);
       const { csv, rows } = await this.audit.report(accessToken, filters, exportTimeZone(query['timezone']));
@@ -118,11 +118,6 @@ export class TenantAuditLogController extends BaseAuthController {
     }, actorRules);
   }
 
-  private requireToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
-  }
 }
 
 function toFilters(query: Record<string, string>): TenantAuditFilters {

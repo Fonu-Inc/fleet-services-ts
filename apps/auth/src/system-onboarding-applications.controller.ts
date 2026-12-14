@@ -226,8 +226,7 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     if (excludeApplicantType && !(ONBOARDING_APPLICANT_TYPES as readonly string[]).includes(excludeApplicantType)) {
       throw new BadRequestException(`excludeApplicantType must be one of: ${ONBOARDING_APPLICANT_TYPES.join(', ')}`);
     }
@@ -675,12 +674,6 @@ export class SystemOnboardingApplicationsController extends BaseAuthController {
       }
       return result;
     });
-  }
-
-  private requireAccessToken(authorization?: string): string {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
-    return accessToken;
   }
 
   private async recordDecision(

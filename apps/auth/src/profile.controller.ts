@@ -80,8 +80,7 @@ export class ProfileController extends BaseAuthController {
   @ApiNotFoundResponse({ description: 'User not found' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted' })
   async getProfile(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getProfileUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -103,8 +102,7 @@ export class ProfileController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateProfileDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateProfileUseCase.execute({
@@ -148,8 +146,7 @@ export class ProfileController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ChangePasswordDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const session = await this.changePasswordUseCase.execute({
@@ -189,8 +186,7 @@ export class ProfileController extends BaseAuthController {
   async getNotificationPreferences(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getNotificationPreferencesUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -211,8 +207,7 @@ export class ProfileController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateNotificationPreferencesDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateNotificationPreferencesUseCase.execute({
@@ -256,8 +251,7 @@ export class ProfileController extends BaseAuthController {
   async getDispatcherPreferences(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getDispatcherPreferencesUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -283,8 +277,7 @@ export class ProfileController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateDispatcherPreferencesDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateDispatcherPreferencesUseCase.execute({

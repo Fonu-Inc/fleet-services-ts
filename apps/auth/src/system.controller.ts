@@ -159,8 +159,7 @@ export class SystemController extends BaseAuthController {
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Not a system actor' })
   async getSystemHealth(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return this.withAccessToken(() => this.getSystemHealthUseCase.execute(accessToken));
   }
 
@@ -256,8 +255,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: ChangeSystemPasswordDto,
     @Headers('authorization') authorization?: string,
   ): Promise<AuthResponse> {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     const result = await this.runAuthUseCase(() =>
       this.changeSystemPasswordUseCase.execute({
@@ -293,8 +291,7 @@ export class SystemController extends BaseAuthController {
     description: 'Caller is not permitted to view system settings',
   })
   async getSystemSettings(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemSettingsUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -316,8 +313,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemSettingsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemSettingsUseCase.execute({
@@ -386,8 +382,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateSystemAdminDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.createSystemAdminUseCase.execute({
@@ -428,8 +423,7 @@ export class SystemController extends BaseAuthController {
     description: 'Caller is not permitted to view admin accounts',
   })
   async listSystemAdmins(@Headers('authorization') authorization?: string) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemAdminsUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -455,8 +449,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateOrganizationUserStatusDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.updateSystemAdminStatusUseCase.execute({
@@ -505,8 +498,7 @@ export class SystemController extends BaseAuthController {
     @Param('userId') userId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.deleteSystemAdminUseCase.execute({
@@ -544,8 +536,7 @@ export class SystemController extends BaseAuthController {
   async listSystemAdminInvites(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemAdminInvitesUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -564,8 +555,7 @@ export class SystemController extends BaseAuthController {
   async listMisplacedSystemAccounts(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listMisplacedSystemAccountsUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -590,8 +580,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: CreateSystemAdminInviteDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.createSystemAdminInviteUseCase.execute({
@@ -638,8 +627,7 @@ export class SystemController extends BaseAuthController {
     @Param('inviteId') inviteId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.resendSystemAdminInviteUseCase.execute({
@@ -679,8 +667,7 @@ export class SystemController extends BaseAuthController {
     @Param('inviteId') inviteId: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const result = await this.cancelSystemAdminInviteUseCase.execute(
@@ -735,8 +722,7 @@ export class SystemController extends BaseAuthController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     const fromDate = from ? new Date(from) : undefined;
     const toDate = to ? new Date(to) : undefined;
     if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
@@ -775,8 +761,7 @@ export class SystemController extends BaseAuthController {
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     let range: ReturnType<typeof parseDashboardRange>;
     try {
@@ -804,8 +789,7 @@ export class SystemController extends BaseAuthController {
   async getSystemSubscriptionPlans(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.getSystemSubscriptionPlansUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -826,8 +810,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSubscriptionPlanPriceDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const data = await this.updateSubscriptionPlanPriceUseCase.execute({
@@ -857,8 +840,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdatePlanEntitlementsDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const data = await this.updatePlanEntitlementsUseCase.execute({
@@ -889,8 +871,7 @@ export class SystemController extends BaseAuthController {
   async listSystemFeatureFlags(
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(() => this.listSystemFeatureFlagsUseCase.execute(accessToken), userNotFoundRules);
   }
@@ -904,8 +885,7 @@ export class SystemController extends BaseAuthController {
     @Query('limit') limit?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
     return rethrowAs(() => this.featureFlagHistoryUseCase.execute(accessToken, limit ? Number.parseInt(limit, 10) || 50 : 50), userNotFoundRules);
   }
 
@@ -927,8 +907,7 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: UpdateSystemFeatureFlagDto,
     @Headers('authorization') authorization?: string,
   ) {
-    const accessToken = this.extractBearerToken(authorization);
-    if (!accessToken) throw new UnauthorizedException('Missing authorization');
+    const accessToken = this.requireAccessToken(authorization);
 
     return rethrowAs(async () => {
       const { before, after, ...result } = await this.updateSystemFeatureFlagUseCase.execute({
