@@ -36,7 +36,7 @@ describe('an installer and a device partner with the same email', () => {
     const uc = new AdminDevicePartnersUseCases(
       { partner: async () => null } as never, null as never, null as never,
       { findByEmail: async () => ({ id: 'INS-1' }) } as never, { findByEmail: async () => null } as never, users as never,
-      ...Array(9).fill(null) as [],
+      ...(Array(9).fill(null) as [never, never, never, never, never, never, never, never, never]),
     );
     await expect((uc as never as { assertEmailFree(e: string): Promise<void> }).assertEmailFree('ada@x.com')).resolves.toBeUndefined();
     await users.save({ id: 'dp', email: 'ada@x.com', passwordHash: 'h', role: Role.DEVICE_PARTNER, tenantId: 'system' } as never);

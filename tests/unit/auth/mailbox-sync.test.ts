@@ -57,7 +57,7 @@ function build(messagesByFolder: Record<string, unknown[]>, folders?: Record<str
     })),
     fetchMessages: vi.fn(async ({ folder }: { folder: string }) => messagesByFolder[folder] ?? []),
   };
-  const publish = vi.fn(async () => {});
+  const publish = vi.fn(async (_subject: string, _envelope: unknown) => {});
   const useCase = new SyncMailboxUseCase(
     credentials(),
     reader as never,

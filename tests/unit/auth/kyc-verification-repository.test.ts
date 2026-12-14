@@ -138,7 +138,7 @@ describe('verification idempotency and delivery', () => {
       reference: '12345678901',
       provider: 'qoreid',
       summary: 'No registry could answer this check.',
-      failureReason: 'timeout',
+      failureReason: 'provider_unavailable' as const,
       checkedAt: NOW,
     };
 

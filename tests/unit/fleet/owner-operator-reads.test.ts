@@ -84,8 +84,8 @@ describe("an owner operator's fuel reads", () => {
   });
 
   it("passes their own vehicle ids to the budget reads, and none for an admin", async () => {
-    const list = vi.fn(async () => []);
-    const budgetVsActual = vi.fn(async () => ({ vehicles: [], fleet: null }));
+    const list = vi.fn(async (_tenantId: string, _allowed?: ReadonlySet<string> | null) => []);
+    const budgetVsActual = vi.fn(async (_tenantId: string, _opts: unknown, _allowed?: ReadonlySet<string> | null) => ({ vehicles: [], fleet: null }));
     const controller = fuelController({ fuelBudgetUseCase: { list, budgetVsActual } });
 
     await controller.listFuelBudgets(owner);

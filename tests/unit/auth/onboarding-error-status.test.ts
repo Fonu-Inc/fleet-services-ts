@@ -34,7 +34,7 @@ describe("Onboarding and installation error statuses", () => {
     [new UserNotFoundError(), 401, "User not found"],
     [new ForbiddenError("This account has been disabled"), 403, "This account has been disabled"],
   ])("installation answers %s with %i", async (error, status, message) => {
-    const controller = new InstallationController(failing(error) as never, failing(error) as never);
+    const controller = new InstallationController(failing(error) as never, failing(error) as never, failing(error) as never, failing(error) as never);
 
     expect(await statusOf(controller.status("Bearer token"))).toEqual({ status, message });
     expect(await statusOf(controller.confirmInstallation("Bearer token"))).toEqual({ status, message });

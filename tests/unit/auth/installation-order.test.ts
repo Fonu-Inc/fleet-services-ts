@@ -33,6 +33,7 @@ function installer(
   return {
     id: fullName.toLowerCase().replace(/\s+/g, "-"),
     userId: `user-${fullName}`,
+    partnerId: null,
     code: "INS-0001",
     firstName,
     lastName,

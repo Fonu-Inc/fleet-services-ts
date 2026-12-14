@@ -122,6 +122,10 @@ class FakeSessionStore {
     return this.data.get(refreshToken)?.user ?? null;
   }
 
+  async lastActiveAt(refreshToken: string) {
+    return this.data.get(refreshToken)?.updatedAt ?? null;
+  }
+
   async deleteByRefreshToken(refreshToken: string) {
     this.data.delete(refreshToken);
   }

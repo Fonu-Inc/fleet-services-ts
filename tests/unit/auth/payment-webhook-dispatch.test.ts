@@ -25,6 +25,12 @@ class OtherGateway implements PaymentGateway {
   async refund(): Promise<never> {
     throw new Error('not used');
   }
+  async getRefundStatus(): Promise<never> {
+    throw new Error('not used');
+  }
+  async verifyCharge(): Promise<never> {
+    throw new Error('not used');
+  }
   verifyCallbackSignature(rawBody: string | Buffer, signature: string | undefined): boolean {
     if (!signature) return false;
     return createHmac('sha512', OTHER_SECRET).update(rawBody).digest('hex') === signature;

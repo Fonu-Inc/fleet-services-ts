@@ -53,11 +53,11 @@ describe("ListVehiclesUseCase status counts", () => {
     ] as const;
     for (const [id, status, ownerOperatorId] of rows) {
       await vehicles.save(Vehicle.create({
-        id, plateNumber: `P-${id}`, model: "T", tenantId: "t1", status, assignedDriverId: null, ownerOperatorId, gpsDevice: null,
+        id, plateNumber: `P-${id}`, vin: null, make: null, model: "T", year: null, type: null, capacity: null, tenantId: "t1", status, assignedDriverId: null, ownerOperatorId, gpsDevice: null,
       }));
     }
     await vehicles.save(Vehicle.create({
-      id: "other", plateNumber: "P-other", model: "T", tenantId: "t2", status: "active", assignedDriverId: null, ownerOperatorId: null, gpsDevice: null,
+      id: "other", plateNumber: "P-other", vin: null, make: null, model: "T", year: null, type: null, capacity: null, tenantId: "t2", status: "active", assignedDriverId: null, ownerOperatorId: null, gpsDevice: null,
     }));
     const useCase = new ListVehiclesUseCase(vehicles, {} as never);
 

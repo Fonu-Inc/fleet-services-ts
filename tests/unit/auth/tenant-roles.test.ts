@@ -28,7 +28,7 @@ async function harness() {
   const resolver = new AccessResolver(tenantRoles, new InMemoryPermissionRemovalRepository(), onboarding as never);
   const bus = { publish: vi.fn(async () => {}) };
   const users = new AccessNotifyingUserRepository(inner, new AccessChangeNotifier(resolver, bus as never));
-  const activity = { record: vi.fn(async () => ({})) };
+  const activity = { record: vi.fn(async (_entry: unknown) => ({})) };
   const tokens = {
     resolveAccessToken: (token: string) => {
       const u = seed.find((s) => s.id === token);

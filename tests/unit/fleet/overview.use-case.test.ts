@@ -22,8 +22,12 @@ function makeVehicle(
   return Vehicle.create({
     id,
     plateNumber: `LAG-${id}`,
+    vin: null,
     model: "Actros",
     make: "Mercedes-Benz",
+    year: null,
+    type: null,
+    capacity: null,
     tenantId: "t1",
     status: (values.status ?? "active") as never,
     assignedDriverId: values.assignedDriverId ?? null,

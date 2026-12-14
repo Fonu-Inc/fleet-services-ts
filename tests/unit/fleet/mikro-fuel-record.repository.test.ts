@@ -69,11 +69,11 @@ describe("Mikro fuel record filters", () => {
   });
 
   it("matches station text literally", () => {
-    expect(fuelRecordWhere({ station: "50%_off" }).station).toEqual({ $ilike: "%50\\%\\_off%" });
+    expect(fuelRecordWhere({ tenantId: "tenant-a", station: "50%_off" }).station).toEqual({ $ilike: "%50\\%\\_off%" });
   });
 
   it("includes deleted records only when asked", () => {
-    expect(fuelRecordWhere({ includeDeleted: true })).not.toHaveProperty("deletedAt");
+    expect(fuelRecordWhere({ tenantId: "tenant-a", includeDeleted: true })).not.toHaveProperty("deletedAt");
   });
 });
 

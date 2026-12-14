@@ -27,7 +27,6 @@ async function build(storageGb: number | 'unlimited' | null = 10) {
       availableFor: ['owner_operator'],
       trialDays: 14,
     },
-    null,
   );
 
   const service = new StorageQuotaService(

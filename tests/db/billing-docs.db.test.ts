@@ -104,7 +104,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const token = `tok-${randomUUID()}`;
     const now = new Date();
     const application: StoredOnboardingApplication = {
-      id, reference: `APP-${randomUUID().slice(0, 24)}`, tokenHash: hashApplicationToken(token), applicantType: "fleet_provider",
+      id, reference: `APP-${randomUUID().slice(0, 24)}`, tokenHash: hashApplicationToken(token), applicantType: "enterprise", billingCycle: "annual",
       organizationName: `${tag} ${name}`, businessEmail: `${id}@arne.test`, organizationPhone: "+2348000000000",
       contactFullName: "Jane Doe", contactRole: null, streetAddress: "Mazi Street", city: "Abuja", state: "FCT",
       rcNumber: null, taxIdentificationNumber: null, identificationType: null, identificationNumber: null,
@@ -146,7 +146,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const q: QuotationWithLines = {
       id, number: allocated.invoiceNumber, prefix: allocated.prefix, year: allocated.year, sequence: allocated.sequence,
       applicationId: nextId("app"), tenantId: null, planCode, deviceCount: 1, customerName: `${tag} ${name}`,
-      customerType: "fleet_provider", billingEmail: "a@b.com", status: "sent", subtotalKobo: 1000, discountKobo: 0,
+      customerType: "enterprise", billingEmail: "a@b.com", status: "sent", subtotalKobo: 1000, discountKobo: 0,
       taxRateBp: 0, taxKobo: 0, totalKobo: 1000, validUntil: new Date(now.getTime() + 30 * DAY), sentAt: now,
       acceptedAt: null, createdAt: now, updatedAt: now, lines: [], ...over,
     };
@@ -173,7 +173,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     );
     await plans.save({
       id: nextId("plan"), code: planCode, name: `${tag} Standard`, description: "Plan", perDeviceYear1Ngn: PLAN_NGN,
-      perDeviceRenewalNgn: PLAN_NGN, validityDays: 365, components: ["GPS", "SIM"], lastPriceChangedAt: null,
+      perDeviceRenewalNgn: PLAN_NGN, validityDays: 365, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: ["GPS", "SIM"], lastPriceChangedAt: null,
       sortOrder: 1, isActive: true, createdAt: now, updatedAt: now,
     });
   });
@@ -336,7 +336,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const quoted = (await listQuotations.execute({ q: customer })).data;
     expect(quoted.total).toBe(1);
     expect(quoted.items[0]).toMatchObject({
-      customerName: customer, customerType: "fleet_provider", status: "accepted", subtotalNgn: 80_000, taxNgn: 6000,
+      customerName: customer, customerType: "enterprise", status: "accepted", subtotalNgn: 80_000, taxNgn: 6000,
       totalNgn: 86_000, paidNgn: 86_000, outstandingNgn: 0, paymentComplete: true, lineCount: 2, taxRateBp: 750,
     });
     expect(Number.isNaN(Date.parse(quoted.items[0].validUntil))).toBe(false);
@@ -410,7 +410,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
       const now = new Date();
       return {
         id, number: `${kpiTag}-${i}`, prefix: "INV", year: 2026, sequence: i, quotationId: null, applicationId: null,
-        tenantId: null, customerName: `${kpiTag} Customer ${i}`, customerType: "fleet_provider", billingEmail: "a@b.com",
+        tenantId: null, customerName: `${kpiTag} Customer ${i}`, customerType: "enterprise", billingEmail: "a@b.com",
         status: s.status, issueDate: "2026-01-01", dueDate: s.due, subtotalKobo: s.total, discountKobo: 0, taxRateBp: 0,
         taxKobo: 0, totalKobo: s.total, amountPaidKobo: s.paid, emailedAt: null, createdAt: now, updatedAt: now, lines: [],
       };
@@ -434,11 +434,11 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
       const now = new Date();
       await plans.save({
         id: nextId("plan"), code: `${tag}-active2`, name: "A2", description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1,
-        validityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: true, createdAt: now, updatedAt: now,
+        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: true, createdAt: now, updatedAt: now,
       });
       await plans.save({
         id: nextId("plan"), code: `${tag}-inactive`, name: "I", description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1,
-        validityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: false, createdAt: now, updatedAt: now,
+        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: false, createdAt: now, updatedAt: now,
       });
 
       const after = await summary.totals();

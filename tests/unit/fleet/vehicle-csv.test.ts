@@ -26,6 +26,7 @@ describe("Vehicle CSV", () => {
     const exported = buildVehicleCsvExport([
       {
         registrationNumber: "LAG-234-XY",
+        plateNumber: null,
         vin: "WDB9634031L123456",
         make: "Mercedes-Benz",
         model: "Actros",
@@ -116,6 +117,7 @@ describe("Vehicle CSV", () => {
     const exported = buildVehicleCsvExport([
       {
         registrationNumber: "LAG-007-GG",
+        plateNumber: null,
         vin: null,
         make: "=cmd|' /c calc'!A1",
         model: "+SUM(A1:A9)",
@@ -125,6 +127,10 @@ describe("Vehicle CSV", () => {
         capacity: 20,
         capacityUnit: "tons",
         status: "active",
+        engineNumber: null,
+        color: null,
+        engineCapacityCc: null,
+        purchaseType: null,
       },
     ]);
 

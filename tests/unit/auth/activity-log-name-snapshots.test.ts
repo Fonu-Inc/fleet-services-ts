@@ -10,7 +10,11 @@ function build(findById: (id: string) => Promise<unknown> = async () => ({
 })) {
   const repository = new InMemoryActivityLogRepository();
   const users = { findById: vi.fn(findById) };
-  const tenants = { organizationNameFor: vi.fn(async () => 'Lagos Express Logistics') };
+  const tenants = {
+    organizationNameFor: vi.fn(async () => 'Lagos Express Logistics'),
+    organizationNamesFor: vi.fn(async () => new Map<string, string>()),
+    tenantIdsMatching: vi.fn(async () => []),
+  };
   const service = new ActivityLogService(
     repository,
     { get: async () => ({ security: { auditLogging: true } }) } as never,

@@ -100,7 +100,7 @@ describe('EntitlementService', () => {
   beforeEach(async () => {
     repository = new InMemoryPlanEntitlementsRepository();
     service = new EntitlementService(repository);
-    await repository.save(plan({ planCode: 'starter' }), null);
+    await repository.save(plan({ planCode: 'starter' }));
     await repository.save(
       plan({
         planCode: 'professional',
@@ -108,7 +108,6 @@ describe('EntitlementService', () => {
         quotas: { vehicles: 50 },
         allowances: [{ item: 'messages', includedPerMonth: 5_000 }],
       }),
-      null,
     );
   });
 
@@ -133,7 +132,6 @@ describe('EntitlementService', () => {
   it('does not refuse when the plan bills the overage instead of blocking', async () => {
     await repository.save(
       plan({ planCode: 'flex', quotas: { vehicles: 1 }, limitBehaviour: { vehicles: 'allow_and_bill' } }),
-      null,
     );
 
     await expect(service.assertQuota('flex', 'vehicles', 99)).resolves.toBeUndefined();
@@ -146,8 +144,8 @@ describe('EntitlementService', () => {
 
   // A cycle would otherwise depend on where the walk happened to stop.
   it('survives a plan chain that loops', async () => {
-    await repository.save(plan({ planCode: 'a', inheritsFromCode: 'b' }), null);
-    await repository.save(plan({ planCode: 'b', inheritsFromCode: 'a' }), null);
+    await repository.save(plan({ planCode: 'a', inheritsFromCode: 'b' }));
+    await repository.save(plan({ planCode: 'b', inheritsFromCode: 'a' }));
 
     await expect(service.effectiveFor('a')).resolves.toBeTruthy();
   });

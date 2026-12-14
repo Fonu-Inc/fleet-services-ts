@@ -21,6 +21,7 @@ function application(applicantType: OnboardingApplicantType): StoredOnboardingAp
     id: "app-1",
     reference: "APP-2026-AAAA",
     tokenHash: hashApplicationToken(TOKEN),
+    billingCycle: "annual",
     applicantType,
     organizationName: "Arne logistics Ltd",
     businessEmail: "jane@arne.com",

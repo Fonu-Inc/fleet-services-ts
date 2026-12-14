@@ -48,8 +48,8 @@ const vehicleRepository = {
 };
 
 const maintenanceRecord = (vehicleId: string, cost: number): StoredMaintenanceRecord => ({
-  id: `r-${vehicleId}`, tenantId: "t1", vehicleId, maintenanceType: "oil", status: "scheduled", priority: "low",
-  currency: "NGN", description: null, scheduledDate: "2099-01-01", completedDate: null, cost, technician: null,
+  id: `r-${vehicleId}`, tenantId: "t1", vehicleId, maintenanceType: "oil", serviceCategory: null, status: "scheduled", priority: "low",
+  currency: "NGN", description: null, scheduledDate: "2099-01-01", completedDate: null, cost, technician: null, workshop: null,
   notes: null, createdAt: new Date(), updatedAt: new Date(),
 });
 
@@ -290,7 +290,7 @@ describe("shared geofence zones for an owner operator", () => {
   it("assigns their own vehicles without dropping anyone else's", async () => {
     const { controller, zones } = geofences();
 
-    const result = (await controller.setGeofenceVehicleAssignments("z1", { vehicleIds: [] }, opOne)) as { data: ZoneView };
+    const result = (await controller.setGeofenceVehicleAssignments("z1", { vehicleIds: [] }, opOne)) as { data: Pick<ZoneView, "assignedVehicleIds"> };
 
     expect(zones.setVehicleAssignments).toHaveBeenCalledWith("t1", "z1", ["v2", "v3"]);
     expect(result.data.assignedVehicleIds).toEqual([]);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DojahKybAdapter } from "@auth/kyc/infrastructure/kyb/dojah-kyb.adapter";
 import { QoreIdKybAdapter } from "@auth/kyc/infrastructure/kyb/qoreid-kyb.adapter";
+import type { IdentityQuery, KycIdentificationType } from "@auth/kyc";
 
 const configured = {
   kyb: {
@@ -57,7 +58,7 @@ const cac = (rcNumber = "RC1234567", organizationName = "Arne Logistics Ltd") =>
   organizationName,
 });
 
-const identity = (identificationType = "nin") => ({
+const identity = (identificationType: KycIdentificationType = "nin"): IdentityQuery => ({
   identificationType,
   identificationNumber: "12345678901",
   contactFullName: "Ada Obi",

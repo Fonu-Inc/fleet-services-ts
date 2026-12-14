@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityLogEntry } from '../../../apps/auth/src/activity-log.types';
+import { MikroActivityLogRepository } from '../../../apps/auth/src/mikro-activity-log.repository';
 
 const em = {
   transactional: vi.fn(async (work: (tx: unknown) => Promise<void>) => work(tx)),
-  find: vi.fn(async () => []),
-  count: vi.fn(async () => 845),
+  find: vi.fn(async (_entity: unknown, _where: unknown, _options?: unknown) => []),
+  count: vi.fn(async (_entity: unknown, _where: unknown) => 845),
 };
 const tx = {
   getConnection: () => ({ execute: async () => [] }),
@@ -17,10 +18,6 @@ vi.mock('../../../apps/auth/src/contexts/auth/session/infrastructure/persistence
   ActivityLogRecord: class {},
   getAuthOrm: async () => ({ em: { fork: () => em } }),
 }));
-
-const { MikroActivityLogRepository } = await import(
-  '../../../apps/auth/src/mikro-activity-log.repository'
-);
 
 function repository() {
   return new MikroActivityLogRepository({ db: {} } as never);

@@ -1,14 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MikroInstallationJobReader } from "../../../apps/auth/src/contexts/installation/infrastructure/persistence/mikro-installation-job.reader";
 
 const execute = vi.fn(async (_sql: string, _params: unknown[]) => [] as unknown[]);
 
 vi.mock("../../../apps/auth/src/contexts/auth/session/infrastructure/persistence/auth-orm", () => ({
   getAuthOrm: async () => ({ em: { getConnection: () => ({ execute }) } }),
 }));
-
-const { MikroInstallationJobReader } = await import(
-  "../../../apps/auth/src/contexts/installation/infrastructure/persistence/mikro-installation-job.reader"
-);
 
 const reader = () => new MikroInstallationJobReader({ db: {} } as never);
 

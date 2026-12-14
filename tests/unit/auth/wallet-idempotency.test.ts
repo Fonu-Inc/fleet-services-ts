@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_LOW_BALANCE_THRESHOLD_KOBO } from '../../../apps/auth/src/wallet-credit';
 import { InMemoryTenantWalletRepository } from '../../../apps/auth/src/in-memory-tenant-wallet.repository';
 import { InMemoryWalletLedgerRepository } from '../../../apps/auth/src/in-memory-wallet-ledger.repository';
 import {
@@ -20,7 +21,7 @@ describe('Wallet ledger idempotency', () => {
     await wallet.save({
       tenantId: 'tenant-a',
       balanceKobo: 100_000,
-      currency: 'NGN',
+      currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: DEFAULT_LOW_BALANCE_THRESHOLD_KOBO,
       updatedAt: new Date(),
     });
   });
@@ -60,7 +61,7 @@ describe('Wallet ledger idempotency', () => {
   });
 
   it('scopes keys per tenant', async () => {
-    await wallet.save({ tenantId: 'tenant-b', balanceKobo: 10_000, currency: 'NGN', updatedAt: new Date() });
+    await wallet.save({ tenantId: 'tenant-b', balanceKobo: 10_000, currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: DEFAULT_LOW_BALANCE_THRESHOLD_KOBO, updatedAt: new Date() });
     await wallet.debit('tenant-a', 1_000, draft({ idempotencyKey: 'k1' }));
     const other = await wallet.debit('tenant-b', 1_000, draft({ idempotencyKey: 'k1' }));
 

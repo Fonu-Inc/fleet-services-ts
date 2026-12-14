@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ObjectStorageService } from '@shared/object-storage';
+import type { EncryptedDocumentStore } from '../../../apps/auth/src/encrypted-document-store';
 import { KycResultListeners } from '@auth/kyc/application/kyc-result-listeners';
 import { KycVerifications } from '@auth/kyc/application/kyc-verifications';
 import type {
@@ -30,7 +30,7 @@ const DOCUMENT: KycDocumentReference = {
   documentId: 'document-1',
   fileKey: 'private/kyc/document-1',
   mimeType: 'image/jpeg',
-  documentType: 'nin_slip',
+  documentType: 'identification_card',
 };
 
 const IDENTITY_REQUEST: KycVerificationRequest = {
@@ -128,7 +128,7 @@ describe('verification engine', () => {
       repository,
       registry,
       extractor,
-      { getObject } as unknown as ObjectStorageService,
+      { getObject } as unknown as EncryptedDocumentStore,
       listeners,
       { now: () => clock },
     );

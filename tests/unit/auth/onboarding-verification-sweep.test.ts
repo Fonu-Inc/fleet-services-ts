@@ -17,6 +17,7 @@ function application(
     id: 'app-1',
     reference: 'APP-2026-AAAA',
     tokenHash: 'hash',
+    billingCycle: 'annual',
     applicantType: 'owner_operator',
     organizationName: 'Arne logistics Ltd',
     businessEmail: 'jane@arne.com',

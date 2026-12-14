@@ -50,6 +50,7 @@ function application(
     identificationType: null,
     identificationNumber: null,
     m2mPlanCode: "m2m_standard",
+    billingCycle: "annual",
     billingEmail: "accounts@arne.com",
     billingEmailVerifiedAt: null,
     emailVerifiedAt: now,
@@ -118,7 +119,6 @@ describe("Payment step", () => {
       getApplication,
       {} as never,
       {} as never,
-      {} as never,
     );
     plans = new InMemoryM2mLicensePlanRepository();
     settings = new InMemoryBillingSettingsRepository();
@@ -141,6 +141,8 @@ describe("Payment step", () => {
       perDeviceYear1Ngn: 25_000,
       perDeviceRenewalNgn: 20_000,
       validityDays: 365,
+      perDeviceMonthlyNgn: null,
+      monthlyValidityDays: 30,
       components: null,
       lastPriceChangedAt: null,
       sortOrder: 1,
@@ -272,7 +274,7 @@ describe("Payment step", () => {
       [],
     );
 
-    await seed({ applicantType: "fleet_provider" });
+    await seed({ applicantType: "enterprise" });
     const fleet = await order.execute("app-1", TOKEN);
     expect(fleet.data.order.installationNgn).toBe(40_000);
 

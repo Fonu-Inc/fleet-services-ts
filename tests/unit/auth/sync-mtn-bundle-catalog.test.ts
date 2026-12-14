@@ -4,6 +4,7 @@ import {
   MtnBundleSyncBusyError,
   SyncMtnBundleCatalogUseCase,
 } from '../../../apps/auth/src/sync-mtn-bundle-catalog.use-case';
+import type { MtnBundleCatalogSyncService } from '../../../apps/auth/src/contexts/mtn/mtn-bundle-catalog-sync.service';
 
 function harness(tenantId = 'system', role = 'SYSTEM_ADMIN') {
   const tokens = {
@@ -19,7 +20,7 @@ function harness(tenantId = 'system', role = 'SYSTEM_ADMIN') {
     })),
   };
   const sync = {
-    syncExclusively: vi.fn(async () => ({
+    syncExclusively: vi.fn<MtnBundleCatalogSyncService['syncExclusively']>(async () => ({
       fetched: 2,
       created: 1,
       updated: 1,

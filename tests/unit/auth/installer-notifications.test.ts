@@ -18,7 +18,7 @@ import {
   type StoredInstaller,
 } from "@auth/installation";
 import type { StoredInstallationOrder } from "@auth/installation/domain/installation-order.repository";
-import type { InstallerNotificationType } from "@auth/installation/domain/installer-notification";
+import type { InstallerNotificationType, JobNotificationType } from "@auth/installation/domain/installer-notification";
 import { installerSmsEventId, type InstallerNotice } from "@auth/installation/application/services/installer-notifier.service";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { installerTicket } from "@auth/installation/application/use-cases/support/installer-ticket";
@@ -41,7 +41,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
@@ -86,7 +86,7 @@ async function rows(h: Harness, installerId = "ada") {
   return (await h.inbox.list(installerId, { unreadOnly: false, page: 1, limit: 50 })).items;
 }
 
-function notice(type: InstallerNotificationType, overrides: Partial<InstallerNotice> = {}): InstallerNotice {
+function notice(type: JobNotificationType, overrides: Partial<InstallerNotice> = {}): InstallerNotice {
   return { type, order: order("1024"), stamp: "s1", ...overrides };
 }
 

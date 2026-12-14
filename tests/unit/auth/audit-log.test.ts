@@ -284,6 +284,7 @@ describe('Audit filter options', () => {
       actor() as never,
       users() as never,
       await seed(),
+      { organizationNameFor: async (id: string) => `Org ${id}` } as never,
     ).execute(TOKEN);
 
     expect(result.data.tenants).toEqual([

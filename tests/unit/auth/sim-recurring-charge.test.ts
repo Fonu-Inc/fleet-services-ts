@@ -82,7 +82,7 @@ describe('sim monthly charge', () => {
     const { service, wallet, sims } = await build({ poor: 0, rich: 1_000_000 });
     await sims.save(sim('1', 'poor'));
     await sims.save(sim('2', 'rich'));
-    const warn = vi.spyOn((service as never as { logger: { warn: () => void } }).logger, 'warn');
+    const warn = vi.spyOn((service as never as { logger: { warn: (message: string) => void } }).logger, 'warn');
 
     expect(await service.run()).toEqual({ tenants: 2, charged: 1 });
     await service.run();

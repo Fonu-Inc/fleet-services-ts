@@ -334,7 +334,7 @@ describe("Registration from configuration", () => {
 
   it("puts a provider the order does not name after the ones it does", () => {
     const extra = {
-      name: "extra",
+      name: "extra" as KycProviderName,
       create: () => stub("extra", answered("extra", "match")),
     };
     const names = buildKycProviders(config({ order: "dojah" }), [
@@ -352,7 +352,7 @@ describe("Registration from configuration", () => {
     const registry = createKycRegistry(config({ order: "fake,qoreid" }), audit, {
       registrations: [
         ...KYC_PROVIDER_REGISTRATIONS,
-        { name: "fake", create: () => fake },
+        { name: "fake" as KycProviderName, create: () => fake },
       ],
       clock: { now: () => 1_000 },
       logger: { debug: () => undefined, log: () => undefined, warn: () => undefined },
@@ -390,7 +390,7 @@ describe("A provider that throws, and a misconfigured walk", () => {
 
   it("fails over when an adapter throws, and never logs what it threw", async () => {
     const thrown: KycProvider = {
-      name: "thrown",
+      name: "thrown" as KycProviderName,
       configured: true,
       supports: () => true,
       async verify() {
@@ -416,7 +416,7 @@ describe("A provider that throws, and a misconfigured walk", () => {
     let now = 1_000;
     const clock = { now: () => now };
     const thrown: KycProvider = {
-      name: "thrown",
+      name: "thrown" as KycProviderName,
       configured: true,
       supports: () => true,
       async verify() {

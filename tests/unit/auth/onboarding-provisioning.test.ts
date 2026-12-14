@@ -37,6 +37,7 @@ function application(over: Partial<StoredOnboardingApplication> = {}): StoredOnb
     id: "app-1",
     reference: "APP-2026-AAAA",
     tokenHash: "hash",
+    billingCycle: "annual",
     applicantType: "enterprise",
     organizationName: "Arne logistics Ltd",
     businessEmail: "jane@arne.com",

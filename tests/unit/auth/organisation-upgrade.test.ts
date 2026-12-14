@@ -52,11 +52,11 @@ function harness(
     activeVehicleCount: vi.fn(async () =>
       options.vehicles === undefined ? 9 : options.vehicles,
     ),
-  } as never;
+  };
 
   const tokenService = { resolveAccessToken: () => ({ id: 'actor-1' }) } as never;
-  const raise = vi.fn(async () => {});
-  const notify = vi.fn(async () => {});
+  const raise = vi.fn(async (_alert: Record<string, unknown>) => {});
+  const notify = vi.fn(async (_notification: Record<string, unknown>) => {});
 
   const plans = {
     findByCode: async (code: string) =>
@@ -71,10 +71,10 @@ function harness(
     onboardingSaves,
     fleet,
     request: new RequestOrganisationUpgradeUseCase(
-      tokenService, userRepository, requests, onboarding, fleet, { raise } as never,
+      tokenService, userRepository, requests, onboarding, fleet as never, { raise } as never,
     ),
     review: new ReviewOrganisationUpgradeUseCase(
-      tokenService, userRepository, requests, onboarding, fleet, { notify } as never, plans,
+      tokenService, userRepository, requests, onboarding, fleet as never, { notify } as never, plans,
     ),
   };
 }

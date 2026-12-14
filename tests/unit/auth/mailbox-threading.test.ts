@@ -11,6 +11,9 @@ function message(overrides: Partial<MailMessage> = {}): MailMessage {
     id: 'row-1',
     tenantId: 'tenant-a',
     threadId: 'thread-1',
+    uid: 1,
+    deliveryStatus: 'unknown',
+    deliveryDetail: null,
     messageId: '<a@mail>',
     inReplyTo: null,
     references: [],
@@ -26,6 +29,8 @@ function message(overrides: Partial<MailMessage> = {}): MailMessage {
     sentAt: '2026-08-24T10:00:00.000Z',
     receivedAt: '2026-08-24T10:00:01.000Z',
     seen: true,
+    starred: false,
+    labels: [],
     ...overrides,
   };
 }

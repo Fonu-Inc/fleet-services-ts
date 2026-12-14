@@ -36,7 +36,7 @@ function day(date: string): Date {
 
 function installer(id: string, overrides: Partial<StoredInstaller> = {}): StoredInstaller {
   return {
-    id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
+    id, userId: `user-${id}`, partnerId: null, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
     capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
     status: "active", maxActiveJobs: 3,
@@ -59,7 +59,7 @@ function application(id: string, organizationName: string): StoredOnboardingAppl
     id: `app-${id}`, reference: `APP-${id}`, tokenHash: "hash", applicantType: "enterprise", organizationName,
     businessEmail: `fleet@${id}.ng`, organizationPhone: "+2348000000000", contactFullName: "Jane Doe", contactRole: null,
     streetAddress: "Street", city: "Apapa", state: "Lagos", rcNumber: null, taxIdentificationNumber: null, identificationType: null,
-    identificationNumber: null, m2mPlanCode: null, billingEmail: null, billingEmailVerifiedAt: null, stage: "installation",
+    identificationNumber: null, m2mPlanCode: null, billingCycle: "annual", billingEmail: null, billingEmailVerifiedAt: null, stage: "installation",
     emailVerifiedAt: NOW, phoneVerifiedAt: NOW, status: "approved", submittedAt: NOW, reviewedBy: null, reviewedAt: null,
     decisionReason: null, tenantId: `tenant-${id}`, setupLinkStatus: null, setupLinkSentAt: null, setupLinkError: null,
     setupLinkAttempts: 0, createdAt: NOW, updatedAt: NOW,
@@ -76,7 +76,7 @@ function harness() {
   const assignment = new InstallerAssignmentService(installers, orders);
   const reject = new RejectJobOfferUseCase(tokens as never, installers, orders, assignment, notifier as never);
   const sweep = new SweepInstallationOrdersUseCase(orders, assignment, notifier as never);
-  const lookup = { forTenant: vi.fn(async () => new Map()) };
+  const lookup = { forTenant: vi.fn(async () => new Map()), unfittedForTenant: vi.fn(async () => []) };
   const jobs = new InstallerJobsUseCases(
     tokens as never, installers, orders, reader, applications, lookup, new InMemorySimRepository(), new InMemorySupportTicketRepository(),
   );
@@ -222,7 +222,7 @@ describe("rejecting an offer", () => {
     const users = new InMemoryUserRepository();
     await users.save({ id: "platform", email: "p@co.com", passwordHash: "x", role: "PLATFORM_ADMIN", tenantId: "system" });
     const admin = new ManageInstallationOrdersUseCases(
-      h.orders, h.reader, h.installers, { forTenant: async () => new Map() },
+      h.orders, h.reader, h.installers, { forTenant: async () => new Map(), unfittedForTenant: async () => [] },
       { resolveAccessToken: (t: string) => (t === "platform" ? { id: t, email: "p@co.com", role: "PLATFORM_ADMIN" } : null) } as never,
       users, new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository()),
       { record: vi.fn() } as never, new InMemorySupportTicketRepository(),

@@ -9,6 +9,7 @@ import { MikroSubscriptionPlanRepository } from "../../apps/auth/src/mikro-subsc
 import { MikroTenantOnboardingRepository } from "../../apps/auth/src/mikro-tenant-onboarding.repository";
 import type { StoredSubscriptionPlan } from "../../apps/auth/src/subscription-plan.repository";
 import type { StoredTenantOnboarding } from "../../apps/auth/src/tenant-onboarding.repository";
+import type { ChargeRequest } from "../../apps/auth/src/contexts/payments/payment-gateway.port";
 import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 
 const PRICED = { monthly: 150000, yearly: 135000 };
@@ -62,7 +63,7 @@ describe.skipIf(!dbEnabled)("subscription payment on postgres", () => {
 
   function build(tenantId: string) {
     const gateway = {
-      initiateCharge: vi.fn(async (input: { reference: string }) => ({
+      initiateCharge: vi.fn(async (input: ChargeRequest) => ({
         provider: "paystack",
         reference: input.reference,
         authorizationUrl: "https://pay.test/x",

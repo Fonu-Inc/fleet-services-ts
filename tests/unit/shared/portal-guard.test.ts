@@ -82,7 +82,7 @@ describe("refusals inside handlers", () => {
   it("answer as a missing route, with no hint of why", async () => {
     const { result, refusals } = run(true);
 
-    const error = await result.catch((e) => e);
+    const error = (await result.catch((e) => e)) as NotFoundException;
 
     expect(error).toBeInstanceOf(NotFoundException);
     expect(JSON.stringify(error.getResponse())).not.toContain("permission");

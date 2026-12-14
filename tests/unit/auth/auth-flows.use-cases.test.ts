@@ -140,6 +140,10 @@ class FakeSessionStore {
     return this.data.get(refreshToken)?.user ?? null;
   }
 
+  async lastActiveAt(refreshToken: string) {
+    return this.data.get(refreshToken)?.updatedAt ?? null;
+  }
+
   async deleteByRefreshToken(refreshToken: string) {
     this.data.delete(refreshToken);
   }
@@ -278,6 +282,36 @@ class FakeUserRepository {
     }
   }
 
+  async findAll() {
+    return [...this.byId.values()].map((user) => normalizeStoredUser(user));
+  }
+
+  async findByRoles(roles: readonly string[]) {
+    return (await this.findAll()).filter((user) => roles.includes(user.role));
+  }
+
+  async findByVerificationToken(token: string) {
+    return (await this.findAll()).find((user) => user.emailVerificationToken === token) ?? null;
+  }
+
+  async updateCustomRole(userId: string, customRoleId: string | null) {
+    const user = this.byId.get(userId);
+    if (user) {
+      const updated = { ...user, customRoleId };
+      this.byId.set(userId, updated);
+      this.byEmail.set(user.email, updated);
+    }
+  }
+
+  async updateAccountStatus(userId: string, accountStatus: "enabled" | "disabled") {
+    const user = this.byId.get(userId);
+    if (user) {
+      const updated = { ...user, accountStatus };
+      this.byId.set(userId, updated);
+      this.byEmail.set(user.email, updated);
+    }
+  }
+
   getById(id: string) {
     return this.byId.get(id);
   }
@@ -320,6 +354,22 @@ class FakeInviteRepository {
   async markAccepted(token: string) {
     const inv = this.store.get(token);
     if (inv) this.store.set(token, { ...inv, status: "accepted" });
+  }
+
+  async findById(id: string) {
+    return [...this.store.values()].find((inv) => inv.id === id) ?? null;
+  }
+
+  async listPendingByTenant(tenantId: string) {
+    return [...this.store.values()].filter((inv) => inv.tenantId === tenantId && inv.status === "pending");
+  }
+
+  async deleteById(id: string) {
+    for (const [token, inv] of this.store.entries()) if (inv.id === id) this.store.delete(token);
+  }
+
+  async deleteByTenantId(tenantId: string) {
+    for (const [token, inv] of this.store.entries()) if (inv.tenantId === tenantId) this.store.delete(token);
   }
 
   getByToken(token: string) {

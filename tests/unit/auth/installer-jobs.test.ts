@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type DeviceScopeEntry,
   INSTALLATION_ORDER_STATUSES,
   INSTALLATION_ORDER_TRANSITIONS,
   InMemoryInstallationJobReader,
@@ -60,6 +61,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id,
     userId: `user-${id}`,
+    partnerId: null,
     code: `INS-${id}`,
     firstName: id,
     lastName: "Installer",
@@ -88,6 +90,7 @@ function order(id: string, overrides: Partial<StoredInstallationOrder> = {}): St
   return {
     id,
     orderNumber: `FL-${id}`,
+    reminderSentAt: null,
     applicationId: `app-${id}`,
     tenantId: `tenant-${id}`,
     scheduledDate: day("2026-09-24"),
@@ -119,6 +122,7 @@ function application(id: string, organizationName: string): StoredOnboardingAppl
     id: `app-${id}`,
     reference: `APP-${id}`,
     tokenHash: "hash",
+    billingCycle: "annual",
     applicantType: "enterprise",
     organizationName,
     businessEmail: `ops@${id}.ng`,
@@ -169,6 +173,7 @@ async function harness() {
     forTenant: vi.fn(async (tenantId: string, ids: string[]) =>
       lookup.down ? null : new Map((fleet.get(tenantId) ?? []).filter((d) => ids.includes(d.id)).map((d) => [d.id, d])),
     ),
+    unfittedForTenant: vi.fn(async (): Promise<string[] | null> => []),
   };
   const tokens = { resolveAccessToken: (token: string) => ({ id: token, email: `${token}@co.com`, role: "INSTALLER", tenantId: "system" }) };
   const tickets = new InMemorySupportTicketRepository();
@@ -558,7 +563,7 @@ describe("an installer's jobs", () => {
   it("shuts out a suspended installer whose token was issued before the suspension", async () => {
     await h.installers.save({ ...(await h.installers.findById("ada"))!, status: "suspended" });
 
-    await expect(h.jobs.dashboard("user-ada", NOW)).rejects.toThrow("reserved for installers");
+    await expect(h.jobs.dashboard("user-ada", {}, NOW)).rejects.toThrow("reserved for installers");
     await expect(h.jobs.list("user-ada", {})).rejects.toThrow("reserved for installers");
     await expect(h.jobs.detail("user-ada", "1")).rejects.toThrow("reserved for installers");
   });
@@ -949,6 +954,6 @@ describe("an installer's device scope", () => {
     expect(callers.serviceFor).toHaveBeenCalledWith({}, ["fleet"]);
 
     await h.job("1", "Open Co", { installerId: "ada", status: "scheduled" }, "dev-1");
-    expect((await controller.deviceScope("user-ada", {})).data.map((entry) => entry.deviceId)).toEqual(["dev-1"]);
+    expect(((await controller.deviceScope("user-ada", {})).data as DeviceScopeEntry[]).map((entry) => entry.deviceId)).toEqual(["dev-1"]);
   });
 });

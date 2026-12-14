@@ -285,7 +285,7 @@ describe('installer sign-in', () => {
   async function installerWith(status: 'active' | 'suspended' | 'invited') {
     const installers = new InMemoryInstallerRepository();
     await installers.save({
-      id: 'i1', userId: 'u1', code: 'INS-0001', firstName: 'Tunde', lastName: 'Akinwale', fullName: 'Tunde Akinwale',
+      id: 'i1', userId: 'u1', partnerId: null, code: 'INS-0001', firstName: 'Tunde', lastName: 'Akinwale', fullName: 'Tunde Akinwale',
       email: credentials.email, phoneNumber: '+2348031234567', team: '', state: null, city: null, serviceAreas: ['Lagos'],
       capabilities: [], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
       status, maxActiveJobs: 3, lastActivityAt: null,

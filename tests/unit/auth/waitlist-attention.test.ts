@@ -9,6 +9,7 @@ function installer(id: string, state: string, overrides: Partial<StoredInstaller
   return {
     id,
     userId: `user-${id}`,
+    partnerId: null,
     code: "INS-0001",
     firstName: id,
     lastName: "Installer",

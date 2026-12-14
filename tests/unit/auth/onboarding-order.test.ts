@@ -16,6 +16,7 @@ const ADVANCE: StoredM2mLicensePlan = {
   perDeviceRenewalNgn: 80_000,
   perDeviceMonthlyNgn: null,
   validityDays: 365,
+  monthlyValidityDays: 30,
   components: null,
   lastPriceChangedAt: null,
   sortOrder: 2,

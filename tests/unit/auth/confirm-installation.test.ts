@@ -19,6 +19,7 @@ function application(stage: OnboardingStage): StoredOnboardingApplication {
     id: "app-1",
     reference: "APP-2026-ABCD",
     tokenHash: "hash",
+    billingCycle: "annual",
     applicantType: "enterprise",
     organizationName: "Arne Logistics Ltd",
     businessEmail: "jane@arne.com",
@@ -99,6 +100,7 @@ describe("Confirming an installation", () => {
     await orders.save({
       id: "order-1",
       orderNumber: "FL-1000",
+      reminderSentAt: null,
       applicationId: "app-1",
       tenantId: TENANT_ID,
       scheduledDate: NOW,

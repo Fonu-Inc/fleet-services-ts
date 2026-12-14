@@ -4,7 +4,6 @@ import { InMemorySimActivationBatchRepository } from '@auth/sims/infrastructure/
 import { ApproveSystemSimRequestUseCase } from '@auth/sims/application/use-cases/approve-system-sim-request.use-case';
 import { systemSimImportTemplate } from '@auth/sims/domain/system-sim-input';
 import { InMemorySimProvisioningRequestRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim-provisioning-request.repository';
-import { InMemorySimProvisioningRequestRepository } from '@auth/sims/infrastructure/persistence/in-memory-sim-provisioning-request.repository';
 import { InMemoryDeviceSetupRequestRepository } from '../../../apps/auth/src/in-memory-device-setup-request.repository';
 import {
   GetSystemSimDetailUseCase,
@@ -83,6 +82,12 @@ function buildSim(overrides: Partial<StoredSim> = {}): StoredSim {
     status: 'active',
     tenantId: null,
     deviceId: null,
+    deviceName: null,
+    deviceImei: null,
+    deviceType: null,
+    vehicleId: null,
+    suspensionReason: null,
+    notes: null,
     dataUsageMb: 0,
     dataLimitMb: 1024,
     smsUsage: 0,

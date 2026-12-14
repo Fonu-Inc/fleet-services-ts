@@ -12,7 +12,7 @@ function admin(stored: StoredDevicePartner) {
   const users = { updateAccountStatus: vi.fn(), findByEmail: async () => null };
   const sessions = { deleteAllForUser: vi.fn() };
   const invites = { findByEmail: async () => null, deleteById: vi.fn(), save: vi.fn() };
-  const uc = new AdminDevicePartnersUseCases(...Array(20).fill(null) as []);
+  const uc = new AdminDevicePartnersUseCases(...(Array(20).fill(null) as ConstructorParameters<typeof AdminDevicePartnersUseCases>));
   Object.assign(uc, { repo, users, sessions, invites, kyc: { record: async () => ({ status: 'verified' }) } });
   vi.spyOn(uc as never, 'staff').mockResolvedValue({ id: 'a2' } as never);
   vi.spyOn(uc as never, 'audit').mockResolvedValue(undefined as never);

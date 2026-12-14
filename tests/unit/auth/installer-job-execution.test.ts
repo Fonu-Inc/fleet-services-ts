@@ -18,6 +18,7 @@ import {
 import type { InstallationOrderStatus } from "@auth/installation/domain/installation-order";
 import type { StoredInstallationOrder } from "@auth/installation/domain/installation-order.repository";
 import type { JobDevice } from "@auth/installation/domain/ports/job-device-lookup.port";
+import type { InstallationFleet } from "@auth/installation/domain/ports/installation-fleet.port";
 import { moveJob } from "@auth/installation/application/use-cases/support/job-transition";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
@@ -35,7 +36,7 @@ const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("W
 
 function installer(id: string): StoredInstaller {
   return {
-    id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
+    id, userId: `user-${id}`, partnerId: null, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
     capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
     status: "active", maxActiveJobs: 3,
@@ -49,7 +50,7 @@ function order(overrides: Partial<StoredInstallationOrder> = {}): StoredInstalla
     timeSlot: "morning", addressLine: "14 Kudirat Abiola Way", city: "Ikeja", state: "Lagos", siteContactName: "Ada",
     siteContactPhone: "+2347014452219", notes: null, installerNotes: null, installerId: "ada", status: "assigned",
     preExceptionStatus: null, assignedAt: NOW, acceptedAt: null, startedAt: null, issueReportedAt: null, completedAt: null, cancelledAt: null,
-    createdAt: NOW, updatedAt: NOW, ...overrides,
+    reminderSentAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
 }
 
@@ -58,7 +59,7 @@ function application(stage: StoredOnboardingApplication["stage"] = "installation
     id: "app-1", reference: "APP-1", tokenHash: "hash", applicantType: "enterprise", organizationName: "Lagos Express Logistics",
     businessEmail: "ops@lex.ng", organizationPhone: "+2348000000000", contactFullName: "Jane Doe", contactRole: null,
     streetAddress: "Street", city: "Ikeja", state: "Lagos", rcNumber: null, taxIdentificationNumber: null, identificationType: null,
-    identificationNumber: null, m2mPlanCode: null, billingEmail: null, billingEmailVerifiedAt: null, stage, emailVerifiedAt: NOW,
+    identificationNumber: null, m2mPlanCode: null, billingCycle: "annual", billingEmail: null, billingEmailVerifiedAt: null, stage, emailVerifiedAt: NOW,
     phoneVerifiedAt: NOW, status: "approved", submittedAt: NOW, reviewedBy: null, reviewedAt: null, decisionReason: null,
     tenantId: TENANT, setupLinkStatus: null, setupLinkSentAt: null, setupLinkError: null, setupLinkAttempts: 0,
     createdAt: NOW, updatedAt: NOW,
@@ -85,10 +86,12 @@ async function harness() {
     forTenant: vi.fn(async (tenantId: string, ids: string[]) =>
       tenantId === TENANT ? new Map(ids.flatMap((id) => (fleetDevices.has(id) ? [[id, fleetDevices.get(id)!] as const] : []))) : new Map(),
     ),
+    unfittedForTenant: vi.fn(async (_tenantId: string): Promise<string[] | null> => []),
   };
   const fleet = {
-    beginVerification: vi.fn(async (_tenantId: string, ids: string[]) => ids.map((deviceId) => ({ deviceId, outcome: "started" as const }))),
+    beginVerification: vi.fn<InstallationFleet["beginVerification"]>(async (_tenantId, ids) => ids.map((deviceId) => ({ deviceId, outcome: "started" }))),
     handOver: vi.fn(async () => {}),
+    advanceSetupRequest: vi.fn(async () => {}),
   };
   const storage = {
     store: vi.fn(async () => {}),

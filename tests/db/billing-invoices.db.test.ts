@@ -60,7 +60,7 @@ describe.skipIf(!dbEnabled)("invoices on real postgres", () => {
     const q: QuotationWithLines = {
       id, number: `QT-${tag}-${id.slice(-6)}`.slice(0, 32), prefix: "QT", year: 2026, sequence: 1,
       applicationId: uniqueId("app"), tenantId: null, planCode: "m2m_standard", deviceCount: 2,
-      customerName: `${tag} ${name}`, customerType: "fleet_provider", billingEmail: "a@b.com", status: "sent",
+      customerName: `${tag} ${name}`, customerType: "enterprise", billingEmail: "a@b.com", status: "sent",
       subtotalKobo: 930_233, discountKobo: 0, taxRateBp: 750, taxKobo: 69_767, totalKobo: 1_000_000,
       validUntil: new Date(now.getTime() + 30 * DAY), sentAt: now, acceptedAt: null, createdAt: now, updatedAt: now,
       lines: [

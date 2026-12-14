@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { LiveTrackingCountsService } from "../../../apps/fleet/src/live-tracking-counts.service";
+import type { VehicleRepository } from "../../../apps/fleet/src/contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 
 const job = (vehicleId: string, status: string) => ({
   id: `job-${vehicleId}`,
@@ -30,7 +31,7 @@ function build(jobs: unknown[] | Error, registered: string[] = ["v1", "v2"], lat
   const config = { liveTracking: { sweepIntervalSeconds: 60, offlineAfterMinutes: 15 } };
   const dispatch = { listJobs: vi.fn(async () => { if (jobs instanceof Error) throw jobs; return jobs; }) };
   const vehicleList = {
-    listIdsAndOwnersByTenant: vi.fn(async () => registered.map((id) => ({ id, ownerOperatorId: owners[id] ?? null }))),
+    listIdsAndOwnersByTenant: vi.fn<VehicleRepository["listIdsAndOwnersByTenant"]>(async () => registered.map((id) => ({ id, ownerOperatorId: owners[id] ?? null }))),
   };
   const positions = { listLatestPositions: vi.fn(async () => { if (latest instanceof Error) throw latest; return latest; }) };
   const service = new LiveTrackingCountsService(bus as never, config as never, dispatch as never, vehicleList as never, positions as never, redis as never);

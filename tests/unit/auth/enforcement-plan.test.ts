@@ -5,9 +5,11 @@ import type { EnforcementSettings } from "../../../apps/auth/src/enforcement-set
 
 const settings = (over: Partial<EnforcementSettings> = {}): EnforcementSettings => ({
   graceDays: 3,
+  renewalLeadDays: 7,
   autoSuspendEnabled: true,
   autoSuspendCapPerRun: 10,
   paused: false,
+  onboardingTrialDaysOverride: null,
   updatedAt: null,
   updatedBy: null,
   ...over,

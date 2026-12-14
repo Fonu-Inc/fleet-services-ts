@@ -45,6 +45,7 @@ function application(over: Partial<StoredOnboardingApplication> = {}): StoredOnb
     identificationType: null,
     identificationNumber: null,
     m2mPlanCode: "m2m_standard",
+    billingCycle: "annual",
     billingEmail: null,
     billingEmailVerifiedAt: null,
     emailVerifiedAt: NOW,

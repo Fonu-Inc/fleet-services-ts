@@ -16,6 +16,7 @@ const runtime = { generateId: () => "dev-1", getDefaultTenantId: () => "t1" } as
 const quota = { assertWithinQuota: async () => {} } as never;
 const publisher = { publish: async () => {} } as never;
 const command = { imei: "359779090012345", manufacturer: "Teltonika", model: "FMC130", firmwareVersion: "3.28" };
+const unplaced = { vehicleId: null, signalStrength: null, batteryLevel: null, lastSeen: null, assignedAt: null };
 
 function provisioner(outcomes: Array<"fail" | "ok">): TraccarDeviceProvisioner {
   return {
@@ -54,8 +55,8 @@ describe("Traccar registration retry", () => {
 
   it("backfills pending stock and assigned devices once, preserving ownership during a concurrent allocation", async () => {
     const repo = new InMemoryDeviceRepository();
-    const stock = Device.create({ ...command, id: "stock", tenantId: "system", lifecycleStatus: "assignable" });
-    const alreadyAssigned = Device.create({ ...command, imei: "359779090012346", id: "assigned", tenantId: "t2", lifecycleStatus: "assignable" });
+    const stock = Device.create({ ...command, ...unplaced, id: "stock", tenantId: "system", lifecycleStatus: "assignable" });
+    const alreadyAssigned = Device.create({ ...command, ...unplaced, imei: "359779090012346", id: "assigned", tenantId: "t2", lifecycleStatus: "assignable" });
     await repo.insertMany([stock, alreadyAssigned]);
     const register = vi.fn(async ({ imei }) => {
       if (imei === stock.imei) {

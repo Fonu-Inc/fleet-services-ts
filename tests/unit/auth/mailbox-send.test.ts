@@ -5,6 +5,7 @@ import {
   MailboxNotConnectedError,
   ReplyTargetNotFoundError,
 } from '../../../apps/auth/src/contexts/mailbox/send-mail.use-case';
+import type { MailboxSender, SendOutcome } from '../../../apps/auth/src/contexts/mailbox/mailbox-sender.port';
 
 const KEY = Buffer.alloc(32, 3);
 
@@ -52,8 +53,8 @@ function reader(sent: string | null = '[Gmail]/Sent Mail') {
   } as never;
 }
 
-function build(options: { present?: boolean; messages?: unknown[]; outcome?: unknown; sent?: string | null } = {}) {
-  const send = vi.fn(async () => options.outcome ?? {
+function build(options: { present?: boolean; messages?: unknown[]; outcome?: SendOutcome; sent?: string | null } = {}) {
+  const send = vi.fn<MailboxSender['send']>(async () => options.outcome ?? {
     messageId: '<generated>',
     accepted: true,
     filedToSent: true,

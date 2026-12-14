@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { PaystackGateway } from '../../../apps/auth/src/contexts/payments';
-import { PaymentGatewayError } from '../../../apps/auth/src/contexts/payments';
+import { PaymentGatewayError, type PaymentGateway } from '../../../apps/auth/src/contexts/payments';
 import { TopupWalletUseCase } from '../../../apps/auth/src/topup-wallet.use-case';
 import axios from 'axios';
 
@@ -240,7 +240,7 @@ describe('wallet top-up initiates a real charge', () => {
   });
 
   it('sends the amount to the gateway in kobo, matching what is stored', async () => {
-    const initiateCharge = vi.fn(async () => ({
+    const initiateCharge = vi.fn<PaymentGateway['initiateCharge']>(async () => ({
       reference: 'TOPUP-1',
       authorizationUrl: null,
       provider: 'paystack',
@@ -258,7 +258,7 @@ describe('wallet top-up initiates a real charge', () => {
   });
 
   it('tags the charge as a wallet top-up so the callback can tell them apart', async () => {
-    const initiateCharge = vi.fn(async () => ({
+    const initiateCharge = vi.fn<PaymentGateway['initiateCharge']>(async () => ({
       reference: 'TOPUP-1',
       authorizationUrl: null,
       provider: 'paystack',

@@ -39,7 +39,12 @@ function vehicle(id: string, tenantId: string) {
   return Vehicle.create({
     id,
     plateNumber: "LAG-123-AB",
+    vin: null,
+    make: null,
     model: "Actros",
+    year: null,
+    type: null,
+    capacity: null,
     tenantId,
     status: "active",
     assignedDriverId: null,
@@ -55,7 +60,7 @@ async function harness() {
   await vehicles.save(vehicle("veh-1", "tenant-a"));
   const controller = new InternalTenantRecordsController(
     {} as never, {} as never, vehicles, {} as never, devices, {} as never, {} as never, {} as never, {} as never, {} as never,
-    {} as never, { fleet: { deviceOnlineThresholdSeconds: 600 } } as never,
+    {} as never, { fleet: { deviceOnlineThresholdSeconds: 600 } } as never, {} as never,
   );
   return controller;
 }
@@ -176,7 +181,8 @@ describe("live socket scope for owner operators", () => {
   async function scopeHarness(access: unknown) {
     const vehicles = new InMemoryVehicleRepository();
     await vehicles.save(Vehicle.create({
-      id: "veh-own", plateNumber: "LAG-1", model: "Actros", tenantId: "tenant-a", status: "active",
+      id: "veh-own", plateNumber: "LAG-1", vin: null, make: null, model: "Actros", year: null, type: null, capacity: null,
+      tenantId: "tenant-a", status: "active",
       assignedDriverId: null, ownerOperatorId: "op-1", gpsDevice: null,
     }));
     await vehicles.save(vehicle("veh-other", "tenant-a"));

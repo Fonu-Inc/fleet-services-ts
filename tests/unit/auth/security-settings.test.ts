@@ -127,6 +127,7 @@ describe('Audit logging switch', () => {
       { get: async () => ({ security: { auditLogging } }) } as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     return { service, save };
   }
@@ -181,6 +182,7 @@ describe('Audit logging switch', () => {
           throw new Error('database unavailable');
         },
       } as never,
+      {} as never,
       {} as never,
       {} as never,
     );

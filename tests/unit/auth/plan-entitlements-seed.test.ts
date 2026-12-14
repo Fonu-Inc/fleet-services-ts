@@ -49,7 +49,6 @@ describe('seeding plan entitlements', () => {
     await service.seed();
     await repository.save(
       { ...(await repository.findByPlanCode('plan_starter_abc'))!, trialDays: 99 },
-      null,
     );
 
     const second = await service.seed();

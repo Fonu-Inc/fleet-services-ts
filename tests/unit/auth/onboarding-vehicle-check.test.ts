@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ObjectStorageService } from "@shared/object-storage";
+import type { EncryptedDocumentStore } from "../../../apps/auth/src/encrypted-document-store";
 import type { AppConfigService } from "@shared/config";
 import type { DocumentExtraction, KybCheckResult } from "@auth/kyc";
 import { NO_REGISTRY_FOR_CHECK, normalizePlate, vehicleWordsMatch } from "@auth/kyc";
@@ -117,7 +117,7 @@ describe("Vehicle licence check at upload", () => {
     extract = vi.fn(async () => readable());
     verifyVehicleRegistration = vi.fn(async () => plateAnswer("match"));
     serviceUrl = "http://doc-extractor";
-    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject: vi.fn() } as unknown as ObjectStorageService;
+    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject: vi.fn() } as unknown as EncryptedDocumentStore;
     let ids = 0;
     const idGenerator = { generate: () => `id-${++ids}` };
     const config = { get documentExtraction() { return { serviceUrl }; } } as unknown as AppConfigService;
@@ -293,7 +293,7 @@ describe("Vehicle licence check at upload", () => {
     verifyVehicleRegistration.mockResolvedValue(plateAnswer("not_found"));
     await send().catch(() => undefined);
     const idChecks = new InMemoryOwnerOperatorIdCheckRepository(checks);
-    const storage = { createPresignedDownloadUrl: async () => "https://objects.test/x" } as unknown as ObjectStorageService;
+    const storage = { createPresignedDownloadUrl: async () => "https://objects.test/x" } as unknown as EncryptedDocumentStore;
     const admin = new OwnerOperatorIdChecksAdmin(idChecks, applications, storage, checks);
 
     const listed = await admin.list({}, 10);

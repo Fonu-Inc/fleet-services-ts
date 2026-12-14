@@ -25,7 +25,7 @@ describe.skipIf(!dbEnabled)("quotations on real postgres", () => {
     return {
       id, number: allocated.invoiceNumber, prefix: allocated.prefix, year: allocated.year, sequence: allocated.sequence,
       applicationId: uniqueId("app"), tenantId: null, planCode: "m2m_standard", deviceCount: 2,
-      customerName: `${tag} Haulage`, customerType: "fleet_provider", billingEmail: "a@b.com", status: "sent",
+      customerName: `${tag} Haulage`, customerType: "enterprise", billingEmail: "a@b.com", status: "sent",
       subtotalKobo: 8_000_000, discountKobo: 0, taxRateBp: 750, taxKobo: 600_000, totalKobo: 8_600_000,
       validUntil: new Date(now.getTime() + 30 * DAY), sentAt: now, acceptedAt: null, createdAt: now, updatedAt: now,
       lines: [

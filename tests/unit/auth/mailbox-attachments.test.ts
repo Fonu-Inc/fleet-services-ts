@@ -5,6 +5,8 @@ import {
 } from '../../../apps/auth/src/contexts/mailbox/download-attachment.use-case';
 import { InMemoryMailboxRepository } from '../../../apps/auth/src/contexts/mailbox/in-memory-mailbox.repository';
 import type { MailMessage } from '../../../apps/auth/src/contexts/mailbox/mailbox.domain';
+import type { MailboxReader } from '../../../apps/auth/src/contexts/mailbox/mailbox-reader.port';
+import type { ObjectStorageService } from '@shared/object-storage';
 
 function storedMessage(overrides: Partial<MailMessage> = {}): MailMessage {
   return {
@@ -31,6 +33,8 @@ function storedMessage(overrides: Partial<MailMessage> = {}): MailMessage {
     sentAt: '2026-08-24T10:00:00.000Z',
     receivedAt: '2026-08-24T10:00:01.000Z',
     seen: true,
+    starred: false,
+    labels: [],
     ...overrides,
   };
 }
@@ -39,13 +43,13 @@ async function build(message: MailMessage | null = storedMessage()) {
   const repository = new InMemoryMailboxRepository();
   if (message) await repository.saveMessages([message]);
 
-  const fetchAttachment = vi.fn(async () => ({
+  const fetchAttachment = vi.fn<MailboxReader['fetchAttachment']>(async () => ({
     filename: 'invoice.pdf',
     contentType: 'application/pdf',
     content: Buffer.from('pdf-bytes'),
   }));
-  const putObject = vi.fn(async () => 'stored');
-  const createPresignedDownloadUrl = vi.fn(async () => 'https://signed/link');
+  const putObject = vi.fn<ObjectStorageService['putObject']>(async () => 'stored');
+  const createPresignedDownloadUrl = vi.fn<ObjectStorageService['createPresignedDownloadUrl']>(async () => 'https://signed/link');
 
   const useCase = new DownloadAttachmentUseCase(
     { resolveAccessToken: () => ({ id: 'user-1' }) } as never,

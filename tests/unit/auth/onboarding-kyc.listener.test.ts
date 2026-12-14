@@ -32,6 +32,7 @@ function application(
     identificationType: 'nin',
     identificationNumber: '12345678901',
     m2mPlanCode: 'm2m_standard',
+    billingCycle: 'annual',
     billingEmail: null,
     billingEmailVerifiedAt: null,
     emailVerifiedAt: NOW,

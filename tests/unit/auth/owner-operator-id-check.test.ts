@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ObjectStorageService } from "@shared/object-storage";
+import type { EncryptedDocumentStore } from "../../../apps/auth/src/encrypted-document-store";
 import type { AppConfigService } from "@shared/config";
 import type { DocumentExtraction, KybCheckResult } from "@auth/kyc";
 import { NO_REGISTRY_FOR_CHECK, personNamesMatch } from "@auth/kyc";
@@ -107,7 +107,7 @@ describe("Owner-operator ID card check at upload", () => {
     verifyIdentity = vi.fn(async () => registryAnswer("match"));
     serviceUrl = "http://doc-extractor";
     deleteObject = vi.fn(async () => undefined);
-    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject } as unknown as ObjectStorageService;
+    const storage = { putObject: async ({ key }: { key: string }) => key, deleteObject } as unknown as EncryptedDocumentStore;
     let ids = 0;
     const idGenerator = { generate: () => `id-${++ids}` };
     const service = new OwnerOperatorIdCheckService(
@@ -478,7 +478,7 @@ describe("Person name comparison", () => {
 describe("Owner operators on the admin KYC review", () => {
   const storage = {
     createPresignedDownloadUrl: vi.fn(async ({ key }: { key: string }) => `https://files.test/${key}`),
-  } as unknown as ObjectStorageService;
+  } as unknown as EncryptedDocumentStore;
 
   async function seeded() {
     const checks = new InMemoryOwnerOperatorIdCheckRepository();

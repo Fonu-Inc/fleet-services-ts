@@ -11,6 +11,7 @@ import { InMemoryPlanEntitlementsRepository } from '../../../apps/auth/src/in-me
 import { EntitlementService } from '../../../apps/auth/src/entitlement.service';
 import { InMemoryTenantWalletRepository } from '../../../apps/auth/src/in-memory-tenant-wallet.repository';
 import { InMemoryWalletLedgerRepository } from '../../../apps/auth/src/in-memory-wallet-ledger.repository';
+import type { WalletLedgerDraft } from '../../../apps/auth/src/wallet-ledger.repository';
 import { InMemorySpendingLimitRepository } from '../../../apps/auth/src/in-memory-spending-limit.repository';
 import { SpendingLimitExceededError, SpendingLimitService, windowStartFor } from '../../../apps/auth/src/spending-limit.service';
 import {
@@ -25,7 +26,7 @@ function build(options: {
 } = {}) {
   const planRepo = new InMemoryPlanEntitlementsRepository();
   const rates = new CommunicationRateService(new InMemoryCommunicationRatesRepository());
-  const debit = vi.fn(async () => ({
+  const debit = vi.fn(async (_tenantId: string, _amountKobo: number, _entry: WalletLedgerDraft) => ({
     ok: options.balanceOk ?? true,
     balanceAfterKobo: 12_345,
   }));
@@ -61,7 +62,6 @@ async function withPlan(planRepo: InMemoryPlanEntitlementsRepository, includedMe
       availableFor: ['owner_operator'],
       trialDays: 14,
     },
-    null,
   );
 }
 

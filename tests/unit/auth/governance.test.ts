@@ -28,11 +28,11 @@ async function harness() {
   const removals = new InMemoryPermissionRemovalRepository();
   const tenantRoles = new InMemoryTenantRoleRepository();
   const resolver = new AccessResolver(tenantRoles, removals);
-  const bus = { publish: vi.fn(async () => {}) };
+  const bus = { publish: vi.fn(async (_subject: string, _event: unknown) => {}) };
   const notifier = new AccessChangeNotifier(resolver, bus as never);
   const users = new AccessNotifyingUserRepository(inner, notifier);
   const tokens = { resolveAccessToken: (t: string) => seed.find((s) => s.id === t) && { ...seed.find((s) => s.id === t)!, email: `${t}@co.com` } };
-  const activity = { record: vi.fn(async () => ({})) };
+  const activity = { record: vi.fn(async (_entry: unknown) => ({})) };
   const governance = new GovernanceUseCases(removals, tenantRoles, users, tokens as never, resolver, notifier, activity as never);
   return { governance, resolver, users, bus, activity };
 }

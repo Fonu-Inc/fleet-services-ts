@@ -4,6 +4,8 @@ import { RefreshUseCase } from '../../../apps/auth/src/contexts/auth/session/app
 import { ResendVerificationUseCase } from '../../../apps/auth/src/contexts/auth/session/application/use-cases/resend-verification.use-case';
 import { EmailNotVerifiedError } from '../../../apps/auth/src/contexts/auth/session/domain/errors/email-not-verified.error';
 import { InvalidCredentialsError } from '../../../apps/auth/src/contexts/auth/session/domain/errors/invalid-credentials.error';
+import type { AuthNotifier } from '../../../apps/auth/src/contexts/auth/session/domain/ports/auth-notifier.port';
+import type { UserRepository } from '../../../apps/auth/src/contexts/auth/session/domain/ports/user-repository.port';
 
 /** These tests are about refresh, not about the idle timeout. */
 function noSessionTimeout() {
@@ -116,8 +118,8 @@ describe('refresh refuses an unverified address', () => {
 
 describe('resend verification', () => {
   function build(user: unknown) {
-    const save = vi.fn(async () => {});
-    const sendVerificationEmail = vi.fn(async () => {});
+    const save = vi.fn<UserRepository['save']>(async () => {});
+    const sendVerificationEmail = vi.fn<AuthNotifier['sendVerificationEmail']>(async () => {});
     const useCase = new ResendVerificationUseCase(
       { findByEmail: vi.fn(async () => user), save } as never,
       { sendVerificationEmail } as never,

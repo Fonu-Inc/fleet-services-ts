@@ -36,7 +36,7 @@ describe("Overview scope", () => {
       Role.PLATFORM_ADMIN,
       Role.SYSTEM_ADMIN,
       Role.SUPER_ADMIN,
-      Role.DRIVER,
+      Role.FINANCE_VIEWER,
     ]) {
       expect(() =>
         resolveOverviewScope({ userId: "user-1", role, tenantId: "tenant-a" }),

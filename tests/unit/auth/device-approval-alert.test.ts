@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deviceApprovalAlert } from '@auth/device-partner/application/device-approval-alerts.service';
 
-const model = (i: number) => ({ id: `m${i}`, manufacturer: 'Teltonika', model: `FMB${i}`, companyName: 'Acme Devices' });
+const model = (i: number) => ({ id: `m${i}`, manufacturer: 'Teltonika', model: `FMB${i}`, companyName: 'Acme Devices', newVersion: null });
 
 describe('deviceApprovalAlert', () => {
   it('names a single waiting model', () => {

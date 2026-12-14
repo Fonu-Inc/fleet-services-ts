@@ -36,7 +36,7 @@ function quotation(id: string, over: Partial<QuotationWithLines> = {}): Quotatio
   return {
     id, number: `QT-2026-${id.slice(-4).padStart(4, "0")}`, prefix: "QT", year: 2026, sequence: 1,
     applicationId: `app-${id}`, tenantId: null, planCode: "m2m_standard", deviceCount: 2,
-    customerName: `Customer ${id}`, customerType: "fleet_provider", billingEmail: `${id}@acme.com`, status: "sent",
+    customerName: `Customer ${id}`, customerType: "enterprise", billingEmail: `${id}@acme.com`, status: "sent",
     subtotalKobo: 930_233, discountKobo: 0, taxRateBp: 750, taxKobo: 69_767, totalKobo: 1_000_000,
     validUntil: new Date(now.getTime() + 30 * DAY), sentAt: now, acceptedAt: null, createdAt: now, updatedAt: now,
     lines: [
@@ -60,10 +60,10 @@ function payment(id: string, quotationId: string | null, amountKobo: number, ove
 function application(id: string, organizationName: string): StoredOnboardingApplication {
   const now = new Date();
   return {
-    id, reference: `APP-${id}`, tokenHash: "x", applicantType: "fleet_provider", organizationName, businessEmail: "j@a.com",
+    id, reference: `APP-${id}`, tokenHash: "x", applicantType: "enterprise", organizationName, businessEmail: "j@a.com",
     organizationPhone: "+2348000000000", contactFullName: "J", contactRole: null, streetAddress: "s", city: "c", state: "s",
     rcNumber: null, taxIdentificationNumber: null, identificationType: null, identificationNumber: null, m2mPlanCode: "m2m_standard",
-    billingEmail: "b@a.com", billingEmailVerifiedAt: now, emailVerifiedAt: now, phoneVerifiedAt: now, status: "approved",
+    billingCycle: "annual", billingEmail: "b@a.com", billingEmailVerifiedAt: now, emailVerifiedAt: now, phoneVerifiedAt: now, status: "approved",
     stage: "payment", submittedAt: now, reviewedBy: null, reviewedAt: null, decisionReason: null, tenantId: null,
     setupLinkStatus: null, setupLinkSentAt: null, setupLinkError: null, setupLinkAttempts: 0, createdAt: now, updatedAt: now,
   };
@@ -327,7 +327,7 @@ describe("invoice and payment reads", () => {
     w = world();
     await w.plans.save({
       id: "plan-1", code: "m2m_standard", name: "Standard", description: "d", perDeviceYear1Ngn: 25_000, perDeviceRenewalNgn: 20_000,
-      validityDays: 365, components: null, lastPriceChangedAt: null, sortOrder: 1, isActive: true, createdAt: new Date(), updatedAt: new Date(),
+      perDeviceMonthlyNgn: null, validityDays: 365, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 1, isActive: true, createdAt: new Date(), updatedAt: new Date(),
     });
     await w.applications.save(application("app-legacy", "Legacy Haulage"));
     await seed(w, quotation("q1", { customerName: "Alpha Freight", createdAt: new Date("2026-10-01T10:00:00Z") }), payment("p1", "q1", 1_000_000, { orderSummary: orderSummary() }));
@@ -340,7 +340,7 @@ describe("invoice and payment reads", () => {
 
   function orderSummary() {
     return {
-      planCode: "m2m_standard", planName: "Standard", deviceCount: 2, perDeviceNgn: 3_000, devicesNgn: 6_000, installationNgn: 3_302.32,
+      planCode: "m2m_standard", planName: "Standard", billingCycle: "annual" as const, periodDays: 365, deviceCount: 2, perDeviceNgn: 3_000, devicesNgn: 6_000, installationNgn: 3_302.32,
       installationPerDeviceNgn: 1_651.16, subtotalNgn: 9_302.33, taxRateBp: 750, taxNgn: 697.67, totalNgn: 10_000, renewalPerDeviceNgn: 2_000,
     };
   }
@@ -450,7 +450,7 @@ describe("billing summary", () => {
     vi.setSystemTime(PAID_AT);
     const w = world();
     const planRow = (code: string, isActive: boolean) => ({
-      id: code, code, name: code, description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1, validityDays: 365, components: null,
+      id: code, code, name: code, description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1, perDeviceMonthlyNgn: null, validityDays: 365, monthlyValidityDays: 30, components: null,
       lastPriceChangedAt: null, sortOrder: 1, isActive, createdAt: new Date(), updatedAt: new Date(),
     });
     await w.plans.save(planRow("a", true));

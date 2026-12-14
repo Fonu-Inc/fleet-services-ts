@@ -23,8 +23,10 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const installerId = randomUUID();
   const plateIds = [randomUUID(), randomUUID()];
   const email = 'device-buyer@example.test';
-  const installerEmail = 'test-installer@example.test';
-  const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute<T>(sql, params);
+  const installerEmail = `test-installer-${installerId}@example.test`;
+  const pickup = `stock-install-${tenant}`;
+  const maker = `Test Stock Installation ${model.slice(0, 8)}`;
+  const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute(sql, params) as Promise<T>;
   const setupRequests = sqlFleetSetupRequests(run);
   const sync = fleetSync(config, sqlFleetStock(run), setupRequests);
   const repo = new DeviceStockWaitlistRepository(config as never, sqlFleetStock(run), setupRequests, sync);
@@ -60,23 +62,24 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
       id varchar(64) primary key, tenant_id varchar(64), plate_number varchar(64), make varchar(64), model varchar(128),
       year int, vin varchar(32), type varchar(32), status varchar(16)
     )`);
-    await run("insert into pickup_locations (id,state,area,name,address) values ('stock-install-test','Lagos','Ikeja','Pickup test site','1 Test Road')");
+    await run("insert into pickup_locations (id,state,area,name,address) values (?,'Lagos','Ikeja','Pickup test site','1 Test Road')", [pickup]);
     await run(`insert into fleet_device_setup_requests (id, tenant_id, status, pickup_location_id)
-      values (?,?,'awaiting_payment','stock-install-test')`, [request, tenant]);
+      values (?,?,'awaiting_payment',?)`, [request, tenant, pickup]);
     for (const [i,id] of plateIds.entries()) {
       await run("insert into fleet_vehicles (id,tenant_id,plate_number,make,model,status) values (?, ?, ?, 'Test', 'Vehicle', 'active')", [id,tenant,`TEST-00${i}`]);
     }
     await run(`insert into system_device_models(id,manufacturer,model,protocol_type,status,created_by_user_id)
-      values(?,'Test Stock Installation','Test Model','tcp','supported','test')`, [model]);
+      values(?,?,'Test Model','tcp','supported','test')`, [model, maker]);
     await repo.atomic(async tx => {
       await repo.insert({ id: request, tenant_id: tenant, application_id: null, catalog_id: model,
         reference: 'DVR-TEST', organisation: 'Test account', email, requested: 2 }, true, tx);
       await repo.join(await repo.row(request, tx), tx);
     });
+    await run("update installers set status = 'inactive' where email like 'test-installer-%@example.test'");
     await installers.save({
-      id: installerId, userId: randomUUID(), code: 'INS-STOCK-TEST', firstName:'Test', lastName:'Installer', fullName:'Test Installer',
+      id: installerId, userId: randomUUID(), code: `INS-${installerId.slice(0, 8)}`, firstName:'Test', lastName:'Installer', fullName:'Test Installer',
       email:installerEmail, phoneNumber:'+2348000000000', team:'Test', state:'Lagos', city:'Ikeja', serviceAreas:['Lagos'],
-      capabilities:['device_installation'], photoKey:null, notificationPreferences:null, displayPreferences:null, workPreferences:null,
+      capabilities:['device_installation'], partnerId:null, photoKey:null, notificationPreferences:null, displayPreferences:null, workPreferences:null,
       status:'active', maxActiveJobs:3, lastActivityAt:null, createdAt:new Date(), updatedAt:new Date(),
     });
   });
@@ -85,7 +88,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   async function importOne() {
     const id = randomUUID();
     await run(`insert into fleet_devices(id,imei,manufacturer,model,tenant_id,status,lifecycle_status)
-      values(?,?,'Test Stock Installation','Test Model',?,'active','registered')`, [id,id.slice(-12),SYSTEM_TENANT_ID]);
+      values(?,?,?,'Test Model',?,'active','registered')`, [id,id.slice(-12),maker,SYSTEM_TENANT_ID]);
     return id;
   }
   async function pay(offerId: string) {

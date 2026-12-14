@@ -216,7 +216,7 @@ describe("devices by id for auth's job details", () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(device("known", "tenant-a"));
     await devices.save(device("unknown", "tenant-a", { manufacturer: "Unbranded", model: "X1" }));
-    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog);
+    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog, {} as never, {} as never, {} as never, {} as never, {} as never);
 
     const result = (await controller.tenantDevices("tenant-a", "known,unknown")) as { data: { items: Array<{ id: string; deviceType: string | null }> } };
 
@@ -226,7 +226,7 @@ describe("devices by id for auth's job details", () => {
   it("carries each device's verification status", async () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(device("known", "tenant-a", { verificationStatus: "verified", verifiedAt: NOW.toISOString() }));
-    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog);
+    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog, {} as never, {} as never, {} as never, {} as never, {} as never);
 
     const result = (await controller.tenantDevices("tenant-a", "known")) as { data: { items: Array<{ verificationStatus: string | null }> } };
 
@@ -239,7 +239,7 @@ describe("connectivity for a job's devices", () => {
     const devices = new InMemoryDeviceRepository();
     for (const id of ["job-1", "job-2", "other"]) await devices.save(device(id, "tenant-a"));
     await devices.save(device("elsewhere", "tenant-b"));
-    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog);
+    const controller = new InternalTenantRecordsController({} as never, {} as never, {} as never, {} as never, devices, {} as never, {} as never, catalog, {} as never, {} as never, {} as never, {} as never, {} as never);
 
     const scoped = await controller.tenantConnectivity("tenant-a", "job-1,job-2,elsewhere");
     const all = await controller.tenantConnectivity("tenant-a");

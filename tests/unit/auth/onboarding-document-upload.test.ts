@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { EncryptedDocumentStore } from "../../../apps/auth/src/encrypted-document-store";
 import type { ObjectStorageService } from "@shared/object-storage";
 import { InMemoryIdentityClaimRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-identity-claim.repository";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
@@ -28,6 +29,7 @@ function application(
     id: "app-1",
     reference: "APP-2026-AAAA",
     tokenHash: hashApplicationToken(TOKEN),
+    billingCycle: "annual",
     applicantType,
     organizationName: "Arne logistics Ltd",
     businessEmail: "jane@arne.com",
@@ -86,7 +88,7 @@ describe("Onboarding document upload", () => {
         return key;
       },
       deleteObject: async () => undefined,
-    } as unknown as ObjectStorageService;
+    } as unknown as EncryptedDocumentStore & ObjectStorageService;
     const claims = new InMemoryIdentityClaimRepository();
     const getApplication = new GetOnboardingApplicationUseCase(applications);
     let ids = 0;

@@ -7,7 +7,7 @@ import { Alert } from "../../../apps/fleet/src/contexts/fleet/alerts/domain/aler
 import { InMemoryVehiclePositionRepository } from "../../../apps/fleet/src/contexts/fleet/tracking/infrastructure/in-memory-vehicle-position.repository";
 
 function makeVehicle(id: string, status = "active", assignedDriverId: string | null = null) {
-  return Vehicle.create({ id, plateNumber: `P-${id}`, model: "Truck", tenantId: "t1", status: status as any, assignedDriverId, gpsDevice: null });
+  return Vehicle.create({ id, plateNumber: `P-${id}`, vin: null, make: null, model: "Truck", year: null, type: null, capacity: null, tenantId: "t1", status: status as any, assignedDriverId, ownerOperatorId: null, gpsDevice: null });
 }
 
 function makeDriver(id: string, status = "active", assignedVehicleId: string | null = null) {
@@ -16,7 +16,7 @@ function makeDriver(id: string, status = "active", assignedVehicleId: string | n
 
 function makeJob(id: string, status: string): DispatchJob {
   const now = new Date().toISOString();
-  return { id, reference: "", status, assignedVehicleId: null, assignedDriverId: null, amountNgn: 0, createdAt: now, updatedAt: now };
+  return { id, reference: "", status, assignedVehicleId: null, assignedDriverId: null, amountNgn: 0, createdAt: now, updatedAt: now, pickupAddress: null, dropoffAddress: null, deadline: null, punctuality: null };
 }
 
 function makeAlert(id: string, status: string) {

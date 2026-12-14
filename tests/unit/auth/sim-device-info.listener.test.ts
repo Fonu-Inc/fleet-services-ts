@@ -68,6 +68,10 @@ class FakeSimRepository implements SimRepository {
     return [];
   }
 
+  async findByMsisdns() {
+    return [];
+  }
+
   async save(sim: StoredSim) {
     this.store.set(sim.id, sim);
     this.saved.push(sim);
@@ -87,6 +91,14 @@ class FakeSimRepository implements SimRepository {
 
   async countUnassigned() {
     return 0;
+  }
+
+  async countAssignment() {
+    return { assignedToTenant: 0, linkedToDevice: 0 };
+  }
+
+  async countActiveByTenant() {
+    return [];
   }
 }
 

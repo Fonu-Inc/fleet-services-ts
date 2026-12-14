@@ -13,7 +13,7 @@ const device = (over: Record<string, unknown> = {}) => ({
   holdCause: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...over,
-}) as never;
+}) as Parameters<typeof isHealthyStock>[0];
 
 describe("platform stock", () => {
   it("excludes faulty, suspended, decommissioned, held and fitted devices", () => {

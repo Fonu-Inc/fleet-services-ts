@@ -31,7 +31,7 @@ async function setup() {
     doc("other-tenant", "t2", "2026-10-05"),
   ]);
   const vehicles = { findById: vi.fn(async () => ({ plateNumber: "LAG-123-AB" })) };
-  const mailer = { send: vi.fn(async () => {}) };
+  const mailer = { send: vi.fn(async (_mail: unknown) => {}) };
   return { service: new ComplianceReminderSendService(documents as never, vehicles as never, mailer as never), mailer };
 }
 

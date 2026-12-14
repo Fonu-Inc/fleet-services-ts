@@ -14,7 +14,10 @@ const live = (): StoredPartnerModel => ({
 function portal(model: StoredPartnerModel) {
   const repo = { model: async () => model, saveModel: vi.fn(async (m: StoredPartnerModel) => { model = m; }) };
   const cipher = { encrypt: (v: string) => ({ ciphertext: `enc:${v}`, preview: '' }) };
-  const uc = new PartnerPortalUseCases(repo as never, ...Array(12).fill(null) as [], cipher as never);
+  const args = Array(16).fill(null) as ConstructorParameters<typeof PartnerPortalUseCases>;
+  args[0] = repo as never;
+  args[13] = cipher as never;
+  const uc = new PartnerPortalUseCases(...args);
   vi.spyOn(uc as never, 'caller').mockResolvedValue({ partner: { id: 'p1' } } as never);
   return { uc, current: () => model };
 }
@@ -44,7 +47,7 @@ describe('approved model edits', () => {
 
 function admin(model: StoredPartnerModel) {
   const repo = { saveModel: vi.fn(async (m: StoredPartnerModel) => { model = m; }) };
-  const uc = new AdminDevicePartnersUseCases(...Array(20).fill(null) as []);
+  const uc = new AdminDevicePartnersUseCases(...(Array(20).fill(null) as ConstructorParameters<typeof AdminDevicePartnersUseCases>));
   Object.assign(uc, { repo });
   vi.spyOn(uc as never, 'staff').mockResolvedValue({ id: 'a2' } as never);
   vi.spyOn(uc as never, 'foundModel').mockImplementation(async () => model as never);

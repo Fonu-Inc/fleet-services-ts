@@ -26,7 +26,7 @@ function fakeVehicleRepo(): VehicleRepository {
       plate === PLATE && tenantId === TENANT ? vehicle : null,
     findByAssignedDriverId: async () => null,
     deleteById: async () => {},
-  } as VehicleRepository;
+  } as unknown as VehicleRepository;
 }
 
 function fakeMaintenanceRepo(seed: StoredMaintenanceRecord[] = [], saved?: StoredMaintenanceRecord[]): MaintenanceRecordRepository {

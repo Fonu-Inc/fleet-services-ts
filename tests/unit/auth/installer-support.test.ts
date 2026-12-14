@@ -47,7 +47,7 @@ function installer(id: string): StoredInstaller {
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW,
   };
@@ -55,7 +55,7 @@ function installer(id: string): StoredInstaller {
 
 function order(overrides: Partial<StoredInstallationOrder> = {}): StoredInstallationOrder {
   return {
-    id: "job-1", orderNumber: "FL-1000", applicationId: "app-1", tenantId: TENANT, scheduledDate: new Date("2026-09-25T00:00:00Z"),
+    id: "job-1", orderNumber: "FL-1000", reminderSentAt: null, applicationId: "app-1", tenantId: TENANT, scheduledDate: new Date("2026-09-25T00:00:00Z"),
     timeSlot: "morning", addressLine: "14 Kudirat Abiola Way", city: "Ikeja", state: "Lagos", siteContactName: "Ada Obi",
     siteContactPhone: "+2347014452219", notes: null, installerNotes: null, installerId: "ada", status: "scheduled",
     preExceptionStatus: null, assignedAt: NOW, acceptedAt: NOW, startedAt: null, issueReportedAt: null, completedAt: null,
@@ -104,7 +104,7 @@ async function harness() {
     alerts as never,
   );
   const reader = new InMemoryInstallationJobReader(orders, applications, installers);
-  const lookup = { forTenant: vi.fn(async () => new Map()) };
+  const lookup = { forTenant: vi.fn(async () => new Map()), unfittedForTenant: vi.fn(async (): Promise<string[] | null> => []) };
   const sims = new InMemorySimRepository();
   const jobs = new InstallerJobsUseCases(tokens as never, installers, orders, reader, applications, lookup, sims, tickets);
 
@@ -497,7 +497,7 @@ describe("admins resolving a reported issue", () => {
   });
 
   it("shows the latest report on the exception list", async () => {
-    const list = await h.admin.list("platform", { status: "issue_reported" });
+    const list = await h.admin.list("platform", { statuses: ["issue_reported"] });
     const [ticket] = await h.tickets.findByRelatedOrders(["job-1"]);
     expect(list.items[0]).toMatchObject({ id: "job-1", status: "issue_reported", issueTicket: { id: ticket.id, displayId: "#tkt-1000" } });
   });

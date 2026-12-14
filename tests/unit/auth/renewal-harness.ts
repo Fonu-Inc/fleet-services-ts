@@ -45,7 +45,7 @@ export const APPLICATION = "app-1";
 
 export const PLAN: StoredM2mLicensePlan = {
   id: "plan-1", code: "m2m_standard", name: "Standard", description: "d",
-  perDeviceYear1Ngn: 10_000, perDeviceRenewalNgn: 6_000, validityDays: 365,
+  perDeviceYear1Ngn: 10_000, perDeviceRenewalNgn: 6_000, validityDays: 365, perDeviceMonthlyNgn: null, monthlyValidityDays: 30,
   components: ["GPS"], lastPriceChangedAt: null, sortOrder: 1, isActive: true,
   createdAt: new Date(0), updatedAt: new Date(0),
 };

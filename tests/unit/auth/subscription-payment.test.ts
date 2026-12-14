@@ -9,6 +9,7 @@ import { InMemorySubscriptionPlanRepository } from "../../../apps/auth/src/in-me
 import { InMemoryTenantOnboardingRepository } from "../../../apps/auth/src/in-memory-tenant-onboarding.repository";
 import type { StoredSubscriptionPlan } from "../../../apps/auth/src/subscription-plan.repository";
 import type { StoredTenantOnboarding } from "../../../apps/auth/src/tenant-onboarding.repository";
+import type { ChargeRequest } from "../../../apps/auth/src/contexts/payments/payment-gateway.port";
 
 const TENANT = "tenant-1";
 
@@ -54,7 +55,7 @@ async function setup(opts: { plan?: StoredSubscriptionPlan; planCode?: string; d
   const activate = new ActivateSubscriptionUseCase(onboardings, { raise: async () => {} } as never);
   const gateway = {
     demo: opts.demo ?? false,
-    initiateCharge: vi.fn(async (input: { reference: string }) => ({
+    initiateCharge: vi.fn(async (input: ChargeRequest) => ({
       provider: "paystack",
       reference: input.reference,
       authorizationUrl: "https://pay.test/x",

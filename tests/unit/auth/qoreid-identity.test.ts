@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QoreIdKybAdapter } from "@auth/kyc/infrastructure/kyb/qoreid-kyb.adapter";
 import { validateIdentificationType } from "@auth/onboarding/domain/onboarding-application.validation";
 import { ONBOARDING_IDENTIFICATION_TYPES } from "@auth/onboarding/domain/onboarding-application.repository";
+import type { KycIdentificationType } from "@auth/kyc/domain/kyc";
 
 const configured = {
   kyb: { qoreid: { baseUrl: "https://qoreid.test", clientId: "id", secret: "s" } },
@@ -40,14 +41,14 @@ function adapter(config: object = configured) {
   return Reflect.construct(QoreIdKybAdapter, [config]) as QoreIdKybAdapter;
 }
 
-const query = (identificationType: string, contactFullName = "Ada Obi") => ({
+const query = (identificationType: KycIdentificationType, contactFullName = "Ada Obi") => ({
   identificationType,
   identificationNumber: "A10000001",
   contactFullName,
 });
 
 /** An answered result, so tests that expect an answer say so once. */
-async function answered(identificationType: string, contactFullName?: string) {
+async function answered(identificationType: KycIdentificationType, contactFullName?: string) {
   const outcome = await adapter().verify(
     "identity",
     query(identificationType, contactFullName),
@@ -134,7 +135,7 @@ describe("QoreID identity check", () => {
   it("does not support a type it has no endpoint for", async () => {
     const calls = stubVendor({});
 
-    const outcome = await adapter().verify("identity", query("voters_card"));
+    const outcome = await adapter().verify("identity", query("voters_card" as never));
 
     expect(outcome).toEqual({ kind: "unsupported" });
     expect(calls).toHaveLength(0);
@@ -150,7 +151,7 @@ describe("QoreID identity check", () => {
   });
 
   it("does not take an inherited object property for an ID type", () => {
-    expect(adapter().supports("identity", query("constructor") as never)).toBe(false);
+    expect(adapter().supports("identity", query("constructor" as never))).toBe(false);
   });
 });
 

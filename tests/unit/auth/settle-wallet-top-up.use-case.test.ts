@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
+import { DEFAULT_LOW_BALANCE_THRESHOLD_KOBO } from '../../../apps/auth/src/wallet-credit';
 import { InMemoryWalletTopUpRepository } from '../../../apps/auth/src/in-memory-wallet-top-up.repository';
 import { InMemoryTenantWalletRepository } from '../../../apps/auth/src/in-memory-tenant-wallet.repository';
 import { SettleWalletTopUpUseCase } from '../../../apps/auth/src/settle-wallet-top-up.use-case';
@@ -38,7 +39,7 @@ describe('SettleWalletTopUpUseCase', () => {
     await wallets.save({
       tenantId: 'tenant-a',
       balanceKobo: 100_000,
-      currency: 'NGN',
+      currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: DEFAULT_LOW_BALANCE_THRESHOLD_KOBO,
       updatedAt: new Date('2026-08-21T00:00:00Z'),
     });
   });
@@ -89,7 +90,7 @@ describe('SettleWalletTopUpUseCase', () => {
     await wallets.save({
       tenantId: 'tenant-b',
       balanceKobo: 0,
-      currency: 'NGN',
+      currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: DEFAULT_LOW_BALANCE_THRESHOLD_KOBO,
       updatedAt: new Date('2026-08-21T00:00:00Z'),
     });
 

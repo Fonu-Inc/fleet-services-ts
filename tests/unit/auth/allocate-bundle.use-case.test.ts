@@ -80,7 +80,7 @@ function build(
 describe("AllocateBundleUseCase — double-spend guard", () => {
   it("only one of two concurrent allocations succeeds when balance covers one", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
 
     const useCase = makeUseCase(wallet);
     const payload = { carrierId: "c1", planType: "p", bundleId: "b1", mobileNumbers: ["234000"] };
@@ -103,7 +103,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("refunds once when persisting fails after the debit, and rethrows", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const credit = vi.spyOn(wallet, "credit");
     const allocations = new InMemoryBundleAllocationRepository();
     vi.spyOn(allocations, "save").mockRejectedValue(new Error("db down"));
@@ -118,7 +118,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("refunds when the transaction row fails after the allocation saved", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     const transactions = { save: vi.fn().mockRejectedValue(new Error("tx down")), failByPaymentReference: vi.fn() };
     const useCase = build(wallet, allocations, transactions);
@@ -133,7 +133,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("replayed purchase returns the original allocation and debits once", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const debit = vi.spyOn(wallet, "debit");
     const spend = vi.fn();
     const allocations = new InMemoryBundleAllocationRepository();
@@ -151,7 +151,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("replayed debit with a lost lookup still returns the existing allocation without new rows", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     const useCase = build(wallet, allocations);
     const first = await useCase.execute("tok", { ...payload, idempotencyKey: "k4" });
@@ -167,7 +167,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("works without a key and stores a generated one as payment reference", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const transactions = { save: vi.fn().mockResolvedValue(undefined), failByPaymentReference: vi.fn() };
     const useCase = build(wallet, new InMemoryBundleAllocationRepository(), transactions);
 
@@ -183,7 +183,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("retry after a failed-and-refunded purchase is rejected, not reported as success", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     const transactions = { save: vi.fn().mockRejectedValue(new Error("tx down")), failByPaymentReference: vi.fn() };
     const useCase = build(wallet, allocations, transactions);
@@ -195,7 +195,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("answers in-progress to a quick retry, then heals the refund once the first attempt is stale", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 1000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     vi.spyOn(allocations, "save").mockRejectedValue(new Error("db down"));
     const credit = vi.spyOn(wallet, "credit").mockRejectedValueOnce(new Error("wallet down"));
@@ -217,7 +217,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("replaying a key with a pricier bundle and more SIMs refunds nothing beyond the original debit", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     await build(wallet, allocations).execute("tok", { ...payload, idempotencyKey: "k8" });
     const pricey = {
@@ -234,7 +234,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("refunds the original debit when a replay finds the purchase incomplete", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     await build(wallet, allocations).execute("tok", { ...payload, idempotencyKey: "k9" });
     const [saved] = await allocations.findByPaymentReference("t1", "k9");
@@ -246,7 +246,7 @@ describe("AllocateBundleUseCase — double-spend guard", () => {
 
   it("retry with partially saved active allocations cancels them and refunds", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 2000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 2000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const allocations = new InMemoryBundleAllocationRepository();
     const useCase = build(wallet, allocations);
     const two = { ...payload, mobileNumbers: ["1", "2"], idempotencyKey: "k7" };
@@ -282,7 +282,7 @@ describe("AllocateBundleUseCase — unknown references", () => {
   async function setup() {
     const now = new Date();
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: now });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: now });
     const carriers = new InMemoryBundleCarrierRepository();
     await carriers.save({ id: "carrier-mtn", name: "MTN", displayName: "MTN", active: true, createdAt: now, updatedAt: now });
     await carriers.save({ id: "carrier-glo", name: "Glo", displayName: "Glo", active: true, createdAt: now, updatedAt: now });
@@ -351,7 +351,7 @@ describe("AllocateBundleUseCase — unknown references", () => {
 describe("AllocateBundleUseCase — what a purchase may name", () => {
   it("charges a SIM once however many times the request names it", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
 
     const result = await build(wallet, new InMemoryBundleAllocationRepository()).execute("tok", {
       ...payload,
@@ -364,7 +364,7 @@ describe("AllocateBundleUseCase — what a purchase may name", () => {
 
   it("refuses an inactive bundle before charging", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 5000, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     const catalog = { findById: vi.fn().mockResolvedValue({ id: "b1", carrierId: "c1", name: "B", priceKobo: 1000, dataAmountGb: 1, validityDays: 30, active: false }) };
     const useCase = new AllocateBundleUseCase({} as any, {} as any, catalog as any, wallet, new InMemoryBundleAllocationRepository() as any, { save: vi.fn(), failByPaymentReference: vi.fn() } as any, noSpendingLimit(), carrierC1(), anySims(), new InMemoryWalletLedgerRepository(wallet));
 
@@ -374,7 +374,7 @@ describe("AllocateBundleUseCase — what a purchase may name", () => {
 
   it("reports a short wallet as the shared insufficient-balance error", async () => {
     const wallet = new InMemoryTenantWalletRepository();
-    await wallet.save({ tenantId: "t1", balanceKobo: 10, currency: "NGN", updatedAt: new Date() });
+    await wallet.save({ tenantId: "t1", balanceKobo: 10, currency: "NGN", creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
 
     await expect(build(wallet, new InMemoryBundleAllocationRepository()).execute("tok", payload)).rejects.toBeInstanceOf(
       InsufficientWalletBalanceError,

@@ -30,6 +30,8 @@ function message(overrides: Partial<MailMessage> = {}): MailMessage {
     sentAt: '2026-08-24T10:00:00.000Z',
     receivedAt: '2026-08-24T10:00:01.000Z',
     seen: false,
+    starred: false,
+    labels: [],
     ...overrides,
   };
 }

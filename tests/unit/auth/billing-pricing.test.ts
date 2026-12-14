@@ -416,6 +416,8 @@ describe("Order pricing by audience", () => {
     perDeviceYear1Ngn: 77_000,
     perDeviceRenewalNgn: 75_000,
     validityDays: 365,
+    perDeviceMonthlyNgn: null,
+    monthlyValidityDays: 30,
     components: null,
     lastPriceChangedAt: null,
     sortOrder: 1,
@@ -427,7 +429,7 @@ describe("Order pricing by audience", () => {
 
   it("charges owner operators their price and every other applicant the enterprise price", () => {
     expect(installationFeeFor("owner_operator", fees)).toBe(9_000);
-    expect(installationFeeFor("fleet_provider", fees)).toBe(20_000);
+    expect(installationFeeFor("fleet_provider" as never, fees)).toBe(20_000);
     expect(installationFeeFor("enterprise" as never, fees)).toBe(20_000);
     expect(installationFeeFor("aggregator" as never, fees)).toBe(20_000);
   });

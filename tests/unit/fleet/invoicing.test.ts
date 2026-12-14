@@ -89,6 +89,7 @@ function extractedWaybill(id: string, overrides = {}) {
     origin: "Lagos",
     destination: "Abuja",
     vehicleRegistration: "TM-556",
+    driverId: null,
     customerName: "Dangote",
     priceKobo: null,
     pricingRuleId: null,

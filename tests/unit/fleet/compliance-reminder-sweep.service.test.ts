@@ -26,6 +26,8 @@ function buildDoc(overrides: Partial<StoredComplianceDocument> = {}): StoredComp
     fileSize: null,
     notes: null,
     reminderSentAt: null,
+    supersededAt: null,
+    supersededById: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

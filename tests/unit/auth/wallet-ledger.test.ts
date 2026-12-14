@@ -25,6 +25,9 @@ describe('Wallet ledger', () => {
       tenantId: 'tenant-a',
       balanceKobo: 1_000_000,
       currency: 'NGN',
+      creditEnabled: false,
+      creditLimitKobo: null,
+      lowBalanceThresholdKobo: 0,
       updatedAt: new Date(),
     });
   });
@@ -90,7 +93,7 @@ describe('Wallet ledger', () => {
   });
 
   it('keeps one tenant out of another tenant ledger', async () => {
-    await wallet.save({ tenantId: 'tenant-b', balanceKobo: 500_000, currency: 'NGN', updatedAt: new Date() });
+    await wallet.save({ tenantId: 'tenant-b', balanceKobo: 500_000, currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     await wallet.debit('tenant-a', 100_000, draft());
     await wallet.debit('tenant-b', 200_000, draft());
 

@@ -459,7 +459,7 @@ describe("KycService submit", () => {
   function editable(
     status: StoredKyc["status"], fields: Record<string, unknown>, subject: StoredKyc["subjectType"] = "installer", documentChecks?: DocumentCheckStub,
   ) {
-    const documents = subject === "partner"
+    const documents: StoredKyc["documents"] = subject === "partner"
       ? { certificate_of_incorporation: DOC, proof_of_address: DOC, contact_id: DOC }
       : { id_copy: DOC };
     const state = { stored: record(subject, fields, { status, documents }) };

@@ -65,7 +65,7 @@ describe('GetCommunicationsSpendBreakdownUseCase', () => {
   beforeEach(async () => {
     wallet = new InMemoryTenantWalletRepository();
     ledger = new InMemoryWalletLedgerRepository(wallet);
-    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', updatedAt: new Date() });
+    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
   });
 
   it('splits spend by channel, data bundles included, with the wallet total', async () => {
@@ -105,7 +105,7 @@ describe('ListWalletLedgerUseCase', () => {
   beforeEach(async () => {
     wallet = new InMemoryTenantWalletRepository();
     ledger = new InMemoryWalletLedgerRepository(wallet);
-    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', updatedAt: new Date() });
+    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
     await wallet.debit('tenant-a', 5_000, draft({ category: 'sms' }));
   });
 
@@ -135,7 +135,7 @@ describe('GetCommunicationsSpendTrendUseCase', () => {
   beforeEach(async () => {
     wallet = new InMemoryTenantWalletRepository();
     ledger = new InMemoryWalletLedgerRepository(wallet);
-    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', updatedAt: new Date() });
+    await wallet.save({ tenantId: 'tenant-a', balanceKobo: 1_000_000, currency: 'NGN', creditEnabled: false, creditLimitKobo: null, lowBalanceThresholdKobo: 0, updatedAt: new Date() });
   });
 
   it('zero-fills days with no spend across the window', async () => {
