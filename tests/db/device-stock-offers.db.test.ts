@@ -2,19 +2,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
-import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { OnboardingStockHoldRepository } from '@auth/device-stock/infrastructure/persistence/onboarding-stock-hold.repository';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
-import { DeviceStockCheckoutRepository } from "@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository";
 import { DeviceStockAssignmentRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-assignment.repository';
-import { DeviceStockNoticeRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-notice.repository';
 import { DeviceStockInventoryRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-inventory.repository';
+import { deviceStockServices } from "./device-stock-services.fake";
 
 describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
   let orm:Awaited<ReturnType<typeof getOrm>>;
   let repo:DeviceStockWaitlistRepository;
-  let service:DeviceStockWaitlistService;
+  let service:ReturnType<typeof deviceStockServices>;
   let assignments:DeviceStockAssignmentRepository;
   let inventory:DeviceStockInventoryRepository;
   const key='isolated-waitlist-review-key';
@@ -36,10 +34,11 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
       fleetSync(settings,sqlFleetStock(sql),sqlFleetSetupRequests(sql)));
     assignments=new DeviceStockAssignmentRepository(repo,sqlFleetStock(sql));
     inventory=new DeviceStockInventoryRepository(repo);
-    service=new DeviceStockWaitlistService(repo,settings as never,{send} as never,
-      {name:'test-payments',isConfigured:()=>true,initiateCharge} as never,
-      {} as never,{} as never,{} as never,{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()} as never,
-      {raise:alert} as never,{autoBindUnits:async()=>[]} as never,{findLatestForApplication:async()=>null} as never,{} as never,{} as never,new DeviceStockCheckoutRepository(),assignments,new DeviceStockNoticeRepository(repo),inventory,undefined,new OnboardingStockHoldRepository(settings as never));
+    service=deviceStockServices(repo,{fleet:sqlFleetStock(sql),config:settings,mailer:{send},
+      gateway:{name:'test-payments',isConfigured:()=>true,initiateCharge},
+      pricing:{chargesFor:async (_id:string,quantity:number)=>({totalKobo:quantity*8700000}),activateFirstStockPurchase:vi.fn(),recordStockPurchase:vi.fn()},
+      alerts:{raise:alert},installations:{autoBindUnits:async()=>[]},onboardingPayments:{findLatestForApplication:async()=>null},
+      holds:new OnboardingStockHoldRepository(settings as never)});
   });
   afterAll(async()=>{await orm?.close();});
   const run=async(sql:string,params:unknown[]=[])=>orm.em.getConnection().execute(sql,params);
@@ -94,18 +93,18 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:3,paid:0});
     expect((await inventory.stock()).find(m=>m.id===b.id)).toMatchObject({available:0,held:0,paid:0});
     await expect(assignments.assign(older,[ids[0]!],'admin')).rejects.toThrow(/paid/);
-    await expect(service.customer(older,token(newer))).rejects.toThrow(/not found/);
-    await service.sendPending();
+    await expect(service.offers.customer(older,token(newer))).rejects.toThrow(/not found/);
+    await service.sweep.sendPending();
     expect(send.mock.calls.some(([msg])=>(msg as {subject:string}).subject==='Devices are available for your TruckMoov request')).toBe(true);
-    const [offer]=(await service.customer(older,token(older))).offers;
+    const [offer]=(await service.offers.customer(older,token(older))).offers;
     expect(offer).toMatchObject({quantity:3,amountKobo:26100000,state:'held',initialCheckout:false});
-    await expect(service.checkout(older,offer!.id,token(older),26000000)).rejects.toThrow(/Review/);
-    await service.checkout(older,offer!.id,token(older),26100000);
+    await expect(service.offers.checkout(older,offer!.id,token(older),26000000)).rejects.toThrow(/Review/);
+    await service.offers.checkout(older,offer!.id,token(older),26100000);
     const payment=initiateCharge.mock.lastCall![0].reference;
-    await service.checkout(older,offer!.id,token(older),26100000);
+    await service.offers.checkout(older,offer!.id,token(older),26100000);
     expect(initiateCharge).toHaveBeenCalledTimes(1);
-    await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
-    await service.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
+    await service.offers.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
+    await service.offers.settle(payment,'test-payments',true,{amountKobo:26100000,currency:'NGN'});
     expect(await repo.row(older)).toMatchObject({offered:0,paid:3,ready:3,assigned:0,waiting:2});
     expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:0,paid:3});
     const [held]=await stock(a.model,1);
@@ -114,11 +113,11 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await repo.row(older)).toMatchObject({paid:3,ready:3,waiting:0});
     expect(await repo.row(newer)).toMatchObject({offered:1,ready:0});
     await expect(assignments.assign(older,[ids[0]!,held!],'admin')).rejects.toThrow(/paid/);
-    expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Paid, assigning devices'});
-    await expect(service.assign(older,ids,'admin')).rejects.toThrow(/automatic assignment failed/);
-    await Promise.all([service.assignPending(),service.assignPending()]);
+    expect(await service.waitlist.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Paid, assigning devices'});
+    await expect(service.waitlist.assign(older,ids,'admin')).rejects.toThrow(/automatic assignment failed/);
+    await Promise.all([service.sweep.assignPending(),service.sweep.assignPending()]);
     expect(await repo.row(older)).toMatchObject({assigned:3,ready:0,fallback_ready:0});
-    expect(await service.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[]});
+    expect(await service.waitlist.detail(older)).toMatchObject({manualAssignmentRequired:false,paidUnits:[]});
     expect(await run(`select tenant_id from fleet_devices where id in (?,?,?) order by id`,ids))
       .toEqual(ids.map(()=>({tenant_id:'test-'+older})));
     expect((await inventory.stock()).find(m=>m.id===a.id)).toMatchObject({available:0,held:1,paid:0});
@@ -129,21 +128,21 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     const id=await request(a.id,2,3);
     const [faulty,healthy]=await stock(a.model,2);
     await repo.atomic(tx=>repo.allocate(tx));
-    await service.assignPending();
-    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Stock offered'});
+    await service.sweep.assignPending();
+    expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Stock offered'});
     const [offer]=await repo.offers(id);
     await repo.atomic(tx=>repo.markPaid(offer!.id,tx));
     await run("update fleet_devices set lifecycle_status='faulty' where id=?",[faulty]);
-    await expect(service.assign(id,[healthy],'admin')).rejects.toThrow(/automatic assignment failed/);
-    await service.assignPending();
+    await expect(service.waitlist.assign(id,[healthy],'admin')).rejects.toThrow(/automatic assignment failed/);
+    await service.sweep.assignPending();
     expect(await repo.row(id)).toMatchObject({assigned:1,ready:1,fallback_ready:1});
-    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[],status:'Auto-assignment failed'});
-    await expect(service.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
+    expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[],status:'Auto-assignment failed'});
+    await expect(service.waitlist.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
     await run("update fleet_devices set lifecycle_status='assignable' where id=?",[faulty]);
-    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:faulty}]});
-    await service.assign(id,[faulty],'admin');
-    await expect(service.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
-    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Fulfilled'});
+    expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:faulty}]});
+    await service.waitlist.assign(id,[faulty],'admin');
+    await expect(service.waitlist.assign(id,[faulty],'admin')).rejects.toThrow(/eligible paid units/);
+    expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:false,paidUnits:[],status:'Fulfilled'});
     expect(await run('select assigned_by from device_stock_offer_units where offer_id=? and device_id=?',[offer!.id,faulty]))
       .toEqual([{assigned_by:'admin'}]);
   });
@@ -159,15 +158,15 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     // automatic write; its stock reservation must survive the savepoint.
     await run("alter table fleet_devices add constraint test_auto_assignment_conflict check (id <> ? or tenant_id='system')",[device]);
     try {
-      await service.assignPending();
-      expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:device}]});
+      await service.sweep.assignPending();
+      expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:true,paidUnits:[{id:device}]});
       expect(await run('select tenant_id,hold_cause from fleet_devices where id=?',[device]))
         .toEqual([{tenant_id:SYSTEM_TENANT_ID,hold_cause:'stock_offer'}]);
     } finally {
       await run('alter table fleet_devices drop constraint test_auto_assignment_conflict');
     }
-    await service.assign(id,[device],'admin');
-    expect(await service.detail(id)).toMatchObject({manualAssignmentRequired:false,status:'Fulfilled'});
+    await service.waitlist.assign(id,[device],'admin');
+    expect(await service.waitlist.detail(id)).toMatchObject({manualAssignmentRequired:false,status:'Fulfilled'});
   });
 
   it('holds nothing at approval and prices every picked unit until payment claims them',async()=>{
@@ -176,7 +175,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
       organizationName:'Onboarding review',businessEmail:'onboarding@example.test'} as never;
     const requestId=randomUUID();
     await stock(a.model,3);
-    expect(await service.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:5} as never])).toBe(3);
+    expect(await service.waitlist.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:5} as never])).toBe(3);
     expect(await repo.initialCount((app as {id:string}).id)).toBe(0);
     expect(await repo.row(requestId)).toMatchObject({requested:5,offered:0,paid:0,waiting:5});
     expect(await repo.offers(requestId)).toEqual([]);
@@ -187,13 +186,13 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     const app={id:randomUUID(),tenantId:randomUUID(),status:'approved',reference:'APP-STOCK-ZERO',
       organizationName:'Zero-stock review',businessEmail:'zero@example.test'} as never;
     const requestId=randomUUID();
-    expect(await service.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:2} as never])).toBe(0);
+    expect(await service.waitlist.onboardingApproval(app,[{id:requestId,deviceModelId:a.id,quantity:2} as never])).toBe(0);
     expect(await repo.row(requestId)).toMatchObject({joined_at:null,offered:0,waiting:2});
     const [first]=await stock(a.model,1);
     await repo.atomic(tx=>repo.allocate(tx));
     expect(await repo.row(requestId)).toMatchObject({joined_at:null,offered:0});
     expect(await repo.initialCount((app as {id:string}).id)).toBe(0);
-    const joined=await service.joinApplication(app);
+    const joined=await service.waitlist.joinApplication(app);
     expect(joined[0]).toMatchObject({offered:1,waiting:1,availableNow:0});
     expect(await repo.paidUnits(requestId)).not.toContainEqual({id:first});
     expect((await repo.offers(requestId))[0]).toMatchObject({initial_checkout:false,state:'held'});
@@ -229,7 +228,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     expect(await repo.row(app.id)).toMatchObject({waiting:3,paid:0});
     expect(await repo.row(substitute.id)).toMatchObject({waiting:0,paid:3,ready:3,assigned:0});
     expect(await repo.paidUnits(substitute.id)).toHaveLength(0);
-    await service.assignPending();
+    await service.sweep.assignPending();
     expect(await repo.row(app.id)).toMatchObject({waiting:3,paid:0,assigned:0});
     expect(await repo.row(substitute.id)).toMatchObject({waiting:0,paid:3,ready:0,assigned:3,fallback_ready:0});
   });
@@ -262,10 +261,10 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     const id=await request(a.id,1,4);
     await stock(a.model,1);
     await repo.atomic(tx=>repo.allocate(tx));
-    const [offer]=(await service.customer(id,token(id))).offers;
-    await service.checkout(id,offer!.id,token(id),8700000);
+    const [offer]=(await service.offers.customer(id,token(id))).offers;
+    await service.offers.checkout(id,offer!.id,token(id),8700000);
     const payment=initiateCharge.mock.lastCall![0].reference;
-    await service.settle(payment,'test-payments',true,{amountKobo:1,currency:'NGN'});
+    await service.offers.settle(payment,'test-payments',true,{amountKobo:1,currency:'NGN'});
     expect(await repo.row(id)).toMatchObject({ready:0,paid:0,offered:1});
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({alertType:'billing_alerts'}));
   });

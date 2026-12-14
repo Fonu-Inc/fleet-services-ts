@@ -7,15 +7,11 @@ import { transitionOrder } from '@auth/installation/domain/installation-order';
 import { MikroInstallationJobReader } from '@auth/installation/infrastructure/persistence/mikro-installation-job.reader';
 import { MikroInstallationCompletion, MikroInstallationOrderRepository, MikroInstallerRepository } from '@auth/installation/infrastructure/persistence/mikro-installation.repositories';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
-import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
-import { DeviceStockCheckoutRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository';
 import { StockInstallationRepository } from '@auth/device-stock/infrastructure/persistence/stock-installation.repository';
-import { DeviceStockAssignmentRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-assignment.repository';
-import { DeviceStockNoticeRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-notice.repository';
-import { DeviceStockInventoryRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-inventory.repository';
+import { deviceStockServices } from './device-stock-services.fake';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -37,12 +33,11 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const ready = vi.fn();
   const publish = vi.fn(async (_msg: { recipient: string; channel: string; content: string }, _messageId?: string) => {});
   const send = vi.fn(async (_mail: { to: string; subject: string; template: string; kind?: string }) => {});
-  const stock = new DeviceStockWaitlistService(repo, config as never, { send } as never,
-    { name: 'demo', demo: true, isConfigured: () => false } as never,
-    {} as never, {} as never, {} as never,
-    { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() } as never,
-    {} as never, {} as never, {} as never, {} as never, {} as never, new DeviceStockCheckoutRepository(),
-    new DeviceStockAssignmentRepository(repo, sqlFleetStock(run)), new DeviceStockNoticeRepository(repo), new DeviceStockInventoryRepository(repo), { publish } as never);
+  const stock = deviceStockServices(repo, {
+    fleet: sqlFleetStock(run), config, mailer: { send }, gateway: { name: 'demo', demo: true, isConfigured: () => false },
+    pricing: { chargesFor: async (_id: string, qty: number) => ({totalKobo: 123_000 * qty}), activateFirstStockPurchase: ready, recordStockPurchase: vi.fn() },
+    notifications: { publish },
+  });
   const notify = vi.fn(async () => {});
   const installation = new StockInstallationService(repo, installers, orders,
     new InstallerAssignmentService(installers, orders, config as never), { notify } as never, config as never, new StockInstallationRepository());
@@ -94,25 +89,25 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     return id;
   }
   async function pay(offerId: string) {
-    const { token } = await stock.tenantOfferAccess(tenant,request,request);
-    const result = await stock.checkout(request,offerId,token,123_000);
+    const { token } = await stock.offers.tenantOfferAccess(tenant,request,request);
+    const result = await stock.offers.checkout(request,offerId,token,123_000);
     expect(result).toEqual({autoPaid:true,authorizationUrl:null});
-    await stock.assignPending();
+    await stock.sweep.assignPending();
   }
   const booking = (offerId: string, vehicleId: string, timeSlot: 'morning' | 'afternoon' = 'morning') => ({
     offerId,date:day(2),timeSlot,vehicleIds:[vehicleId],contactName:'Test buyer',contactPhone:'08000000000',
   });
 
   it('automatically offers stock by email, takes dev payment and books each paid batch once', async () => {
-    await stock.sweep();
-    expect(await stock.tenantPaymentOffers(tenant,request)).toEqual([]);
+    await stock.sweep.sweep();
+    expect(await stock.offers.tenantPaymentOffers(tenant,request)).toEqual([]);
     expect(send.mock.calls.filter(([mail]) => mail.to === email && mail.template.includes('Review offer and pay'))).toHaveLength(0);
     const firstDevice = await importOne();
     send.mockImplementationOnce(async () => { throw new Error('test email broker unavailable'); });
-    await stock.sweep();
+    await stock.sweep.sweep();
     expect((await repo.offers(request))[0].email_status).toBe('Failed');
     await run("update device_stock_email set updated_at=now() - interval '3 minutes' where request_id=? and offer_id is not null", [request]);
-    await stock.sweep();
+    await stock.sweep.sweep();
     const [first] = await repo.offers(request);
     const link = `https://customer.example.test/stock-offer/${request}?request=${request}`;
     expect(first.state).toBe('held');
@@ -120,10 +115,10 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     const emailOffers = send.mock.calls.filter(([mail]) => mail.to === email && mail.template.includes(link));
     expect(emailOffers).toHaveLength(2);
     expect(emailOffers.every(([mail]) => mail.kind === 'device_stock_offer')).toBe(true);
-    expect(await stock.tenantPaymentOffers(tenant,request)).toMatchObject([{ id: request, quantity: 1 }]);
-    expect(await stock.tenantPaymentOffers('different-tenant',request)).toEqual([]);
-    await expect(stock.tenantOfferAccess('different-tenant',request,request)).rejects.toThrow('Device offer not found');
-    expect(await stock.detail(request)).not.toHaveProperty('offerUrl');
+    expect(await stock.offers.tenantPaymentOffers(tenant,request)).toMatchObject([{ id: request, quantity: 1 }]);
+    expect(await stock.offers.tenantPaymentOffers('different-tenant',request)).toEqual([]);
+    await expect(stock.offers.tenantOfferAccess('different-tenant',request,request)).rejects.toThrow('Device offer not found');
+    expect(await stock.waitlist.detail(request)).not.toHaveProperty('offerUrl');
     await expect(installation.book(tenant,request,booking(first.id,plateIds[0]))).rejects.toThrow('Paid device offer not found');
     await pay(first.id);
     await expect(installation.options('different-tenant',request)).rejects.toThrow('Device request not found');
@@ -145,9 +140,9 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     expect(notify).toHaveBeenCalledTimes(1);
 
     publish.mockImplementationOnce(async msg => { if(msg.recipient===installerEmail) throw new Error('test handoff unavailable'); });
-    await stock.sendInstallerNotices();
-    await stock.sendInstallerNotices();
-    await stock.sendInstallerNotices();
+    await stock.sweep.sendInstallerNotices();
+    await stock.sweep.sendInstallerNotices();
+    await stock.sweep.sendInstallerNotices();
     const notices=publish.mock.calls.filter(([msg])=>msg.content.includes(order!.orderNumber));
     expect(notices.filter(([msg])=>msg.channel==='sms')).toHaveLength(1);
     const emailNotices=notices.filter(([msg])=>msg.channel==='email');
@@ -155,7 +150,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     expect(emailNotices[0][1]).toBe(emailNotices[1][1]);
 
     const secondDevice = await importOne();
-    await stock.sweep();
+    await stock.sweep.sweep();
     const second = (await repo.offers(request)).find(offer => offer.id !== first.id)!;
     expect(second.state).toBe('held');
     await pay(second.id);
@@ -163,7 +158,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     const two = await installation.book(tenant,request,booking(second.id,plateIds[1],'afternoon'));
     expect(two.id).not.toBe(one.id);
     expect(await orders.findAssignments(two.id)).toMatchObject([{vehicleId:plateIds[1],fleetDeviceId:secondDevice}]);
-    expect(await stock.tenantPaymentOffers(tenant,request)).toEqual([]);
+    expect(await stock.offers.tenantPaymentOffers(tenant,request)).toEqual([]);
 
     const handOver = vi.fn(async () => {});
     const completion = new MikroInstallationCompletion(config as never, sync);

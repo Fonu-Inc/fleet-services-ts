@@ -1,13 +1,13 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { sweepSafely } from '@shared/observability';
-import { DeviceStockWaitlistService } from '../../application/services/device-stock-waitlist.service';
+import { DeviceStockSweepService } from '../../application/services/device-stock-sweep.service';
 
 @Injectable()
 export class DeviceStockWaitlistWorker implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(DeviceStockWaitlistWorker.name);
   private timer?: NodeJS.Timeout;
   private running = false;
-  constructor(@Inject(DeviceStockWaitlistService) private readonly stock: DeviceStockWaitlistService) {}
+  constructor(@Inject(DeviceStockSweepService) private readonly stock: DeviceStockSweepService) {}
   onApplicationBootstrap() {
     if (!this.stock.enabled) return;
     this.timer = setInterval(() => sweepSafely(this.logger, 'device_stock_waitlist', () => this.tick()), 30_000);

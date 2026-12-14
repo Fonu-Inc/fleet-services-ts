@@ -1,4 +1,4 @@
-import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { DeviceSetupStockApprovalService } from '@auth/device-stock/application/services/device-setup-stock-approval.service';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { canTransitionSetupRequest, type DeviceSetupRequestCharges } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -111,7 +111,7 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
     @Inject(USER_REPOSITORY) userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) repo: DeviceSetupRequestRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly pricing: DeviceSetupRequestPricingService,
-    @Inject(DeviceStockWaitlistService) private readonly stock?: DeviceStockWaitlistService,
+    @Inject(DeviceSetupStockApprovalService) private readonly stock?: DeviceSetupStockApprovalService,
   ) {
     super(tokenService, userRepository, repo);
   }

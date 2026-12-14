@@ -1,77 +1,29 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { orFallback } from '@shared/errors';
-import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
-import { AppConfigService } from '@shared/config';
-import { tableExists, runIfLockFree } from '@shared/db';
-import { emailButton, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
-import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
-import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository, type StoredOnboardingApplication, type StoredOnboardingDeviceRequest } from '@auth/onboarding/domain/onboarding-application.repository';
-import { M2M_LICENSE_PLAN_REPOSITORY, type M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
-import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@auth/onboarding/domain/billing-settings.repository';
-import { buildOrderSummary, installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
-import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
-import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { type StoredOnboardingApplication, type StoredOnboardingDeviceRequest } from '@auth/onboarding/domain/onboarding-application.repository';
+import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
+import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { manufacturerStockKey } from '../support/manufacturer-stock-csv';
-import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
-import { DeviceSetupRequestPricingService, DeviceSetupRequestUnpricedError } from './device-setup-request-pricing.service';
-import { PAYMENT_GATEWAY, type PaymentGateway, type PaidAmount } from '../../../payments';
-import { DeviceStockWaitlistRepository, type WaitlistRow, type StockOffer, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { presentOffer, presentWaitlistRow } from '../support/device-stock-presenter';
+import { DeviceStockOfferLinks } from './device-stock-offer-links';
+import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockCheckoutRepository } from '../../infrastructure/persistence/device-stock-checkout.repository';
 import { DeviceStockAssignmentRepository } from '../../infrastructure/persistence/device-stock-assignment.repository';
 import { DeviceStockInventoryRepository } from '../../infrastructure/persistence/device-stock-inventory.repository';
-import { DeviceStockNoticeRepository } from '../../infrastructure/persistence/device-stock-notice.repository';
-import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
-import { OnboardingStockHoldService } from './onboarding-stock-hold.service';
-import { notificationCopy } from '@auth/installation/domain/installer-notification';
-import { ManageInstallationOrdersUseCases } from '@auth/installation';
-import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
-import { OrderQuotationService } from '@auth/onboarding/application/services/order-quotation.service';
-import { ConfirmApplicationPaymentUseCase } from '@auth/onboarding/application/use-cases/pay-for-application.use-cases';
 
-export const DEVICE_STOCK_PAYMENT_KIND = 'device_stock_offer';
-const DEMO_SETUP_PAYMENT_NOTE = 'Dev test payment auto-confirmed';
-const EMAIL_LOCK = 8246113070040;
-const emailSubject = 'Devices are available for your TruckMoov request';
-const number = (n: number | string | null) => Number(n ?? 0);
-const html = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-export function waitlistStatus(r: Pick<WaitlistRow, 'ready' | 'fallback_ready' | 'opted_out_at' | 'assigned' | 'requested' | 'offered' | 'payment_pending'>) {
-  if (r.fallback_ready) return 'Auto-assignment failed';
-  if (r.ready) return 'Paid, assigning devices';
-  if (r.opted_out_at) return 'Opted out';
-  if (r.assigned >= r.requested) return 'Fulfilled';
-  if (r.payment_pending) return 'Payment pending';
-  if (r.offered) return 'Stock offered';
-  if (r.assigned) return 'Partially fulfilled';
-  return 'Waiting for stock';
-}
-
+/** The stock waitlist as staff and applicants see it: inventory, requests, joining and manual assignment. */
 @Injectable()
 export class DeviceStockWaitlistService {
   private readonly logger = new Logger(DeviceStockWaitlistService.name);
   constructor(
     @Inject(DeviceStockWaitlistRepository) private readonly repo: DeviceStockWaitlistRepository,
-    @Inject(AppConfigService) private readonly config: AppConfigService,
-    @Inject(MailerService) private readonly mailer: MailerService,
-    @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
-    @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
-    @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
-    @Inject(BILLING_SETTINGS_REPOSITORY) private readonly settings: BillingSettingsRepository,
-    @Inject(DeviceSetupRequestPricingService) private readonly tenantPricing: DeviceSetupRequestPricingService,
-    @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
+    @Inject(DeviceStockInventoryRepository) private readonly inventory: DeviceStockInventoryRepository,
+    @Inject(DeviceStockAssignmentRepository) private readonly assignments: DeviceStockAssignmentRepository,
+    @Inject(DeviceStockCheckoutRepository) private readonly checkouts: DeviceStockCheckoutRepository,
+    @Inject(DeviceStockOfferLinks) private readonly links: DeviceStockOfferLinks,
     @Inject(ManageInstallationOrdersUseCases) private readonly installations: ManageInstallationOrdersUseCases,
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly onboardingPayments: OnboardingPaymentRepository,
-    @Inject(OrderQuotationService) private readonly quotations: OrderQuotationService,
-    @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmOnboarding: ConfirmApplicationPaymentUseCase,
-    @Inject(DeviceStockCheckoutRepository) private readonly checkouts: DeviceStockCheckoutRepository,
-    @Inject(DeviceStockAssignmentRepository) private readonly assignments: DeviceStockAssignmentRepository,
-    @Inject(DeviceStockNoticeRepository) private readonly outbox: DeviceStockNoticeRepository,
-    @Inject(DeviceStockInventoryRepository) private readonly inventory: DeviceStockInventoryRepository,
-    @Optional() @Inject(TenantNotificationPublisher) private readonly notifications?: TenantNotificationPublisher,
     @Optional() @Inject(OnboardingStockHoldRepository) private readonly holds?: OnboardingStockHoldRepository,
-    @Optional() @Inject(OnboardingStockHoldService) private readonly holdService?: OnboardingStockHoldService,
   ) {}
   get enabled() { return this.repo.enabled; }
   async modelsInInventory() {
@@ -86,7 +38,7 @@ export class DeviceStockWaitlistService {
     const only = models && new Set(models.map(m => manufacturerStockKey(m.manufacturer, m.model)));
     const rows = (this.enabled ? await this.repo.list() : []).filter(r => !only || only.has(manufacturerStockKey(r.manufacturer ?? '', r.model ?? '')));
     return {
-      requests: rows.map(r => this.present(r)),
+      requests: rows.map(r => presentWaitlistRow(r)),
       counts: {
         customersWaiting: new Set(rows.filter(r => r.waiting > 0).map(r => r.tenant_id)).size,
         unitsStillNeeded: rows.reduce((n, r) => n + r.waiting, 0),
@@ -95,206 +47,12 @@ export class DeviceStockWaitlistService {
       },
     };
   }
-  present(row: WaitlistRow) {
-    const requested = row.requested - row.replaced;
-    return {
-      id: row.id, reference: row.reference, organisation: row.organisation, organisationEmail: row.email || null, model: row.model, manufacturer: row.manufacturer,
-      requested, offered: row.offered, paid: row.paid, assigned: row.assigned, ready: row.ready, waiting: row.waiting,
-      manualAssignmentRequired: row.fallback_ready > 0, joinedAt: row.joined_at, emailStatus: row.email_status, optedOut: !!row.opted_out_at, status: waitlistStatus({ ...row, requested }),
-      partners: row.partners ?? [], supplier: row.supplier ?? null,
-    };
-  }
   async detail(id: string) {
     const row = await this.repo.row(id);
     return {
-      ...this.present(row), offers: (await this.repo.offers(id)).map(o => this.presentOffer(o)),
+      ...presentWaitlistRow(row), offers: (await this.repo.offers(id)).map(o => presentOffer(o)),
       paidUnits: row.fallback_ready ? await this.repo.paidUnits(id) : []
     };
-  }
-  private presentOffer(o: StockOffer) {
-    return {
-      id: o.id, quantity: o.quantity, state: o.state, initialCheckout: o.initial_checkout, amountKobo: o.amount_kobo == null ? null : number(o.amount_kobo),
-      createdAt: o.created_at, paidAt: o.paid_at, emailStatus: o.email_status, emailError: o.email_error
-    };
-  }
-  private token(id: string) {
-    const key = this.config.auth.jwtSecret;
-    if (key.length < 16 || key === 'replace-me') throw new ServiceUnavailableException('Offer links are not configured');
-    return createHmac('sha256', key).update(`truckmoov/device-stock-offer/v1/${id}`).digest('hex');
-  }
-  private authenticate(id: string, token: unknown) {
-    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) ||
-      !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(this.token(id), 'hex'))) throw new NotFoundException('Stock request not found');
-  }
-  private link(id: string) {
-    const url = new URL(`/stock-offer/${encodeURIComponent(id)}`, this.config.app.tenantAppUrl);
-    // Use a fragment so the capability isn't sent with document requests, logs, or referrers.
-    url.hash = `token=${this.token(id)}`;
-    return url.toString();
-  }
-  private tenantOfferPath(id: string, rootId: string) {
-    return `/stock-offer/${encodeURIComponent(id)}?request=${encodeURIComponent(rootId)}`;
-  }
-  async tenantPaymentOffers(tenantId: string, requestId: string) {
-    return this.repo.atomic(async tx => {
-      const rows = await this.checkouts.tenantPayableOffers(tx, requestId, tenantId);
-      return rows.map(row => ({ ...row, path: this.tenantOfferPath(row.id, requestId) }));
-    });
-  }
-  async tenantOfferAccess(tenantId: string, requestId: string, id: string) {
-    const row = await this.repo.row(id);
-    if (row.tenant_id !== tenantId || row.application_id || (row.replaces_request_id ?? row.id) !== requestId || !row.joined_at) {
-      throw new NotFoundException('Device offer not found');
-    }
-    return { token: this.token(id) };
-  }
-  async customer(id: string, token: unknown) {
-    this.authenticate(id, token);
-    const row = await this.repo.row(id);
-    if (!row.joined_at) throw new NotFoundException('Stock request not found');
-    const offers = await Promise.all((await this.repo.offers(id)).filter(o => !o.initial_checkout).map(async o => {
-      const amountKobo = o.state === 'held' && o.amount_kobo == null
-        ? await this.price(row, o.quantity).catch(error => {
-          if (error instanceof ConflictException || error instanceof DeviceSetupRequestUnpricedError) return null;
-          throw error;
-        })
-        : o.amount_kobo == null ? null : number(o.amount_kobo);
-      const { emailError: _emailError, emailStatus: _emailStatus, ...offer } = this.presentOffer(o);
-      return { ...offer, amountKobo };
-    }));
-    return { ...this.present(row), offers };
-  }
-  private async price(row: WaitlistRow, quantity: number) {
-    if (!row.application_id) return this.repo.atomic(async tx => (await this.tenantPricing.chargesFor(row.tenant_id, quantity, tx)).totalKobo);
-    return toKobo((await this.onboardingQuote(row.application_id, quantity)).totalNgn);
-  }
-  private async onboardingQuote(applicationId: string, quantity: number) {
-    const application = await this.applications.findById(applicationId);
-    const plan = application?.m2mPlanCode && await this.plans.findByCode(application.m2mPlanCode);
-    if (!application || !plan || (application.billingCycle === 'monthly' && plan.perDeviceMonthlyNgn === null)) throw new ConflictException('Pricing for this request is unavailable');
-    const [fees, tax] = await Promise.all([loadInstallationFees(this.settings), loadTaxRateBp(this.settings)]);
-    return buildOrderSummary(plan, quantity, installationFeeFor(application.applicantType, fees), tax, 0, application.billingCycle);
-  }
-  async checkout(id: string, offerId: string, token: unknown, reviewedAmount: unknown) {
-    this.authenticate(id, token);
-    const row = await this.repo.row(id);
-    // Onboarding keeps its existing checkout. Demo mode applies to tenant device requests.
-    const demo = this.gateway.demo === true && !row.application_id;
-    if (!demo && (!this.gateway.isConfigured() || this.gateway.demo)) throw new ServiceUnavailableException('Payments are not configured');
-    const offer = (await this.repo.offers(id)).find(o => o.id === offerId && !o.initial_checkout && (o.state === 'held' || demo && o.state === 'paid'));
-    if (!row.joined_at || !offer || row.opted_out_at) throw new ConflictException('This offer is no longer payable');
-    const orderSummary = row.application_id ? await this.onboardingQuote(row.application_id, offer.quantity) : null;
-    const currentPrice = orderSummary ? toKobo(orderSummary.totalNgn) : offer.amount_kobo == null ? await this.price(row, offer.quantity) : number(offer.amount_kobo);
-    const amount = offer.amount_kobo == null ? currentPrice : number(offer.amount_kobo);
-    if (!Number.isSafeInteger(amount) || amount < 1 || reviewedAmount !== amount) throw new ConflictException('Review the current offer amount before paying');
-    const claim = await this.repo.atomic(async tx => {
-      const fresh = (await this.repo.offers(id, tx)).find(o => o.id === offerId);
-      if (!fresh || (fresh.amount_kobo != null && number(fresh.amount_kobo) !== amount)) throw new ConflictException('Review the current offer before paying');
-      const existing = await this.checkouts.livePayment(tx, offerId);
-      if (demo && fresh.state === 'paid' && existing?.provider === 'demo' && existing.state === 'paid' && number(existing.amount_kobo) === amount)
-        return { autoPaid: true } as const;
-      if (fresh.state !== 'held') throw new ConflictException('Review the current offer before paying');
-      if (existing) {
-        if (demo) throw new ConflictException('An existing payment is being confirmed. Refresh before trying again.');
-        return { reference: existing.reference, url: existing.authorization_url, start: false } as const;
-      }
-      if (amount !== currentPrice) throw new ConflictException('This offer price has changed. Refresh before paying.');
-      if (await this.repo.validHeldQuantity(offerId, tx) !== fresh.quantity)
-        throw new ConflictException('Devices on this offer are no longer available. No payment was started.');
-      const reference = `DSO-${randomUUID()}`;
-      await this.checkouts.setOfferAmount(tx, offerId, amount);
-      if (demo) {
-        await this.checkouts.insertDemoPaidPayment(tx, reference, offerId, amount);
-        await this.repo.markPaid(offerId, tx);
-        await this.advancePaidSetup(offerId, tx, DEMO_SETUP_PAYMENT_NOTE);
-        return { autoPaid: true } as const;
-      }
-      await this.checkouts.insertStartingPayment(tx, reference, offerId, this.gateway.name, amount, orderSummary);
-      return { reference, url: null, start: true } as const;
-    });
-    if ('autoPaid' in claim) return { autoPaid: true, authorizationUrl: null } as const;
-    if (!claim.start) {
-      if (!claim.url) throw new ConflictException('Checkout is being confirmed. Refresh before trying again.');
-      return { authorizationUrl: claim.url };
-    }
-    const result = await this.gateway.initiateCharge({
-      reference: claim.reference, amountKobo: amount, customerEmail: row.email,
-      redirectUrl: row.application_id ? this.link(id).split('#')[0] : new URL(this.tenantOfferPath(id, row.replaces_request_id ?? id), this.config.app.tenantAppUrl).toString(), metadata: { kind: DEVICE_STOCK_PAYMENT_KIND, offerId }
-    });
-    const authorizationUrl = result.authorizationUrl;
-    if (!authorizationUrl) throw new ServiceUnavailableException('Checkout has not started');
-    await this.repo.atomic(tx => this.checkouts.markPaymentPending(tx, claim.reference, authorizationUrl));
-    return { authorizationUrl };
-  }
-  async verify(id: string, token: unknown) {
-    this.authenticate(id, token);
-    if (this.gateway.demo && !(await this.repo.row(id)).application_id) return this.customer(id, token);
-    const entries = await this.repo.atomic(tx => this.checkouts.openPaymentsForRequest(tx, id));
-    for (const p of entries) {
-      const verified = await this.gateway.verifyCharge(p.reference);
-      if (verified.paid) await this.settle(p.reference, p.provider, true, verified);
-    }
-    return this.customer(id, token);
-  }
-  async settle(reference: string, provider: string, success: boolean, paid: PaidAmount) {
-    if (!this.enabled) return;
-    const review = await this.repo.atomic(async tx => {
-      // Only one of the return redirect and the webhook may add the devices.
-      const p = await this.checkouts.lockPayment(tx, reference, provider);
-      if (!p || p.state === 'paid' || p.state === 'review') return false;
-      if (!success) {
-        await this.checkouts.failOpenPayment(tx, reference);
-        return false;
-      }
-      const o = await this.checkouts.offer(tx, p.offer_id);
-      if (paid.amountKobo !== number(p.amount_kobo) || paid.currency?.toUpperCase() !== 'NGN' || o?.state !== 'held') {
-        await this.checkouts.markPaymentForReview(tx, reference);
-        return true;
-      }
-      // A late success from an earlier attempt: the first payment stands, a second goes to billing review.
-      await this.checkouts.failOtherOpenPayments(tx, p.offer_id, reference);
-      await this.repo.markPaid(o.id, tx);
-      await this.checkouts.markPaymentPaid(tx, reference);
-      await this.advancePaidSetup(o.id, tx);
-      return false;
-    });
-    if (success && !review) await this.bootstrapOnboarding(reference);
-    if (review) await this.alerts.raise({
-      alertType: 'billing_alerts', severity: 'high', subject: 'Device stock payment needs review',
-      body: `Payment ${reference} did not match a payable stock offer. Review the provider payment and refund if required.`, context: { reference }
-    });
-  }
-  /** A zero-stock applicant's first real batch is their onboarding payment. */
-  private async bootstrapOnboarding(reference: string) {
-    await this.repo.atomic(async tx => {
-      const first = await this.checkouts.firstBatchPayment(tx, reference);
-      if (!first) return;
-      const app = await this.applications.findById(first.application_id);
-      if (!app || app.stage !== 'payment' || await this.onboardingPayments.findPaidForApplication(app.id)) return;
-      const row = await this.checkouts.paymentDeviceLines(tx, reference);
-      const summary = { ...first.order_summary, deviceLines: row };
-      const now = new Date();
-      const amountKobo = toKobo(summary.totalNgn);
-      if (!await this.onboardingPayments.findByReference(reference)) {
-        const quote = await this.quotations.ensure(app, summary);
-        await this.onboardingPayments.save({
-          id: randomUUID(), applicationId: app.id, tenantId: app.tenantId,
-          reference, provider: first.provider, amountKobo, authorizationUrl: null, billingEmail: first.email,
-          planCode: summary.planCode, deviceCount: summary.deviceCount, orderSummary: summary, quotationId: quote.id, invoiceId: null,
-          method: null, customerName: app.organizationName, note: null, autoReconciled: true, status: 'pending', paidAt: null, createdAt: now, updatedAt: now
-        });
-      }
-      await this.confirmOnboarding.execute(reference, true, { amountKobo, currency: 'NGN' });
-    });
-  }
-  async optOut(id: string, token: unknown) {
-    this.authenticate(id, token);
-    await this.repo.optOut(id);
-    const row = await this.repo.row(id);
-    if (!row.application_id) await this.repo.atomic(async tx => {
-      if (await tableExists(tx.getConnection(), 'fleet_device_setup_requests')) await this.syncPaidSetup(row.replaces_request_id ?? row.id, tx, this.gateway.demo ? DEMO_SETUP_PAYMENT_NOTE : undefined);
-    });
-    return this.customer(id, token);
   }
   async assign(id: string, ids: unknown, actorId: string) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(i => typeof i !== 'string' || !i.length || i.length > 64) || new Set(ids).size !== ids.length) throw new BadRequestException('Select distinct paid devices');
@@ -307,106 +65,6 @@ export class DeviceStockWaitlistService {
     await this.repo.row(id);
     await this.repo.atomic(async tx => {
       if (!await this.checkouts.requeueFailedEmail(tx, id, emailId === 'joined' ? `joined:${id}` : `offer:${String(emailId)}`)) throw new ConflictException('Only failed emails can be resent');
-    });
-  }
-  /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
-  async approveSetupStock(request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string) {
-    return this.repo.atomic(async tx => {
-      if (await this.checkouts.setupRequestStatus(tx, request.id) !== 'under_review') throw new ConflictException('This device request is no longer under review.');
-      let plan = await this.checkouts.setupStockReview(tx, request.id);
-      if (!plan) {
-        // Older requests did not record consent for substitutions or a waitlist.
-        const model = await this.checkouts.supportedModel(tx, request.manufacturer, request.model);
-        if (!model) throw new ConflictException('This older request has no supported model. Ask the customer to review and submit a new request.');
-        plan = { model_id: model.id, reviewed_mix: [{ modelId: model.id, quantity: request.quantity, replacement: false }], wait_for_remainder: false };
-      }
-      if (!request.requestingEmail) throw new ConflictException('The customer needs a valid email to receive stock offers.');
-      // Priced even when all of it is waitlisted: stock that cannot be paid for is never reserved.
-      await this.tenantPricing.chargesFor(request.tenantId, 1, tx, confirmedPlanCode);
-      await this.repo.allocate(tx);
-      const base = {
-        tenant_id: request.tenantId, application_id: null, reference: request.referenceNumber,
-        organisation: request.organisationName ?? request.tenantId, email: request.requestingEmail
-      };
-      await this.repo.insert({ ...base, id: request.id, catalog_id: plan.model_id, requested: request.quantity }, false, tx);
-      let reserved = 0;
-      for (const line of plan.reviewed_mix) {
-        const id = line.replacement ? randomUUID() : request.id;
-        if (line.replacement) await this.repo.insert({ ...base, id, catalog_id: line.modelId, requested: line.quantity, replaces_request_id: request.id }, false, tx);
-        const held = await this.repo.hold(await this.repo.row(id, tx), false, tx, line.quantity);
-        if (line.replacement) {
-          if (!held) await this.checkouts.deleteRequest(tx, id);
-          else await this.checkouts.joinWithHeld(tx, id, held);
-        }
-        reserved += held;
-      }
-      if (reserved < request.quantity && !plan.wait_for_remainder)
-        throw new ConflictException('Stock changed since the customer reviewed it. Do not approve this quantity; ask the customer to review and submit again.');
-      const charges = reserved ? await this.tenantPricing.chargesFor(request.tenantId, reserved, tx) : null;
-      if (charges) {
-        await this.checkouts.priceHeldSetupOffers(tx, request.id, charges.totalKobo / reserved);
-      }
-      const decisionNote = [note, reserved ? `${reserved} reserved; ${request.quantity - reserved} waitlisted` : 'No stock reserved; waiting for stock'].filter(Boolean).join(' · ');
-      await this.repo.join(await this.repo.row(request.id, tx), tx);
-      await this.repo.allocate(tx);
-      // Last before commit, so a fleet refusal rolls back the holds and offers made above.
-      await this.repo.setupRequests.decide({ id: request.id, tenantId: request.tenantId },
-        { status: 'awaiting_payment', decidedBy: actorId, reason: note, charges, note: decisionNote });
-      return true;
-    });
-  }
-  /** Staff can trigger a provider recheck but cannot assert that a charge succeeded. */
-  async verifySetupPayment(id: string) {
-    if (!this.gateway.demo && !this.gateway.isConfigured()) throw new ServiceUnavailableException('Payments are not configured');
-    const attempts = this.gateway.demo ? [] : await this.repo.atomic(tx => this.checkouts.openSetupPayments(tx, id));
-    for (const payment of attempts) {
-      const verified = await this.gateway.verifyCharge(payment.reference);
-      if (verified.paid) await this.settle(payment.reference, payment.provider, true, verified);
-      else if (['abandoned', 'failed'].includes(verified.unpaidStatus ?? '')) await this.settle(payment.reference, payment.provider, false, verified);
-    }
-    const verified = await this.repo.atomic(async tx => {
-      if (await tableExists(tx.getConnection(), 'fleet_device_setup_requests')) await this.syncPaidSetup(id, tx, this.gateway.demo ? DEMO_SETUP_PAYMENT_NOTE : undefined);
-      return this.checkouts.setupPaid(tx, id);
-    });
-    return { verified };
-  }
-  private async advancePaidSetup(offerId: string, tx: StockTx, note?: string) {
-    const root = await this.checkouts.paidSetupOffer(tx, offerId);
-    if (!root) return;
-    await this.recordPurchase(offerId, tx);
-    await this.tenantPricing.activateFirstStockPurchase(tx, root.tenant_id, root.quantity, new Date(root.paid_at));
-    if (await tableExists(tx.getConnection(), 'fleet_device_setup_requests')) await this.syncPaidSetup(root.id, tx, note);
-  }
-  /** Invoice and payment row for a paid tenant offer; does nothing once recorded. */
-  private async recordPurchase(offerId: string, tx: StockTx) {
-    const p = await this.checkouts.paidPurchase(tx, offerId);
-    if (p) await this.tenantPricing.recordStockPurchase(tx, {
-      tenantId: p.tenant_id, reference: p.reference, provider: p.provider,
-      amountKobo: number(p.amount_kobo), quantity: p.quantity, paidAt: new Date(p.paid_at), email: p.email, organisation: p.organisation
-    });
-  }
-  /** Purchases paid before invoicing existed, or whose recording failed. */
-  private async recordUninvoiced() {
-    const offers = await this.repo.atomic(tx => this.checkouts.uninvoicedPaidOffers(tx));
-    for (const { offer_id } of offers) await this.repo.atomic(tx => this.recordPurchase(offer_id, tx))
-      .catch(error => this.logger.warn(`stock_purchase_invoice_retry:${offer_id}:${String(error)}`));
-  }
-  private async syncPaidSetup(id: string, tx: StockTx, note = 'Payment verified by provider') {
-    // Ready once this batch's payable offers clear; waitlisted units get their own checkout later.
-    const ready = await this.checkouts.paidSetupRequest(tx, id);
-    // After commit: the payment stands even if fleet is down; verifying the payment again retries.
-    if (ready) this.repo.afterCommit(tx, { kind: 'confirm-payment', requestId: id, tenantId: ready.tenant_id, note });
-  }
-  async tenantActivationRequest(tenantId: string, email: string, catalogId: string, quantity: number) {
-    return this.repo.atomic(async tx => {
-      await this.tenantPricing.chargesFor(tenantId, 1, tx);
-      const id = randomUUID();
-      const reference = `DSR-${id.slice(0, 8).toUpperCase()}`;
-      const name = await this.checkouts.organisationName(tx, tenantId);
-      await this.repo.insert({ id, tenant_id: tenantId, application_id: null, reference, organisation: name || email, email, catalog_id: catalogId, requested: quantity }, true, tx);
-      await this.repo.join(await this.repo.row(id, tx), tx);
-      await this.repo.allocate(tx);
-      return { requestId: id, reference };
     });
   }
   async onboardingApproval(app: StoredOnboardingApplication, requests: StoredOnboardingDeviceRequest[]) {
@@ -437,104 +95,14 @@ export class DeviceStockWaitlistService {
       if (!rows.length) throw new NotFoundException('No model-specific requests found');
       for (const r of rows) await this.repo.join(r, tx);
       await this.repo.allocate(tx);
-      return (await this.repo.forApplication(app.id, tx)).map(r => ({ ...this.present(r), availableNow: 0, offerUrl: this.link(r.id) }));
+      return (await this.repo.forApplication(app.id, tx)).map(r => ({ ...presentWaitlistRow(r), availableNow: 0, offerUrl: this.links.link(r.id) }));
     });
   }
   async applicationView(id: string) {
     return Promise.all((await this.repo.forApplication(id)).filter(r => !r.replaces_request_id || r.paid > 0).map(async r => ({
-      ...this.present(r),
+      ...presentWaitlistRow(r),
       availableNow: (await this.repo.offers(r.id)).filter(o => o.initial_checkout && o.state !== 'cancelled').reduce((n, o) => n + o.quantity, 0),
-      offerUrl: r.joined_at ? this.link(r.id) : null,
+      offerUrl: r.joined_at ? this.links.link(r.id) : null,
     })));
-  }
-  async sweep() {
-    if (!this.enabled) return;
-    const orm = await getAuthOrm(this.config.db);
-    await runIfLockFree(orm, EMAIL_LOCK, async () => {
-      // Paid units first: waitlisted shortfalls and unclaimed paid orders take stock before any unpaid offer.
-      await this.repo.releaseUnpaidApprovalHolds().catch(error => this.logger.warn(`stock_legacy_hold_release_retry:${String(error)}`));
-      await this.holdService?.fillWaitlisted().catch(error => this.logger.warn(`stock_paid_fill_retry:${String(error)}`));
-      for (const reference of await this.repo.unallocatedPaidReferences().catch(() => [] as string[])) {
-        await this.confirmOnboarding.execute(reference, true).catch(error => this.logger.warn(`stock_paid_allocation_retry:${reference}:${String(error)}`));
-      }
-      await this.repo.atomic(tx => this.repo.allocate(tx)).catch(error => this.logger.warn(`stock_allocation_retry:${String(error)}`));
-      await this.sendPending().catch(error => this.logger.warn(`stock_offer_email_retry:${String(error)}`));
-      await this.sendInstallerNotices().catch(error => this.logger.warn(`stock_installation_notices_retry:${String(error)}`));
-      await this.assignPending();
-      await this.recordUninvoiced();
-      if (this.gateway.isConfigured() && !this.gateway.demo) {
-        for (const { reference } of await this.repo.abandonedCandidates()) {
-          await orFallback(async () => {
-            const verified = await this.gateway.verifyCharge(reference);
-            if (verified.paid) await this.confirmOnboarding.execute(reference, true, verified);
-            else if (verified.unpaidStatus === 'failed' || verified.unpaidStatus === 'abandoned' || verified.unpaidStatus === 'missing') {
-              await this.confirmOnboarding.execute(reference, false, verified);
-            }
-          }, undefined, error => this.logger.warn(`stock_checkout_verification_failed:${reference}:${String(error)}`));
-        }
-      }
-    });
-  }
-  async assignPending() {
-    for (const id of await this.assignments.pendingAutomaticAssignments()) {
-      await orFallback(async () => {
-        const { tenantId, moved, failed } = await this.assignments.autoAssign(id);
-        if (failed) this.logger.warn(`stock_auto_assignment_needs_review:${id}:${failed}`);
-        // Binding to an installation unit is separate; scheduling binds it if no job exists yet.
-        if (moved.length && (await this.repo.row(id)).application_id) await this.installations.autoBindUnits(tenantId, null, moved)
-          .catch(e => this.logger.warn(`stock_offer_bind_failed:${id}:${String(e)}`));
-      }, undefined, error => this.logger.warn(`stock_auto_assignment_retry:${id}:${String(error)}`));
-    }
-  }
-  /** Stock jobs use two independent, retryable notification-service handoffs. */
-  async sendInstallerNotices() {
-    if (!this.notifications) return;
-    const publisher = this.notifications;
-    const notices = await this.outbox.stockJobNotices();
-    for (const job of notices) {
-      const copy = notificationCopy('job_assigned', {
-        jobNumber: job.order_number, scheduledDate: new Date(job.scheduled_date), timeSlot: job.time_slot,
-      });
-      await Promise.allSettled((['email', 'sms'] as const).map(async channel => {
-        const column = channel === 'email' ? 'stock_email_notice_key' : 'stock_sms_notice_key';
-        if (job[column] === job.notice_key) return;
-        const recipient = channel === 'email' ? job.email : job.phone_number;
-        await orFallback(async () => {
-          const eventId = createHash('sha256').update(`stock-installation:${job.id}:${job.notice_key}:${channel}`).digest('hex');
-          await publisher.publish({
-            tenantId: SYSTEM_TENANT_ID, recipient, channel, notificationType: 'job_assigned',
-            content: channel === 'email' ? `${copy.title}\n\n${copy.body}` : `${copy.title}. ${copy.body}`,
-          }, eventId);
-          await this.outbox.markStockJobNotice(job.id, column, job.notice_key);
-        }, undefined, error => this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`));
-      }));
-    }
-  }
-  async sendPending() {
-    const queue = await this.outbox.dueStockEmails();
-    for (const e of queue) {
-      try {
-        const r = await this.repo.row(e.request_id);
-        const o = e.offer_id ? (await this.repo.offers(r.id)).find(o => o.id === e.offer_id) : null;
-        if (r.opted_out_at || e.offer_id && o?.state !== 'held') continue;
-        const model = `${r.manufacturer} ${r.model}`;
-        const subject = o ? emailSubject : 'You joined the TruckMoov device stock waitlist';
-        const waiting = r.replaces_request_id ? (await this.repo.row(r.replaces_request_id)).waiting : r.waiting;
-        const text = o ? `${model}: ${o.quantity} available for this offer. ${waiting} still waitlisted.`
-          : `You are on the waitlist for ${model}. We will email you when there are units available to offer.`;
-        const url = o ? (r.application_id ? this.link(r.id)
-          : new URL(this.tenantOfferPath(r.id, r.replaces_request_id ?? r.id), this.config.app.tenantAppUrl).toString()) : null;
-        await this.mailer.send({
-          to: r.email, subject, kind: o ? 'device_stock_offer' : 'device_stock_waitlist_joined',
-          template: emailLayout({
-            title: html(subject), preheader: html(text),
-            body: emailParagraph(html(text)) + (url ? emailButton('Review offer and pay', html(url)) : '')
-          })
-        });
-        await this.outbox.markStockEmailSent(e.id);
-      } catch (err) {
-        await this.outbox.markStockEmailFailed(e.id, err instanceof Error ? err.message : 'Delivery failed');
-      }
-    }
   }
 }

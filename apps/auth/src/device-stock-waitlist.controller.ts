@@ -11,6 +11,8 @@ import { SubmitDeviceProvisioningRequestDto } from './dto/onboarding.dto';
 import { ApplicationNotFoundError } from '@auth/onboarding/domain/onboarding-application.support';
 import { ensureSystemActor } from './system-authz';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { DeviceStockOfferCheckoutService } from '@auth/device-stock/application/services/device-stock-offer-checkout.service';
+import { DeviceSetupStockApprovalService } from '@auth/device-stock/application/services/device-setup-stock-approval.service';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { Role, normalizeRole } from '@shared/rbac';
 import { OnboardingStockHoldService } from '@auth/device-stock/application/services/onboarding-stock-hold.service';
@@ -29,6 +31,8 @@ export class DeviceStockWaitlistController {
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY) private readonly catalog: DeviceModelCatalogRepository,
     @Inject(OnboardingStockHoldService) private readonly holds: OnboardingStockHoldService,
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmPayment: ConfirmApplicationPaymentUseCase,
+    @Inject(DeviceStockOfferCheckoutService) private readonly offers: DeviceStockOfferCheckoutService,
+    @Inject(DeviceSetupStockApprovalService) private readonly approvals: DeviceSetupStockApprovalService,
   ) {}
 
   private async staff(header: string | undefined) {
@@ -99,25 +103,25 @@ export class DeviceStockWaitlistController {
   @Portals('public')
   @Get('device-stock/offers/:id')
   async customer(@Param('id') id: string, @Headers('x-application-token') token?: string) {
-    return response(await this.service.customer(id, token));
+    return response(await this.offers.customer(id, token));
   }
 
   @Portals('public')
   @Post('device-stock/offers/:id/:offerId/checkout')
   async checkout(@Param('id') id: string, @Param('offerId') offerId: string, @Body('amountKobo') amount: unknown, @Headers('x-application-token') token?: string) {
-    return response(await this.service.checkout(id, offerId, token, amount));
+    return response(await this.offers.checkout(id, offerId, token, amount));
   }
 
   @Portals('public')
   @Post('device-stock/offers/:id/verify')
   async verify(@Param('id') id: string, @Headers('x-application-token') token?: string) {
-    return response(await this.service.verify(id, token));
+    return response(await this.offers.verify(id, token));
   }
 
   @Portals('public')
   @Post('device-stock/offers/:id/opt-out')
   async optOut(@Param('id') id: string, @Headers('x-application-token') token?: string) {
-    return response(await this.service.optOut(id, token));
+    return response(await this.offers.optOut(id, token));
   }
 
   private async tenantUser(header: string | undefined) {
@@ -162,14 +166,14 @@ export class DeviceStockWaitlistController {
   @Requires('tenant.devices.read')
   @Get('device-stock/requests/:id/payment-offers')
   async paymentOffers(@Param('id') id: string, @Headers('authorization') auth?: string) {
-    return response(await this.service.tenantPaymentOffers(await this.tenant(auth), id));
+    return response(await this.offers.tenantPaymentOffers(await this.tenant(auth), id));
   }
 
   @Portals('tenant')
   @Requires('tenant.devices.read')
   @Post('device-stock/requests/:id/payment-offers/:offerRequestId/open')
   async openOffer(@Param('id') id: string, @Param('offerRequestId') offerRequestId: string, @Headers('authorization') auth?: string) {
-    return response(await this.service.tenantOfferAccess(await this.tenant(auth), id, offerRequestId));
+    return response(await this.offers.tenantOfferAccess(await this.tenant(auth), id, offerRequestId));
   }
 
   @Portals('tenant')
@@ -180,7 +184,7 @@ export class DeviceStockWaitlistController {
     if (!input || !Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 500) throw new BadRequestException('Choose a quantity between 1 and 500');
     const model = (await this.catalog.findAll()).find(m => m.status === 'supported' && m.manufacturer === input.manufacturer && m.model === input.model);
     if (!model) throw new BadRequestException('Select a supported device model');
-    return response(await this.service.tenantActivationRequest(tenantId, user.email, model.id, input.quantity));
+    return response(await this.approvals.tenantActivationRequest(tenantId, user.email, model.id, input.quantity));
   }
 
   private async resolveApplication(id: string, token: string | undefined) {

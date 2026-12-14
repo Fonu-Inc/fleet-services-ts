@@ -1,5 +1,10 @@
 import type { Provider } from '@nestjs/common';
 import { DeviceSetupRequestPricingService } from './application/services/device-setup-request-pricing.service';
+import { DeviceSetupStockApprovalService } from './application/services/device-setup-stock-approval.service';
+import { DeviceStockOfferCheckoutService } from './application/services/device-stock-offer-checkout.service';
+import { DeviceStockOfferLinks } from './application/services/device-stock-offer-links';
+import { DeviceStockPurchaseService } from './application/services/device-stock-purchase.service';
+import { DeviceStockSweepService } from './application/services/device-stock-sweep.service';
 import { DeviceStockWaitlistService } from './application/services/device-stock-waitlist.service';
 import { ManufacturerStockImportService } from './application/services/manufacturer-stock-import.service';
 import { OnboardingStockHoldService } from './application/services/onboarding-stock-hold.service';
@@ -21,6 +26,11 @@ import { DeviceStockWaitlistWorker } from './infrastructure/scheduling/device-st
 
 export const deviceStockProviders: Provider[] = [
   DeviceStockWaitlistService,
+  DeviceStockOfferCheckoutService,
+  DeviceSetupStockApprovalService,
+  DeviceStockPurchaseService,
+  DeviceStockSweepService,
+  DeviceStockOfferLinks,
   StockInstallationService,
   DeviceStockWaitlistRepository,
   ManufacturerStockImportService,

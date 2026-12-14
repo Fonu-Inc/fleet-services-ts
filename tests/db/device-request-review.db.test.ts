@@ -9,18 +9,14 @@ import { DeviceSetupRequestPricingService, FIRST_M2M_PLAN_REQUIRED } from '@auth
 import { MikroLicencePeriodRepository } from '@auth/onboarding/infrastructure/persistence/mikro-licence-period.repository';
 import { MikroRenewalFactsReader } from '@auth/onboarding/infrastructure/persistence/mikro-renewal-facts.reader';
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
-import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { MikroDeviceSetupRequestRepository as AdminRequests } from '../../apps/auth/src/mikro-device-setup-request.repository';
 import { CreateDeviceSetupRequestUseCase } from '../../apps/fleet/src/contexts/fleet/device-setup-requests/application/use-cases/create-device-setup-request.use-case';
 import { MikroDeviceSetupRequestRepository as FleetRequests } from '../../apps/fleet/src/contexts/fleet/device-setup-requests/infrastructure/repositories/mikro-device-setup-request.repository';
 import { DeviceRecordSchema, DeviceSetupRequestRecordSchema, getFleetOrm } from '../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm';
 import { dbEnabled, getConfig } from './helper';
 import { fleetSync, sqlAuthDeviceStock, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
-import { DeviceStockCheckoutRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-checkout.repository';
 import { DeviceSetupPricingRepository } from '@auth/device-stock/infrastructure/persistence/device-setup-pricing.repository';
-import { DeviceStockAssignmentRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-assignment.repository';
-import { DeviceStockNoticeRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-notice.repository';
-import { DeviceStockInventoryRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-inventory.repository';
+import { deviceStockServices } from './device-stock-services.fake';
 
 // Keep this test independent of unrelated fleet migrations that require PostGIS.
 vi.mock('../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm', async (importOriginal) => ({
@@ -38,10 +34,10 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let fleetRequests: FleetRequests;
   let submit: CreateDeviceSetupRequestUseCase;
   let repo: DeviceStockWaitlistRepository;
-  let service: DeviceStockWaitlistService;
-  let demoService: DeviceStockWaitlistService;
+  let service: ReturnType<typeof deviceStockServices>;
+  let demoService: ReturnType<typeof deviceStockServices>;
   let invoiceSequence = 0;
-  let legacyService: DeviceStockWaitlistService;
+  let legacyService: ReturnType<typeof deviceStockServices>;
   let facts: MikroRenewalFactsReader;
   let legacyPricing: DeviceSetupRequestPricingService;
   const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
@@ -85,13 +81,10 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const mockPricing = { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
       quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
     }), activateFirstStockPurchase:vi.fn(), recordStockPurchase:vi.fn() };
-    const createService = (gateway: unknown, pricing: unknown = mockPricing) => new DeviceStockWaitlistService(repo, settings as never, {} as never,
-      gateway as never,
-      {} as never, {} as never, {} as never,
-      pricing as never,
-      { raise:vi.fn() } as never,{ autoBindUnits:async()=>[] } as never,
-      {} as never,{} as never,{} as never,new DeviceStockCheckoutRepository(),
-      new DeviceStockAssignmentRepository(repo, sqlFleetStock(authRun)), new DeviceStockNoticeRepository(repo), new DeviceStockInventoryRepository(repo));
+    const createService = (gateway: unknown, pricing: unknown = mockPricing) => deviceStockServices(repo, {
+      fleet: sqlFleetStock(authRun), config: settings, gateway, pricing,
+      alerts: { raise:vi.fn() }, installations: { autoBindUnits:async()=>[] },
+    });
     service = createService({ name:'test-payments', isConfigured:()=>true,initiateCharge,verifyCharge });
     const demoGateway = { name:'paystack', demo:true, isConfigured:()=>false,
       initiateCharge:disabledGatewayCall, verifyCharge:disabledGatewayCall };
@@ -155,7 +148,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
 
     const request = (await requests.findById(item.id))!;
     expect(request.stockReview).toMatchObject({waitForRemainder:true,mix:[{model:original.name,quantity:1},{model:alternate.name,quantity:1}]});
-    await service.approveSetupStock(request,'staff',null);
+    await service.approvals.approveSetupStock(request,'staff',null);
     expect(await requests.findById(item.id)).toMatchObject({status:'awaiting_payment',charges:{totalKobo:100000}});
     expect(await repo.setupPaidUnitsReady(item.id)).toBe(false);
     expect(await repo.row(item.id)).toMatchObject({requested:3,offered:1,waiting:1,replaced:1});
@@ -163,21 +156,21 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     expect(substituteRows).toHaveLength(1);
 
     for(const id of [item.id,substituteRows[0]!.id]){
-      const [offer] = (await service.customer(id,token(id))).offers;
+      const [offer] = (await service.offers.customer(id,token(id))).offers;
       expect(offer).toMatchObject({quantity:1,amountKobo:50000,state:'held'});
-      await service.checkout(id,offer!.id,token(id),50000);
+      await service.offers.checkout(id,offer!.id,token(id),50000);
     }
-    expect(await service.verifySetupPayment(item.id)).toEqual({verified:false});
+    expect(await service.offers.verifySetupPayment(item.id)).toEqual({verified:false});
     expect(await requests.findById(item.id)).toMatchObject({status:'awaiting_payment'});
     const [first,last] = initiateCharge.mock.calls.slice(-2).map(args=>args[0].reference);
-    await service.settle(first!,'test-payments',true,{amountKobo:50000,currency:'NGN'});
+    await service.offers.settle(first!,'test-payments',true,{amountKobo:50000,currency:'NGN'});
     expect(await requests.findById(item.id)).toMatchObject({status:'awaiting_payment'});
     verifyCharge.mockResolvedValueOnce({paid:true,amountKobo:50000,currency:'NGN'});
-    expect(await service.verifySetupPayment(item.id)).toEqual({verified:true});
+    expect(await service.offers.verifySetupPayment(item.id)).toEqual({verified:true});
     expect(verifyCharge).toHaveBeenLastCalledWith(last);
     expect(await requests.findById(item.id)).toMatchObject({status:'ready_for_installation'});
     expect(await repo.setupPaidUnitsReady(item.id)).toBe(false);
-    await service.assignPending();
+    await service.sweep.assignPending();
     expect(await repo.setupPaidUnitsReady(item.id)).toBe(true);
     expect(await run("select tenant_id from fleet_devices where id in (?,?)",[main,substitute])).toEqual([
       {tenant_id:cmd.tenantId},{tenant_id:cmd.tenantId},
@@ -192,7 +185,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const checked = await submit.review(cmd.stockModelId,cmd.quantity,cmd.useCase,[]);
     const item = (await submit.execute({...cmd,stockFingerprint:checked.fingerprint}));
     await run("update fleet_devices set lifecycle_status='faulty' where id=?",[second]);
-    await expect(service.approveSetupStock((await requests.findById(item.id))!,'staff',null)).rejects.toThrow(/stock changed/i);
+    await expect(service.approvals.approveSetupStock((await requests.findById(item.id))!,'staff',null)).rejects.toThrow(/stock changed/i);
     expect(await requests.findById(item.id)).toMatchObject({status:'under_review',charges:null});
     expect(await repo.managed(item.id)).toBe(false);
     expect(await run('select hold_cause from fleet_devices where id=?',[first])).toEqual([{hold_cause:null}]);
@@ -204,16 +197,16 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const checked = await submit.review(cmd.stockModelId,cmd.quantity,cmd.useCase,[]);
     expect(checked.lines[0]).toMatchObject({ originalNow:0,options:[],waiting:1 });
     const submitted = await submit.execute({...cmd,stockFingerprint:checked.fingerprint,waitForRemainder:true});
-    await service.approveSetupStock((await requests.findById(submitted.id))!,'staff',null);
+    await service.approvals.approveSetupStock((await requests.findById(submitted.id))!,'staff',null);
     expect(await requests.findById(submitted.id)).toMatchObject({status:'awaiting_payment',charges:null});
-    expect((await service.customer(submitted.id,token(submitted.id))).offers).toEqual([]);
+    expect((await service.offers.customer(submitted.id,token(submitted.id))).offers).toEqual([]);
     const restocked = await unit(device);
     await repo.atomic(tx=>repo.allocate(tx));
-    const [offer] = (await service.customer(submitted.id,token(submitted.id))).offers;
+    const [offer] = (await service.offers.customer(submitted.id,token(submitted.id))).offers;
     expect(offer).toMatchObject({quantity:1,state:'held',amountKobo:50000});
     await run("update fleet_devices set lifecycle_status='faulty' where id=?",[restocked]);
     const before=initiateCharge.mock.calls.length;
-    await expect(service.checkout(submitted.id,offer!.id,token(submitted.id),50000)).rejects.toThrow(/no longer available/i);
+    await expect(service.offers.checkout(submitted.id,offer!.id,token(submitted.id),50000)).rejects.toThrow(/no longer available/i);
     expect(initiateCharge).toHaveBeenCalledTimes(before);
   });
 
@@ -230,23 +223,23 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const reviewed = await submit.review(device.id,cmd.quantity,cmd.useCase,[]);
     const { id } = await submit.execute({...cmd,stockFingerprint:reviewed.fingerprint,waitForRemainder:true});
     const request = (await requests.findById(id))!;
-    await expect(legacyService.approveSetupStock(request,'staff',null)).rejects.toMatchObject({ code:FIRST_M2M_PLAN_REQUIRED });
-    await expect(legacyService.approveSetupStock(request,'staff',null,'invalid')).rejects.toThrow(/available M2M licence plan/);
+    await expect(legacyService.approvals.approveSetupStock(request,'staff',null)).rejects.toMatchObject({ code:FIRST_M2M_PLAN_REQUIRED });
+    await expect(legacyService.approvals.approveSetupStock(request,'staff',null,'invalid')).rejects.toThrow(/available M2M licence plan/);
     expect(await repo.managed(id)).toBe(false);
     expect(await run('select m2m_plan_code from system_tenant_onboardings where id=?',[sourceId])).toEqual([{m2m_plan_code:null}]);
 
-    await legacyService.approveSetupStock(request,'staff',null,'m2m_standard');
+    await legacyService.approvals.approveSetupStock(request,'staff',null,'m2m_standard');
     expect(await run('select m2m_plan_code,subscription from system_tenant_onboardings where id=?',[sourceId])).toEqual([
       {m2m_plan_code:'m2m_standard',subscription:{planCode:'professional',billingCycle:'monthly'}},
     ]);
     expect(await run('select id from tenant_licence_periods where tenant_id=?',[cmd.tenantId])).toEqual([]);
     expect(await repo.atomic(tx=>legacyPricing.chargesFor(cmd.tenantId,1,tx))).toMatchObject({planCode:'m2m_standard'});
-    const [offer] = (await legacyService.customer(id,token(id))).offers;
+    const [offer] = (await legacyService.offers.customer(id,token(id))).offers;
     expect(offer).toMatchObject({quantity:1,state:'held'});
     expect(offer!.amountKobo).toBeGreaterThanOrEqual(7700000);
     await Promise.all([
-      legacyService.checkout(id,offer!.id,token(id),offer!.amountKobo),
-      legacyService.checkout(id,offer!.id,token(id),offer!.amountKobo),
+      legacyService.offers.checkout(id,offer!.id,token(id),offer!.amountKobo),
+      legacyService.offers.checkout(id,offer!.id,token(id),offer!.amountKobo),
     ]);
     const period = () => run('select plan_code,device_count,status,application_id from tenant_licence_periods where tenant_id=?',[cmd.tenantId]);
     expect(await period()).toEqual([{plan_code:'m2m_standard',device_count:1,status:'active',application_id:sourceId}]);
@@ -257,8 +250,8 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
 
     await unit(device);
     await repo.atomic(tx=>repo.allocate(tx));
-    const newOffer=(await legacyService.customer(id,token(id))).offers.find(row=>row.state==='held')!;
-    await legacyService.checkout(id,newOffer.id,token(id),newOffer.amountKobo);
+    const newOffer=(await legacyService.offers.customer(id,token(id))).offers.find(row=>row.state==='held')!;
+    await legacyService.offers.checkout(id,newOffer.id,token(id),newOffer.amountKobo);
     expect(await period()).toEqual([{plan_code:'m2m_standard',device_count:2,status:'active',application_id:sourceId}]);
     expect(await repo.row(id)).toMatchObject({paid:2,waiting:0});
 
@@ -266,7 +259,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     await unit(device);
     const nextReview = await submit.review(device.id,1,cmd.useCase,[]);
     const next = await submit.execute({...cmd,quantity:1,stockFingerprint:nextReview.fingerprint});
-    await expect(legacyService.approveSetupStock((await requests.findById(next.id))!,'staff',null,'m2m_standard'))
+    await expect(legacyService.approvals.approveSetupStock((await requests.findById(next.id))!,'staff',null,'m2m_standard'))
       .rejects.toThrow(/no active licence plan/);
     expect(await repo.managed(next.id)).toBe(false);
   });
@@ -277,23 +270,23 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const cmd = command(device.id,2);
     const checked = await submit.review(cmd.stockModelId,cmd.quantity,cmd.useCase,[]);
     const {id} = await submit.execute({...cmd,stockFingerprint:checked.fingerprint,waitForRemainder:true});
-    await demoService.approveSetupStock((await requests.findById(id))!,'staff',null);
-    const [offer] = (await demoService.customer(id,token(id))).offers;
+    await demoService.approvals.approveSetupStock((await requests.findById(id))!,'staff',null);
+    const [offer] = (await demoService.offers.customer(id,token(id))).offers;
     expect(offer).toMatchObject({quantity:1,state:'held',amountKobo:50000});
-    await expect(demoService.checkout(id,offer!.id,token(id),49999)).rejects.toThrow(/review the current offer amount/i);
-    expect(await demoService.verifySetupPayment(id)).toEqual({verified:false});
+    await expect(demoService.offers.checkout(id,offer!.id,token(id),49999)).rejects.toThrow(/review the current offer amount/i);
+    expect(await demoService.offers.verifySetupPayment(id)).toEqual({verified:false});
     expect(await Promise.all([
-      demoService.checkout(id,offer!.id,token(id),50000),
-      demoService.checkout(id,offer!.id,token(id),50000),
+      demoService.offers.checkout(id,offer!.id,token(id),50000),
+      demoService.offers.checkout(id,offer!.id,token(id),50000),
     ])).toEqual([{autoPaid:true,authorizationUrl:null},{autoPaid:true,authorizationUrl:null}]);
     expect(await run("select provider,state,amount_kobo::int from device_stock_offer_payments where offer_id=?",[offer!.id]))
       .toEqual([{provider:'demo',state:'paid',amount_kobo:50000}]);
-    expect(await demoService.verifySetupPayment(id)).toEqual({verified:true});
-    expect(await demoService.verify(id,token(id))).toMatchObject({paid:1,waiting:1,offers:[{state:'paid'}]});
+    expect(await demoService.offers.verifySetupPayment(id)).toEqual({verified:true});
+    expect(await demoService.offers.verify(id,token(id))).toMatchObject({paid:1,waiting:1,offers:[{state:'paid'}]});
     expect(disabledGatewayCall).not.toHaveBeenCalled();
     expect(await requests.findById(id)).toMatchObject({status:'ready_for_installation',
       timeline:expect.arrayContaining([expect.objectContaining({note:'Dev test payment auto-confirmed'})])});
-    await demoService.assignPending();
+    await demoService.sweep.assignPending();
     expect(await repo.row(id)).toMatchObject({paid:1,assigned:1,waiting:1});
     expect(await run("select tenant_id from fleet_devices where id=?",[physical])).toEqual([{tenant_id:cmd.tenantId}]);
   });

@@ -1,5 +1,5 @@
 import { duplicateIdentityRule } from './organization-name-conflict';
-import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockOfferCheckoutService } from '@auth/device-stock/application/services/device-stock-offer-checkout.service';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import {
@@ -148,7 +148,7 @@ export class OnboardingController extends BaseAuthController {
     @Inject(SaveFeatureTogglesUseCase) private readonly saveFeatureTogglesUseCase: SaveFeatureTogglesUseCase,
     @Inject(CompleteOnboardingUseCase) private readonly completeOnboardingUseCase: CompleteOnboardingUseCase,
     @Inject(SYSTEM_SETTINGS_REPOSITORY) private readonly systemSettings: SystemSettingsRepository,
-    @Inject(DeviceStockWaitlistService) private readonly stockWaitlist?: DeviceStockWaitlistService,
+    @Inject(DeviceStockOfferCheckoutService) private readonly stockWaitlist?: DeviceStockOfferCheckoutService,
   ) {
     super(activityLogService);
   }

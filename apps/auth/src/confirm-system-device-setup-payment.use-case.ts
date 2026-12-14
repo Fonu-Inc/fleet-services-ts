@@ -1,4 +1,4 @@
-import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
+import { DeviceStockOfferCheckoutService } from '@auth/device-stock/application/services/device-stock-offer-checkout.service';
 import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { CONFIRMED_PAYMENT_NOTE, hasUnconfirmedAutoPayment } from '@auth/device-stock/domain/device-setup-payment-settlement';
 import { canTransitionSetupRequest } from '@shared/devices';
@@ -30,7 +30,7 @@ export class ConfirmSystemDeviceSetupPaymentUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY)
     private readonly repo: DeviceSetupRequestRepository,
-    @Inject(DeviceStockWaitlistService) private readonly stock?: DeviceStockWaitlistService,
+    @Inject(DeviceStockOfferCheckoutService) private readonly stock?: DeviceStockOfferCheckoutService,
   ) {}
 
   async verify(accessToken: string, requestId: string) {
