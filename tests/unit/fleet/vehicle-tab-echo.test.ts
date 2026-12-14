@@ -7,7 +7,7 @@ const positions = { findByVehicleIds: vi.fn(async () => new Map()) };
 
 function controllerWith(listVehicles: { execute: (...args: unknown[]) => Promise<unknown> }): VehiclesController {
   const rest = Array.from({ length: 19 }, () => ({}));
-  return Object.assign(Reflect.construct(VehiclesController, [{}, {}, listVehicles, ...rest]), { positions });
+  return Object.assign(Reflect.construct(VehiclesController, [{}, {}, positions, listVehicles, ...rest]), { positions });
 }
 
 const req = { user: { tenantId: "tenant-a", userId: "u1", role: "OWNER_OPERATOR" } } as never;

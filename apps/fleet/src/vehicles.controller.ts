@@ -5,20 +5,16 @@ import {
   Body,
   ConflictException,
   Res,
-  Param,
   Inject,
   Get,
   Headers,
   Req,
-  Patch,
-  Delete,
   Controller,
   UseGuards,
   UseInterceptors,
   UploadedFile,
   Post,
   Query,
-  NotFoundException,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from "@shared/http";
@@ -34,27 +30,14 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
-import {
-  RequireIdempotency,
-  Roles,
-  Role,
-  IdempotencyGuard,
-  RolesGuard,
-} from "@shared/rbac";
+import { RequireIdempotency, Roles, Role, IdempotencyGuard, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
 import { ListFuelRecordsUseCase } from "./contexts/fleet/fuel";
 import { ComplianceDocumentsUseCase } from "./compliance-documents.use-case";
 import { FleetFinancialsUseCase } from "./fleet-financials.use-case";
 import { FleetAnalyticsUseCase } from "./fleet-analytics.use-case";
-import {
-  resolveVehicleTab,
-  VEHICLE_TAB_HEADER,
-  type VehicleTab,
-} from "./contexts/fleet/vehicles/domain/vehicle-tabs";
-import {
-  applyFuelFilters,
-  type FuelRecordView,
-} from "./contexts/fleet/fuel/domain/fuel-analytics";
+import { resolveVehicleTab, VEHICLE_TAB_HEADER, type VehicleTab } from "./contexts/fleet/vehicles/domain/vehicle-tabs";
+import { applyFuelFilters, type FuelRecordView } from "./contexts/fleet/fuel/domain/fuel-analytics";
 import {
   normalizeCapacityUnit,
   VEHICLE_CAPACITY_UNITS,
@@ -70,45 +53,20 @@ import {
   VEHICLE_QUOTA_READER,
   type VehicleQuotaReader,
 } from "./contexts/fleet/vehicles/domain/ports/vehicle-quota-reader.port";
-import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
-import { ListDevicesUseCase, ListVehicleTripsUseCase } from "./contexts/fleet/devices";
-import { DEVICE_REPOSITORY, type DeviceRepository } from "./contexts/fleet/devices/domain/repositories/device.repository";
-import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
-import { Portals, OnResource, Requires } from "@shared/access";
-import {
-  BulkImportVehiclesUseCase,
-  SetVehicleStatusUseCase,
-  UnassignDriverFromVehicleUseCase,
-  ListVehiclesUseCase,
-  RegisterVehicleGpsDeviceUseCase,
-  AssignDriverToVehicleUseCase,
-  GetVehicleUseCase,
-  CreateVehicleUseCase,
-  UpdateVehicleUseCase,
-} from "./contexts/fleet/vehicles";
+import { FleetRequestContext, type DownloadResponse } from "./base.controller";
+import { Portals, OnResource } from "@shared/access";
+import { BulkImportVehiclesUseCase, ListVehiclesUseCase, CreateVehicleUseCase } from "./contexts/fleet/vehicles";
 import {
   VehicleSummaryResponse,
-  VehicleDriverAssignmentResponse,
-  NearestVehicleListResponse,
   VehicleResponse,
   BulkVehicleImportResponse,
-  VehicleHealthResponse,
-  VehicleHealthListResponse,
   VehicleListResponse,
 } from "./dto/fleet.schema";
-import {
-  RegisterGpsDeviceDto,
-  AssignDriverToVehicleDto,
-  SetVehicleStatusDto,
-  UpdateVehicleDto,
-  VehicleListQueryDto,
-  CreateVehicleDto,
-} from "./dto/vehicle.dto";
+import { VehicleListQueryDto, CreateVehicleDto } from "./dto/vehicle.dto";
 import { MaintenanceRecordsUseCase } from "./maintenance-records.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
 import {
   VEHICLE_POSITION_REPOSITORY,
-  type VehiclePosition,
   type VehiclePositionRepository,
 } from "./contexts/fleet/tracking/domain/vehicle-position.repository";
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
@@ -116,18 +74,7 @@ import { parseUploadedCsv } from "./fleet-error-rules";
 import { errorMessage, orFallback } from "@shared/errors";
 import { FLEET_VEHICLE_TYPES } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { FLEET_ASSET_STATUSES } from "./contexts/fleet/shared/domain/fleet-status";
-
-function isCoordinate({ lat, lng }: { lat: number; lng: number }): boolean {
-  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-}
-
-type HealthVehicle = {
-  id: string;
-  plateNumber: string;
-  model: string;
-  assignedDriverId: string | null;
-  gpsDevice?: { imei: string } | null;
-};
+import { VehiclesControllerBase } from "./vehicles-base.controller";
 
 @ApiTags("Vehicles")
 @Portals("tenant")
@@ -135,105 +82,23 @@ type HealthVehicle = {
 @Controller("vehicles")
 @TenantScoped()
 @UseGuards(RolesGuard)
-export class VehiclesController extends BaseFleetController {
+export class VehiclesController extends VehiclesControllerBase {
   constructor(
-    @Inject(AuditLogService) protected readonly auditLog: AuditLogService,
-    @Inject(EVENT_BUS) protected readonly bus: EventBus,
+    @Inject(AuditLogService) auditLog: AuditLogService,
+    @Inject(EVENT_BUS) bus: EventBus,
+    @Inject(VEHICLE_POSITION_REPOSITORY) positions: VehiclePositionRepository,
     @Inject(ListVehiclesUseCase) private readonly listVehiclesUseCase: ListVehiclesUseCase,
-    @Inject(ListDevicesUseCase) private readonly listDevicesUseCase: ListDevicesUseCase,
-    @Inject(ListVehicleTripsUseCase) private readonly listVehicleTripsUseCase: ListVehicleTripsUseCase,
     @Inject(CreateVehicleUseCase) private readonly createVehicleUseCase: CreateVehicleUseCase,
-    @Inject(GetVehicleUseCase) private readonly getVehicleUseCase: GetVehicleUseCase,
-    @Inject(UpdateVehicleUseCase) private readonly updateVehicleUseCase: UpdateVehicleUseCase,
-    @Inject(AssignDriverToVehicleUseCase) private readonly assignDriverToVehicleUseCase: AssignDriverToVehicleUseCase,
-    @Inject(UnassignDriverFromVehicleUseCase) private readonly unassignDriverFromVehicleUseCase: UnassignDriverFromVehicleUseCase,
-    @Inject(SetVehicleStatusUseCase) private readonly setVehicleStatusUseCase: SetVehicleStatusUseCase,
-    @Inject(RegisterVehicleGpsDeviceUseCase) private readonly registerVehicleGpsDeviceUseCase: RegisterVehicleGpsDeviceUseCase,
     @Inject(BulkImportVehiclesUseCase) private readonly bulkImportVehiclesUseCase: BulkImportVehiclesUseCase,
-    @Inject(VEHICLE_POSITION_REPOSITORY) private readonly positions: VehiclePositionRepository,
     @Inject(MaintenanceRecordsUseCase) private readonly maintenanceRecordsUseCase: MaintenanceRecordsUseCase,
     @Inject(VEHICLE_QUOTA_READER) private readonly vehicleQuotaReader: VehicleQuotaReader,
     @Inject(ListFuelRecordsUseCase) private readonly listFuelRecordsUseCase: ListFuelRecordsUseCase,
     @Inject(ComplianceDocumentsUseCase) private readonly complianceDocumentsUseCase: ComplianceDocumentsUseCase,
     @Inject(FleetFinancialsUseCase) private readonly fleetFinancialsUseCase: FleetFinancialsUseCase,
     @Inject(FleetAnalyticsUseCase) private readonly fleetAnalyticsUseCase: FleetAnalyticsUseCase,
-    @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
-    @Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository,
     @Inject(InsightsHistoryUseCase) private readonly insights: InsightsHistoryUseCase,
   ) {
-    super(auditLog, bus);
-  }
-
-  private readonly HEALTH_THRESHOLD_MS = Number(process.env["VEHICLE_HEALTH_THRESHOLD_MS"] ?? 300_000);
-
-  @Get(":vehicleId/health")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "Get last seen status" })
-  @ApiOkResponse({ type: VehicleHealthResponse })
-  async getVehicleHealth(@Param("vehicleId") vehicleId: string, @Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, vehicleId, req);
-    const vehicle = (await this.runFleetUseCase(() =>
-      this.getVehicleUseCase.execute(vehicleId, tenantId),
-    )) as unknown as HealthVehicle;
-    const positions = await this.positions.findByVehicleIds(tenantId, [vehicle.id]);
-    return { status: true, data: this.buildHealth(vehicle, positions.get(vehicle.id)) };
-  }
-
-  @Get("health")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "List all last seen statuses" })
-  @ApiOkResponse({ type: VehicleHealthListResponse })
-  async listVehicleHealth(@Req() req: FleetRequestContext) {
-    const tenantId = this.tenantIdFromRequest(req);
-    const vehicles = (await this.listVehiclesUseCase.execute({
-      tenantId,
-      ownerOperatorId: this.ownerOperatorIdFromRequest(req),
-    })) as unknown as HealthVehicle[];
-    const positions = await this.positions.findByVehicleIds(tenantId, vehicles.map((v) => v.id));
-    const data = vehicles.map((v) => this.buildHealth(v, positions.get(v.id)));
-    return { status: true, data };
-  }
-
-  @Get("nearest")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
-  @ApiOperation({ summary: "Find nearest vehicles to a coordinate" })
-  @ApiQuery({ name: "lat", required: true, type: Number })
-  @ApiQuery({ name: "lng", required: true, type: Number })
-  @ApiQuery({ name: "limit", required: false, type: Number })
-  @ApiOkResponse({ type: NearestVehicleListResponse })
-  async nearestVehicles(
-    @Query("lat") lat: string,
-    @Query("lng") lng: string,
-    @Query("limit") limit = "5",
-    @Req() req: FleetRequestContext,
-  ): Promise<NearestVehicleListResponse> {
-    const origin = { lat: parseFloat(lat), lng: parseFloat(lng) };
-    if (!isCoordinate(origin)) throw new BadRequestException("lat and lng must be a valid coordinate");
-    const maxResults = parseInt(limit, 10) || 5;
-    const tenantId = this.tenantIdFromRequest(req);
-
-    const vehicles = (await this.listVehiclesUseCase.execute({
-      tenantId,
-      ownerOperatorId: this.ownerOperatorIdFromRequest(req),
-    })) as unknown as HealthVehicle[];
-    const byId = new Map(vehicles.map((v) => [v.id, v]));
-    const nearest = await this.positions.nearest(tenantId, origin, [...byId.keys()], maxResults);
-
-    const data = nearest.map((position) => {
-      const v = byId.get(position.vehicleId)!;
-      return {
-        vehicleId: v.id,
-        plateNumber: v.plateNumber,
-        model: v.model,
-        assignedDriverId: v.assignedDriverId,
-        lat: position.lat,
-        lng: position.lng,
-        distanceKm: position.distanceKm,
-      };
-    });
-
-    return { status: true, message: "success", data } as unknown as NearestVehicleListResponse;
+    super(auditLog, bus, positions);
   }
 
   /** Retrieve vehicles with optional dispatch-centric filters */
@@ -295,18 +160,6 @@ export class VehiclesController extends BaseFleetController {
     const { items, meta } = await this.listVehiclesUseCase.executePage(filters, query.page ?? 1, query.limit ?? DEFAULT_PAGE_SIZE);
     const data = await this.withLatestReadings(tenantId, items);
     return { status: true, message: "success", tab, data, meta } as unknown as VehicleListResponse;
-  }
-
-  /** Fuel and odometer as the vehicle's tracker last reported them; null until it reports one. */
-  private async withLatestReadings<V extends { id: string }>(tenantId: string, vehicles: V[]) {
-    const positions = await this.positions
-      .findByVehicleIds(tenantId, vehicles.map((vehicle) => vehicle.id))
-      .catch(() => new Map<string, VehiclePosition>());
-    return vehicles.map((vehicle) => ({
-      ...vehicle,
-      fuelLevelPercent: positions.get(vehicle.id)?.fuelLevelPercent ?? null,
-      odometerKm: positions.get(vehicle.id)?.odometerKm ?? null,
-    }));
   }
 
   /**
@@ -666,221 +519,5 @@ export class VehiclesController extends BaseFleetController {
     });
     await this.announceOwnedVehicles(req, result.records.map((record) => record.id));
     return result as unknown as BulkVehicleImportResponse;
-  }
-
-  /** Retrieve a vehicle by ID */
-
-  @Portals("tenant", "service")
-  @Get(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER)
-  @ApiOperation({ summary: "Get vehicle by ID" })
-  @ApiQuery({ name: "view", required: false, enum: ["summary"], description: "summary returns the vehicle alone, without devices, maintenance records or trips." })
-  @ApiOkResponse({ type: VehicleResponse })
-  async getVehicle(@Param("id") id: string, @Req() req: FleetRequestContext, @Query("view") view?: string): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const [vehicle] = await this.withLatestReadings(
-      tenantId,
-      [await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId))],
-    );
-    if (view === "summary") return vehicle as unknown as VehicleResponse;
-    const [devices, maintenanceRecords, trips] = await Promise.all([
-      this.listDevicesUseCase.execute({ tenantId, vehicleId: id }).catch(() => []),
-      this.maintenanceRecordsUseCase.list(tenantId, { vehicleId: id }).catch(() => []),
-      this.listVehicleTripsUseCase.execute(id, tenantId).catch(() => []),
-    ]);
-    return { ...vehicle, devices, maintenanceRecords, trips } as unknown as VehicleResponse;
-  }
-
-  /** Partially update a vehicle's details */
-
-  @Patch(":id")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Update vehicle" })
-  @ApiOkResponse({ type: VehicleResponse })
-  async updateVehicle(
-    @Param("id") id: string,
-    @Body() payload: UpdateVehicleDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const result = await this.runFleetUseCase(() =>
-      this.updateVehicleUseCase.execute({ id, ...payload, tenantId }),
-    ) as unknown as VehicleResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: id,
-      action: "vehicle.updated",
-      summary: "Vehicle updated",
-      metadata: payload as Record<string, unknown>,
-    });
-    return result;
-  }
-
-  /** Activate/deactivate vehicle availability for dispatch */
-
-  @Patch(":id/status")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({
-    summary: "Set vehicle status",
-    description: "Epic C (US-C04): activate/deactivate vehicle availability.",
-  })
-  @ApiOkResponse({ type: VehicleResponse })
-  async setVehicleStatus(
-    @Param("id") id: string,
-    @Body() payload: SetVehicleStatusDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const result = await this.runFleetUseCase(() =>
-      this.setVehicleStatusUseCase.execute({ id, status: payload.status, tenantId }),
-    ) as unknown as VehicleResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: id,
-      action: "vehicle.status.updated",
-      summary: "Vehicle status updated",
-      metadata: { status: payload.status },
-    });
-    return result;
-  }
-
-  /** Assign a driver to a vehicle (US-C03) */
-
-  @Requires("tenant.dispatch.manage")
-  @Patch(":id/assignment")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({
-    summary: "Assign driver to vehicle",
-    description: "Epic C (US-C03): assign a driver record to a vehicle record.",
-  })
-  @ApiOkResponse({ type: VehicleDriverAssignmentResponse })
-  @ApiBadRequestResponse({ description: "Invalid assignment rule (tenant/state mismatch)" })
-  async assignDriverToVehicle(
-    @Param("id") vehicleId: string,
-    @Body() payload: AssignDriverToVehicleDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<VehicleDriverAssignmentResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
-    this.assertAmongOwned(owned, [vehicleId]);
-    if (owned) {
-      // Taking another operator's driver onto your truck would hand you that driver's record.
-      const driver = await this.drivers.findById(payload.driverId, tenantId);
-      if (driver?.assignedVehicleId && !owned.has(driver.assignedVehicleId)) throw new NotFoundException("Driver not found");
-    }
-    const result = await this.runFleetUseCase(() =>
-      this.assignDriverToVehicleUseCase.execute({
-        vehicleId,
-        driverId: payload.driverId,
-        tenantId,
-      }),
-    ) as unknown as VehicleDriverAssignmentResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: vehicleId,
-      action: "vehicle.driver.assigned",
-      summary: "Driver assigned to vehicle",
-      metadata: { driverId: payload.driverId },
-    });
-    return result;
-  }
-
-  /** Remove current driver assignment from a vehicle */
-
-  @Requires("tenant.dispatch.manage")
-  @Delete(":id/assignment")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.DISPATCHER)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Unassign driver from vehicle" })
-  @ApiOkResponse({ type: VehicleResponse })
-  async unassignDriverFromVehicle(
-    @Param("id") vehicleId: string,
-    @Req() req: FleetRequestContext,
-  ): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, vehicleId, req);
-    const result = await this.runFleetUseCase(() =>
-      this.unassignDriverFromVehicleUseCase.execute(vehicleId, tenantId),
-    ) as unknown as VehicleResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: vehicleId,
-      action: "vehicle.driver.unassigned",
-      summary: "Driver unassigned from vehicle",
-    });
-    return result;
-  }
-
-  /** Register or replace GPS hardware mapped to a vehicle */
-
-  @Patch(":id/gps-device")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({
-    summary: "Register GPS device on vehicle",
-    description: "Epic C (US-C08): map a GPS device to a vehicle.",
-  })
-  @ApiOkResponse({ type: VehicleResponse })
-  async registerGpsDevice(
-    @Param("id") vehicleId: string,
-    @Body() payload: RegisterGpsDeviceDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<VehicleResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    const owned = await this.ownedVehicleIdsVia(this.listVehiclesUseCase, tenantId, req);
-    this.assertAmongOwned(owned, [vehicleId]);
-    if (owned) {
-      // Registering moves the IMEI off whatever vehicle holds it, so it must not be another operator's.
-      const device = await this.devices.findByImei(payload.imei, tenantId);
-      if (device?.vehicleId && !owned.has(device.vehicleId)) throw new NotFoundException("Device not found");
-    }
-    const result = await this.runFleetUseCase(() =>
-      this.registerVehicleGpsDeviceUseCase.execute({
-        vehicleId,
-        ...payload,
-        tenantId,
-      }),
-    ) as unknown as VehicleResponse;
-    await this.recordActivity(req, {
-      entityType: "vehicle",
-      entityId: vehicleId,
-      action: "vehicle.gps_device.registered",
-      summary: "Vehicle GPS device registered",
-      metadata: {
-        imei: payload.imei,
-        manufacturer: payload.manufacturer,
-        model: payload.model,
-        firmwareVersion: payload.firmwareVersion,
-      },
-    });
-    return result;
-  }
-
-  /** Retrieve drivers with optional dispatch-centric filters */
-
-  private buildHealth(vehicle: HealthVehicle, entry: VehiclePosition | undefined) {
-    const lastSeen = entry?.lastSeen ?? null;
-    const deviceId = entry?.deviceId ?? vehicle.gpsDevice?.imei ?? null;
-    const healthy = lastSeen !== null && Date.now() - lastSeen < this.HEALTH_THRESHOLD_MS;
-    return {
-      vehicleId: vehicle.id,
-      plateNumber: vehicle.plateNumber,
-      model: vehicle.model,
-      assignedDriverId: vehicle.assignedDriverId,
-      deviceId,
-      lastSeen,
-      healthy,
-    };
   }
 }

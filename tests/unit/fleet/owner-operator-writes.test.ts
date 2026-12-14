@@ -6,6 +6,7 @@ import { Role, ROLES_KEY } from "@shared/rbac";
 import { FuelController } from "../../../apps/fleet/src/fuel.controller";
 import { MaintenanceController } from "../../../apps/fleet/src/maintenance.controller";
 import { VehiclesController } from "../../../apps/fleet/src/vehicles.controller";
+import { VehicleRecordController } from "../../../apps/fleet/src/vehicle-record.controller";
 import { CreateVehicleDto } from "../../../apps/fleet/src/dto/vehicle.dto";
 import { FuelRecord } from "../../../apps/fleet/src/contexts/fleet/fuel/domain/entities/fuel-record.entity";
 import { FuelRecordNotFoundError } from "../../../apps/fleet/src/contexts/fleet/fuel/domain/errors/fuel-record-not-found.error";
@@ -22,7 +23,7 @@ describe("the routes an owner operator was refused on", () => {
   it.each([
     ["vehicles", VehiclesController, "createVehicle"],
     ["vehicles", VehiclesController, "bulkImportVehicles"],
-    ["vehicles", VehiclesController, "updateVehicle"],
+    ["vehicles", VehicleRecordController, "updateVehicle"],
     ["fuel", FuelController, "recordFuel"],
     ["fuel", FuelController, "exportFuel"],
     ["fuel", FuelController, "updateFuel"],
@@ -53,6 +54,13 @@ function vehicles(controllerOverrides: Record<string, unknown>) {
   return controller;
 }
 
+function vehicleRecords(controllerOverrides: Record<string, unknown>) {
+  return Object.assign(Object.create(VehicleRecordController.prototype), {
+    recordActivity: vi.fn(async () => undefined),
+    ...controllerOverrides,
+  }) as VehicleRecordController;
+}
+
 const lister = (rows: Array<Record<string, unknown>>) => ({
   execute: vi.fn(async (query: { ownerOperatorId?: string }) =>
     query.ownerOperatorId ? rows.filter((row) => row["ownerOperatorId"] === query.ownerOperatorId) : rows,
@@ -80,7 +88,7 @@ describe("an owner operator's vehicle writes", () => {
 
   it("updates a vehicle they own", async () => {
     const update = vi.fn(async () => ({ id: "v1" }));
-    const controller = vehicles({
+    const controller = vehicleRecords({
       listVehiclesUseCase: lister([{ id: "v1", ownerOperatorId: "op-1" }]),
       updateVehicleUseCase: { execute: update },
     });
@@ -92,7 +100,7 @@ describe("an owner operator's vehicle writes", () => {
 
   it("reads another owner's vehicle as not found on update", async () => {
     const update = vi.fn();
-    const controller = vehicles({
+    const controller = vehicleRecords({
       listVehiclesUseCase: lister([{ id: "v1", ownerOperatorId: "someone-else" }]),
       updateVehicleUseCase: { execute: update },
     });
@@ -104,7 +112,7 @@ describe("an owner operator's vehicle writes", () => {
   it("does not limit an admin to owned vehicles", async () => {
     const update = vi.fn(async () => ({ id: "v1" }));
     const list = lister([{ id: "v1", ownerOperatorId: "someone-else" }]);
-    const controller = vehicles({ listVehiclesUseCase: list, updateVehicleUseCase: { execute: update } });
+    const controller = vehicleRecords({ listVehiclesUseCase: list, updateVehicleUseCase: { execute: update } });
 
     await controller.updateVehicle("v1", { model: "X" } as never, admin);
 

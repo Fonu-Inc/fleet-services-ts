@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Role } from "@shared/rbac";
 import { FuelController } from "../../../apps/fleet/src/fuel.controller";
 import { VehiclesController } from "../../../apps/fleet/src/vehicles.controller";
+import { VehicleRecordController } from "../../../apps/fleet/src/vehicle-record.controller";
 import { FuelBudgetUseCase } from "../../../apps/fleet/src/contexts/fleet/fuel/application/fuel-budget.use-case";
 
 const owner = { user: { tenantId: "t1", userId: "op-1", role: Role.OWNER_OPERATOR } } as never;
@@ -164,6 +165,10 @@ describe("an owner operator's vehicle reads", () => {
     return Object.assign(Object.create(VehiclesController.prototype), { listVehiclesUseCase: fleet, ...extra }) as VehiclesController;
   }
 
+  function vehicleRecords(extra: Record<string, unknown>) {
+    return Object.assign(Object.create(VehicleRecordController.prototype), { listVehiclesUseCase: fleet, ...extra }) as VehicleRecordController;
+  }
+
   const detail = {
     getVehicleUseCase: { execute: vi.fn(async () => ({ id: "v1" })) },
     listDevicesUseCase: { execute: vi.fn(async () => []) },
@@ -173,15 +178,15 @@ describe("an owner operator's vehicle reads", () => {
   };
 
   it("reads another owner's vehicle as not found", async () => {
-    await expect(vehicles(detail).getVehicle("v2", owner)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(vehicleRecords(detail).getVehicle("v2", owner)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("returns their own vehicle", async () => {
-    await expect(vehicles(detail).getVehicle("v1", owner)).resolves.toMatchObject({ id: "v1" });
+    await expect(vehicleRecords(detail).getVehicle("v1", owner)).resolves.toMatchObject({ id: "v1" });
   });
 
   it("returns any vehicle to an admin", async () => {
-    await expect(vehicles(detail).getVehicle("v2", admin)).resolves.toMatchObject({ id: "v1" });
+    await expect(vehicleRecords(detail).getVehicle("v2", admin)).resolves.toMatchObject({ id: "v1" });
   });
 
   it("limits the fuel tab to their own vehicles", async () => {

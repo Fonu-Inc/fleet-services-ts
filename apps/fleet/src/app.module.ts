@@ -98,7 +98,9 @@ import {
   VEHICLE_REPOSITORY,
 } from "./contexts/fleet/vehicles";
 import { FleetController } from "./fleet.controller";
+import { VehicleHealthController } from "./vehicle-health.controller";
 import { VehiclesController } from "./vehicles.controller";
+import { VehicleRecordController } from "./vehicle-record.controller";
 import { DeviceInstallationController } from "./device-installation.controller";
 import { InstallerDevicesController } from "./installer-devices.controller";
 import { InstallerDevicesUseCases } from "./contexts/fleet/devices/application/use-cases/installer-devices.use-cases";
@@ -387,7 +389,9 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     InternalFleetController,
     InternalStorageController,
     FleetController,
+    VehicleHealthController,
     VehiclesController,
+    VehicleRecordController,
     DevicesController,
     DeviceInstallationController,
     InstallerDevicesController,
@@ -1038,7 +1042,9 @@ export class AppModule implements NestModule {
       .exclude({ path: "health", method: RequestMethod.GET })
       .forRoutes(
         FleetController,
+        VehicleHealthController,
         VehiclesController,
+        VehicleRecordController,
         DevicesController,
         DeviceInstallationController,
         InstallerDevicesController,

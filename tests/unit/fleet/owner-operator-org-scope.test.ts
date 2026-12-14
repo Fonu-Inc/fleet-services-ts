@@ -6,6 +6,7 @@ import { AuthContextMiddleware } from "../../../apps/fleet/src/auth-context.midd
 import { ComplianceController } from "../../../apps/fleet/src/compliance.controller";
 import { FuelController } from "../../../apps/fleet/src/fuel.controller";
 import { VehiclesController } from "../../../apps/fleet/src/vehicles.controller";
+import { VehicleRecordController } from "../../../apps/fleet/src/vehicle-record.controller";
 import { resolveOverviewScope } from "../../../apps/fleet/src/contexts/fleet/reports/domain/overview-scope";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryPermissionRemovalRepository } from "../../../apps/auth/src/in-memory-permission-removal.repository";
@@ -91,11 +92,11 @@ describe("the owner of an owner-operator organisation runs the whole fleet", () 
 
   it("can open and edit any vehicle in their organisation", async () => {
     const update = vi.fn(async () => ({ id: "v1" }));
-    const controller = Object.assign(Object.create(VehiclesController.prototype), {
+    const controller = Object.assign(Object.create(VehicleRecordController.prototype), {
       listVehiclesUseCase: fleet,
       recordActivity: vi.fn(async () => undefined),
       updateVehicleUseCase: { execute: update },
-    }) as VehiclesController;
+    }) as VehicleRecordController;
 
     await controller.updateVehicle("v1", { model: "X" } as never, asOwnerOperator("owner_operator"));
 
