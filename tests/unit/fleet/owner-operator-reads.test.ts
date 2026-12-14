@@ -128,7 +128,7 @@ describe("fuel budget scoping in the use case", () => {
       findAll: vi.fn(async () => allFuel.map((r) => ({ toPrimitives: () => r }))),
     };
     return Object.assign(Object.create(FuelBudgetUseCase.prototype), {
-      em: async () => ({ find: async () => budgets }),
+      budgets: { findAll: async () => budgets },
       fuelRepo,
     }) as FuelBudgetUseCase;
   }

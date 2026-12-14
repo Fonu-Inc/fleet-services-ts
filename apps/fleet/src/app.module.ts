@@ -320,6 +320,8 @@ import { ComplianceReminderSendService } from "./compliance-reminder-send.servic
 import { MikroComplianceDocumentRepository } from "./mikro-compliance-document.repository";
 import { COMPLIANCE_DOCUMENT_REPOSITORY } from "./compliance-document.repository";
 import { FleetFinancialsUseCase } from "./fleet-financials.use-case";
+import { FLEET_FINANCIAL_CONFIG_REPOSITORY } from "./fleet-financial-config.repository";
+import { MikroFleetFinancialConfigRepository } from "./mikro-fleet-financial-config.repository";
 import { DISPATCH_JOBS_READER } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
 import { HttpDispatchJobsReader } from "./contexts/fleet/dispatch/infrastructure/http-dispatch-jobs-reader";
 import { NoopDispatchJobsReader } from "./contexts/fleet/dispatch/infrastructure/noop-dispatch-jobs-reader";
@@ -329,6 +331,8 @@ import {
   DeleteFuelRecordUseCase,
   FUEL_RECORD_REPOSITORY,
   FuelBudgetUseCase,
+  FUEL_BUDGET_REPOSITORY,
+  MikroFuelBudgetRepository,
   FuelMetricsUseCase,
   FuelThresholdService,
   FUEL_THRESHOLD_REPOSITORY,
@@ -371,6 +375,8 @@ import { StorageReconciliationService } from "./storage-reconciliation.service";
 import { StorageReporterService } from "./storage-reporter.service";
 import { StorageUsageController } from "./storage-usage.controller";
 import { StorageUsageService } from "./storage-usage.service";
+import { STORAGE_USAGE_REPOSITORY } from "./storage-usage.repository";
+import { MikroStorageUsageRepository } from "./mikro-storage-usage.repository";
 import { TenantActiveGuard } from "./tenant-active.guard";
 import { TenantStatusService } from "./tenant-status.service";
 import { TenantGuard } from "./tenant.guard";
@@ -661,6 +667,8 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     },
     RecommendDriversUseCase,
     RecommendVehiclesUseCase,
+    MikroFleetFinancialConfigRepository,
+    { provide: FLEET_FINANCIAL_CONFIG_REPOSITORY, useExisting: MikroFleetFinancialConfigRepository },
     FleetFinancialsUseCase,
     DeliveryMetricsUseCase,
     ExportUseCase,
@@ -703,6 +711,8 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     EntitlementReaderService,
     QuotaService,
     StorageReporterService,
+    MikroStorageUsageRepository,
+    { provide: STORAGE_USAGE_REPOSITORY, useExisting: MikroStorageUsageRepository },
     StorageReconciliationService,
     StorageUsageService,
     // Global, unlike TenantGuard. A suspended tenant must be refused on every
@@ -1036,6 +1046,8 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     UpdateFuelRecordUseCase,
     DeleteFuelRecordUseCase,
     FuelMetricsUseCase,
+    MikroFuelBudgetRepository,
+    { provide: FUEL_BUDGET_REPOSITORY, useExisting: MikroFuelBudgetRepository },
     FuelBudgetUseCase,
   ],
 })

@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
 } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
+import { STORAGE_USAGE_REPOSITORY, type StorageUsageRepository } from "./storage-usage.repository";
 import { StorageReporterService } from "./storage-reporter.service";
 import { errorMessage, orFallback } from "@shared/errors";
 
@@ -34,6 +34,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(StorageReporterService) private readonly reporter: StorageReporterService,
+    @Inject(STORAGE_USAGE_REPOSITORY) private readonly storage: StorageUsageRepository,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -54,22 +55,7 @@ export class StorageReconciliationService implements OnApplicationBootstrap, OnA
     this.running = true;
 
     try {
-      const orm = await getFleetOrm(this.config.db);
-      // Summed in the database. The document count is unbounded, and pulling
-      // every row into memory to add them up would fail on the largest tenant
-      // first, which is the one this matters for.
-      const rows = await orm.em
-        .getConnection()
-        .execute<Array<{ tenant_id: string; bytes: string }>>(
-          // Every category the storage screen shows (see StorageUsageService), not PODs alone.
-          `select "tenant_id", coalesce(sum("bytes"), 0) as bytes from (
-             select "tenant_id", "size_bytes" as bytes from "fleet_documents"
-             union all
-             select "tenant_id", "image_bytes" from "fleet_waybills" where "image_key" is not null
-             union all
-             select "tenant_id", "file_size" from "fleet_compliance_documents" where "file_url" is not null
-           ) as files group by "tenant_id"`,
-        );
+      const rows = await this.storage.bytesPerTenant();
 
       for (const row of rows) {
         // One tenant failing must not stop the rest being corrected.

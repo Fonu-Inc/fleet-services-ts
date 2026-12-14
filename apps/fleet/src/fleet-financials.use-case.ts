@@ -8,8 +8,8 @@ import type { FuelRecordProps } from "./contexts/fleet/fuel/domain/entities/fuel
 import { monthsInWindow, trailingMonthWindows, type AnalyticsRange } from "./contexts/fleet/reports/domain/analytics-range";
 import { FUEL_RECORD_REPOSITORY, type FuelRecordRepository } from "./contexts/fleet/fuel/domain/repositories/fuel-record.repository";
 import { MAINTENANCE_RECORD_REPOSITORY, type MaintenanceRecordRepository, type StoredMaintenanceRecord } from "./maintenance-record.repository";
-import { getFleetOrm, FleetFinancialConfigRecord } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
-import { AppConfigService } from "@shared/config";
+import type { FleetFinancialConfigRecord } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
+import { FLEET_FINANCIAL_CONFIG_REPOSITORY, type FleetFinancialConfigRepository } from "./fleet-financial-config.repository";
 import { monthlyDepreciation, monthlyWages } from "./financial-costs";
 import { inclusiveEnd } from "./utils/date-window";
 import {
@@ -139,29 +139,8 @@ export class FleetFinancialsUseCase {
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
     @Inject(FUEL_RECORD_REPOSITORY) private readonly fuelRepo: FuelRecordRepository,
     @Inject(MAINTENANCE_RECORD_REPOSITORY) private readonly maintRepo: MaintenanceRecordRepository,
-    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(FLEET_FINANCIAL_CONFIG_REPOSITORY) private readonly configs: FleetFinancialConfigRepository,
   ) {}
-
-  private async getConfigs(tenantId: string): Promise<FleetFinancialConfigRecord[]> {
-    const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    return em.find(FleetFinancialConfigRecord, { tenantId });
-  }
-
-  private async saveConfig(cfg: FleetFinancialConfigRecord): Promise<void> {
-    const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    // The row is unique on (tenantId, vehicleId), not on the generated id, so
-    // conflicting on the id would insert a second row for the same vehicle.
-    await em.upsert(FleetFinancialConfigRecord, cfg, { onConflictFields: ["tenantId", "vehicleId"] });
-    await em.flush();
-  }
-
-  private async findConfig(tenantId: string, vehicleId: string): Promise<FleetFinancialConfigRecord | null> {
-    const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    return em.findOne(FleetFinancialConfigRecord, { tenantId, vehicleId });
-  }
 
   private async assertVehicleExists(tenantId: string, vehicleId: string): Promise<void> {
     if (!(await this.vehicleRepo.findById(vehicleId, tenantId))) throw new VehicleNotFoundError(vehicleId);
@@ -169,26 +148,26 @@ export class FleetFinancialsUseCase {
 
   async getConfig(tenantId: string, vehicleId: string): Promise<FleetFinancialConfigRecord | null> {
     await this.assertVehicleExists(tenantId, vehicleId);
-    return this.findConfig(tenantId, vehicleId);
+    return this.configs.findOne(tenantId, vehicleId);
   }
 
   async upsertConfig(tenantId: string, vehicleId: string, data: Record<string, unknown>) {
     await this.assertVehicleExists(tenantId, vehicleId);
-    const existing = await this.findConfig(tenantId, vehicleId);
+    const existing = await this.configs.findOne(tenantId, vehicleId);
     const cfg: FleetFinancialConfigRecord = {
       ...(existing ?? { id: randomUUID(), tenantId, vehicleId, createdAt: new Date() }),
       ...data,
       updatedAt: new Date(),
     } as FleetFinancialConfigRecord;
-    await this.saveConfig(cfg);
+    await this.configs.upsert(cfg);
     // Read back so the caller sees what was stored rather than what was sent.
-    return (await this.findConfig(tenantId, vehicleId)) ?? cfg;
+    return (await this.configs.findOne(tenantId, vehicleId)) ?? cfg;
   }
 
   // Only configs whose vehicle still exists: rows left by vehicles deleted
   // before deletion took the config with it would otherwise still list.
   async listConfigs(tenantId: string, allowedVehicleIds?: AllowedVehicleIds) {
-    const [configs, vehicles] = await Promise.all([this.getConfigs(tenantId), this.vehiclesIn(tenantId, allowedVehicleIds)]);
+    const [configs, vehicles] = await Promise.all([this.configs.findAll(tenantId), this.vehiclesIn(tenantId, allowedVehicleIds)]);
     const known = new Set(vehicles.map((v) => v.id));
     return configs.filter((c) => known.has(c.vehicleId));
   }
@@ -286,7 +265,7 @@ export class FleetFinancialsUseCase {
       this.dispatchJobs.listJobs(tenantId, { status: "delivered" }),
       this.fuelRepo.findAll({ tenantId, from: window.from, to: window.to }).then((rs) => rs.map((r) => r.toPrimitives())),
       this.maintRepo.findAllByTenant(tenantId),
-      this.getConfigs(tenantId),
+      this.configs.findAll(tenantId),
     ]);
     return { vehicles, jobs, fuelRecords, maintRecords, configs };
   }

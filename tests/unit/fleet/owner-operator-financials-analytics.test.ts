@@ -49,9 +49,8 @@ describe("an owner operator's financials", () => {
       { listJobs: async () => jobs } as never,
       { findAll: async () => fuel.map((f) => ({ toPrimitives: () => f })) } as never,
       { findAllByTenant: async () => [] } as never,
-      {} as never,
+      { findAll: async () => configs } as never,
     );
-    vi.spyOn(useCase as unknown as { getConfigs: () => Promise<unknown[]> }, "getConfigs").mockResolvedValue(configs);
     vi.spyOn(useCase, "getConfig").mockResolvedValue(null);
     vi.spyOn(useCase, "upsertConfig").mockResolvedValue({} as never);
     const controller = Object.assign(Object.create(FinancialsController.prototype), {

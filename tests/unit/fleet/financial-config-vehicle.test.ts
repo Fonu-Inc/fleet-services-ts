@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Role } from "@shared/rbac";
 import { FinancialsController } from "../../../apps/fleet/src/financials.controller";
 import { FleetFinancialsUseCase } from "../../../apps/fleet/src/fleet-financials.use-case";
+import { MikroFleetFinancialConfigRepository } from "../../../apps/fleet/src/mikro-fleet-financial-config.repository";
 import { MikroVehicleRepository } from "../../../apps/fleet/src/contexts/fleet/vehicles/infrastructure/repositories/mikro-vehicle.repository";
 import {
   FleetFinancialConfigRecord,
@@ -41,7 +42,7 @@ function controller() {
     {} as never,
     {} as never,
     {} as never,
-    { db: {} } as never,
+    new MikroFleetFinancialConfigRepository({ db: {} } as never),
   );
   return Object.assign(Object.create(FinancialsController.prototype), {
     fleetFinancialsUseCase: useCase,

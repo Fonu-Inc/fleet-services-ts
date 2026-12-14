@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
+import { STORAGE_USAGE_REPOSITORY, type StorageCountRow, type StorageUsageRepository } from "./storage-usage.repository";
 
 export const FLEET_STORAGE_CATEGORIES = ["pod", "waybill", "compliance"] as const;
 export type FleetStorageCategory = (typeof FLEET_STORAGE_CATEGORIES)[number];
@@ -13,8 +13,6 @@ export type StorageCategoryUsage = {
   /** Files stored before their size was recorded, left out of bytes. */
   unsizedFiles: number;
 };
-
-export type StorageCountRow = { category: string; files: string | number; sized: string | number; bytes: string | number | null };
 
 export function summarizeStorageCategories(rows: StorageCountRow[]): StorageCategoryUsage[] {
   return FLEET_STORAGE_CATEGORIES.map((key) => {
@@ -32,24 +30,13 @@ export function summarizeStorageCategories(rows: StorageCountRow[]): StorageCate
 
 @Injectable()
 export class StorageUsageService {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(STORAGE_USAGE_REPOSITORY) private readonly storage: StorageUsageRepository,
+  ) {}
 
   async forTenant(tenantId: string): Promise<StorageCategoryUsage[]> {
     if (this.config.persistence.backend !== "mikro-orm") return summarizeStorageCategories([]);
-
-    const orm = await getFleetOrm(this.config.db);
-    // Summed in the database from the sizes recorded at upload; the bucket is never listed.
-    const rows = await orm.em.getConnection().execute<StorageCountRow[]>(
-      `select 'pod' as category, count(*) as files, count(*) as sized, coalesce(sum("size_bytes"), 0) as bytes
-         from "fleet_documents" where "tenant_id" = ? and "doc_type" = 'pod'
-       union all
-       select 'waybill', count(*), count("image_bytes"), coalesce(sum("image_bytes"), 0)
-         from "fleet_waybills" where "tenant_id" = ? and "image_key" is not null
-       union all
-       select 'compliance', count(*), count("file_size"), coalesce(sum("file_size"), 0)
-         from "fleet_compliance_documents" where "tenant_id" = ? and "file_url" is not null`,
-      [tenantId, tenantId, tenantId],
-    );
-    return summarizeStorageCategories(rows);
+    return summarizeStorageCategories(await this.storage.countByCategory(tenantId));
   }
 }

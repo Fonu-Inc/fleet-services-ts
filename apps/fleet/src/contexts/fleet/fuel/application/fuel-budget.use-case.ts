@@ -1,8 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { randomUUID } from "crypto";
-import { AppConfigService } from "@shared/config";
 import { FUEL_RECORD_REPOSITORY, type FuelRecordRepository } from "../domain/repositories/fuel-record.repository";
-import { getFleetOrm, FleetFuelBudgetRecord } from "../../shared/infrastructure/persistence/fleet-orm";
+import { FUEL_BUDGET_REPOSITORY, type FuelBudgetRepository, type StoredFuelBudget } from "../domain/repositories/fuel-budget.repository";
 import { FUEL_BUDGET_PERIODS, type BudgetPeriodType } from "../domain/fuel-budget-period";
 
 export type { BudgetPeriodType };
@@ -31,13 +29,8 @@ export type BudgetVsActualRow = {
 export class FuelBudgetUseCase {
   constructor(
     @Inject(FUEL_RECORD_REPOSITORY) private readonly fuelRepo: FuelRecordRepository,
-    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(FUEL_BUDGET_REPOSITORY) private readonly budgets: FuelBudgetRepository,
   ) {}
-
-  private async em() {
-    const orm = await getFleetOrm(this.config.db);
-    return orm.em.fork();
-  }
 
   /**
    * allowedVehicleIds limits the answer to those vehicles' budgets. The
@@ -45,8 +38,7 @@ export class FuelBudgetUseCase {
    * does not see it.
    */
   async list(tenantId: string, allowedVehicleIds?: ReadonlySet<string> | null): Promise<FuelBudgetView[]> {
-    const em = await this.em();
-    const records = await em.find(FleetFuelBudgetRecord, { tenantId });
+    const records = await this.budgets.findAll(tenantId);
     const views = records.map((r) => this.toView(r));
     if (!allowedVehicleIds) return views;
     return views.filter((view) => view.scope === "vehicle" && allowedVehicleIds.has(view.vehicleId));
@@ -57,16 +49,7 @@ export class FuelBudgetUseCase {
     vehicleId: string,
     data: { periodType: BudgetPeriodType; amountNgn: number },
   ): Promise<FuelBudgetView> {
-    const scopeId = this.normalizeScope(vehicleId);
-    const em = await this.em();
-    const existing = await em.findOne(FleetFuelBudgetRecord, { tenantId, vehicleId: scopeId });
-    const record: FleetFuelBudgetRecord = {
-      ...(existing ?? { id: randomUUID(), tenantId, vehicleId: scopeId, createdAt: new Date() }),
-      periodType: data.periodType,
-      amountNgn: data.amountNgn,
-      updatedAt: new Date(),
-    } as FleetFuelBudgetRecord;
-    await em.upsert(FleetFuelBudgetRecord, record);
+    const record = await this.budgets.upsert(tenantId, this.normalizeScope(vehicleId), data);
     return this.toView(record);
   }
 
@@ -145,7 +128,7 @@ export class FuelBudgetUseCase {
     return v === "" || v.toLowerCase() === "all" || v.toLowerCase() === "fleet" ? FLEET_SCOPE : v;
   }
 
-  private toView(record: FleetFuelBudgetRecord): FuelBudgetView {
+  private toView(record: StoredFuelBudget): FuelBudgetView {
     return {
       id: record.id,
       vehicleId: record.vehicleId,

@@ -21,10 +21,7 @@ function useCaseWith(opts: Opts = {}) {
     { listJobs: async () => opts.jobs ?? [] } as never,
     { findAll: vi.fn(async () => opts.fuel ?? []) } as never,
     { findAllByTenant: async () => opts.maint ?? [] } as never,
-    {} as never,
-  );
-  vi.spyOn(useCase as unknown as { getConfigs: () => Promise<unknown[]> }, "getConfigs").mockResolvedValue(
-    (opts.configs ?? []).map((cfg) => ({ vehicleId: "v1", ...cfg })),
+    { findAll: async () => (opts.configs ?? []).map((cfg) => ({ vehicleId: "v1", ...cfg })) } as never,
   );
   return useCase;
 }

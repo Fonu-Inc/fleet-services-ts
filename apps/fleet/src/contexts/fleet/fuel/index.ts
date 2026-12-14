@@ -4,6 +4,7 @@ export { FUEL_RECORD_REPOSITORY } from "./domain/repositories/fuel-record.reposi
 export type { FuelRecordRepository, FuelRecordFilters } from "./domain/repositories/fuel-record.repository";
 export { FuelRecordNotFoundError } from "./domain/errors/fuel-record-not-found.error";
 export { FUEL_THRESHOLD_REPOSITORY } from "./domain/repositories/fuel-threshold.repository";
+export { FUEL_BUDGET_REPOSITORY } from "./domain/repositories/fuel-budget.repository";
 export type { FuelThresholdRepository } from "./domain/repositories/fuel-threshold.repository";
 export { FuelThresholdService } from "./application/fuel-threshold.service";
 export type { FuelEfficiencyThreshold } from "./application/fuel-threshold.service";
@@ -22,4 +23,5 @@ export type { BudgetPeriodType, FuelBudgetView, BudgetVsActualRow } from "./appl
 export { InMemoryFuelRecordRepository } from "./infrastructure/in-memory-fuel-record.repository";
 export { InMemoryFuelThresholdRepository } from "./infrastructure/in-memory-fuel-threshold.repository";
 export { MikroFuelThresholdRepository } from "./infrastructure/mikro-fuel-threshold.repository";
+export { MikroFuelBudgetRepository } from "./infrastructure/mikro-fuel-budget.repository";
 export { MikroFuelRecordRepository } from "./infrastructure/mikro-fuel-record.repository";
