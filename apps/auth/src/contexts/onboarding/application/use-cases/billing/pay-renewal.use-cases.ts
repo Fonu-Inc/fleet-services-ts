@@ -218,7 +218,7 @@ export class PayRenewalFromWalletUseCase {
           this.invoices.findById(invoice.id),
         ]);
         if (current?.status !== 'paid' || stored?.status === 'paid') return;
-        await this.wallet.credit(tenantId, payment.amountKobo, {
+        const credited = await this.wallet.credit(tenantId, payment.amountKobo, {
           category: 'refund',
           quantity: 1,
           unitRateKobo: payment.amountKobo,
@@ -226,6 +226,8 @@ export class PayRenewalFromWalletUseCase {
           reference: invoice.number,
           idempotencyKey: this.key('renewal-refund', invoice, payment),
         });
+        // Left as paid so the next recovery run retries; the idempotency key stops a double credit.
+        if (!credited.ok) throw new Error('wallet refused the refund credit');
         await this.payments.save({ ...current, status: 'refunded', note: 'Refunded: renewal could not be completed' });
       },
       undefined,
