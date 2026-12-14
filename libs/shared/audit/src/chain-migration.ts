@@ -1,19 +1,7 @@
+import type { ChainConnection } from "./chain-writer";
 import { GENESIS_HASH, hashAuditEntry, type HashableAuditEntry } from "./hash-chain";
 
-// Structural, so a MikroORM Migration satisfies it without importing the ORM
-// into a shared library. Rows come back loosely typed and are narrowed by the
-// toHashable callback the caller supplies.
-type Executor = {
-  execute(sql: string, params?: unknown[]): Promise<unknown>;
-};
-
-/**
- * SQL that adds the chain columns and a seq ordered by an existing timestamp.
- *
- * seq is populated by row_number rather than by adding a bigserial directly:
- * a bigserial fills existing rows in heap order, which is not the order the
- * events happened in, and the chain would then be built out of sequence.
- */
+/** seq is filled by row_number over the timestamp: a bigserial would number existing rows in heap order. */
 export function addChainColumnsSql(tableName: string, orderColumn: string): string[] {
   return [
     `alter table "${tableName}" add column if not exists "seq" bigint;`,
@@ -34,22 +22,14 @@ export function addChainColumnsSql(tableName: string, orderColumn: string): stri
   ];
 }
 
-/**
- * SQL that seals the table once every row is hashed. The unique index is the
- * backstop for a forked chain: each row_hash is the prev_hash of exactly one
- * successor, so a second row claiming the same predecessor cannot be inserted
- * even if a caller forgets the advisory lock.
- */
+/** The (tenant_id, prev_hash) unique index stops a forked chain even if a caller forgets the advisory lock. */
 export function sealChainSql(tableName: string): string[] {
   return [
     `alter table "${tableName}" alter column "prev_hash" set not null;`,
     `alter table "${tableName}" alter column "row_hash" set not null;`,
     `create unique index if not exists "${tableName}_chain_unique" on "${tableName}" ("tenant_id", "prev_hash");`,
     `create unique index if not exists "${tableName}_seq_unique" on "${tableName}" ("seq");`,
-    // A grant cannot protect these rows: migrations run as the connecting user,
-    // so that user owns the table, and an owner's privileges do not come from
-    // the PUBLIC grant that "revoke update, delete" removes. A trigger applies
-    // to the owner too.
+    // A trigger, not a revoke: the migrating user owns the table and a revoke does not bind the owner.
     `create or replace function truckmoov_audit_append_only() returns trigger as $$
      begin
        raise exception 'audit log is append-only: % on % is not permitted', tg_op, tg_table_name
@@ -76,17 +56,11 @@ export function dropChainSql(tableName: string): string[] {
 }
 
 /**
- * Chains every existing row, one independent chain per tenant, in seq order.
- *
- * These hashes are computed from the rows as they stand now. They establish a
- * baseline from this point on; they say nothing about whether a row was altered
- * before the migration ran.
- *
- * Runs before the append-only trigger exists, which is the only window in which
- * these rows can be written.
+ * Chains every existing row, one chain per tenant in seq order: a baseline from now on, not proof of the past.
+ * Must run before the append-only trigger exists.
  */
 export async function backfillChain(
-  executor: Executor,
+  executor: ChainConnection,
   tableName: string,
   toHashable: (row: Record<string, unknown>) => HashableAuditEntry,
 ): Promise<number> {
@@ -94,8 +68,7 @@ export async function backfillChain(
     `select * from "${tableName}" where "row_hash" is null order by "tenant_id", "seq"`,
   )) as Array<Record<string, unknown>>;
 
-  // Seeded from any rows already sealed, so a partial or repeated backfill
-  // continues each tenant's chain instead of starting a second one at genesis.
+  // A repeated backfill continues each tenant's chain instead of restarting at genesis.
   const heads = (await executor.execute(
     `select distinct on ("tenant_id") "tenant_id", "row_hash"
        from "${tableName}"

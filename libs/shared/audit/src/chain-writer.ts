@@ -1,6 +1,5 @@
 import { GENESIS_HASH, hashAuditEntry, type HashableAuditEntry } from "./hash-chain";
 
-/** The minimum surface needed from a database connection to seal an entry. */
 export type ChainConnection = {
   execute(sql: string, params?: unknown[]): Promise<unknown>;
 };
@@ -11,15 +10,8 @@ export type SealedEntry = {
 };
 
 /**
- * Serialises appends for one tenant's chain and returns the link fields for the
- * row about to be inserted.
- *
- * The lock matters: two concurrent appends would otherwise read the same head,
- * compute the same prev_hash and fork the chain into two branches. It is an
- * xact lock, so it releases on commit or rollback with nothing to clean up.
- *
- * MUST be called inside the same transaction as the insert that follows it.
- * Outside one, the lock is taken and released immediately and buys nothing.
+ * Returns the link fields for the row about to be inserted, holding a per-tenant xact lock so concurrent
+ * appends cannot fork the chain. MUST run in the same transaction as the insert, or the lock buys nothing.
  */
 export async function sealAuditEntry(
   connection: ChainConnection,
