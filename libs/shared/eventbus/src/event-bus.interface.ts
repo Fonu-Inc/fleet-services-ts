@@ -7,24 +7,13 @@ export interface EventBus {
     envelope: EventEnvelope<TData>,
     options?: { requireAck: boolean },
   ): Promise<void>;
-  /**
-   * @param consumer Names this subscriber's own durable consumer.
-   *
-   * Two subscribers to the same subject WITHOUT distinct names share one
-   * durable consumer. Delivery is then split between them: each message
-   * reaches one handler and not the other. Pass a name whenever a subject has
-   * more than one logical subscriber.
-   */
+  /** @param consumer Required when a subject has several subscribers, or they split one durable consumer's messages. */
   subscribe(
     subject: string,
     handler: BusHandler,
     consumer?: string,
   ): Promise<() => Promise<void>>;
-  /**
-   * Delivers every message to every running instance, not one of them, and
-   * keeps nothing for an instance that was down: for dropping in-memory
-   * caches, not for work that must happen once.
-   */
+  /** Every running instance gets every message and nothing is kept: for cache drops, not once-only work. */
   subscribeEveryInstance?(
     subject: string,
     handler: BusHandler,

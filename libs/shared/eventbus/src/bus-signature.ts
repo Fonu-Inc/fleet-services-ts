@@ -54,10 +54,7 @@ function signatureMatches(secret: string, subject: string, envelope: EventEnvelo
   }
 }
 
-/**
- * A present but wrong bsig is always refused. A missing one is only tolerated
- * while acceptUnsigned is set, which exists for the rollout and nothing else.
- */
+/** A wrong bsig is always refused; a missing one only while acceptUnsigned is set (rollout only). */
 export function verifyBusEvent(
   secret: string,
   subject: string,

@@ -4,11 +4,8 @@ import type { EventEnvelope } from "./event-envelope";
 const SEPARATOR = "\u001f";
 
 /**
- * Proves a notification.send event came from a service holding the signing
- * secret. The tenant is signed in, so the subject cannot be rewritten to bill
- * another tenant. Must match notification.SignatureFor in the Go service.
- * The attachments digest is appended only when there are attachments, so
- * events without them sign exactly as before. dedupe_key and image_url work the same way.
+ * Must match notification.SignatureFor in the Go service. The tenant is signed in so the subject cannot be
+ * rewritten to bill another tenant. Optional fields are appended only when present, so older events sign as before.
  */
 export function notificationSignature(secret: string, envelope: EventEnvelope): string {
   const data = envelope.data as Record<string, unknown>;
@@ -37,7 +34,7 @@ function attachmentsDigest(raw: unknown): string {
     const fields = (item ?? {}) as Record<string, unknown>;
     for (const key of ["filename", "content_type", "content_base64"]) {
       hash.update(typeof fields[key] === "string" ? (fields[key] as string) : "");
-      hash.update("\u001f");
+      hash.update(SEPARATOR);
     }
     hash.update("\u001e");
   }

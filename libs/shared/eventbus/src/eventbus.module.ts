@@ -1,6 +1,6 @@
 import { Global, Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { AppLogger } from "../../logger/src";
+import { AppLogger } from "@shared/logger";
 import { EVENT_BUS } from "./event-bus.interface";
 import { NatsJetStreamEventBus } from "./nats-jetstream.eventbus";
 

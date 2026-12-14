@@ -7,7 +7,8 @@ import {
   type JetStreamClient,
   type NatsConnection,
 } from "nats";
-import { AppLogger } from "../../logger/src";
+import { attempt, errorMessage, orFallback } from "@shared/errors";
+import { AppLogger } from "@shared/logger";
 import { signBusEvent, type BusHandler } from "./bus-signature";
 import type { EventBus } from "./event-bus.interface";
 import type { EventEnvelope } from "./event-envelope";
@@ -87,17 +88,15 @@ export class NatsJetStreamEventBus implements EventBus {
     }
 
     const data = this.jsonCodec.encode(this.sign(subject, envelope));
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        if (options?.requireAck) await js.publish(subject, data, { msgID: envelope.id });
-        else await js.publish(subject, data);
-        return;
-      } catch (error) {
-        const wait = NO_RESPONDERS_RETRY_MS[attempt];
-        if (!isNoResponders(error) || wait === undefined) throw error;
-        this.logger.warn("publish_no_responders_retrying", { subject, attempt: attempt + 1 });
-        await new Promise((resolve) => setTimeout(resolve, wait));
-      }
+    for (let tries = 0; ; tries += 1) {
+      const published = await attempt(() =>
+        options?.requireAck ? js.publish(subject, data, { msgID: envelope.id }) : js.publish(subject, data),
+      );
+      if (published.ok) return;
+      const wait = NO_RESPONDERS_RETRY_MS[tries];
+      if (!isNoResponders(published.error) || wait === undefined) throw published.error;
+      this.logger.warn("publish_no_responders_retrying", { subject, attempt: tries + 1 });
+      await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
 
@@ -127,10 +126,7 @@ export class NatsJetStreamEventBus implements EventBus {
     const js = await this.getJetStream();
     if (!js || !this.connection) return this.unreachable(subject);
 
-    // The consumer name is part of the durable, so two subscribers to one
-    // subject get one consumer each. Derived from the subject alone, they would
-    // share a consumer and JetStream would give each message to exactly one of
-    // them — silently, and differently on each restart.
+    // Without the consumer name two subscribers to one subject would silently split its messages.
     const durable = [subject, consumer]
       .filter(Boolean)
       .join("_")
@@ -139,9 +135,7 @@ export class NatsJetStreamEventBus implements EventBus {
       .replace(/^_|_$/g, "");
     const manager = await this.connection.jetstreamManager();
 
-    try {
-      await manager.consumers.info(this.streamName, durable);
-    } catch {
+    if (!(await attempt(() => manager.consumers.info(this.streamName, durable))).ok) {
       await manager.consumers.add(this.streamName, {
         durable_name: durable,
         filter_subject: subject,
@@ -155,12 +149,12 @@ export class NatsJetStreamEventBus implements EventBus {
 
     (async () => {
       for await (const msg of sub) {
-        try {
-          const envelope = this.jsonCodec.decode(msg.data);
-          await handler(envelope, { subject: msg.subject });
+        const handled = await attempt(async () => {
+          await handler(this.jsonCodec.decode(msg.data), { subject: msg.subject });
           msg.ack();
-        } catch (err) {
-          this.logger.warn("event_handler_failed", { subject, error: (err as Error).message });
+        });
+        if (!handled.ok) {
+          this.logger.warn("event_handler_failed", { subject, error: errorMessage(handled.error) });
           if (msg.info.redeliveryCount >= MAX_DELIVERIES) msg.term();
           else msg.nak(REDELIVERY_DELAY_MS);
         }
@@ -179,11 +173,8 @@ export class NatsJetStreamEventBus implements EventBus {
     const sub = this.connection.subscribe(subject);
     (async () => {
       for await (const msg of sub) {
-        try {
-          await handler(this.jsonCodec.decode(msg.data), { subject: msg.subject });
-        } catch (err) {
-          this.logger.warn("event_handler_failed", { subject, error: (err as Error).message });
-        }
+        const handled = await attempt(() => handler(this.jsonCodec.decode(msg.data), { subject: msg.subject }));
+        if (!handled.ok) this.logger.warn("event_handler_failed", { subject, error: errorMessage(handled.error) });
       }
     })();
     return async () => sub.unsubscribe();
@@ -200,12 +191,8 @@ export class NatsJetStreamEventBus implements EventBus {
   }
 
   async isReady(): Promise<boolean> {
-    try {
-      const js = await this.getJetStream();
-      return !!js && !!this.connection && !this.connection.isClosed();
-    } catch {
-      return false;
-    }
+    const js = await this.getJetStream();
+    return !!js && !!this.connection && !this.connection.isClosed();
   }
 
   /** A subscriber that silently gets nothing is worse than a pod that restarts until NATS is back. */
@@ -223,8 +210,9 @@ export class NatsJetStreamEventBus implements EventBus {
     return this.connecting;
   }
 
-  private async connect(): Promise<JetStreamClient | null> {
-    try {
+  // Never rejects: a failed connection is logged and answered with null.
+  private connect(): Promise<JetStreamClient | null> {
+    return orFallback(async () => {
       this.connection = await connect({
         servers: this.natsUrl,
         ...natsLogin(this.credentials),
@@ -240,31 +228,15 @@ export class NatsJetStreamEventBus implements EventBus {
         stream: this.streamName,
       });
       return jetstream;
-    } catch (error) {
-      this.logger.warn("NATS connection failed", {
-        error: (error as Error).message,
-      });
-      return null;
-    }
+    }, null, (error) => this.logger.warn("NATS connection failed", { error: errorMessage(error) }));
   }
 
   private async ensureStream() {
-    if (!this.connection) {
-      return;
-    }
-
+    if (!this.connection) return;
     const manager = await this.connection.jetstreamManager();
-    try {
-      await manager.streams.info(this.streamName);
-      return;
-    } catch {
-      // Created below.
-    }
-    try {
-      await manager.streams.add({ name: this.streamName, subjects: ["tm.*.>"] });
-    } catch {
-      // The notification stream already owns tm.*.notification.>, so list the
-      // other domains, as services-go does, instead of overlapping it.
+    if ((await attempt(() => manager.streams.info(this.streamName))).ok) return;
+    if (!(await attempt(() => manager.streams.add({ name: this.streamName, subjects: ["tm.*.>"] }))).ok) {
+      // The notification stream owns tm.*.notification.>, so list the other domains as services-go does.
       await manager.streams.add({ name: this.streamName, subjects: MAIN_STREAM_DOMAINS.map((domain) => `tm.*.${domain}.>`) });
     }
   }
