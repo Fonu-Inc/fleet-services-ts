@@ -1,4 +1,5 @@
-export type GeofenceZoneStatus = "ACTIVE" | "ARCHIVED";
+export const GEOFENCE_ZONE_STATUSES = ["ACTIVE", "ARCHIVED"] as const;
+export type GeofenceZoneStatus = (typeof GEOFENCE_ZONE_STATUSES)[number];
 
 export type GeoCoordinate = [number, number];
 

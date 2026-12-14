@@ -1,9 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
-import type { GeofenceZoneStatus } from "../geofence-zone.repository";
+import { GEOFENCE_ZONE_STATUSES, type GeofenceZoneStatus } from "../geofence-zone.repository";
 
-const GEOFENCE_STATUSES: GeofenceZoneStatus[] = ["ACTIVE", "ARCHIVED"];
 const GEOFENCE_SHAPES = ["CIRCLE", "POLYGON"] as const;
 
 class GeofenceCenterDto {
@@ -148,9 +147,9 @@ export class CreateGeofenceZoneDto {
 }
 
 export class UpdateGeofenceZoneDto extends PartialType(CreateGeofenceZoneDto) {
-  @ApiPropertyOptional({ enum: GEOFENCE_STATUSES })
+  @ApiPropertyOptional({ enum: GEOFENCE_ZONE_STATUSES })
   @IsOptional()
-  @IsIn(GEOFENCE_STATUSES)
+  @IsIn(GEOFENCE_ZONE_STATUSES)
   status?: GeofenceZoneStatus;
 }
 

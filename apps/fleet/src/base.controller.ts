@@ -26,6 +26,12 @@ export type FleetRequestContext = {
   socket?: IncomingLike["socket"];
 };
 
+/** The part of the Express response a file download writes to. */
+export type DownloadResponse = {
+  setHeader(name: string, value: string | number): unknown;
+  send(body: unknown): unknown;
+};
+
 export abstract class BaseFleetController {
   protected readonly logger = new Logger(this.constructor.name);
 

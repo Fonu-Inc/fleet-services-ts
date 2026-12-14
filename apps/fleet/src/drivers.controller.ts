@@ -93,7 +93,7 @@ import {
   DISPATCH_JOBS_READER,
   type DispatchJobsReader,
 } from "./contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   GetDriverUseCase,
   BulkImportDriversUseCase,
@@ -295,7 +295,7 @@ export class DriversController extends BaseFleetController {
   async exportDrivers(
     @Query() query: DriverListQueryDto,
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
   ): Promise<void> {
     const tenantId = this.tenantIdFromRequest(req);
     const roster = await this.buildRoster(tenantId, query, req);
@@ -322,7 +322,7 @@ export class DriversController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN)
   @ApiOperation({ summary: "Download the bulk upload CSV template" })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async downloadDriverTemplate(@Res({ passthrough: false }) res: any): Promise<void> {
+  async downloadDriverTemplate(@Res({ passthrough: false }) res: DownloadResponse): Promise<void> {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=driver-import-template.csv");
     res.send(buildDriverCsvTemplate());

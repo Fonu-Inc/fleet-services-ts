@@ -28,6 +28,7 @@ import { BaseFleetController, FleetRequestContext } from "./base.controller";
 import { GeofenceZoneListResponse, MessageResponse, GeofenceZoneResponse } from "./dto/fleet.schema";
 import { SetGeofenceVehiclesDto, CreateGeofenceZoneDto, UpdateGeofenceZoneDto } from "./dto/geofence.dto";
 import { GeofenceZonesUseCase, GeofenceZoneNotFoundError } from "./geofence-zones.use-case";
+import { GEOFENCE_ZONE_STATUSES, type GeofenceZoneStatus } from "./geofence-zone.repository";
 import { GeofenceEvaluatorService } from "./contexts/fleet/tracking/application/geofence-evaluator.service";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { onlyAllowedVehicles, type AllowedVehicleIds } from "./allowed-vehicles";
@@ -97,12 +98,12 @@ export class GeofencesController extends BaseFleetController {
   @Get()
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.DISPATCHER, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "List geofence zones" })
-  @ApiQuery({ name: "status", required: false, enum: ["ACTIVE", "ARCHIVED"] })
+  @ApiQuery({ name: "status", required: false, enum: GEOFENCE_ZONE_STATUSES })
   @ApiOkResponse({ description: "Geofence zones array", type: GeofenceZoneListResponse })
   async listGeofenceZones(@Query("status") status: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedVehicleIds(tenantId, req);
-    const zones = await this.geofenceZonesUseCase.list(tenantId, { status: (status as any) ?? "ACTIVE" });
+    const zones = await this.geofenceZonesUseCase.list(tenantId, { status: (status as GeofenceZoneStatus | undefined) ?? "ACTIVE" });
     const occupants = await this.vehiclesInside(tenantId, zones.map((zone) => zone.id), owned);
 
     // The count chip means vehicles inside the zone right now, which is not

@@ -19,7 +19,7 @@ import { Roles, Role, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
 import { buildAnalyticsCsv } from "./contexts/fleet/reports/domain/analytics-csv";
 import { ANALYTICS_PERIOD_DAYS, parseAnalyticsPeriodDays } from "./contexts/fleet/reports/domain/analytics-period";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   AnalyticsSummaryResponse,
   VehicleSafetyRadarResponse,
@@ -263,7 +263,7 @@ export class AnalyticsController extends BaseFleetController {
   async exportAnalytics(
     @Query("period_days") periodDays: string,
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
   ): Promise<void> {
     const tenantId = this.tenantIdFromRequest(req);
     const days = parseAnalyticsPeriodDays(periodDays);

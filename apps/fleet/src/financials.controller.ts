@@ -22,7 +22,7 @@ import {
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { Roles, Role, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   StatementExportQueryDto,
   ComputeProfitabilityDto,
@@ -178,7 +178,7 @@ export class FinancialsController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.FINANCE_VIEWER)
   @ApiOperation({ summary: "Export vehicle P&L as CSV" })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async exportVehiclePL(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportVehiclePL(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: DownloadResponse) {
     const tenantId = this.tenantIdFromRequest(req);
     const csv = await this.fleetFinancialsUseCase.exportVehiclePL(tenantId, await this.ownedVehicleIds(tenantId, req));
     res.setHeader("Content-Type", "text/csv");
@@ -190,7 +190,7 @@ export class FinancialsController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.FINANCE_VIEWER)
   @ApiOperation({ summary: "Export cost breakdown as CSV" })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async exportCostBreakdown(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportCostBreakdown(@Req() req: FleetRequestContext, @Res({ passthrough: false }) res: DownloadResponse) {
     const tenantId = this.tenantIdFromRequest(req);
     const csv = await this.fleetFinancialsUseCase.exportCostBreakdown(tenantId, await this.ownedVehicleIds(tenantId, req));
     res.setHeader("Content-Type", "text/csv");
@@ -204,7 +204,7 @@ export class FinancialsController extends BaseFleetController {
   @ApiQuery({ name: "format", required: false, enum: ["pdf", "csv", "xlsx"] })
   @ApiQuery({ name: "periodMonths", required: false, type: Number })
   @ApiOkResponse({ description: "Statement file", content: { "application/pdf": {}, "text/csv": {}, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {} } })
-  async exportFinancialStatement(@Query() query: StatementExportQueryDto, @Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportFinancialStatement(@Query() query: StatementExportQueryDto, @Req() req: FleetRequestContext, @Res({ passthrough: false }) res: DownloadResponse) {
     const tenantId = this.tenantIdFromRequest(req);
     const { body, contentType, filename } = await this.fleetFinancialsUseCase.exportStatement(
       tenantId,

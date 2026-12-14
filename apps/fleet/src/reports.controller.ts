@@ -14,7 +14,7 @@ import { ApiOperation, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { Roles, Role, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   DeliveryMetricsUseCase,
   ExportUseCase,
@@ -125,7 +125,7 @@ export class ReportsController extends BaseFleetController {
   async exportCsv(
     @Param("entity") entity: string,
     @Req() req: FleetRequestContext,
-    @Res() res: any,
+    @Res() res: DownloadResponse,
   ): Promise<void> {
     const validEntities: ExportEntity[] = ["jobs", "vehicles", "drivers", "alerts", "fuel"];
     if (!validEntities.includes(entity as ExportEntity)) {

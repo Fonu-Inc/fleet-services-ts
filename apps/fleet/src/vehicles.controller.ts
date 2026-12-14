@@ -70,7 +70,7 @@ import {
   VEHICLE_QUOTA_READER,
   type VehicleQuotaReader,
 } from "./contexts/fleet/vehicles/domain/ports/vehicle-quota-reader.port";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import { ListDevicesUseCase, ListVehicleTripsUseCase } from "./contexts/fleet/devices";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "./contexts/fleet/devices/domain/repositories/device.repository";
 import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
@@ -443,7 +443,7 @@ export class VehiclesController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Export vehicles as CSV", description: "Returns a CSV of all vehicles for the calling tenant." })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async exportVehicles(@Query() query: VehicleListQueryDto, @Req() req: FleetRequestContext, @Res({ passthrough: false }) res: any) {
+  async exportVehicles(@Query() query: VehicleListQueryDto, @Req() req: FleetRequestContext, @Res({ passthrough: false }) res: DownloadResponse) {
     const tenantId = this.tenantIdFromRequest(req);
     const vehicles = await this.listVehiclesUseCase.execute({
       tenantId,
@@ -549,7 +549,7 @@ export class VehiclesController extends BaseFleetController {
       "Returns the CSV layout the import expects, with one example row. Same columns as the vehicle export, so an export can be edited and imported back.",
   })
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
-  async downloadImportTemplate(@Res({ passthrough: false }) res: any): Promise<void> {
+  async downloadImportTemplate(@Res({ passthrough: false }) res: DownloadResponse): Promise<void> {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=vehicle-import-template.csv");
     res.send(buildVehicleCsvTemplate());

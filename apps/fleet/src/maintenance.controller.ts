@@ -34,7 +34,7 @@ import {
   type MaintenanceReminderSchedule,
   type MaintenanceReminderScheduleRepository,
 } from "./contexts/fleet/maintenance/domain/maintenance-reminder-schedule.repository";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import {
   MaintenanceRecordResponse,
@@ -56,7 +56,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import { Portals, OnResource } from "@shared/access";
 import { rethrowAs } from "@shared/errors";
 import { notFoundAs } from "./fleet-error-rules";
-import { MAINTENANCE_RECORD_PRIORITIES } from "./maintenance-record.repository";
+import { MAINTENANCE_RECORD_PRIORITIES, type MaintenanceRecordFilters } from "./maintenance-record.repository";
 
 const profileRules = notFoundAs(MaintenanceProfileNotFoundError, "Maintenance profile not found");
 const recordRules = notFoundAs(MaintenanceRecordNotFoundError, "Maintenance record not found");
@@ -205,7 +205,7 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
   async exportMaintenanceProfiles(
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
     @Query() query: MaintenanceProfileQuery = {},
   ) {
     const tenantId = this.tenantIdFromRequest(req);
@@ -238,7 +238,11 @@ export class MaintenanceController extends BaseFleetController {
   ) {
     const tenantId = this.tenantIdFromRequest(req);
     const data = await this.maintenanceRecordsUseCase.list(tenantId, {
-      vehicleId, status: status as any, priority: priority as any, maintenanceType, search,
+      vehicleId,
+      status: status as MaintenanceRecordFilters["status"],
+      priority: priority as MaintenanceRecordFilters["priority"],
+      maintenanceType,
+      search,
       costMin: optionalAmount(costMin, "costMin"),
       costMax: optionalAmount(costMax, "costMax"),
     }, await this.ownedVehicleIds(tenantId, req));
@@ -282,7 +286,7 @@ export class MaintenanceController extends BaseFleetController {
   @ApiOkResponse({ description: "CSV file", content: { "text/csv": {} } })
   async exportMaintenanceRecords(
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
     @Query() query: Partial<Record<"vehicleId" | "status" | "priority" | "maintenanceType" | "search" | "costMin" | "costMax", string>> = {},
   ) {
     const tenantId = this.tenantIdFromRequest(req);

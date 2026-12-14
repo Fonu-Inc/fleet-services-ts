@@ -33,7 +33,7 @@ import {
 } from "./contexts/fleet/fuel/domain/fuel-analytics";
 import { ListVehiclesUseCase } from "./contexts/fleet/vehicles";
 import { ListDriversUseCase } from "./contexts/fleet/drivers";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   FuelBudgetUseCase,
   FuelMetricsUseCase,
@@ -437,7 +437,7 @@ export class FuelController extends BaseFleetController {
   async exportFuel(
     @Query() query: FuelListQueryDto,
     @Req() req: FleetRequestContext,
-    @Res() res: any,
+    @Res() res: DownloadResponse,
   ): Promise<void> {
     const records = await this.filteredFuelRecords(this.tenantIdFromRequest(req), query, req);
     const csv = toCsv(

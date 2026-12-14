@@ -22,7 +22,7 @@ import {
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { Roles, Role, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import { ComplianceReminderSendService, DEFAULT_COMPLIANCE_LEAD_DAYS } from "./compliance-reminder-send.service";
 import {
   ComplianceDocumentsUseCase,
@@ -187,7 +187,7 @@ export class ComplianceController extends BaseFleetController {
   async exportComplianceDocuments(
     @Query() query: ComplianceDocumentQuery,
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
   ) {
     const tenantId = this.tenantIdFromRequest(req);
     const vehicleIds = await this.ownerOperatorVehicleIds(tenantId, req);

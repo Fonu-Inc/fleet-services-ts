@@ -37,7 +37,7 @@ import {
   RolesGuard,
 } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
-import { BaseFleetController, FleetRequestContext } from "./base.controller";
+import { BaseFleetController, FleetRequestContext, type DownloadResponse } from "./base.controller";
 import {
   DeviceCatalogLookupUseCase,
   DeviceFilterOptionsUseCase,
@@ -239,7 +239,7 @@ export class DevicesController extends BaseFleetController {
   async exportDevices(
     @Query() query: DeviceListQueryDto,
     @Req() req: FleetRequestContext,
-    @Res({ passthrough: false }) res: any,
+    @Res({ passthrough: false }) res: DownloadResponse,
   ) {
     const devices = (await this.listDevicesUseCase.execute(
       await this.listFilters(query, req),
@@ -265,7 +265,7 @@ export class DevicesController extends BaseFleetController {
   @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
   @ApiOperation({ summary: "Download the CSV template for bulk device import" })
   @ApiOkResponse({ description: "CSV template", content: { "text/csv": {} } })
-  async downloadDeviceImportTemplate(@Res({ passthrough: false }) res: any) {
+  async downloadDeviceImportTemplate(@Res({ passthrough: false }) res: DownloadResponse) {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", "attachment; filename=devices-import-template.csv");
     res.send(buildDeviceCsvTemplate());
