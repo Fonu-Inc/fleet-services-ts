@@ -14,7 +14,6 @@ import { ROLES_KEY } from "./roles.decorator";
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(
-    // Explicit token keeps guard wiring stable even with transpilers that drop metadata.
     @Inject(Reflector)
     private readonly reflector: Reflector,
     @Inject(AppConfigService)
@@ -22,9 +21,7 @@ export class RolesGuard implements CanActivate {
   ) {}
 
   canActivate(context: ExecutionContext): boolean {
-    // Once permissions are enforced they decide, and role checks stand down.
-    // Until then this keeps today's protection in place during the log-only
-    // period, when the permission rule refuses nothing.
+    // Role checks only protect routes while the permission rule is log-only.
     if (this.config.permissionsEnforced) return true;
 
     const requiredRoles =
@@ -38,11 +35,7 @@ export class RolesGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
-    // Only request.user (populated exclusively by verified-JWT auth
-    // middleware) is trustworthy here. The x-user-role header is
-    // client-controlled input and must never be treated as an identity
-    // signal, even as a fallback — doing so lets an unauthenticated caller
-    // impersonate any role by just setting the header themselves.
+    // Only the verified request.user counts; the x-user-role header is client-controlled.
     const role = normalizeRole(request.user?.role);
 
     if (!role) {

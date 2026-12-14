@@ -4,8 +4,6 @@ import Redis from "ioredis";
 
 export const REDIS_CLIENT = Symbol("REDIS_CLIENT");
 
-// Minimal surface the idempotency guard depends on — keeps the guard testable
-// with a light mock and decoupled from the concrete ioredis type.
 export interface RedisLike {
   set(...args: any[]): Promise<unknown>;
   del(...args: any[]): Promise<unknown>;
@@ -13,9 +11,7 @@ export interface RedisLike {
   exists?(...args: any[]): Promise<number>;
 }
 
-// Builds a lazily-connecting Redis client, or null when disabled. Commands
-// fail fast (commandTimeout) so the guard can fall back to its in-memory path
-// instead of hanging when Redis is unreachable.
+// Commands fail fast so the idempotency guard falls back to memory instead of hanging.
 export const RedisClientProvider: Provider = {
   provide: REDIS_CLIENT,
   inject: [AppConfigService],
