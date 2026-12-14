@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
+import { errorMessage } from '@shared/errors';
 import { type ServiceCaller, createServiceCaller } from '@shared/identity';
 import type { FleetDeviceCountsPort, StockModel, TenantDeviceCounts } from '../../domain/ports/fleet-device-counts.port';
 
@@ -33,7 +34,7 @@ export class HttpFleetDeviceCountsAdapter implements FleetDeviceCountsPort {
       `${this.config.auth.fleetServiceUrl}/fleet/internal/${path}`,
       { headers, params, timeout: 15000, validateStatus: () => true },
     ).catch((error: unknown) => {
-      this.logger.warn(`fleet_device_counts_failed:${error instanceof Error ? error.message : 'unknown'}`);
+      this.logger.warn(`fleet_device_counts_failed:${errorMessage(error)}`);
       return null;
     });
     if (!response || response.status < 200 || response.status >= 300 || !response.data?.data) {

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { sendWithRotatedToken } from './send-with-rotated-token';
 import { errorMessage, orFallback } from '@shared/errors';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -74,13 +75,13 @@ export class ApplicationPaymentNoticeService {
       async () => {
         const current = await this.applications.findById(applicationId);
         if (!current) return false;
-        const token = generateApplicationToken();
-        const delivery = await send(this.emailFor(current, token));
+        const delivery = await sendWithRotatedToken(this.applications, applicationId, (token) =>
+          send(this.emailFor(current, token)),
+        );
         if (!delivery.delivered) {
           this.logger.error(`onboarding_${kind}_notice_failed:${applicationId}:${delivery.error}`);
           return false;
         }
-        await this.applications.replaceTokenHash(applicationId, hashApplicationToken(token));
         return true;
       },
       false,

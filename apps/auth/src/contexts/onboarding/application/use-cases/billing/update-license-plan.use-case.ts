@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { errorMessage } from '@shared/errors';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { BillingNotFoundError } from '@auth/onboarding/domain/billing-errors';
 import {
@@ -95,7 +96,7 @@ export class UpdateLicensePlanUseCase {
     await this.audit.record(actor, auditEntry(result.before, edited, priceChanges));
     if (priceChanges.some((change) => change.field === 'renewal' || change.field === 'monthly')) {
       await this.lifecycle?.onPlanRepriced(result.before, result.after, now).catch((error: unknown) => {
-        this.logger.error(`plan_reprice_tenants_failed:${code}:${error instanceof Error ? error.message : 'unknown'}`);
+        this.logger.error(`plan_reprice_tenants_failed:${code}:${errorMessage(error)}`);
       });
     }
 
