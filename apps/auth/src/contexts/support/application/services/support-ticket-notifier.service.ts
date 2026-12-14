@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { orFallback } from '@shared/errors';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
 import { USER_REPOSITORY } from '@auth/session';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -22,13 +23,7 @@ const STATUS_LABELS: Record<string, string> = {
   closed: 'Closed',
 };
 
-/**
- * Tells a tenant when their ticket changes on the platform side.
- *
- * The admin screens already let staff reply and change status; what was
- * missing is the tenant ever finding out. A ticket update nobody sees is
- * useless — this is the wiring that closes that gap.
- */
+/** Tells a tenant when their ticket changes. Best-effort: the change is already saved. */
 @Injectable()
 export class SupportTicketNotifierService {
   private readonly logger = new Logger(SupportTicketNotifierService.name);
@@ -71,56 +66,65 @@ export class SupportTicketNotifierService {
 
   /** Lets the notification service push the tenant user who raised the ticket. */
   private async reporterOf(ticketId: string): Promise<Record<string, string>> {
-    if (!this.tickets) return {};
-    try {
-      const ticket = await this.tickets.findById(ticketId);
-      if (!ticket || ticket.reporterType !== 'tenant_user') return {};
-      return { reporter_user_id: ticket.createdBy, ticket_ref: ticketDisplayId(ticket.ticketNumber) };
-    } catch {
-      return {};
-    }
+    const tickets = this.tickets;
+    if (!tickets) return {};
+    return orFallback(
+      async (): Promise<Record<string, string>> => {
+        const ticket = await tickets.findById(ticketId);
+        if (!ticket || ticket.reporterType !== 'tenant_user') return {};
+        return { reporter_user_id: ticket.createdBy, ticket_ref: ticketDisplayId(ticket.ticketNumber) };
+      },
+      {},
+      (error) =>
+        this.logger.warn(
+          `support_ticket_reporter_lookup_failed:${ticketId}:${error instanceof Error ? error.message : 'unknown'}`,
+        ),
+    );
   }
 
   private async emailReporter(ticketId: string, line: (ref: string) => string): Promise<void> {
-    if (!this.tickets || !this.users || !this.email) return;
-    try {
-      const ticket = await this.tickets.findById(ticketId);
-      if (!ticket || ticket.reporterType !== 'tenant_user') return;
-      const reporter = await this.users.findById(ticket.createdBy);
-      if (!reporter?.email) return;
-      const ref = ticketDisplayId(ticket.ticketNumber);
-      await this.email.notify({
-        tenantId: ticket.tenantId,
-        recipient: reporter.email,
-        channel: 'email',
-        notificationType: 'support_ticket_update',
-        content: `${line(ref)}\n\n${ticket.subject}\n\nOpen Ticketing & Support in FleetPro to see the details.`,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `support_ticket_email_failed:${ticketId}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    const { tickets, users, email } = this;
+    if (!tickets || !users || !email) return;
+    await orFallback(
+      async () => {
+        const ticket = await tickets.findById(ticketId);
+        if (!ticket || ticket.reporterType !== 'tenant_user') return;
+        const reporter = await users.findById(ticket.createdBy);
+        if (!reporter?.email) return;
+        const ref = ticketDisplayId(ticket.ticketNumber);
+        await email.notify({
+          tenantId: ticket.tenantId,
+          recipient: reporter.email,
+          channel: 'email',
+          notificationType: 'support_ticket_update',
+          content: `${line(ref)}\n\n${ticket.subject}\n\nOpen Ticketing & Support in FleetPro to see the details.`,
+        });
+      },
+      undefined,
+      (error) =>
+        this.logger.warn(
+          `support_ticket_email_failed:${ticketId}:${error instanceof Error ? error.message : 'unknown'}`,
+        ),
+    );
   }
 
   private async publish(tenantId: string, type: string, data: Record<string, unknown>): Promise<void> {
-    try {
-      await this.bus.publish(`tm.${tenantId}.${type}`, {
-        id: crypto.randomUUID(),
-        type,
-        version: 1,
-        occurred_at: new Date().toISOString(),
-        tenant_id: tenantId,
-        data,
-      });
-    } catch (error) {
-      // The change already happened and is saved either way; a missed
-      // notification means the tenant finds out by refreshing instead of
-      // being told, which is worse than losing the update outright.
-      this.logger.warn(
-        `support_ticket_notify_failed:${tenantId}:${data.ticket_id}:${error instanceof Error ? error.message : 'unknown'}`,
-      );
-    }
+    await orFallback(
+      () =>
+        this.bus.publish(`tm.${tenantId}.${type}`, {
+          id: crypto.randomUUID(),
+          type,
+          version: 1,
+          occurred_at: new Date().toISOString(),
+          tenant_id: tenantId,
+          data,
+        }),
+      undefined,
+      (error) =>
+        this.logger.warn(
+          `support_ticket_notify_failed:${tenantId}:${data.ticket_id}:${error instanceof Error ? error.message : 'unknown'}`,
+        ),
+    );
   }
 }
 

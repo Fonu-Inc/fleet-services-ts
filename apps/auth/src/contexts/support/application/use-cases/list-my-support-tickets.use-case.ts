@@ -39,10 +39,7 @@ export async function withReporterNames<T extends Pick<StoredSupportTicket, 'cre
   return tickets.map((t) => ({ ...t, reporterName: byId.get(t.createdBy) ?? null }));
 }
 
-/**
- * The tenant's own tickets only. The platform side deliberately sees all of
- * them; this must never leak across the boundary the other way.
- */
+/** The tenant's own tickets only. */
 @Injectable()
 export class ListMySupportTicketsUseCase {
   constructor(
@@ -60,8 +57,7 @@ export class ListMySupportTicketsUseCase {
     const page = paging.page || paging.limit ? pageOf(paging) : { page: 1, limit: UNPAGED_CAP };
     const createdBy = filters.createdBy === 'me' ? actor.id : filters.createdBy;
     const { items: tickets, total } = await this.ticketRepo.findPageForTenant(actor.tenantId!, { ...filters, createdBy }, page);
-    // Every status this tenant's tickets are in, not just the filtered page —
-    // the tab chips are aggregates over everything, not the current view.
+    // Aggregated over every ticket, not the current page: the tab chips count everything.
     const counts = await this.ticketRepo.countByStatusForTenant(actor.tenantId!);
     const byStatus = Object.fromEntries(SUPPORT_TICKET_STATUSES.map((s) => [s, counts[s] ?? 0]));
 

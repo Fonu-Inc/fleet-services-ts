@@ -12,13 +12,7 @@ import {
   type SupportTicketRepository,
 } from '../../domain/support-ticket.repository';
 
-/**
- * The status cards above the tenant's ticket list.
- *
- * Counted from the tenant's own rows, never from the platform-wide totals the
- * admin dashboard uses — a tenant must not learn how many tickets anybody else
- * has open.
- */
+/** Counted from the tenant's own rows only: a tenant must not learn anybody else's totals. */
 @Injectable()
 export class GetMySupportSummaryUseCase {
   constructor(
@@ -43,22 +37,14 @@ export class GetMySupportSummaryUseCase {
         inProgress: count('in_progress'),
         escalated: count('escalated'),
         awaitingResponse: count('waiting_on_tenant'),
-        // The card says Closed and means finished either way; a resolved
-        // ticket nobody has formally closed is not still open work.
+        // A resolved ticket nobody formally closed is not open work.
         closed: count('resolved', 'closed'),
       },
     };
   }
 }
 
-/**
- * Everything the Log a Ticket form and the Report Issue wizard put in a
- * dropdown.
- *
- * Served rather than hardcoded so a new category cannot be offered by the
- * client and then refused by the server, which is what happens whenever the
- * two lists are maintained separately.
- */
+/** Served rather than hardcoded, so the client cannot offer a value the server refuses. */
 @Injectable()
 export class GetSupportOptionsUseCase {
   constructor(
@@ -116,10 +102,6 @@ export const CHANNEL_LABELS: Record<string, string> = {
   other: 'Other',
 };
 
-/**
- * Labelled like the three lists beside it, so the wizard can render all four
- * dropdowns the same way instead of special-casing this one.
- */
 const CONTEXT_TYPE_LABELS: Record<string, string> = {
   device: 'Device',
   sim: 'SIM',

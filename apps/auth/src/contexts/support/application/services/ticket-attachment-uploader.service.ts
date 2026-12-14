@@ -10,7 +10,6 @@ import {
   TicketAttachmentTooLargeError,
   TicketAttachmentTypeNotAllowedError,
 } from '../../domain/support-ticket-attachment.errors';
-import { StorageQuotaExceededError } from '../../../../storage-usage.repository';
 import { StorageQuotaService } from '../../../../storage-quota.service';
 import type { StoredSupportTicketAttachment } from '../../domain/support-ticket-attachment.repository';
 import {
@@ -31,8 +30,7 @@ function sanitizeDisplayFilename(filename: string): string {
   const printable = Array.from(base)
     .filter((char) => {
       const code = char.charCodeAt(0);
-      // Strips control characters (0x00-0x1f, 0x7f) without a regex escape,
-      // which is easy to get wrong and hard to review in a character class.
+      // Without a regex: a control-character class is easy to get wrong.
       return code > 0x1f && code !== 0x7f;
     })
     .join('');
@@ -40,11 +38,7 @@ function sanitizeDisplayFilename(filename: string): string {
   return (cleaned || 'file').slice(0, 128);
 }
 
-/**
- * The one place a ticket attachment is validated and stored, used by both
- * raising a ticket and replying to one — the requirements state both need
- * "the same limits."
- */
+/** The one place a ticket attachment is validated and stored, for new tickets and replies alike. */
 @Injectable()
 export class TicketAttachmentUploaderService {
   private readonly scanRequired: boolean;
@@ -91,21 +85,11 @@ export class TicketAttachmentUploaderService {
     const refusal = scanRefusal(verdict, this.scanRequired);
     if (refusal) throw new TicketAttachmentRejectedByScannerError(refusal);
 
-    // Reserved before the bytes are written, so a refused upload leaves
-    // nothing in the bucket to clean up.
-    try {
-      await this.storageQuota.assertRoomFor(input.tenantId, file.buffer.byteLength);
-    } catch (error) {
-      if (error instanceof StorageQuotaExceededError) throw error;
-      throw error;
-    }
+    // Checked before the bytes are written, so a refused upload leaves nothing to clean up.
+    await this.storageQuota.assertRoomFor(input.tenantId, file.buffer.byteLength);
 
     const id = this.idGenerator.generate();
-    // The uploaded name never enters the key. It arrives from the client
-    // unsanitized, and folding it into a storage path invites both path
-    // traversal and key collisions from two files sharing a name — id alone
-    // is already unique, and the readable name is kept in the filename column
-    // for display and download.
+    // The client's filename never enters the key: path traversal and collisions.
     const key = `auth/support-tickets/${input.tenantId}/${input.ticketId}/${id}`;
     await this.storage.putObject({ key, body: file.buffer, contentType });
     await this.storageQuota.record(input.tenantId, 'support_tickets', file.buffer.byteLength);
@@ -116,9 +100,6 @@ export class TicketAttachmentUploaderService {
       tenantId: input.tenantId,
       messageId: input.messageId,
       key,
-      // Kept only for display and as a download's suggested filename, so path
-      // separators and control characters are stripped here too — the same
-      // reason they are kept out of the storage key above.
       filename: sanitizeDisplayFilename(file.filename),
       contentType,
       sizeBytes: file.buffer.byteLength,

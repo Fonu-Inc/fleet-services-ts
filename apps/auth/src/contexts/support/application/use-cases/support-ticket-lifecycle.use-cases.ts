@@ -33,11 +33,7 @@ export type ReplyToMySupportTicketCommand = {
   message: string;
 };
 
-/**
- * The tenant half of the conversation the platform side already has. A reply
- * is what clears waiting_on_tenant — support set that flag, and requiring
- * staff to notice the reply and flip it back manually is how tickets rot.
- */
+/** A tenant reply clears waiting_on_tenant, so staff never have to flip it back by hand. */
 @Injectable()
 export class ReplyToMySupportTicketUseCase {
   constructor(
@@ -91,11 +87,7 @@ export type ChangeMySupportTicketStatusCommand = {
   reason?: string;
 };
 
-/**
- * Tenant closes their own resolved ticket. Confirms the fix worked, which is
- * the only thing a tenant-initiated close can mean — anything else is support's
- * call and goes through the platform side.
- */
+/** A tenant may only close their own resolved ticket: it confirms the fix worked. */
 @Injectable()
 export class CloseMySupportTicketUseCase {
   constructor(
@@ -125,13 +117,7 @@ export class CloseMySupportTicketUseCase {
   }
 }
 
-/**
- * Tenant reopens a resolved ticket the problem persists on.
- *
- * Reopened tickets return to open rather than in_progress: the requirements
- * allow either, but a ticket that was marked resolved and was not fixed needs
- * fresh triage, not to resume wherever staff left off assuming it was done.
- */
+/** A reopened ticket returns to open, not in_progress: an unfixed "resolved" ticket needs fresh triage. */
 @Injectable()
 export class ReopenMySupportTicketUseCase {
   constructor(

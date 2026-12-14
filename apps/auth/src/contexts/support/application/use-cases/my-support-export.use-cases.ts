@@ -13,14 +13,7 @@ import {
 import { withReporterNames } from './list-my-support-tickets.use-case';
 import { CATEGORY_LABELS, CHANNEL_LABELS } from './my-support.use-cases';
 
-/**
- * What the wizard shows under "Context auto-attached", before the ticket
- * exists.
- *
- * Reads the same source the ticket will snapshot, so the preview and the
- * stored snapshot cannot disagree — a preview built from different data than
- * the record is worse than none, because the reporter believes they checked.
- */
+/** The wizard's "Context auto-attached" preview, read from the same source the ticket will snapshot. */
 @Injectable()
 export class PreviewTicketContextUseCase {
   constructor(
@@ -45,8 +38,7 @@ export class PreviewTicketContextUseCase {
       status: true,
       message: 'success',
       data: {
-        // False means the record could not be read, not that it is healthy.
-        // The wizard should let the ticket be raised regardless.
+        // False means the record could not be read, not that it is healthy; the ticket may still be raised.
         available: snapshot !== null,
         contextType,
         contextId,
@@ -84,8 +76,7 @@ export class ExportMySupportTicketsUseCase {
     timezone?: string,
   ) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.users);
-    // Tenant-scoped read, not the platform-wide one: an export is exactly the
-    // place a scoping mistake becomes somebody else's data on disk.
+    // Tenant-scoped read: an export is where a scoping mistake becomes someone else's data on disk.
     const tickets = await withReporterNames(this.users, await this.tickets.findAllForTenant(actor.tenantId, filters));
     const zone = exportTimeZone(timezone);
 

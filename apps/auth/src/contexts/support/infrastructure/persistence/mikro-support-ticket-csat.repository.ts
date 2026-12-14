@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { AppConfigService } from '@shared/config';
+import { on, rethrowAs } from '@shared/errors';
 import {
   getAuthOrm,
   SupportTicketCsatRecord,
@@ -23,11 +24,9 @@ export class MikroSupportTicketCsatRepository implements SupportTicketCsatReposi
 
   async insert(csat: StoredSupportTicketCsat): Promise<void> {
     const orm = await getAuthOrm(this.config.db);
-    try {
-      await orm.em.fork().insert(SupportTicketCsatRecord, csat);
-    } catch (error) {
-      if (error instanceof UniqueConstraintViolationException) throw new TicketCsatAlreadySubmittedError();
-      throw error;
-    }
+    await rethrowAs(
+      () => orm.em.fork().insert(SupportTicketCsatRecord, csat),
+      [on(UniqueConstraintViolationException, () => new TicketCsatAlreadySubmittedError())],
+    );
   }
 }

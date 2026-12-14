@@ -38,13 +38,7 @@ export function isUnresolved(ticket: Pick<StoredSupportTicket, 'status'>): boole
   return UNRESOLVED_STATUSES.includes(ticket.status);
 }
 
-/**
- * Tickets nobody has answered yet.
- *
- * "Answered" means a reply from someone other than the person who raised it.
- * A reporter adding detail to their own ticket is not a first response, and
- * counting it as one would empty this card while nobody had actually replied.
- */
+/** Unanswered tickets: a reporter adding detail to their own ticket is not a first response. */
 export function awaitingFirstResponse(
   ticket: StoredSupportTicket,
   messages: StoredSupportMessage[],
@@ -101,12 +95,7 @@ export function recentlyFinished(tickets: StoredSupportTicket[], limit = 5): Sto
     .slice(0, limit);
 }
 
-/**
- * Mean time from raised to resolved, over tickets that actually resolved.
- *
- * Null when none have. An average over nothing is not a number worth showing,
- * and zero would read as instant resolution.
- */
+/** Null when none resolved: zero would read as instant resolution. */
 function averageResolutionMs(tickets: StoredSupportTicket[]): number | null {
   const resolved = tickets.filter((ticket) => ticket.resolvedAt !== null);
   if (resolved.length === 0) return null;

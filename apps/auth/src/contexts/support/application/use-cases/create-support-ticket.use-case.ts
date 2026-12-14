@@ -32,10 +32,7 @@ export class InvalidTicketFieldError extends Error {
 /** Snapshot keys fleet uses for the record id it resolved an IMEI or plate to. */
 const CANONICAL_ID_KEYS: Record<string, string> = { device: 'deviceId', vehicle: 'vehicleId' };
 
-/**
- * The record's own id when fleet resolved an IMEI or registration to it, so
- * the ticket links to the record however the reporter named it.
- */
+/** The record's own id when fleet resolved an IMEI or registration to it. */
 export function canonicalContextId(
   contextType: string,
   requestedId: string | null,
@@ -57,10 +54,7 @@ export type CreateSupportTicketCommand = {
   contextId?: string | null;
 };
 
-/**
- * Raises a ticket as the same kind of record the platform-admin screens
- * already list, assign and reply to — not a parallel one.
- */
+/** Raises a ticket in the same table the platform-admin screens work from. */
 @Injectable()
 export class CreateSupportTicketUseCase {
   constructor(
@@ -106,16 +100,13 @@ export class CreateSupportTicketUseCase {
     if (!SUPPORT_TICKET_CONTEXT_TYPES.includes(contextType as never)) {
       throw new InvalidTicketFieldError(`contextType must be one of: ${SUPPORT_TICKET_CONTEXT_TYPES.join(', ')}`);
     }
-    // A context id turns "GPS tracker offline" into something support can act
-    // on without asking which tracker, so a type without an id is refused.
+    // A type without an id gives support nothing to act on.
     if (contextType !== 'none' && !command.contextId?.trim()) {
       throw new InvalidTicketFieldError('contextId is required when contextType is not none');
     }
 
     const requestedContextId = contextType === 'none' ? null : (command.contextId?.trim() ?? null);
-    // Read from the record itself, never taken from the request. A ticket
-    // carrying device state the reporter supplied is a ticket that can claim a
-    // device was offline when it never was, and support would act on it.
+    // Read from the record, never from the request: a reporter must not be able to claim a device state.
     const contextSnapshot = await this.snapshotFor(actor.tenantId!, contextType, requestedContextId);
     const contextId = canonicalContextId(contextType, requestedContextId, contextSnapshot);
     // A customer's ticket goes to their customer support partner when they have one.
@@ -154,13 +145,7 @@ export class CreateSupportTicketUseCase {
 
     return { ticket: withDisplayId(ticket) };
   }
-  /**
-   * The record's state at the moment the ticket was raised.
-   *
-   * Null when the record cannot be read. A fault is still worth logging when
-   * the thing it is about is unreachable — refusing the ticket then would be
-   * exactly backwards.
-   */
+  /** Null when the record cannot be read; the ticket is still worth raising then. */
   private async snapshotFor(
     tenantId: string,
     contextType: string,
