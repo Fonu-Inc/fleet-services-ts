@@ -1,16 +1,8 @@
-import {
-  createHmac,
-  createPrivateKey,
-  createPublicKey,
-  sign,
-  timingSafeEqual,
-  verify,
-  type KeyObject,
-} from "node:crypto";
+import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import { normalizeRole } from "@shared/rbac";
 import { isPortal, portalFor, type Portal } from "./platform-actor";
+import { decode, encode, hmac, sameString } from "./token-codec";
 
-/** The iss claim auth puts on every signed user token. */
 export const USER_TOKEN_ISSUER = "truckmoov-auth";
 
 export type UserTokenSubject = { id: string; email: string; role: string; tenantId: string };
@@ -28,8 +20,7 @@ export type UserTokenClaims = {
 
 type Payload = Omit<UserTokenClaims, "legacy"> & { iss?: string; iat?: number };
 
-// DER prefixes that wrap a raw 32-byte Ed25519 key, so keys travel as short
-// base64url strings rather than PEM blocks in environment variables.
+// DER prefixes for raw 32-byte Ed25519 keys, so env vars hold short base64url strings instead of PEM.
 const PKCS8_ED25519 = Buffer.from("302e020100300506032b657004220420", "hex");
 const SPKI_ED25519 = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -42,39 +33,11 @@ function parseKeyEntry(entry: string): [kid: string, raw: Buffer] {
   return [kid, raw];
 }
 
-function encode(value: object): string {
-  return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
-}
-
-function decode<T>(segment: string): T | null {
-  try {
-    return JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-function hmac(secret: string, value: string): string {
-  return createHmac("sha256", secret).update(value).digest("base64url");
-}
-
-function sameString(left: string, right: string): boolean {
-  const a = Buffer.from(left, "utf8");
-  const b = Buffer.from(right, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/**
- * Issues user tokens. Only auth constructs one: every other service gets the
- * public key and can check a token but never make one.
- */
+/** Only auth constructs one; every other service holds just the public keys. */
 export class UserTokenSigner {
   private readonly key: { kid: string; privateKey: KeyObject } | null;
 
-  /**
-   * @param signingKey "kid:base64url" of the 32-byte Ed25519 seed. Empty
-   *   falls back to the older shared-secret tokens, for local runs only.
-   */
+  /** @param signingKey "kid:base64url" Ed25519 seed; empty signs legacy shared-secret tokens (local runs only). */
   constructor(signingKey: string, private readonly legacySecret: string) {
     if (!signingKey.trim()) {
       this.key = null;
@@ -109,16 +72,12 @@ export class UserTokenSigner {
   }
 }
 
-/** Checks user tokens against auth's public keys. */
 export class UserTokenVerifier {
   private readonly keys = new Map<string, KeyObject>();
 
   /**
-   * @param publicKeys "kid:base64url,..." so a new key can be published next
-   *   to the old one while tokens signed with the old one expire.
-   * @param legacySecret non-empty also accepts the older shared-secret
-   *   tokens: the compatibility window while tokens issued before the switch
-   *   run out.
+   * @param publicKeys "kid:base64url,..." so a new key can sit next to the old one during rotation.
+   * @param legacySecret non-empty also accepts the older shared-secret tokens.
    */
   constructor(publicKeys: string, private readonly legacySecret = "") {
     for (const entry of publicKeys.split(",").filter((e) => e.trim())) {
@@ -160,8 +119,7 @@ export class UserTokenVerifier {
     return {
       sub: claims.sub,
       email: claims.email,
-      // Tokens issued before the role collapse must keep working as the
-      // role it became, without forcing every caller to know the old name.
+      // Tokens from before the role collapse act as the role it became.
       role: normalizeRole(claims.role) ?? claims.role,
       tenantId: claims.tenantId,
       portal: claims.portal,

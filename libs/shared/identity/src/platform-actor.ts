@@ -14,13 +14,7 @@ export function isPortal(value: unknown): value is Portal {
   return (PORTALS as readonly unknown[]).includes(value);
 }
 
-/**
- * Whether the caller is internal platform staff.
- *
- * Both halves are required. A system role held anywhere but the system tenant
- * was granted through a path that should not exist, and must not carry
- * platform power; a system-tenant account without a system role is not staff.
- */
+// Both halves: a system role outside the system tenant must never carry platform power.
 export function isPlatformActor(actor: ActorLike): boolean {
   return actor.tenantId === SYSTEM_TENANT_ID && isSystemRole(actor.role);
 }

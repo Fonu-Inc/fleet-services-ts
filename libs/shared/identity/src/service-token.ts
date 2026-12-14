@@ -1,11 +1,11 @@
 import { Logger } from "@nestjs/common";
-import { createHmac, createPublicKey, timingSafeEqual, verify, type JsonWebKey, type KeyObject } from "node:crypto";
+import { createPublicKey, verify, type JsonWebKey, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request } from "node:https";
 import { join } from "node:path";
 import { SYSTEM_TENANT_ID } from "./platform-actor";
+import { decode, encode, hmac, sameString } from "./token-codec";
 
-/** Headers a service call carries. The receiver decides what the caller may do. */
 export const SERVICE_TOKEN_HEADER = "x-service-token";
 export const ACTING_FOR_TENANT_HEADER = "x-acting-for-tenant";
 export const ACTING_FOR_USER_HEADER = "x-acting-for-user";
@@ -41,39 +41,12 @@ function inCluster(): boolean {
   return Boolean(process.env.KUBERNETES_SERVICE_HOST);
 }
 
-// Refused inside the cluster, so a leaked dev secret cannot impersonate a
-// service there.
+// Refused inside the cluster, so a leaked dev secret cannot impersonate a service there.
 function devSecretOutsideCluster(secret: string): string {
   return inCluster() ? "" : secret.trim();
 }
 
-function hmac(secret: string, value: string): string {
-  return createHmac("sha256", secret).update(value).digest("base64url");
-}
-
-function sameString(left: string, right: string): boolean {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function decode<T>(segment: string): T | null {
-  try {
-    return JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as T;
-  } catch {
-    return null;
-  }
-}
-
-function encode(value: object): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
-}
-
-/**
- * Identifies this service on its calls to others. In the cluster each pod
- * holds one Kubernetes service account token per service it calls, bound to
- * that service and rotated by the kubelet.
- */
+/** In the cluster each pod holds one kubelet-rotated service account token per callee. */
 export class ServiceCaller {
   private readonly devSecret: string;
   private readonly fileTokens = new Map<string, { token: string; expiresAt: number }>();
@@ -84,8 +57,7 @@ export class ServiceCaller {
 
   /** Headers for a call to callee, or null when this process cannot identify itself. */
   headers(callee: string, on: ActingFor = {}): Record<string, string> | null {
-    // Acting for a tenant that is named but empty is a caller bug, not a
-    // platform call; the call is not made.
+    // A named but empty tenant is a caller bug, not a platform call.
     if (on.tenantId !== undefined && !on.tenantId.trim()) return null;
     const token = this.tokenFor(callee);
     const legacy = this.legacyToken(on);
@@ -138,7 +110,6 @@ type ClusterJwk = JsonWebKey & { kid?: string };
 /** namespace is this pod's own: only service accounts from it are callers. */
 export type ClusterKeySource = () => Promise<{ issuer: string; namespace: string; keys: ClusterJwk[] }>;
 
-/** Checks the token a calling service presents, and names the caller. */
 export class ServiceTokenVerifier {
   private readonly devSecret: string;
   private keys = new Map<string, KeyObject>();
@@ -180,9 +151,7 @@ export class ServiceTokenVerifier {
     return claims?.iss === this.issuer ? claims : null;
   }
 
-  // Fetches again when a token names a key not seen yet, at most once a minute.
-  // Callers arriving during a fetch wait for it, and a failed fetch is retried
-  // after a few seconds instead of refusing every token for a minute.
+  // Refetches for an unseen kid at most once a minute; a failed fetch retries after a few seconds.
   private async keyFor(kid: string): Promise<KeyObject | undefined> {
     if (this.keys.has(kid) || !this.clusterKeys) return this.keys.get(kid);
     if (!this.loading && Date.now() - this.fetchedAt >= KEY_REFRESH_MS) {
@@ -238,7 +207,6 @@ function getJson<T>(path: string, token: string, ca: Buffer): Promise<T> {
   });
 }
 
-/** The issuer and keys the API server publishes for service account tokens. */
 async function fetchClusterKeys(): Promise<{ issuer: string; namespace: string; keys: ClusterJwk[] }> {
   const token = readFileSync(join(SERVICE_ACCOUNT_DIR, "token"), "utf8").trim();
   const namespace = readFileSync(join(SERVICE_ACCOUNT_DIR, "namespace"), "utf8").trim();
@@ -248,18 +216,15 @@ async function fetchClusterKeys(): Promise<{ issuer: string; namespace: string; 
   return { issuer: discovery.issuer, namespace, keys: jwks.keys };
 }
 
-/** The identity settings every service reads from its configuration. */
 export type IdentitySettings = {
   identity: { legacySecret: string; serviceTokenDir: string; serviceAuthDevSecret: string };
 };
 
-/** Identifies the named service on its calls to others. */
 export function createServiceCaller(config: IdentitySettings, self: string): ServiceCaller {
   const { serviceTokenDir, serviceAuthDevSecret, legacySecret } = config.identity;
   return new ServiceCaller({ self, tokenDir: serviceTokenDir, devSecret: serviceAuthDevSecret, legacySecret });
 }
 
-/** Checks the services calling the named one. */
 export function createServiceTokenVerifier(config: IdentitySettings, self: string): ServiceTokenVerifier {
   return new ServiceTokenVerifier(self, config.identity.serviceAuthDevSecret);
 }
