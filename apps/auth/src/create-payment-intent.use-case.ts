@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { PAYMENT_GATEWAY, type PaymentGateway } from './contexts/payments';
 import {
@@ -37,8 +37,6 @@ const MONTHS_PER_YEAR = 12;
 
 @Injectable()
 export class CreatePaymentIntentUseCase {
-  private readonly logger = new Logger(CreatePaymentIntentUseCase.name);
-
   constructor(
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,

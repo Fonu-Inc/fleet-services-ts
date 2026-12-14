@@ -721,7 +721,6 @@ export class ListSystemTenantsUseCase {
         const enabledUsers = tenantUsers.filter(
           (user) => (user.accountStatus ?? 'enabled') === 'enabled',
         );
-        const primaryUser = tenantUsers[0] ?? null;
         const acceptedUser = onboarding
           ? (tenantUsers.find(
               (user) =>

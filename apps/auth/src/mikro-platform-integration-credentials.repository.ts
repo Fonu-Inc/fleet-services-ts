@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm, PlatformIntegrationCredentialRecord } from './contexts/auth/session/infrastructure/persistence/auth-orm';
 import { PlatformIntegrationCredentialStorageError, type PlatformIntegrationCredentialsRepository, type StoredPlatformIntegrationCredential } from './platform-integration-credentials.repository';
+
+type StorageOperation = ConstructorParameters<typeof PlatformIntegrationCredentialStorageError>[0];
 
 function map(record: PlatformIntegrationCredentialRecord): StoredPlatformIntegrationCredential {
   return {
@@ -22,29 +25,22 @@ function map(record: PlatformIntegrationCredentialRecord): StoredPlatformIntegra
 export class MikroPlatformIntegrationCredentialsRepository implements PlatformIntegrationCredentialsRepository {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
-  async list(): Promise<StoredPlatformIntegrationCredential[]> {
-    try {
-      const orm = await getAuthOrm(this.config.db);
-      return (await orm.em.fork().find(PlatformIntegrationCredentialRecord, {}, { orderBy: { serviceKey: 'asc' } })).map(map);
-    } catch (error) {
-      throw new PlatformIntegrationCredentialStorageError('list', error);
-    }
+  list(): Promise<StoredPlatformIntegrationCredential[]> {
+    return this.stored('list', async (em) =>
+      (await em.find(PlatformIntegrationCredentialRecord, {}, { orderBy: { serviceKey: 'asc' } })).map(map),
+    );
   }
 
-  async findByServiceKey(serviceKey: string): Promise<StoredPlatformIntegrationCredential | null> {
-    try {
-      const orm = await getAuthOrm(this.config.db);
-      const record = await orm.em.fork().findOne(PlatformIntegrationCredentialRecord, { serviceKey });
+  findByServiceKey(serviceKey: string): Promise<StoredPlatformIntegrationCredential | null> {
+    return this.stored('find', async (em) => {
+      const record = await em.findOne(PlatformIntegrationCredentialRecord, { serviceKey });
       return record ? map(record) : null;
-    } catch (error) {
-      throw new PlatformIntegrationCredentialStorageError('find', error);
-    }
+    });
   }
 
   async save(value: StoredPlatformIntegrationCredential): Promise<void> {
-    try {
-      const orm = await getAuthOrm(this.config.db);
-      await orm.em.fork().upsert(PlatformIntegrationCredentialRecord, {
+    await this.stored('save', (em) =>
+      em.upsert(PlatformIntegrationCredentialRecord, {
         serviceKey: value.serviceKey,
         category: value.category,
         enabled: value.enabled,
@@ -55,9 +51,16 @@ export class MikroPlatformIntegrationCredentialsRepository implements PlatformIn
         lastTestedAt: value.lastTestedAt ? new Date(value.lastTestedAt) : null,
         lastError: value.lastError,
         updatedAt: new Date(value.updatedAt),
-      });
+      }),
+    );
+  }
+
+  private async stored<T>(operation: StorageOperation, work: (em: EntityManager) => Promise<T>): Promise<T> {
+    try {
+      const orm = await getAuthOrm(this.config.db);
+      return await work(orm.em.fork());
     } catch (error) {
-      throw new PlatformIntegrationCredentialStorageError('save', error);
+      throw new PlatformIntegrationCredentialStorageError(operation, error);
     }
   }
 }

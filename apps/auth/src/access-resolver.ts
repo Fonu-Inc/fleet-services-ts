@@ -10,7 +10,7 @@ import {
   type PermissionKey,
 } from '@shared/access';
 import { EVENT_BUS, type EventBus } from '@shared/eventbus';
-import { OWNER_OPERATOR_ORGANISATION_TYPE, Role } from '@shared/rbac';
+import { OWNER_OPERATOR_ORGANISATION_TYPE } from '@shared/rbac';
 import { SYSTEM_TENANT_ID, portalFor, type Portal } from '@shared/identity';
 import type { StoredUser, UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { TENANT_ROLE_REPOSITORY, type TenantRoleRepository } from './tenant-role.repository';
