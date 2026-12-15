@@ -8,6 +8,8 @@ export class DeviceRequestRouting {
   constructor(@Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository) {}
 
   async candidates(ids: string[]): Promise<Map<string, string[]>> {
+    // Without the database there are no partners, so the platform decides.
+    if (!this.repo.enabled) return new Map(ids.map((id) => [id, []]));
     const requests = (await this.repo.requestModels(ids)).filter((r) => r.status === 'under_review');
     if (!requests.length) return new Map();
     const stocked = await this.repo.stockedModels();
