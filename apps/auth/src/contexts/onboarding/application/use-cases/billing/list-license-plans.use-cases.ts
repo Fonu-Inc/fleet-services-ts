@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { BillingNotFoundError } from '@auth/onboarding/domain/billing-errors';
 import { clampPage } from '@auth/onboarding/domain/billing-pricing';
 import {
@@ -9,6 +9,10 @@ import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import {
+  PLAN_FEATURE_REPOSITORY,
+  type PlanFeatureRepository,
+} from '@auth/onboarding/domain/plan-feature.repository';
 import { success, toPlanView, toPriceChangeView } from './billing-views';
 
 const RECENT_HISTORY_LIMIT = 10;
@@ -25,6 +29,8 @@ export class ListLicensePlansUseCase {
   constructor(
     @Inject(M2M_LICENSE_PLAN_REPOSITORY)
     private readonly plans: M2mLicensePlanRepository,
+    @Optional() @Inject(PLAN_FEATURE_REPOSITORY)
+    private readonly features?: PlanFeatureRepository,
   ) {}
 
   async execute(input: ListLicensePlansInput) {
@@ -34,7 +40,8 @@ export class ListLicensePlansUseCase {
       status: input.status ?? 'all',
       ...paging,
     });
-    return success({ items: items.map(toPlanView), total, ...paging });
+    const catalog = (await this.features?.list()) ?? [];
+    return success({ items: items.map((plan) => toPlanView(plan, catalog)), total, ...paging });
   }
 }
 
@@ -45,6 +52,8 @@ export class GetLicensePlanUseCase {
     private readonly plans: M2mLicensePlanRepository,
     @Inject(BILLING_PRICE_CHANGE_REPOSITORY)
     private readonly history: BillingPriceChangeRepository,
+    @Optional() @Inject(PLAN_FEATURE_REPOSITORY)
+    private readonly features?: PlanFeatureRepository,
   ) {}
 
   async execute(code: string) {
@@ -58,7 +67,7 @@ export class GetLicensePlanUseCase {
       limit: RECENT_HISTORY_LIMIT,
     });
     return success({
-      plan: toPlanView(plan),
+      plan: toPlanView(plan, (await this.features?.list()) ?? []),
       priceHistory: recent.items.map(toPriceChangeView),
     });
   }

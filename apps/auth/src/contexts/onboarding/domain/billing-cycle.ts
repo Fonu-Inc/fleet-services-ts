@@ -20,13 +20,14 @@ type PricedPlan = Pick<
   'perDeviceYear1Ngn' | 'perDeviceRenewalNgn' | 'perDeviceMonthlyNgn' | 'validityDays' | 'monthlyValidityDays'
 >;
 
-/** What a plan charges and how long it lasts on a cycle; null when the plan has no monthly price. */
+/** What a plan charges and how long it lasts on a cycle; null when the plan isn't sold on that cycle. */
 export function cycleTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms | null {
   if (cycle !== 'monthly') {
+    if (plan.perDeviceYear1Ngn === null || plan.perDeviceYear1Ngn === undefined) return null;
     return {
       cycle: 'annual',
       firstPerDeviceNgn: plan.perDeviceYear1Ngn,
-      renewalPerDeviceNgn: plan.perDeviceRenewalNgn,
+      renewalPerDeviceNgn: plan.perDeviceRenewalNgn ?? plan.perDeviceYear1Ngn,
       validityDays: plan.validityDays,
     };
   }
@@ -40,11 +41,14 @@ export function cycleTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms | 
 }
 
 /**
- * Terms for a tenant already on the plan: a monthly tenant whose plan stopped
- * selling monthly renews annually rather than not renewing at all.
+ * Terms for a tenant already on the plan: a tenant whose cycle stopped selling
+ * renews on the plan's other cycle rather than not renewing at all.
  */
 export function standingTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms {
-  return cycleTerms(plan, cycle) ?? (cycleTerms(plan, 'annual') as CycleTerms);
+  const other: BillingCycle = cycle === 'monthly' ? 'annual' : 'monthly';
+  const terms = cycleTerms(plan, cycle) ?? cycleTerms(plan, other);
+  if (!terms) throw new Error('plan_has_no_price');
+  return terms;
 }
 
 /** Rows written before the cycle existed are annual. */

@@ -50,6 +50,7 @@ import { OnboardingDeviceInventoryService } from '../services/onboarding-device-
 import { InvoiceIssuanceService } from '../services/invoice-issuance.service';
 import { OrderQuotationService } from '../services/order-quotation.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
+import { cycleTerms } from '@auth/onboarding/domain/billing-cycle';
 
 const PENDING_REUSE_WINDOW_MS = 30 * 60 * 1000;
 const PAID_CURRENCY = 'NGN';
@@ -615,8 +616,8 @@ async function priceApplication(
       'The chosen M2M licence plan is no longer available',
     );
   }
-  if (application.billingCycle === 'monthly' && plan.perDeviceMonthlyNgn === null) {
-    throw new ApplicationNotPayableError('The chosen M2M licence plan is no longer sold monthly');
+  if (!cycleTerms(plan, application.billingCycle)) {
+    throw new ApplicationNotPayableError(`The chosen M2M licence plan is no longer sold ${application.billingCycle === 'monthly' ? 'monthly' : 'annually'}`);
   }
 
   const requested = requestedDeviceCount(

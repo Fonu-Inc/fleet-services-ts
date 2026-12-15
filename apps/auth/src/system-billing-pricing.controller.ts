@@ -36,6 +36,7 @@ import {
   ListLicensePlansUseCase,
 } from '@auth/onboarding/application/use-cases/billing/list-license-plans.use-cases';
 import { ListPriceChangesUseCase } from '@auth/onboarding/application/use-cases/billing/list-price-changes.use-case';
+import { PlanFeaturesUseCases } from '@auth/onboarding/application/use-cases/billing/plan-features.use-cases';
 import { SetLicensePlanActiveUseCase } from '@auth/onboarding/application/use-cases/billing/set-license-plan-active.use-case';
 import { UpdateLicensePlanUseCase } from '@auth/onboarding/application/use-cases/billing/update-license-plan.use-case';
 import {
@@ -46,6 +47,7 @@ import {
 import type { BillingActor } from '@auth/onboarding/domain/ports/billing-audit.port';
 import {
   CreateLicensePlanDto,
+  CreatePlanFeatureDto,
   InstallationPriceResponse,
   LicensePlanActionResponse,
   LicensePlanDetailResponse,
@@ -53,9 +55,12 @@ import {
   LicensePlanUpdateResponse,
   ListLicensePlansQueryDto,
   ListPriceHistoryQueryDto,
+  PlanFeatureResponse,
+  PlanFeaturesResponse,
   PriceChangesPageResponse,
   UpdateInstallationPriceDto,
   UpdateLicensePlanDto,
+  UpdatePlanFeatureDto,
 } from './dto/billing-pricing.dto';
 import { on, rethrowAs } from '@shared/errors';
 
@@ -92,6 +97,7 @@ export class SystemBillingPricingController {
     @Inject(ListPriceChangesUseCase) private readonly priceHistory: ListPriceChangesUseCase,
     @Inject(GetInstallationPriceUseCase) private readonly getInstallation: GetInstallationPriceUseCase,
     @Inject(UpdateInstallationPriceUseCase) private readonly updateInstallation: UpdateInstallationPriceUseCase,
+    @Inject(PlanFeaturesUseCases) private readonly planFeatures: PlanFeaturesUseCases,
   ) {}
 
   private async actor(authorization?: string): Promise<BillingActor> {
@@ -154,6 +160,33 @@ export class SystemBillingPricingController {
   @ApiOkResponse({ type: LicensePlanActionResponse })
   async deactivate(@Param('code') code: string, @Headers('authorization') authorization?: string) {
     return mapped(async () => this.setActive.execute(await this.actor(authorization), code, false));
+  }
+
+  @Get('plan-features')
+  @Requires('admin.billing.read')
+  @ApiOperation({ summary: 'The features plans pick their components from, current and upcoming' })
+  @ApiOkResponse({ type: PlanFeaturesResponse })
+  async listPlanFeatures(@Headers('authorization') authorization?: string) {
+    return mapped(async () => {
+      await this.actor(authorization);
+      return this.planFeatures.list();
+    });
+  }
+
+  @Post('plan-features')
+  @Requires('admin.billing.manage')
+  @ApiOperation({ summary: 'Add a plan feature' })
+  @ApiCreatedResponse({ type: PlanFeatureResponse })
+  async createPlanFeature(@Body() body: CreatePlanFeatureDto, @Headers('authorization') authorization?: string) {
+    return mapped(async () => this.planFeatures.create(await this.actor(authorization), body));
+  }
+
+  @Patch('plan-features/:id')
+  @Requires('admin.billing.manage')
+  @ApiOperation({ summary: 'Rename a plan feature or change its status; a rename updates every plan that lists it' })
+  @ApiOkResponse({ type: PlanFeatureResponse })
+  async updatePlanFeature(@Param('id') id: string, @Body() body: UpdatePlanFeatureDto, @Headers('authorization') authorization?: string) {
+    return mapped(async () => this.planFeatures.update(await this.actor(authorization), id, body));
   }
 
   @Get('price-history')

@@ -1,7 +1,8 @@
 import type { StoredBillingPriceChange } from '@auth/onboarding/domain/billing-price-change.repository';
 import type { StoredM2mLicensePlan } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import { upcomingComponents } from './plan-input';
 
-export function toPlanView(plan: StoredM2mLicensePlan) {
+export function toPlanView(plan: StoredM2mLicensePlan, catalog: { name: string; status: string }[] = []) {
   return {
     code: plan.code,
     name: plan.name,
@@ -12,6 +13,7 @@ export function toPlanView(plan: StoredM2mLicensePlan) {
     validityDays: plan.validityDays,
     monthlyValidityDays: plan.monthlyValidityDays,
     components: plan.components ?? [],
+    upcomingComponents: upcomingComponents(plan.components, catalog),
     isActive: plan.isActive,
     sortOrder: plan.sortOrder,
     lastPriceChangedAt: plan.lastPriceChangedAt?.toISOString() ?? null,

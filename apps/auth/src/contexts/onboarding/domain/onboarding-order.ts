@@ -58,7 +58,7 @@ export function buildOrderSummary(
   billingCycle: BillingCycle = 'annual',
 ): OnboardingOrderSummary {
   const terms = cycleTerms(plan, billingCycle);
-  if (!terms) throw new Error(`Plan ${plan.code} is not sold monthly`);
+  if (!terms) throw new Error(`Plan ${plan.code} is not sold on the ${billingCycle} cycle`);
   const devicesNgn = terms.firstPerDeviceNgn * deviceCount;
   const installationNgn = installationFeePerDeviceNgn * deviceCount;
   const totals = computeTotals(

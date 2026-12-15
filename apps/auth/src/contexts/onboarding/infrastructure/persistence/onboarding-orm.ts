@@ -260,8 +260,8 @@ export class M2mLicensePlanRecord {
   code!: string;
   name!: string;
   description!: string;
-  perDeviceYear1Ngn!: number;
-  perDeviceRenewalNgn!: number;
+  perDeviceYear1Ngn!: number | null;
+  perDeviceRenewalNgn!: number | null;
   perDeviceMonthlyNgn!: number | null;
   validityDays!: number;
   monthlyValidityDays!: number;
@@ -282,8 +282,8 @@ export const M2mLicensePlanRecordSchema =
       code: { type: 'string', length: 64, unique: true },
       name: { type: 'string', length: 120 },
       description: { type: 'string', length: 255 },
-      perDeviceYear1Ngn: { fieldName: 'per_device_year1_ngn', type: 'number' },
-      perDeviceRenewalNgn: { fieldName: 'per_device_renewal_ngn', type: 'number' },
+      perDeviceYear1Ngn: { fieldName: 'per_device_year1_ngn', type: 'number', nullable: true },
+      perDeviceRenewalNgn: { fieldName: 'per_device_renewal_ngn', type: 'number', nullable: true },
       perDeviceMonthlyNgn: { fieldName: 'per_device_monthly_ngn', type: 'number', nullable: true },
       validityDays: { fieldName: 'validity_days', type: 'number', default: 365 },
       monthlyValidityDays: { fieldName: 'monthly_validity_days', type: 'number', default: 30 },

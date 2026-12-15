@@ -20,15 +20,19 @@ export function toDateString(value: unknown): string {
   return String(value).slice(0, 10);
 }
 
+function nullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
 export function toPlan(r: M2mLicensePlanRecord): StoredM2mLicensePlan {
   return {
     id: r.id,
     code: r.code,
     name: r.name,
     description: r.description,
-    perDeviceYear1Ngn: Number(r.perDeviceYear1Ngn),
-    perDeviceRenewalNgn: Number(r.perDeviceRenewalNgn),
-    perDeviceMonthlyNgn: r.perDeviceMonthlyNgn === null || r.perDeviceMonthlyNgn === undefined ? null : Number(r.perDeviceMonthlyNgn),
+    perDeviceYear1Ngn: nullableNumber(r.perDeviceYear1Ngn),
+    perDeviceRenewalNgn: nullableNumber(r.perDeviceRenewalNgn),
+    perDeviceMonthlyNgn: nullableNumber(r.perDeviceMonthlyNgn),
     validityDays: Number(r.validityDays ?? 365),
     monthlyValidityDays: Number(r.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS),
     components: Array.isArray(r.components) ? r.components.map(String) : null,

@@ -1,7 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { BillingConflictError } from '@auth/onboarding/domain/billing-errors';
-import { requirePositiveInt } from '@auth/onboarding/domain/billing-pricing';
 import {
   BILLING_AUDIT,
   type BillingActor,
@@ -12,12 +12,20 @@ import {
   type M2mLicensePlanRepository,
   type StoredM2mLicensePlan,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import {
+  PLAN_FEATURE_REPOSITORY,
+  type PlanFeatureRepository,
+} from '@auth/onboarding/domain/plan-feature.repository';
 import { success, toPlanView } from './billing-views';
 import { MONTHLY_VALIDITY_DAYS } from '@auth/onboarding/domain/billing-cycle';
 import {
   optionalDescription,
+  catalogComponents,
+  deriveCode,
+  optionalAnnualPrices,
   optionalMonthlyPrice,
   requireCode,
+  requireSomeCycle,
   requireComponents,
   requireName,
   requireValidityDays,
@@ -25,11 +33,13 @@ import {
 } from './plan-input';
 
 export type CreateLicensePlanInput = {
-  code: unknown;
+  /** Derived from the name when left out. */
+  code?: unknown;
   name: unknown;
   description?: unknown;
-  perDeviceYear1Ngn: unknown;
-  perDeviceRenewalNgn: unknown;
+  /** Left out with perDeviceRenewalNgn: not sold annually. */
+  perDeviceYear1Ngn?: unknown;
+  perDeviceRenewalNgn?: unknown;
   perDeviceMonthlyNgn?: unknown;
   validityDays?: unknown;
   monthlyValidityDays?: unknown;
@@ -46,28 +56,38 @@ export class CreateLicensePlanUseCase {
     private readonly plans: M2mLicensePlanRepository,
     @Inject(ID_GENERATOR) private readonly ids: IdGenerator,
     @Inject(BILLING_AUDIT) private readonly audit: BillingAudit,
+    @Optional() @Inject(PLAN_FEATURE_REPOSITORY)
+    private readonly features?: PlanFeatureRepository,
   ) {}
 
   async execute(actor: BillingActor, input: CreateLicensePlanInput) {
     const now = new Date();
+    const catalog = (await this.features?.list()) ?? [];
     const plan: StoredM2mLicensePlan = {
       id: this.ids.generate(),
-      code: requireCode(input.code),
+      code: input.code === undefined || input.code === null || input.code === ''
+        ? deriveCode(requireName(input.name), randomBytes(3).toString('hex'))
+        : requireCode(input.code),
       name: requireName(input.name),
       description: optionalDescription(input.description),
-      perDeviceYear1Ngn: requirePositiveInt('perDeviceYear1Ngn', input.perDeviceYear1Ngn),
-      perDeviceRenewalNgn: requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
+      ...optionalAnnualPrices(input.perDeviceYear1Ngn, input.perDeviceRenewalNgn),
       perDeviceMonthlyNgn: optionalMonthlyPrice(input.perDeviceMonthlyNgn),
       validityDays: requireValidityDays(input.validityDays ?? DEFAULT_VALIDITY_DAYS),
       monthlyValidityDays: requireMonthlyValidityDays(input.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS),
       components:
-        input.components === undefined ? null : requireComponents(input.components),
+        input.components === undefined
+          ? null
+          : this.features
+            ? catalogComponents(requireComponents(input.components), catalog)
+            : requireComponents(input.components),
       lastPriceChangedAt: null,
       sortOrder: await this.plans.nextSortOrder(),
       isActive: input.isActive ?? true,
       createdAt: now,
       updatedAt: now,
     };
+
+    requireSomeCycle(plan);
 
     if (!(await this.plans.insertIfMissing(plan))) {
       throw new BillingConflictError(`A plan with code ${plan.code} already exists`);
@@ -88,6 +108,6 @@ export class CreateLicensePlanUseCase {
       },
     });
 
-    return success({ plan: toPlanView(plan) }, 'Plan created');
+    return success({ plan: toPlanView(plan, catalog) }, 'Plan created');
   }
 }

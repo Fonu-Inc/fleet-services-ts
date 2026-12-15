@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -7,6 +7,11 @@ import {
   BILLING_SETTINGS_REPOSITORY,
   type BillingSettingsRepository,
 } from '@auth/onboarding/domain/billing-settings.repository';
+import {
+  PLAN_FEATURE_REPOSITORY,
+  type PlanFeatureRepository,
+} from '@auth/onboarding/domain/plan-feature.repository';
+import { upcomingComponents } from './billing/plan-input';
 import { loadTelecomMasterSimNgn } from './support/installation-fees';
 
 @Injectable()
@@ -16,12 +21,15 @@ export class GetM2mLicensePlansUseCase {
     private readonly plans: M2mLicensePlanRepository,
     @Inject(BILLING_SETTINGS_REPOSITORY)
     private readonly settings: BillingSettingsRepository,
+    @Optional() @Inject(PLAN_FEATURE_REPOSITORY)
+    private readonly features?: PlanFeatureRepository,
   ) {}
 
   async execute() {
-    const [plans, telecomMasterSimNgn] = await Promise.all([
+    const [plans, telecomMasterSimNgn, catalog] = await Promise.all([
       this.plans.findActive(),
       loadTelecomMasterSimNgn(this.settings),
+      this.features?.list() ?? Promise.resolve([]),
     ]);
 
     return {
@@ -37,6 +45,8 @@ export class GetM2mLicensePlansUseCase {
           perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
           validityDays: plan.validityDays,
           monthlyValidityDays: plan.monthlyValidityDays,
+          components: plan.components ?? [],
+          upcomingComponents: upcomingComponents(plan.components, catalog),
         })),
         telecomMasterSimNgn,
       },

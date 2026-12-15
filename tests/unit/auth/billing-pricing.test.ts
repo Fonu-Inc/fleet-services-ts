@@ -12,6 +12,7 @@ import {
 import { ListPriceChangesUseCase } from "@auth/onboarding/application/use-cases/billing/list-price-changes.use-case";
 import { SetLicensePlanActiveUseCase } from "@auth/onboarding/application/use-cases/billing/set-license-plan-active.use-case";
 import { UpdateLicensePlanUseCase } from "@auth/onboarding/application/use-cases/billing/update-license-plan.use-case";
+import { InMemoryPlanFeatureRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-plan-feature.repository";
 import { loadInstallationFees } from "@auth/onboarding/application/use-cases/support/installation-fees";
 import {
   BillingConflictError,
@@ -122,6 +123,41 @@ describe("Licence plan administration", () => {
         BillingValidationError,
       );
       expect(await plans.findByCode("m2m_pro")).toBeNull();
+    });
+  });
+
+  describe("cycles, codes and features", () => {
+    it("derives the code from the name when none is sent", async () => {
+      const { code: _code, ...withoutCode } = NEW_PLAN;
+      const result = await create.execute(ACTOR, { ...withoutCode, name: "Fleet Management (Pro)" });
+
+      expect(result.data.plan.code).toMatch(/^fleet_management_pro_[0-9a-f]{6}$/);
+    });
+
+    it("sells a plan monthly only, but never with no price at all", async () => {
+      const monthlyOnly = { code: "monthly_only", name: "Monthly", perDeviceMonthlyNgn: 7_000 };
+
+      const result = await create.execute(ACTOR, monthlyOnly);
+      expect(result.data.plan).toMatchObject({ perDeviceYear1Ngn: null, perDeviceRenewalNgn: null, perDeviceMonthlyNgn: 7_000 });
+      await expect(create.execute(ACTOR, { code: "none", name: "None" })).rejects.toBeInstanceOf(BillingValidationError);
+      await expect(create.execute(ACTOR, { ...monthlyOnly, code: "half", perDeviceYear1Ngn: 90_000 })).rejects.toBeInstanceOf(
+        BillingValidationError,
+      );
+    });
+
+    it("takes components only from the plan features list, in the list's spelling", async () => {
+      const features = new InMemoryPlanFeatureRepository(plans);
+      const now = new Date();
+      await features.insertIfMissing({ id: "f1", name: "GPS tracking device", status: "current", sortOrder: 1, createdAt: now, updatedAt: now });
+      await features.insertIfMissing({ id: "f2", name: "Fuel monitoring", status: "upcoming", sortOrder: 2, createdAt: now, updatedAt: now });
+      const withFeatures = new CreateLicensePlanUseCase(plans, { generate: () => "p1" }, audit, features);
+
+      await expect(withFeatures.execute(ACTOR, { ...NEW_PLAN, components: ["Teleportation"] })).rejects.toBeInstanceOf(
+        BillingValidationError,
+      );
+      const result = await withFeatures.execute(ACTOR, { ...NEW_PLAN, components: ["gps TRACKING device", "Fuel monitoring"] });
+      expect(result.data.plan.components).toEqual(["GPS tracking device", "Fuel monitoring"]);
+      expect(result.data.plan.upcomingComponents).toEqual(["Fuel monitoring"]);
     });
   });
 

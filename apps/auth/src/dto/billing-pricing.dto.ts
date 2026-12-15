@@ -19,15 +19,15 @@ import { StandardApiResponse } from '@shared/openapi';
 const PRICE_ITEM_TYPES = ['m2m_plan', 'installation_fee', 'telecom_master_sim'] as const;
 
 export class CreateLicensePlanDto {
-  @ApiProperty({ description: 'Unique, lowercase letters, digits and underscores.' })
-  @IsString() @Matches(/^[a-z][a-z0-9_]{1,63}$/) code!: string;
+  @ApiPropertyOptional({ description: 'Unique, lowercase letters, digits and underscores. Derived from the name when left out.' })
+  @IsOptional() @IsString() @Matches(/^[a-z][a-z0-9_]{1,63}$/) code?: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(255) description?: string;
-  @ApiProperty({ description: 'Whole naira per device in the first year.' })
-  @IsInt() @Min(1) perDeviceYear1Ngn!: number;
-  @ApiProperty({ description: 'Whole naira per device at renewal.' })
-  @IsInt() @Min(1) perDeviceRenewalNgn!: number;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month. Leave out to sell annually only.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device in the first year. Leave out with perDeviceRenewalNgn to sell monthly only.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device at renewal. Set together with perDeviceYear1Ngn.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month. Leave out to sell annually only. A plan needs at least one cycle.' })
   @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ default: 365 }) @IsOptional() @IsInt() @Min(1) validityDays?: number;
   @ApiPropertyOptional({ default: 30, description: 'Days a monthly period lasts.' }) @IsOptional() @IsInt() @Min(1) @Max(366) monthlyValidityDays?: number;
@@ -43,16 +43,52 @@ export class UpdateLicensePlanDto {
   @ApiPropertyOptional({ description: 'Days a monthly period lasts.' }) @IsOptional() @IsInt() @Min(1) @Max(366) monthlyValidityDays?: number;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
-  @ApiPropertyOptional({ description: 'Whole naira. A change needs a reason.' })
-  @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number;
-  @ApiPropertyOptional({ description: 'Whole naira. A change needs a reason.' })
-  @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira; null with perDeviceRenewalNgn stops annual billing. A change needs a reason.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira; null with perDeviceYear1Ngn stops annual billing. A change needs a reason.' })
+  @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number | null;
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month; null stops monthly billing. A change needs a reason.' })
   @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ description: 'Required when a price changes.' })
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional({ description: 'YYYY-MM-DD, Africa/Lagos, not in the future. Defaults to today.' })
   @IsOptional() @IsString() effectiveDate?: string;
+}
+
+export class CreatePlanFeatureDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(120) name!: string;
+  @ApiPropertyOptional({ enum: ['current', 'upcoming'], default: 'current' })
+  @IsOptional() @IsIn(['current', 'upcoming']) status?: 'current' | 'upcoming';
+}
+
+export class UpdatePlanFeatureDto {
+  @ApiPropertyOptional({ description: 'Renaming also renames it in every plan that lists it.' })
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
+  @ApiPropertyOptional({ enum: ['current', 'upcoming'] })
+  @IsOptional() @IsIn(['current', 'upcoming']) status?: 'current' | 'upcoming';
+}
+
+export class PlanFeatureViewSchema {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ enum: ['current', 'upcoming'] }) status!: string;
+  @ApiProperty() sortOrder!: number;
+}
+
+export class PlanFeaturesSchema {
+  @ApiProperty({ type: [PlanFeatureViewSchema] }) features!: PlanFeatureViewSchema[];
+}
+
+export class PlanFeaturesResponse extends StandardApiResponse<PlanFeaturesSchema> {
+  @ApiProperty({ type: PlanFeaturesSchema }) data!: PlanFeaturesSchema;
+}
+
+export class PlanFeatureSchema {
+  @ApiProperty({ type: PlanFeatureViewSchema }) feature!: PlanFeatureViewSchema;
+}
+
+export class PlanFeatureResponse extends StandardApiResponse<PlanFeatureSchema> {
+  @ApiProperty({ type: PlanFeatureSchema }) data!: PlanFeatureSchema;
 }
 
 export class ListLicensePlansQueryDto {
@@ -89,12 +125,13 @@ export class LicensePlanViewSchema {
   @ApiProperty() code!: string;
   @ApiProperty() name!: string;
   @ApiProperty() description!: string;
-  @ApiProperty() perDeviceYear1Ngn!: number;
-  @ApiProperty() perDeviceRenewalNgn!: number;
+  @ApiProperty({ type: Number, nullable: true }) perDeviceYear1Ngn!: number | null;
+  @ApiProperty({ type: Number, nullable: true }) perDeviceRenewalNgn!: number | null;
   @ApiProperty({ type: Number, nullable: true }) perDeviceMonthlyNgn!: number | null;
   @ApiProperty() validityDays!: number;
   @ApiProperty({ description: 'Days a monthly period lasts.' }) monthlyValidityDays!: number;
   @ApiProperty({ type: [String] }) components!: string[];
+  @ApiProperty({ type: [String], description: 'The components whose plan feature is upcoming.' }) upcomingComponents!: string[];
   @ApiProperty() isActive!: boolean;
   @ApiProperty() sortOrder!: number;
   @ApiProperty({ type: String, nullable: true }) lastPriceChangedAt!: string | null;

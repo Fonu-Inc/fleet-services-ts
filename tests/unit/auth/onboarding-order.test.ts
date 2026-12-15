@@ -5,7 +5,7 @@ import {
   toKobo,
 } from "@auth/onboarding/domain/onboarding-order";
 import type { StoredM2mLicensePlan } from "@auth/onboarding/domain/m2m-license-plan.repository";
-import { renewalLeadDaysFor, standingTerms } from "@auth/onboarding/domain/billing-cycle";
+import { cycleTerms, renewalLeadDaysFor, standingTerms } from "@auth/onboarding/domain/billing-cycle";
 
 const ADVANCE: StoredM2mLicensePlan = {
   id: "m2m-license-plan-m2m_advance",
@@ -71,6 +71,14 @@ describe("Billing cycle", () => {
 
   it("renews a monthly tenant annually once the plan stops selling monthly", () => {
     expect(standingTerms(ADVANCE, "monthly")).toMatchObject({ cycle: "annual", renewalPerDeviceNgn: 80_000, validityDays: 365 });
+  });
+
+  it("has no annual terms on a monthly-only plan, and renews an annual tenant monthly", () => {
+    const monthlyOnly = { ...MONTHLY, perDeviceYear1Ngn: null, perDeviceRenewalNgn: null };
+
+    expect(cycleTerms(monthlyOnly, "annual")).toBeNull();
+    expect(() => buildOrderSummary(monthlyOnly, 1, 0)).toThrow();
+    expect(standingTerms(monthlyOnly, "annual")).toMatchObject({ cycle: "monthly", renewalPerDeviceNgn: 12_000, validityDays: 30 });
   });
 
   it("caps the renewal lead for monthly periods only", () => {

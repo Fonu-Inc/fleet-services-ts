@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { errorMessage } from '@shared/errors';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
-import { BillingNotFoundError } from '@auth/onboarding/domain/billing-errors';
+import { BillingNotFoundError, BillingValidationError } from '@auth/onboarding/domain/billing-errors';
 import {
   realChanges,
   requirePositiveInt,
@@ -22,11 +22,17 @@ import {
   type M2mLicensePlanRepository,
   type StoredM2mLicensePlan,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
+import {
+  PLAN_FEATURE_REPOSITORY,
+  type PlanFeatureRepository,
+} from '@auth/onboarding/domain/plan-feature.repository';
 import { success, toPlanView, toPriceChangeView } from './billing-views';
 import {
+  catalogComponents,
   optionalDescription,
   optionalMonthlyPrice,
   requireComponents,
+  requireSomeCycle,
   requireMonthlyValidityDays,
   requireName,
   requireValidityDays,
@@ -39,6 +45,7 @@ export type UpdateLicensePlanInput = {
   validityDays?: unknown;
   monthlyValidityDays?: unknown;
   components?: unknown;
+  /** Null, with perDeviceRenewalNgn, stops selling the plan annually. */
   perDeviceYear1Ngn?: unknown;
   perDeviceRenewalNgn?: unknown;
   /** Null stops selling the plan monthly. */
@@ -59,6 +66,8 @@ export class UpdateLicensePlanUseCase {
     @Optional()
     @Inject(SubscriptionLifecycleService)
     private readonly lifecycle?: SubscriptionLifecycleService,
+    @Optional() @Inject(PLAN_FEATURE_REPOSITORY)
+    private readonly features?: PlanFeatureRepository,
   ) {}
 
   async execute(actor: BillingActor, code: string, input: UpdateLicensePlanInput) {
@@ -66,10 +75,18 @@ export class UpdateLicensePlanUseCase {
     const effectiveDate = resolveEffectiveDate(input.effectiveDate, now);
     const priceChanges: StoredBillingPriceChange[] = [];
     const edited: string[] = [];
+    const catalog = (await this.features?.list()) ?? [];
+    const edits: UpdateLicensePlanInput = this.features && input.components !== undefined
+      ? { ...input, components: catalogComponents(requireComponents(input.components), catalog) }
+      : input;
 
     const result = await this.plans.editPriced(code, (existing) => {
-      const changed = realChanges(priceDeltas(existing, input));
-      const updated = applyEdits(existing, input, changed, now);
+      const changed = realChanges(priceDeltas(existing, edits));
+      const updated = applyEdits(existing, edits, changed, now);
+      if ((updated.perDeviceYear1Ngn === null) !== (updated.perDeviceRenewalNgn === null)) {
+        throw new BillingValidationError('perDeviceYear1Ngn', 'perDeviceYear1Ngn and perDeviceRenewalNgn must be set together');
+      }
+      requireSomeCycle(updated);
       edited.push(...describeEdits(existing, updated));
       if (edited.length === 0) return null;
       if (changed.length > 0) {
@@ -90,7 +107,7 @@ export class UpdateLicensePlanUseCase {
     });
     if (!result) throw new BillingNotFoundError('Plan not found');
     if (edited.length === 0) {
-      return success({ plan: toPlanView(result.before), priceChanges: [] }, 'No changes');
+      return success({ plan: toPlanView(result.before, catalog), priceChanges: [] }, 'No changes');
     }
 
     await this.audit.record(actor, auditEntry(result.before, edited, priceChanges));
@@ -101,7 +118,7 @@ export class UpdateLicensePlanUseCase {
     }
 
     return success({
-      plan: toPlanView(result.after),
+      plan: toPlanView(result.after, catalog),
       priceChanges: priceChanges.map(toPriceChangeView),
     }, 'Plan updated');
   }
@@ -112,22 +129,22 @@ function priceDeltas(
   input: UpdateLicensePlanInput,
 ): PriceDelta[] {
   const deltas: PriceDelta[] = [];
+  // History rows hold whole naira, so 0 stands for "not sold" on that cycle.
   if (input.perDeviceYear1Ngn !== undefined) {
     deltas.push({
       field: 'year1',
-      oldPriceNgn: existing.perDeviceYear1Ngn,
-      newPriceNgn: requirePositiveInt('perDeviceYear1Ngn', input.perDeviceYear1Ngn),
+      oldPriceNgn: existing.perDeviceYear1Ngn ?? 0,
+      newPriceNgn: input.perDeviceYear1Ngn === null ? 0 : requirePositiveInt('perDeviceYear1Ngn', input.perDeviceYear1Ngn),
     });
   }
   if (input.perDeviceRenewalNgn !== undefined) {
     deltas.push({
       field: 'renewal',
-      oldPriceNgn: existing.perDeviceRenewalNgn,
-      newPriceNgn: requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
+      oldPriceNgn: existing.perDeviceRenewalNgn ?? 0,
+      newPriceNgn: input.perDeviceRenewalNgn === null ? 0 : requirePositiveInt('perDeviceRenewalNgn', input.perDeviceRenewalNgn),
     });
   }
   if (input.perDeviceMonthlyNgn !== undefined) {
-    // History rows hold whole naira, so 0 stands for "not sold monthly".
     deltas.push({
       field: 'monthly',
       oldPriceNgn: existing.perDeviceMonthlyNgn ?? 0,
@@ -165,8 +182,8 @@ function applyEdits(
       input.components === undefined
         ? existing.components
         : requireComponents(input.components),
-    perDeviceYear1Ngn: newPrice('year1', existing.perDeviceYear1Ngn),
-    perDeviceRenewalNgn: newPrice('renewal', existing.perDeviceRenewalNgn),
+    perDeviceYear1Ngn: newPrice('year1', existing.perDeviceYear1Ngn ?? 0) || null,
+    perDeviceRenewalNgn: newPrice('renewal', existing.perDeviceRenewalNgn ?? 0) || null,
     perDeviceMonthlyNgn: newPrice('monthly', existing.perDeviceMonthlyNgn ?? 0) || null,
     lastPriceChangedAt: changed.length > 0 ? now : existing.lastPriceChangedAt,
     updatedAt: now,

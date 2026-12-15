@@ -195,12 +195,16 @@ export class M2mPlanSchema {
   @ApiProperty() code!: string;
   @ApiProperty() name!: string;
   @ApiProperty() description!: string;
-  @ApiProperty() perDeviceYear1Ngn!: number;
-  @ApiProperty() perDeviceRenewalNgn!: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'First year per device; null when the plan is sold monthly only.' })
+  perDeviceYear1Ngn!: number | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Renewal per device; null when the plan is sold monthly only.' })
+  perDeviceRenewalNgn!: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Per device per month; null when the plan is sold annually only.' })
   perDeviceMonthlyNgn!: number | null;
   @ApiProperty({ description: 'Days an annual period lasts.' }) validityDays!: number;
   @ApiProperty({ description: 'Days a monthly period lasts.' }) monthlyValidityDays!: number;
+  @ApiProperty({ type: [String], description: 'What the plan includes.' }) components!: string[];
+  @ApiProperty({ type: [String], description: 'The components that are coming soon.' }) upcomingComponents!: string[];
 }
 
 export class M2mPlansDataSchema {

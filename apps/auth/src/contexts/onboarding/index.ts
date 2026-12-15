@@ -293,6 +293,11 @@ export { InMemoryM2mLicensePlanRepository } from "./infrastructure/persistence/i
 export { MikroIndemnityAgreementRepository } from "./infrastructure/persistence/mikro-indemnity-agreement.repository";
 export { InMemoryOnboardingApplicationRepository } from "./infrastructure/persistence/in-memory-onboarding-application.repository";
 export { MikroM2mLicensePlanRepository } from "./infrastructure/persistence/mikro-m2m-license-plan.repository";
+export { MikroPlanFeatureRepository } from "./infrastructure/persistence/mikro-plan-feature.repository";
+export { InMemoryPlanFeatureRepository } from "./infrastructure/persistence/in-memory-plan-feature.repository";
+export { PlanFeaturesBootstrapService, PLAN_FEATURE_SEEDS } from "./infrastructure/bootstrap/plan-features-bootstrap.service";
+export { PLAN_FEATURE_REPOSITORY, type PlanFeatureRepository, type StoredPlanFeature } from "./domain/plan-feature.repository";
+export { PlanFeaturesUseCases } from "./application/use-cases/billing/plan-features.use-cases";
 export { MikroOnboardingApplicationRepository } from "./infrastructure/persistence/mikro-onboarding-application.repository";
 export {
   BILLING_PRICE_CHANGE_REPOSITORY,

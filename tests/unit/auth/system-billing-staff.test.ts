@@ -8,6 +8,7 @@ import { SystemBillingQuotationsController } from "../../../apps/auth/src/system
 import { SystemBillingPricingController } from "../../../apps/auth/src/system-billing-pricing.controller";
 
 const useCase = { execute: async () => "ok" };
+const planFeatures = { list: async () => "ok", create: async () => "ok", update: async () => "ok" } as never;
 const resolver = (role: string, tenantId: string) =>
   ({ resolve: async () => ({ userId: "u1", name: "U", email: "u@x.co", role, tenantId }) }) as never;
 
@@ -17,7 +18,7 @@ function controllers(role: string, tenantId: string) {
   return {
     invoices: new SystemBillingInvoicesController(actors, u, u, u, u, u),
     quotations: new SystemBillingQuotationsController(actors, u, u),
-    pricing: new SystemBillingPricingController(actors, u, u, u, u, u, u, u, u),
+    pricing: new SystemBillingPricingController(actors, u, u, u, u, u, u, u, u, planFeatures),
   };
 }
 
@@ -38,6 +39,9 @@ const calls = (c: ReturnType<typeof controllers>) => [
   () => c.pricing.history({} as never, "Bearer t"),
   () => c.pricing.installationPrice("Bearer t"),
   () => c.pricing.setInstallationPrice({} as never, "Bearer t"),
+  () => c.pricing.listPlanFeatures("Bearer t"),
+  () => c.pricing.createPlanFeature({} as never, "Bearer t"),
+  () => c.pricing.updatePlanFeature("f1", {} as never, "Bearer t"),
 ];
 
 describe("system billing routes are platform staff only", () => {
