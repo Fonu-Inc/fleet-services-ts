@@ -32,7 +32,7 @@ describe("System billing pricing routes", () => {
 
   it("guards every route with a billing permission: read for GET, manage for changes", () => {
     const all = routes();
-    expect(all).toHaveLength(9);
+    expect(all).toHaveLength(12);
     for (const route of all) {
       const expected = route.method === "GET" ? "admin.billing.read" : "admin.billing.manage";
       expect(route.permissions, `${route.method} ${route.path}`).toEqual([expected]);
@@ -42,10 +42,13 @@ describe("System billing pricing routes", () => {
   it("exposes exactly the intended routes and no delete", () => {
     expect(routes().map((r) => `${r.method} ${r.path}`).sort()).toEqual([
       "GET installation-price",
+      "GET plan-features",
       "GET plans",
       "GET plans/:code",
       "GET price-history",
+      "PATCH plan-features/:id",
       "PATCH plans/:code",
+      "POST plan-features",
       "POST plans",
       "POST plans/:code/activate",
       "POST plans/:code/deactivate",
