@@ -18,7 +18,7 @@ import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboar
 import type { PlatformAlertPublisher, RaisedAlert } from "../../../apps/auth/src/platform-alert.publisher";
 
 const TOKEN = "applicant-token";
-const TOTAL_KOBO = 2 * (25_000 + 15_000) * 100;
+const TOTAL_KOBO = (25_000 + 2 * 15_000) * 100;
 
 function application(): StoredOnboardingApplication {
   const now = new Date();
