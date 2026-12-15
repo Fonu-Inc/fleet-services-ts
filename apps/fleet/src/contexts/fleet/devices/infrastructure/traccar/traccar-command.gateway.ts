@@ -42,7 +42,14 @@ export class TraccarCommandGateway {
     if (!this.configured) return { configured: false, known: false, ...OFFLINE };
     const device = await this.device(imei);
     if (!device) return { configured: true, known: false, ...OFFLINE };
-    const [gpsFix, replies] = await Promise.all([this.latestFix(device.id), since ? this.replies(device.id, since) : []]);
+    const [latest, events] = await Promise.all([this.latestPosition(device.id), since ? this.replies(device.id, since) : []]);
+    const gpsFix = latest ? { valid: latest.valid === true, fixTime: latest.fixTime ?? null } : null;
+    const result = latest?.attributes?.result;
+    const resultAt = latest?.serverTime ?? latest?.deviceTime;
+    const fromPosition = since && !events.length && typeof result === "string" && resultAt && Date.parse(resultAt) >= since.getTime()
+      ? [{ text: result, at: resultAt }]
+      : [];
+    const replies = events.length ? events : fromPosition;
     return {
       configured: true,
       known: true,
@@ -81,10 +88,10 @@ export class TraccarCommandGateway {
     return found ? { id: found.id!, status: found.status, lastUpdate: found.lastUpdate } : null;
   }
 
-  private async latestFix(deviceId: number): Promise<TraccarDeviceState["gpsFix"]> {
-    const rows = await this.get<Array<{ valid?: boolean; fixTime?: string }>>("/api/positions", { deviceId });
-    const latest = Array.isArray(rows) ? rows[0] : undefined;
-    return latest ? { valid: latest.valid === true, fixTime: latest.fixTime ?? null } : null;
+  private async latestPosition(deviceId: number) {
+    type Position = { valid?: boolean; fixTime?: string; serverTime?: string; deviceTime?: string; attributes?: Record<string, unknown> };
+    const rows = await this.get<Position[]>("/api/positions", { deviceId });
+    return Array.isArray(rows) ? rows[0] ?? null : null;
   }
 
   private async replies(deviceId: number, since: Date): Promise<TraccarCommandReply[]> {
