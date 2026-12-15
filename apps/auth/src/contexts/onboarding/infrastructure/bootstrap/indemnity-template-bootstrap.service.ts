@@ -9,7 +9,7 @@ import {
   INDEMNITY_AGREEMENT_REPOSITORY,
   type IndemnityAgreementRepository,
 } from '@auth/onboarding/domain/indemnity-agreement.repository';
-import { INDEMNITY_TEMPLATE_V1 } from './indemnity-template-v1';
+import { INDEMNITY_TEMPLATE_V2 } from './indemnity-template-v1';
 
 @Injectable()
 export class IndemnityTemplateBootstrapService
@@ -24,7 +24,7 @@ export class IndemnityTemplateBootstrapService
 
   /** Publishes a version once and never rewrites it: signatures record the version and the hash of its wording. */
   async onApplicationBootstrap(): Promise<void> {
-    const { version, title, body } = INDEMNITY_TEMPLATE_V1;
+    const { version, title, body } = INDEMNITY_TEMPLATE_V2;
     if (await this.agreements.findTemplateByVersion(version)) return;
 
     await this.agreements.saveTemplate({

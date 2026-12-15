@@ -27,3 +27,9 @@ export const INDEMNITY_TEMPLATE_V1 = {
     'Nothing in this Agreement limits liability that cannot be limited under the laws of the Federal Republic of Nigeria.',
   ].join('\n'),
 } as const;
+
+export const INDEMNITY_TEMPLATE_V2 = {
+  version: 'v2',
+  title: INDEMNITY_TEMPLATE_V1.title.replaceAll('Fleet Pro', 'FleetPro'),
+  body: INDEMNITY_TEMPLATE_V1.body.replaceAll('Fleet Pro', 'FleetPro'),
+} as const;
