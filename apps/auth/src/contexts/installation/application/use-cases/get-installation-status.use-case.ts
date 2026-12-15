@@ -28,6 +28,7 @@ import {
 } from '@auth/installation/domain/ports/installer-photo-storage.port';
 import { scheduledInstants, toFeedbackView } from './support/installation-job.views';
 import { orderAddress } from '@auth/installation/domain/installation-address';
+import { vehicleName } from './notify-customer-device-live.use-case';
 import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 
 /** Whether a fitted unit's tracker is reporting, as the customer sees it. */
@@ -85,6 +86,10 @@ export class GetInstallationStatusUseCase {
       this.orders.findFeedback(order.id),
     ]);
 
+    const vehicles = order.applicationId
+      ? await this.applications.findVehiclesByApplicationId(order.applicationId)
+      : order.stockInstallation?.vehicles ?? [];
+    const names = new Map(vehicles.map((vehicle) => [vehicle.id, vehicleName(vehicle)]));
     const deviceIds = assignments.flatMap((assignment) => (assignment.fleetDeviceId ? [assignment.fleetDeviceId] : []));
     const [photoUrl, pickup, devices] = await Promise.all([
       this.photos.url(installer?.photoKey ?? null),
@@ -122,6 +127,7 @@ export class GetInstallationStatusUseCase {
         assignments: assignments.map((assignment) => ({
           deviceIndex: assignment.deviceIndex,
           vehicleId: assignment.vehicleId,
+          vehicleName: names.get(assignment.vehicleId) ?? null,
           connection: connection(assignment.fleetDeviceId ? devices?.get(assignment.fleetDeviceId) : undefined),
         })),
         progress: application ? stageProgress(application.stage) : [],
