@@ -43,7 +43,7 @@ describe('deviceRequestReceipt', () => {
     expect(html).toContain('<strong>Reference:</strong> DVR-100007');
     expect(html).toContain('<strong>Devices:</strong> 2 × CNCOTE TK003');
     expect(html).toContain('<strong>Pickup point:</strong> Ikeja &#60;Store&#62;');
-    expect(html).toContain("We'll email you when it's approved and ready for payment.");
+    expect(html).toContain("We'll email you when it's approved and ready to book installation.");
     expect(html).not.toContain('{{');
   });
 

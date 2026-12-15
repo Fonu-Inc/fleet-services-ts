@@ -25,7 +25,7 @@ export const DEVICE_REQUEST_RECEIVED_TEMPLATE = emailLayout({
   body: [
     emailParagraph("We've received your device request and it's being reviewed."),
     '{{details}}',
-    emailParagraph("We'll email you when it's approved and ready for payment."),
+    emailParagraph("We'll email you when it's approved and ready to book installation."),
   ].join('\n'),
 });
 

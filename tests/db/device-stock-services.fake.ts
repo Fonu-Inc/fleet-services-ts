@@ -22,6 +22,7 @@ type Deps = {
 /** Wires the device-stock services by name; an omitted collaborator is an empty stub, an omitted optional one is absent. */
 export function deviceStockServices(repo: DeviceStockWaitlistRepository, d: Deps) {
   const stub = (value: unknown) => (value ?? {}) as never;
+  d = { ...d, pricing: { coveredBySubscription: async () => false, ...(d.pricing as object | undefined) } };
   const checkouts = new DeviceStockCheckoutRepository();
   const assignments = new DeviceStockAssignmentRepository(repo, d.fleet);
   const links = new DeviceStockOfferLinks(stub(d.config));
@@ -32,7 +33,7 @@ export function deviceStockServices(repo: DeviceStockWaitlistRepository, d: Deps
     offers: new DeviceStockOfferCheckoutService(repo, checkouts, purchases, links, stub(d.config), stub(d.gateway),
       stub(d.applications), stub(d.plans), stub(d.settings), stub(d.pricing), stub(d.alerts), stub(d.onboardingPayments),
       stub(d.quotations), stub(d.confirmOnboarding)),
-    approvals: new DeviceSetupStockApprovalService(repo, checkouts, stub(d.pricing)),
+    approvals: new DeviceSetupStockApprovalService(repo, checkouts, stub(d.pricing), purchases),
     sweep: new DeviceStockSweepService(repo, assignments, new DeviceStockNoticeRepository(repo), purchases, links, stub(d.config),
       stub(d.mailer), stub(d.gateway), stub(d.installations), stub(d.confirmOnboarding), d.notifications as never),
   };

@@ -134,6 +134,16 @@ export class DeviceStockCheckoutRepository {
           and o.state='held'`, [perUnitKobo, requestId, requestId]);
   }
 
+  async heldSetupOffers(tx: StockTx, requestId: string) {
+    const rows = await tx.execute<{ id: string }[]>(`select o.id from device_stock_offers o join device_stock_waitlist r on r.id=o.request_id
+      where (r.id=? or r.replaces_request_id=?) and o.state='held'`, [requestId, requestId]);
+    return rows.map(r => r.id);
+  }
+
+  async dropOfferEmails(tx: StockTx, offerIds: string[]) {
+    if (offerIds.length) await tx.execute("delete from device_stock_email where kind='offer' and state='Pending' and offer_id in (select jsonb_array_elements_text(?::jsonb))", [JSON.stringify(offerIds)]);
+  }
+
   openSetupPayments(tx: StockTx, id: string) {
     return tx.execute<StockPayment[]>(`select p.* from device_stock_offer_payments p
       join device_stock_offers o on o.id=p.offer_id join device_stock_waitlist r on r.id=o.request_id

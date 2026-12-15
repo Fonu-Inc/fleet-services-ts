@@ -58,6 +58,11 @@ export class DeviceSetupRequestPricingService {
     @Inject(DeviceSetupPricingRepository) private readonly records: DeviceSetupPricingRepository,
   ) {}
 
+  /** A tenant on an active subscription gets requested devices at no charge. */
+  async coveredBySubscription(tenantId: string) {
+    return Boolean(await this.periods.findActiveByTenant(tenantId, lagosDate(new Date())));
+  }
+
   async chargesFor(
     tenantId: string, quantity: number, tx?: EntityManager, confirmedPlanCode?: string,
   ): Promise<DeviceSetupRequestCharges> {
