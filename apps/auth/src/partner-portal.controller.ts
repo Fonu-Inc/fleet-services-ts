@@ -392,6 +392,13 @@ export class PartnerPortalController {
     return ok(await mapped(() => this.portal.installations(bearer(authorization), query)));
   }
 
+  @Post('installations/:id/assign')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: "Assign or reassign a job on the partner's stock to one of its active, KYC-verified installers: { installerId }. Work already started keeps its installer." })
+  async assignInstallation(@Param('id') id: string, @Body() body: { installerId?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.assignInstallation(bearer(authorization), id, body?.installerId)), 'Installer assigned');
+  }
+
   @Get('installations/:id')
   @OnResource('installer.jobs')
   @ApiOperation({ summary: 'One installation' })

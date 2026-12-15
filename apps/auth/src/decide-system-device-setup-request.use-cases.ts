@@ -20,10 +20,18 @@ import {
   DeviceSetupRequestNotFoundError,
   serializeDeviceSetupRequest,
 } from './get-system-device-setup-request.use-case';
+import { needsPlatform } from './list-system-device-setup-requests.use-case';
+import { DeviceRequestRouting } from './contexts/device-partner/application/device-request-routing';
 
 export class DeviceSetupRequestAlreadyDecidedError extends Error {
   constructor(readonly currentStatus: string) {
     super(`This device request has already been decided. It is ${currentStatus}`);
+  }
+}
+
+export class DeviceSetupRequestPartnerCanFillError extends Error {
+  constructor() {
+    super('A device partner can fill this request');
   }
 }
 
@@ -112,6 +120,7 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) repo: DeviceSetupRequestRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly pricing: DeviceSetupRequestPricingService,
     @Inject(DeviceSetupStockApprovalService) private readonly stock?: DeviceSetupStockApprovalService,
+    @Optional() @Inject(DeviceRequestRouting) private readonly routing?: DeviceRequestRouting,
   ) {
     super(tokenService, userRepository, repo);
   }
@@ -121,6 +130,7 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
   }
 
   protected override async applyStockApproval(request: StoredDeviceSetupRequest, actor: string, note: string | null, planCode?: string) {
+    if (!(await needsPlatform(this.routing, [request])).has(request.id)) throw new DeviceSetupRequestPartnerCanFillError();
     return this.stock?.enabled ? this.stock.approveSetupStock(request, actor, note, planCode) : false;
   }
 

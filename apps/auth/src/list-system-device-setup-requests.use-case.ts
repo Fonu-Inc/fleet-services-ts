@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import { DeviceRequestRouting } from './contexts/device-partner/application/device-request-routing';
 import { Role } from '@shared/rbac';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
@@ -19,17 +20,19 @@ export class ListSystemDeviceSetupRequestsUseCase {
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) private readonly repo: DeviceSetupRequestRepository,
     @Optional() @Inject(ListSystemTenantsUseCase) private readonly tenants?: ListSystemTenantsUseCase,
+    @Optional() @Inject(DeviceRequestRouting) private readonly routing?: DeviceRequestRouting,
   ) {}
 
   async execute(accessToken: string, filters?: DeviceSetupRequestFilters) {
     const customers = await deviceRequestScope(accessToken, this.tokenService, this.userRepository, this.tenants);
     const requests = (await this.repo.findAll(filters)).filter((r) => !customers || customers.has(r.tenantId));
+    const platform = await needsPlatform(this.routing, requests);
     return {
       status: true,
       message: 'Device setup requests retrieved',
       data: {
         total: requests.length,
-        requests: requests.map(serializeDeviceSetupRequest),
+        requests: requests.map((r) => ({ ...serializeDeviceSetupRequest(r), needsPlatform: platform.has(r.id) })),
       },
     };
   }
@@ -50,4 +53,11 @@ export function deviceRequestScope(
     backOfficeRoles: [Role.ORDER_MANAGER],
     forbiddenMessage: 'You are not permitted to view device setup requests',
   });
+}
+
+/** Under-review requests no device partner can take, so the platform decides them. */
+export async function needsPlatform(routing: DeviceRequestRouting | undefined, requests: { id: string; status: string }[]) {
+  const waiting = requests.filter((r) => r.status === 'under_review').map((r) => r.id);
+  if (!waiting.length) return new Set<string>();
+  return routing ? routing.needsPlatform(waiting) : new Set(waiting);
 }

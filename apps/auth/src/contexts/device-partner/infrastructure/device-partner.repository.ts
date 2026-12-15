@@ -369,7 +369,7 @@ export class DevicePartnerRepository {
   }
 
   /** A partner unit's state, from its restock row and, once approved, its fleet device. */
-  private unitsSql(): string {
+  private unitsSql(all = false): string {
     return `select r.id, r.imei, r.rejection_reason, r.fault_reason, r.created_at, r.reviewed_at, m.id model_id, m.manufacturer, m.model,
       m.brand unit_brand, m.device_type unit_device_type,
       case when r.status <> 'approved' then r.status
@@ -380,7 +380,7 @@ export class DevicePartnerRepository {
         else 'unavailable' end state
       from device_partner_restocks r join device_partner_models m on m.id = r.partner_model_id
       left join fleet_devices d on d.imei = r.imei
-      where r.partner_id = ?`;
+      ${all ? '' : 'where r.partner_id = ?'}`;
   }
 
   private async assertFleet(): Promise<void> {
@@ -402,6 +402,33 @@ export class DevicePartnerRepository {
       manufacturer: (r.manufacturer as string | null) ?? null, model: (r.model as string | null) ?? null,
       pickupLocationName: (r.pickup_location_name as string | null) ?? null, stockModelId: (r.stock_model_id as string | null) ?? null,
       createdAt: new Date(r.created_at as string),
+    }));
+  }
+
+  /** Every partner's approved models with at least one unit free to hold. */
+  async stockedModels() {
+    const [fleet] = await this.sql<{ present: boolean }>("select to_regclass('fleet_devices') is not null present");
+    if (!fleet?.present) return [];
+    const rows = await this.sql(`select m.id, m.partner_id, m.catalog_id, m.manufacturer, m.model from device_partner_models m
+      where m.status = 'approved' and exists(select 1 from (${this.unitsSql(true)}) u where u.model_id = m.id and u.state = 'available')`,
+    [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID]);
+    return rows.map((r) => ({
+      id: r.id as string, partnerId: r.partner_id as string, catalogId: (r.catalog_id as string | null) ?? null,
+      manufacturer: r.manufacturer as string, model: r.model as string,
+    }));
+  }
+
+  /** What a request asks for, to route it: its model names and the catalog model it was reviewed against. */
+  async requestModels(ids: string[]) {
+    if (!ids.length) return [];
+    const [table] = await this.sql<{ present: boolean }>("select to_regclass('fleet_device_setup_requests') is not null present");
+    if (!table?.present) return [];
+    const rows = await this.sql(`select r.id, r.manufacturer, r.model, r.status,
+        (select s.model_id from device_setup_stock_reviews s where s.request_id = r.id) stock_model_id
+      from fleet_device_setup_requests r where r.id::text in (select jsonb_array_elements_text(?::jsonb))`, [json(ids)]);
+    return rows.map((r) => ({
+      id: r.id as string, status: r.status as string, manufacturer: (r.manufacturer as string | null) ?? null,
+      model: (r.model as string | null) ?? null, stockModelId: (r.stock_model_id as string | null) ?? null,
     }));
   }
 

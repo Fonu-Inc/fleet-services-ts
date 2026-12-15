@@ -29,6 +29,7 @@ import {
 } from '../../../apps/auth/src/confirm-system-device-setup-payment.use-case';
 import {
   ApproveSystemDeviceSetupRequestUseCase,
+  DeviceSetupRequestPartnerCanFillError,
   DeviceSetupRequestAlreadyDecidedError,
   GetSystemDeviceSetupSummaryUseCase,
   RejectSystemDeviceSetupRequestUseCase,
@@ -401,6 +402,14 @@ describe('Device setup request mutations', () => {
       timeline: appendSetupRequestTimeline(request, 'awaiting_payment', null),
     });
   }
+
+  it('leaves a request a device partner can fill to that partner', async () => {
+    const repo = new InMemoryDeviceSetupRequestRepository();
+    const routing = { needsPlatform: async () => new Set<string>() };
+    const approve = new ApproveSystemDeviceSetupRequestUseCase(systemActor() as never, systemUserRepo() as never, repo, pricing(), undefined, routing as never);
+    await expect(approve.execute(TOKEN, 'dsr-001', 'Looks good')).rejects.toBeInstanceOf(DeviceSetupRequestPartnerCanFillError);
+    expect((await repo.findById('dsr-001'))!.status).toBe('under_review');
+  });
 
   it('approves and stores charges without confirming payment', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();

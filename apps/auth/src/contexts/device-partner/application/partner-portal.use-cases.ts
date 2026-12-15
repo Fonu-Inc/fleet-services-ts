@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { AdminJobChangesUseCases } from '@auth/installation/application/use-cases/admin-job-changes.use-cases';
 import type { PermissionKey } from '@shared/access';
 import { AppConfigService } from '@shared/config';
 import { SecretCipherService } from '@shared/crypto';
@@ -105,6 +106,7 @@ export class PartnerPortalUseCases {
     @Inject(SecretCipherService) private readonly cipher: SecretCipherService,
     @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
+    @Optional() @Inject(AdminJobChangesUseCases) private readonly jobs?: AdminJobChangesUseCases,
   ) {}
 
   async getStarted(token: string) {
@@ -526,6 +528,16 @@ export class PartnerPortalUseCases {
   async installations(token: string, query: ListInstallationOrdersQuery) {
     const { partner } = await this.caller(token, 'installer.jobs.read');
     return this.orders.listForPartner(partner.id, query);
+  }
+
+  /** Puts one of the partner's own verified installers on a job for its stock, in place of the automatic pick. */
+  async assignInstallation(token: string, orderId: string, installerId: unknown) {
+    const caller = await this.caller(token, 'installer.team.manage');
+    const id = typeof installerId === 'string' ? installerId.trim() : '';
+    if (!id) fail('installerId', 'Pick an installer');
+    if (!this.jobs) throw new DevicePartnerStateError('Job assignment is not available');
+    const actor = { id: caller.userId, email: caller.email, role: 'DEVICE_PARTNER' };
+    return this.jobs.assignForPartner(actor, caller.partner.id, orderId, id);
   }
 
   async installation(token: string, orderId: string) {

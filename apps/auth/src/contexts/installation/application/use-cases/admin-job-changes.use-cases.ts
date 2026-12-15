@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -26,7 +26,9 @@ import {
 import {
   INSTALLER_REPOSITORY,
   type InstallerRepository,
+  type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
+import { INSTALLER_POOL, type InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
 import { InstallerNotFoundError, InstallerStateError } from '@auth/installation/domain/installer';
 import {
   InstallationJobClosedError,
@@ -149,6 +151,7 @@ export class AdminJobChangesUseCases {
     @Inject(AccessResolver) private readonly access: AccessResolver,
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
     @Inject(InstallerNotifier) private readonly notifier: InstallerNotifier,
+    @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
   ) {}
 
   /**
@@ -158,7 +161,23 @@ export class AdminJobChangesUseCases {
    * status. Work that has started keeps its installer.
    */
   async assignInstaller(accessToken: string, orderId: string, installerId: string, now: Date = new Date()) {
-    const staff = await this.staff(accessToken);
+    return this.place(await this.staff(accessToken), orderId, installerId, now);
+  }
+
+  /** A device partner puts one of its own KYC-verified installers on a job that installs its stock. */
+  async assignForPartner(actor: Staff, partnerId: string, orderId: string, installerId: string, now: Date = new Date()) {
+    if (!this.pool || (await this.pool.partnerOfOrder(orderId)) !== partnerId) throw new InstallationJobNotFoundError();
+    return this.place(actor, orderId, installerId, now, async (installer) => {
+      if (installer.partnerId !== partnerId) throw new InstallerNotFoundError();
+      if (!(await this.pool!.eligible([installer])).length) {
+        throw new InstallerStateError('Only an installer who has passed KYC can be assigned a job');
+      }
+    });
+  }
+
+  private async place(
+    staff: Staff, orderId: string, installerId: string, now: Date, vet?: (installer: StoredInstaller) => Promise<void>,
+  ) {
     const order = await this.order(orderId);
     if (TERMINAL_JOB_STATUSES.includes(order.status)) throw new InstallationJobClosedError();
     if (!['unassigned', 'assigned', 'scheduled', 'overdue'].includes(order.status)) {
@@ -170,6 +189,7 @@ export class AdminJobChangesUseCases {
     if (installer.status !== 'active') {
       throw new InstallerStateError(`Only an active installer can be assigned a job. This one is ${installer.status}`);
     }
+    await vet?.(installer);
 
     let saved: StoredInstallationOrder;
     if (order.status === 'unassigned') {

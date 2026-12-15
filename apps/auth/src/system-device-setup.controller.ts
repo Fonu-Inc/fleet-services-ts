@@ -55,6 +55,7 @@ import {
   ApproveSystemDeviceSetupRequestUseCase,
   DeviceSetupRejectionReasonRequiredError,
   DeviceSetupRequestAlreadyDecidedError,
+  DeviceSetupRequestPartnerCanFillError,
   GetSystemDeviceSetupSummaryUseCase,
   RejectSystemDeviceSetupRequestUseCase,
 } from './decide-system-device-setup-request.use-cases';
@@ -72,6 +73,7 @@ const deviceSetupRules = [
   on(InstallerStateError, (e) => new ConflictException(e.message)),
   on(DeviceSetupRequestOutOfStockError, (e) => new ConflictException(e.message)),
   on(DeviceSetupRequestAlreadyDecidedError, (e) => new BadRequestException(e.message)),
+  on(DeviceSetupRequestPartnerCanFillError, (e) => new ConflictException(e.message)),
   on(DeviceSetupRejectionReasonRequiredError, (e) => new BadRequestException(e.message)),
   on(DeviceSetupRequestNotReadyError, (e) => new BadRequestException(e.message)),
   on(DeviceSetupRequestNotAwaitingPaymentError, (e) => new BadRequestException(e.message)),

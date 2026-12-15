@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { chosenUnitsProblem } from '@auth/device-partner/domain/partner-device-request';
+import { candidatePartners } from '@auth/device-partner/domain/device-request-notice';
+import { DeviceRequestRouting } from '@auth/device-partner/application/device-request-routing';
 import { DevicePartnerStateError } from '@auth/device-partner/domain/device-partner';
 import { PartnerDeviceRequestsUseCases } from '@auth/device-partner/application/partner-device-requests.use-cases';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
@@ -78,5 +80,27 @@ describe('a partner deciding a customer device request', () => {
     const { uc } = setup([], 'awaiting_payment');
     await expect(uc.approve('t', 'r1', { imeis: [IMEI_A] })).rejects.toBeInstanceOf(DevicePartnerStateError);
   });
+});
 
+describe('routing a request between partners and the platform', () => {
+  const request = { stockModelId: 'cat-1', manufacturer: 'CNCOTE', model: 'TK003' };
+  const stocked = [
+    { partnerId: 'p1', catalogId: 'cat-1', manufacturer: 'CNCOTE', model: 'TK003' },
+    { partnerId: 'p2', catalogId: null, manufacturer: 'cncote ', model: 'tk003' },
+    { partnerId: 'p3', catalogId: 'cat-9', manufacturer: 'Other', model: 'X1' },
+  ];
+
+  it('offers it to every partner with the model in stock', () => {
+    expect(candidatePartners(request, stocked)).toEqual(['p1', 'p2']);
+  });
+
+  it('leaves it to the platform when no partner can fill it', async () => {
+    const repo = {
+      requestModels: vi.fn(async () => [{ id: 'r1', status: 'under_review', ...request }, { id: 'r2', status: 'under_review', ...request, stockModelId: null, manufacturer: 'Teltonika', model: 'FMB920' }]),
+      stockedModels: vi.fn(async () => stocked),
+    };
+    expect([...(await new DeviceRequestRouting(repo as never).needsPlatform(['r1', 'r2']))]).toEqual(['r2']);
+    repo.stockedModels.mockResolvedValue([]);
+    expect([...(await new DeviceRequestRouting(repo as never).needsPlatform(['r1', 'r2']))]).toEqual(['r1', 'r2']);
+  });
 });

@@ -37,3 +37,10 @@ export function requestsForPartner<R extends RequestedModel>(requests: R[], stoc
 export function deviceRequestNoticeMessage(r: WaitingDeviceRequest): string {
   return `${requestedDevices(r)} for ${r.requester}${r.pickupLocationName ? `, pickup ${r.pickupLocationName}` : ''}`;
 }
+
+export type StockedPartnerModel = PartnerModel & { partnerId: string };
+
+/** Partners that can fill a request: an approved matching model with units free. */
+export function candidatePartners(request: RequestedModel, stocked: StockedPartnerModel[]): string[] {
+  return [...new Set(modelsFor(request, stocked).map((m) => m.partnerId))];
+}
