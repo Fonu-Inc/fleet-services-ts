@@ -37,7 +37,7 @@ export class SqlJobDeviceGuides implements JobDeviceGuides {
     const partner = partnerId
       ? await conn.execute<Row[]>(
           `select m.*, c.manufacturer as catalog_manufacturer, c.model as catalog_model
-             from device_partner_models m left join system_device_models c on c.id = m.catalog_id
+             from device_partner_models m left join system_device_models c on c.id::text = m.catalog_id::text
             where m.partner_id = ? and m.status = 'approved'
               and (lower(btrim(m.manufacturer)) || '|' || lower(btrim(m.model)) in (${keys.map(() => '?').join(',')})
                 or lower(btrim(c.manufacturer)) || '|' || lower(btrim(c.model)) in (${keys.map(() => '?').join(',')}))`,
