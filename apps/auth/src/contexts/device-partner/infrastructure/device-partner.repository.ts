@@ -405,6 +405,50 @@ export class DevicePartnerRepository {
     }));
   }
 
+  /** Requests still waiting for a partner, and those holding or paid for this partner's units. */
+  async partnerDeviceRequests(partnerId: string) {
+    const [table] = await this.sql<{ present: boolean }>("select to_regclass('fleet_device_setup_requests') is not null present");
+    if (!table?.present) return [];
+    const rows = await this.sql(`select r.id, r.reference_number, ${ORGANISATION_NAME} organisation_name, r.requesting_email, r.quantity,
+        r.manufacturer, r.model, r.state, r.city, r.status, r.created_at, r.decision_reason,
+        (select p.name from pickup_locations p where p.id = r.pickup_location_id) pickup_location_name,
+        (select s.model_id from device_setup_stock_reviews s where s.request_id = r.id) stock_model_id,
+        coalesce((select s.wait_for_remainder from device_setup_stock_reviews s where s.request_id = r.id), false) wait_for_remainder,
+        (select a.applicant_type from onboarding_applications a where a.tenant_id = r.tenant_id order by a.created_at desc limit 1) tenant_type,
+        coalesce((select jsonb_agg(d.imei order by d.imei) from device_stock_offers o
+          join device_stock_offer_units u on u.offer_id = o.id and u.state <> 'released'
+          join fleet_devices d on d.id::text = u.device_id::text
+          join device_partner_restocks pr on pr.imei = d.imei and pr.partner_id = ? and pr.status = 'approved'
+          where o.request_id = r.id), '[]'::jsonb) held_imeis
+      from fleet_device_setup_requests r
+      where r.status = 'under_review' or exists(select 1 from device_stock_offers o
+        join device_stock_offer_units u on u.offer_id = o.id and u.state <> 'released'
+        join fleet_devices d on d.id::text = u.device_id::text
+        join device_partner_restocks pr on pr.imei = d.imei and pr.partner_id = ? and pr.status = 'approved'
+        where o.request_id = r.id)
+      order by r.created_at desc limit 200`, [partnerId, partnerId]);
+    return rows.map((r) => ({
+      id: r.id as string, referenceNumber: r.reference_number as string,
+      organisation: (r.organisation_name as string | null) ?? null, requestingEmail: (r.requesting_email as string | null) ?? null,
+      requester: (r.organisation_name ?? r.requesting_email ?? 'a customer') as string,
+      tenantType: (r.tenant_type as string | null) ?? null, quantity: Number(r.quantity ?? 1),
+      manufacturer: (r.manufacturer as string | null) ?? null, model: (r.model as string | null) ?? null,
+      state: (r.state as string | null) ?? null, city: (r.city as string | null) ?? null,
+      pickupLocationName: (r.pickup_location_name as string | null) ?? null, stockModelId: (r.stock_model_id as string | null) ?? null,
+      waitForRemainder: !!r.wait_for_remainder, status: r.status as string, decisionNote: (r.decision_reason as string | null) ?? null,
+      heldImeis: (r.held_imeis ?? []) as string[], createdAt: new Date(r.created_at as string),
+    }));
+  }
+
+  /** The partner's approved units with these IMEIs or, with none given, every available one. */
+  async ownUnits(partnerId: string, imeis?: string[]) {
+    await this.assertFleet();
+    const filter = imeis ? 'where imei in (select jsonb_array_elements_text(?::jsonb))' : "where state = 'available'";
+    const rows = await this.sql(`select imei, model_id, state from (${this.unitsSql()}) u ${filter} order by created_at, imei`,
+      [SYSTEM_TENANT_ID, SYSTEM_TENANT_ID, partnerId, ...(imeis ? [json(imeis)] : [])]);
+    return rows.map((r) => ({ imei: r.imei as string, modelId: r.model_id as string, state: r.state as string }));
+  }
+
   async stockByModel(partnerId: string) {
     await this.assertFleet();
     return this.sql<Record<'model_id', string> & Record<PartnerUnitState, number>>(`

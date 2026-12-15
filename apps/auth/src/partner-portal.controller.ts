@@ -13,6 +13,7 @@ import { PARTNER_DEVICE_STATUSES, PARTNER_UNIT_STATES } from './contexts/device-
 import {
   PartnerPortalUseCases, type PartnerModelInput,
 } from './contexts/device-partner/application/partner-portal.use-cases';
+import { PartnerDeviceRequestsUseCases } from './contexts/device-partner/application/partner-device-requests.use-cases';
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
 import type { JobSort } from './contexts/installation/domain/installation-job.reader';
 import { mapped, oneOf } from './device-partner-http';
@@ -30,7 +31,10 @@ const FILE_BODY = { schema: { type: 'object', required: ['file'], properties: { 
 @Portals('installer')
 @Controller('installer/partner')
 export class PartnerPortalController {
-  constructor(@Inject(PartnerPortalUseCases) private readonly portal: PartnerPortalUseCases) {}
+  constructor(
+    @Inject(PartnerPortalUseCases) private readonly portal: PartnerPortalUseCases,
+    @Inject(PartnerDeviceRequestsUseCases) private readonly deviceRequests: PartnerDeviceRequestsUseCases,
+  ) {}
 
   @Get('get-started')
   @OnResource('installer.profile')
@@ -335,6 +339,26 @@ export class PartnerPortalController {
   @ApiOperation({ summary: 'Move paid units whose automatic assignment failed to the customer: { deviceIds }' })
   async assignWaitlist(@Param('id') id: string, @Body() body: { deviceIds?: unknown }, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.assignWaitlistRequest(bearer(authorization), id, body?.deviceIds)), 'Devices assigned');
+  }
+
+  @Get('device-requests')
+  @OnResource('installer.stock')
+  @ApiOperation({
+    summary: 'Customer device requests this partner can fill, with its in-stock units to pick from, and those it already approved with the units held',
+  })
+  async listDeviceRequests(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.deviceRequests.list(bearer(authorization))));
+  }
+
+  @Post('device-requests/:id/approve')
+  @OnResource('installer.stock')
+  @ApiOperation({
+    summary: "Approve with the partner's own units: { imeis, note? }. Holds exactly those units and sends the customer the payment step. 409 if another partner took it or a unit left stock.",
+  })
+  async approveDeviceRequest(
+    @Param('id') id: string, @Body() body: { imeis?: unknown; note?: unknown }, @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await mapped(() => this.deviceRequests.approve(bearer(authorization), id, body ?? {})), 'Device request approved');
   }
 
   @Get('installations')

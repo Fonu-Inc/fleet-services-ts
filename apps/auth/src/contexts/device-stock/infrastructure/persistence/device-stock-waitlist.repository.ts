@@ -10,6 +10,7 @@ import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { OnboardingPaymentRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { HOLDABLE_IMEIS, ROWS } from './device-stock-waitlist.sql';
+import { freePlatformStockSql } from './free-platform-stock.sql';
 import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
 import type { FleetSyncCall } from '@auth/fleet-sync/domain/fleet-sync-call';
 import { FLEET_STOCK_PORT, type FleetStockPort } from '../../domain/fleet-stock.port';
@@ -44,6 +45,8 @@ export type StockPayment = {
   state: 'starting' | 'pending' | 'failed' | 'paid' | 'review';
 };
 
+
+export const UNITS_GONE = 'Some of the units you picked are no longer in stock. Refresh and pick again.';
 @Injectable()
 export class DeviceStockWaitlistRepository {
   private readonly logger = new Logger(DeviceStockWaitlistRepository.name);
@@ -173,18 +176,29 @@ export class DeviceStockWaitlistRepository {
     await tx.execute(`insert into device_stock_email (id,request_id,offer_id,kind) values(?,?,?,?)
       on conflict (id) do nothing`, [offerId ? `offer:${offerId}` : `joined:${requestId}`, requestId, offerId, offerId ? 'offer' : 'joined']);
   }
+  private async partnerFreeImeis(row: WaitlistRow, tx: StockTx, chosen: { partnerId: string; imeis: string[] }): Promise<string[]> {
+    const rows = await tx.execute<{ imei: string }[]>(`select d.imei from fleet_devices d
+      join device_partner_restocks r on r.imei = d.imei and r.status = 'approved' and r.partner_id = ?
+      where ${freePlatformStockSql('d')} and lower(trim(d.manufacturer)) = lower(?) and lower(trim(d.model)) = lower(?)
+        and d.imei in (select jsonb_array_elements_text(?::jsonb)) order by d.imei`,
+    [chosen.partnerId, SYSTEM_TENANT_ID, row.manufacturer, row.model, JSON.stringify(chosen.imeis)]);
+    return rows.map(r => r.imei);
+  }
   private async holdableImeis(row: WaitlistRow, tx: StockTx, limit: number): Promise<string[]> {
     const rows = await tx.execute<{ imei: string }[]>(HOLDABLE_IMEIS,
       [!row.application_id, row.replaces_request_id ?? row.id, row.application_id, SYSTEM_TENANT_ID, row.manufacturer, row.model, row.catalog_id, row.manufacturer, row.model, limit]);
     return rows.map(r => r.imei);
   }
-  async hold(row: WaitlistRow, initial: boolean, tx: StockTx, quantity = row.waiting) {
+  /** `chosen`: a partner's own picked units, held exactly or not at all. */
+  async hold(row: WaitlistRow, initial: boolean, tx: StockTx, quantity = row.waiting, chosen?: { partnerId: string; imeis: string[] }) {
     if (!quantity || !(await tableExists(tx.getConnection(), 'fleet_devices'))) return 0;
     // Fleet holds oldest first within the list, so it gets only the best units.
-    const best = await this.holdableImeis(row, tx, quantity);
+    const best = chosen ? await this.partnerFreeImeis(row, tx, chosen) : await this.holdableImeis(row, tx, quantity);
+    if (chosen && best.length !== chosen.imeis.length) throw new ConflictException(UNITS_GONE);
     if (!best.length) return 0;
     const units = await this.fleet.holdUnits(row.manufacturer, row.model, best.length, best);
     this.changes(tx).held.push(...units);
+    if (chosen && units.length !== chosen.imeis.length) throw new ConflictException(UNITS_GONE);
     if (!units.length) return 0;
     const id = randomUUID();
     await tx.execute("insert into device_stock_offers(id,request_id,quantity,initial_checkout,state) values(?,?,?,?,'held')",

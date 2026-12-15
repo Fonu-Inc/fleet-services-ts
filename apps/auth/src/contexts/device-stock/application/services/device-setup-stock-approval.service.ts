@@ -15,9 +15,14 @@ export class DeviceSetupStockApprovalService {
   ) {}
   get enabled() { return this.repo.enabled; }
   /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
-  async approveSetupStock(request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string) {
+  /** `chosen`: a device partner approving with its own picked units, which replace the reviewed mix. */
+  async approveSetupStock(
+    request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string, chosen?: { partnerId: string; imeis: string[] },
+  ) {
     return this.repo.atomic(async tx => {
-      if (await this.checkouts.setupRequestStatus(tx, request.id) !== 'under_review') throw new ConflictException('This device request is no longer under review.');
+      if (await this.checkouts.setupRequestStatus(tx, request.id) !== 'under_review') {
+        throw new ConflictException(chosen ? 'Another partner already took this request.' : 'This device request is no longer under review.');
+      }
       let plan = await this.checkouts.setupStockReview(tx, request.id);
       if (!plan) {
         // Older requests did not record consent for substitutions or a waitlist.
@@ -35,10 +40,11 @@ export class DeviceSetupStockApprovalService {
       };
       await this.repo.insert({ ...base, id: request.id, catalog_id: plan.model_id, requested: request.quantity }, false, tx);
       let reserved = 0;
-      for (const line of plan.reviewed_mix) {
+      const lines = chosen ? [{ modelId: plan.model_id, quantity: chosen.imeis.length, replacement: false }] : plan.reviewed_mix;
+      for (const line of lines) {
         const id = line.replacement ? randomUUID() : request.id;
         if (line.replacement) await this.repo.insert({ ...base, id, catalog_id: line.modelId, requested: line.quantity, replaces_request_id: request.id }, false, tx);
-        const held = await this.repo.hold(await this.repo.row(id, tx), false, tx, line.quantity);
+        const held = await this.repo.hold(await this.repo.row(id, tx), false, tx, line.quantity, chosen);
         if (line.replacement) {
           if (!held) await this.checkouts.deleteRequest(tx, id);
           else await this.checkouts.joinWithHeld(tx, id, held);

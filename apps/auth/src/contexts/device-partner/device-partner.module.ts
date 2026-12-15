@@ -5,6 +5,7 @@ import { InstallerKycUseCases } from './application/installer-kyc.use-cases';
 import { KycService } from './application/kyc.service';
 import { KycDocumentChecks } from './application/kyc-document-checks';
 import { PartnerPortalUseCases } from './application/partner-portal.use-cases';
+import { PartnerDeviceRequestsUseCases } from './application/partner-device-requests.use-cases';
 import { PartnerAccountUseCases } from './application/partner-account.use-cases';
 import { PartnerSupportUseCases } from './application/partner-support.use-cases';
 import { PartnerNotificationDigestSweep } from './application/partner-notification-digest.sweep';
@@ -29,6 +30,7 @@ export const devicePartnerProviders: Provider[] = [
   DevicePartnerKycSweep,
   AdminDevicePartnersUseCases,
   PartnerPortalUseCases,
+  PartnerDeviceRequestsUseCases,
   PartnerAccountUseCases,
   PartnerSupportUseCases,
   PartnerNotificationDigestSweep,
