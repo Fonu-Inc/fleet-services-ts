@@ -16,6 +16,7 @@ import {
   type StoredInstallationOrder,
 } from '@auth/installation/domain/installation-order.repository';
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
+import { INSTALLATION_FLEET, type InstallationFleet } from '@auth/installation/domain/ports/installation-fleet.port';
 import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
 
@@ -74,8 +75,8 @@ export function deviceLiveMessages(
 }
 
 /**
- * Tells the customer a unit is live, once per unit, when it has passed its check and the
- * job's handover has fitted it to their vehicle, so the map link shows something.
+ * Fits a unit's device to the customer's vehicle once it has passed its check, then tells the
+ * customer it is live, once per unit. A failed link sends nothing; the completion handover retries it.
  */
 @Injectable()
 export class NotifyCustomerDeviceLiveUseCase {
@@ -85,34 +86,57 @@ export class NotifyCustomerDeviceLiveUseCase {
     @Inject(INSTALLATION_ORDER_REPOSITORY) private readonly orders: InstallationOrderRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
     @Inject(JOB_DEVICE_LOOKUP) private readonly devices: JobDeviceLookup,
+    @Inject(INSTALLATION_FLEET) private readonly fleet: InstallationFleet,
     @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly log?: DeviceCommandLog,
   ) {}
 
-  /** For a device verified after its job was already complete. */
-  async forFleetDevice(fleetDeviceId: string): Promise<void> {
+  /** A device fleet verified where no device check runs for it. */
+  async forFleetDevice(fleetDeviceId: string, now: Date = new Date()): Promise<void> {
     const unit = await this.orders.findAssignmentByFleetDeviceId(fleetDeviceId);
     const order = unit ? await this.orders.findById(unit.orderId) : null;
-    if (order) await this.forOrder(order);
+    if (unit && order) await this.forUnit(order, unit, now);
   }
 
+  /** The unit passed: link it to the vehicle, then tell the customer. */
+  async forUnit(order: StoredInstallationOrder, unit: StoredDeviceAssignment, now: Date = new Date()): Promise<void> {
+    if (order.status === 'cancelled') return;
+    await this.run(order, [unit], true, now);
+  }
+
+  /** After the completion handover linked every unit: tells the customer about any not yet told. */
   async forOrder(order: StoredInstallationOrder, now: Date = new Date()): Promise<void> {
-    if (order.status !== 'completed' || !this.log) return;
+    if (order.status !== 'completed') return;
+    await this.run(order, await this.orders.findAssignments(order.id), false, now);
+  }
+
+  private async run(order: StoredInstallationOrder, all: StoredDeviceAssignment[], link: boolean, now: Date): Promise<void> {
+    if (!this.log) return;
     try {
-      const units = (await this.orders.findAssignments(order.id)).filter((unit) => unit.fleetDeviceId);
+      const units = all.filter((unit) => unit.fleetDeviceId);
       if (units.length === 0) return;
-      const devices = await this.devices.forTenant(order.tenantId, units.map((unit) => unit.fleetDeviceId!));
-      if (!devices) return;
+      const ids = units.map((unit) => unit.fleetDeviceId!);
       const vehicles = order.applicationId
         ? await this.applications.findVehiclesByApplicationId(order.applicationId)
         : order.stockInstallation?.vehicles ?? [];
+      let devices = await this.devices.forTenant(order.tenantId, ids);
+      if (!devices) return;
+      const ready: StoredDeviceAssignment[] = [];
       for (const unit of units) {
         const device = devices.get(unit.fleetDeviceId!);
         const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId);
-        if (!device?.vehicleId || !vehicle || !(await this.ready(unit, device))) continue;
-        if (!(await this.log.claimLiveNotice(unit.id, order.id))) continue;
+        if (!device || !vehicle || !(await this.ready(unit, device))) continue;
+        if (link && !device.vehicleId && !(await this.link(order, unit, vehicle))) continue;
+        ready.push(unit);
+      }
+      if (ready.length === 0) return;
+      if (link) devices = (await this.devices.forTenant(order.tenantId, ids)) ?? devices;
+      for (const unit of ready) {
+        const device = devices.get(unit.fleetDeviceId!)!;
+        const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId)!;
+        if (!device.vehicleId || !(await this.log.claimLiveNotice(unit.id, order.id))) continue;
         await this.send(order, {
           vehicleName: vehicleName(vehicle),
           plate: vehicle.registrationNumber,
@@ -124,6 +148,16 @@ export class NotifyCustomerDeviceLiveUseCase {
       }
     } catch (error) {
       this.logger.warn(`device_live_notice_failed:${order.orderNumber}:${errorMessage(error)}`);
+    }
+  }
+
+  private async link(order: StoredInstallationOrder, unit: StoredDeviceAssignment, vehicle: InstallationVehicle): Promise<boolean> {
+    try {
+      await this.fleet.handOver(order.tenantId, { deviceId: unit.fleetDeviceId!, vehicle });
+      return true;
+    } catch (error) {
+      this.logger.warn(`device_live_link_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
+      return false;
     }
   }
 

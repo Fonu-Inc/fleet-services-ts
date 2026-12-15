@@ -30,12 +30,15 @@ async function harness(overrides: Partial<StoredInstallationOrder> = {}, device:
   await orders.replaceAssignments("job-1", [
     { id: "unit-1", orderId: "job-1", deviceIndex: 1, vehicleId: "veh-1", fleetDeviceId: "dev-1", createdAt: NOW },
   ]);
+  let linked: string | null = "fleet-veh-9";
+  if ("vehicleId" in device) linked = device.vehicleId as string | null;
   const devices = {
     forTenant: vi.fn(async () => new Map([["dev-1", {
       id: "dev-1", imei: "358657106993442", manufacturer: "CNCOTE", model: "TK003", verificationStatus: "verified",
-      vehicleId: "fleet-veh-9", lastSeen: "2026-12-15T22:33:00Z", heartbeat: "online", ...device,
+      lastSeen: "2026-12-15T22:33:00Z", heartbeat: "online", ...device, vehicleId: linked,
     }]])),
   };
+  const fleet = { handOver: vi.fn(async (..._args: unknown[]) => { linked = "fleet-veh-9"; }) };
   const claimed = new Set<string>();
   const log = {
     check: vi.fn(async () => ({ status: "passed" })),
@@ -46,9 +49,9 @@ async function harness(overrides: Partial<StoredInstallationOrder> = {}, device:
   const config = { app: { tenantAppUrl: "https://app.fleetpro.ng" } };
   const live = new NotifyCustomerDeviceLiveUseCase(
     orders, { findById: vi.fn(), findVehiclesByApplicationId: vi.fn() } as never, devices as never,
-    publisher as never, bus as never, config as never, log as never,
+    fleet as never, publisher as never, bus as never, config as never, log as never,
   );
-  return { live, stored, publisher, bus, log };
+  return { live, stored, publisher, bus, log, fleet, orders };
 }
 
 describe("telling the customer a tracker is live", () => {
@@ -74,18 +77,48 @@ describe("telling the customer a tracker is live", () => {
     expect(h.bus.publish).toHaveBeenCalledTimes(1);
   });
 
-  it("waits for the handover to fit the device to the vehicle", async () => {
+  it("waits for the completion handover to have fitted the device", async () => {
     h = await harness({}, { vehicleId: null });
     await h.live.forOrder(h.stored, NOW);
     expect(h.bus.publish).not.toHaveBeenCalled();
     expect(h.log.claimLiveNotice).not.toHaveBeenCalled();
   });
 
-  it("says nothing while the job is open or the check failed", async () => {
-    h = await harness({ status: "in_progress" });
-    await h.live.forOrder(h.stored, NOW);
-    expect(h.publisher.notify).not.toHaveBeenCalled();
+  it("links the device to the vehicle as soon as the unit passes, then tells the customer", async () => {
+    h = await harness({ status: "in_progress", completedAt: null }, { vehicleId: null });
+    const [unit] = await h.orders.findAssignments("job-1");
+    await h.live.forUnit(h.stored, unit!, NOW);
 
+    expect(h.fleet.handOver).toHaveBeenCalledWith("tenant-1", { deviceId: "dev-1", vehicle: VEHICLE });
+    expect(h.bus.publish).toHaveBeenCalledWith("tm.tenant-1.device.live", expect.objectContaining({
+      data: expect.objectContaining({ vehicle_id: "fleet-veh-9" }),
+    }));
+  });
+
+  it("sends nothing when the link fails, and the completion handover tells them later", async () => {
+    h = await harness({ status: "in_progress", completedAt: null }, { vehicleId: null });
+    h.fleet.handOver.mockRejectedValueOnce(new Error("fleet down"));
+    const [unit] = await h.orders.findAssignments("job-1");
+    await h.live.forUnit(h.stored, unit!, NOW);
+    expect(h.publisher.notify).not.toHaveBeenCalled();
+    expect(h.log.claimLiveNotice).not.toHaveBeenCalled();
+
+    await h.fleet.handOver("tenant-1", { deviceId: "dev-1", vehicle: VEHICLE } as never);
+    await h.live.forOrder({ ...h.stored, status: "completed" }, NOW);
+    expect(h.bus.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not tell them again when the job completes after the unit passed", async () => {
+    h = await harness({ status: "in_progress", completedAt: null }, { vehicleId: null });
+    const [unit] = await h.orders.findAssignments("job-1");
+    await h.live.forUnit(h.stored, unit!, NOW);
+    await h.live.forOrder({ ...h.stored, status: "completed" }, NOW);
+
+    expect(h.bus.publish).toHaveBeenCalledTimes(1);
+    expect(h.publisher.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("says nothing when the check failed", async () => {
     h = await harness();
     h.log.check.mockResolvedValue({ status: "failed" });
     await h.live.forOrder(h.stored, NOW);

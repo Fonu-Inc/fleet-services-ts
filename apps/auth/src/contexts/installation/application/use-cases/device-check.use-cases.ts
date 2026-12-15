@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { errorMessage } from '@shared/errors';
 import {
@@ -27,6 +27,7 @@ import {
   type GprsSettings,
 } from '@auth/installation/domain/device-check';
 import { NotifyDeviceVerificationUseCase } from './notify-device-verification.use-case';
+import { NotifyCustomerDeviceLiveUseCase } from './notify-customer-device-live.use-case';
 
 const POLL_MS = 3_000;
 
@@ -73,6 +74,7 @@ export class DeviceCheckUseCases {
     @Inject(DEVICE_LINK) private readonly link: DeviceLink,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
+    @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
   ) {}
 
   async unitContext(order: StoredInstallationOrder, unit: StoredDeviceAssignment, installerPartnerId: string | null = null): Promise<UnitContext> {
@@ -101,7 +103,11 @@ export class DeviceCheckUseCases {
   private async forFleetDevice(fleetDeviceId: string): Promise<void> {
     const unit = await this.orders.findAssignmentByFleetDeviceId(fleetDeviceId);
     const order = unit ? await this.orders.findById(unit.orderId) : null;
-    if (!unit || !order?.installerId || TERMINAL_JOB_STATUSES.includes(order.status)) return;
+    if (!unit || !order) return;
+    if (!order.installerId || TERMINAL_JOB_STATUSES.includes(order.status)) {
+      await this.live?.forUnit(order, unit);
+      return;
+    }
     await this.run(await this.unitContext(order, unit));
   }
 
@@ -132,6 +138,7 @@ export class DeviceCheckUseCases {
     }
     check.finishedAt = new Date();
     await this.log.saveCheck(check);
+    if (check.status === 'passed' || check.status === 'skipped') await this.live?.forUnit(ctx.order, ctx.unit);
     if (check.status === 'failed' && ctx.device) {
       await this.notify.execute({
         eventId: `device-check:${ctx.unit.id}:${check.startedAt.getTime()}`,

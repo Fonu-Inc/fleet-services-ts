@@ -64,7 +64,7 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
     }
     await this.notify.execute(event);
     if (event.outcome !== 'verified') return;
-    this.checks?.startForFleetDevice(event.deviceId);
-    await this.live?.forFleetDevice(event.deviceId);
+    if (this.checks) this.checks.startForFleetDevice(event.deviceId);
+    else await this.live?.forFleetDevice(event.deviceId);
   }
 }
