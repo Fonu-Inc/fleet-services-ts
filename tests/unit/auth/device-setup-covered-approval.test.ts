@@ -21,6 +21,7 @@ function setup(covered: boolean) {
     priceHeldSetupOffers: vi.fn(),
     heldSetupOffers: vi.fn(async () => ['o1']),
     dropOfferEmails: vi.fn(),
+    heldTenantSetupRequests: vi.fn(async () => [{ id: 'r1', tenant_id: 't1' }]),
   };
   const pricing = {
     coveredBySubscription: vi.fn(async () => covered),
@@ -52,5 +53,16 @@ describe('approving a device request', () => {
     expect(checkouts.priceHeldSetupOffers).toHaveBeenCalledWith(expect.anything(), 'r1', 100);
     expect(repo.markPaid).not.toHaveBeenCalled();
     expect(purchases.syncPaidSetup).not.toHaveBeenCalled();
+  });
+
+  it('settles units the waitlist later holds for a subscribed customer, and leaves others priced', async () => {
+    const covered = setup(true);
+    await covered.service.settleCoveredWaitlist();
+    expect(covered.repo.markPaid).toHaveBeenCalledWith('o1', expect.anything());
+    expect(covered.checkouts.dropOfferEmails).toHaveBeenCalledWith(expect.anything(), ['o1']);
+
+    const paying = setup(false);
+    await paying.service.settleCoveredWaitlist();
+    expect(paying.repo.markPaid).not.toHaveBeenCalled();
   });
 });

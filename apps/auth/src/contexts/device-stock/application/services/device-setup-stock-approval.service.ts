@@ -70,6 +70,14 @@ export class DeviceSetupStockApprovalService {
       return true;
     });
   }
+  /** Units the waitlist later holds for a subscribed tenant's request are free too. */
+  async settleCoveredWaitlist() {
+    const requests = await this.repo.atomic(tx => this.checkouts.heldTenantSetupRequests(tx));
+    for (const { id, tenant_id } of requests) {
+      if (!(await this.tenantPricing.coveredBySubscription(tenant_id))) continue;
+      await this.repo.atomic(tx => this.settleCovered(id, tx));
+    }
+  }
   /** The subscription pays: held units settle as a payment would, with no checkout or offer email. */
   private async settleCovered(requestId: string, tx: StockTx) {
     const offers = await this.checkouts.heldSetupOffers(tx, requestId);
