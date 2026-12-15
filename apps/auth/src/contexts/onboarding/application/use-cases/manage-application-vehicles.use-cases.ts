@@ -374,7 +374,8 @@ function checkedDetailsChanged(
     before.make !== after.make ||
     before.model !== after.model ||
     before.chassisNumber !== after.chassisNumber ||
-    before.engineNumber !== after.engineNumber
+    before.engineNumber !== after.engineNumber ||
+    before.color !== after.color
   );
 }
 
