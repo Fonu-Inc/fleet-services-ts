@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const TOTAL_NGN = 225_000;
+const TOTAL_NGN = 75_000;
 const TOTAL_KOBO = TOTAL_NGN * 100;
 
 describe('Tenant billing HTTP contract', () => {

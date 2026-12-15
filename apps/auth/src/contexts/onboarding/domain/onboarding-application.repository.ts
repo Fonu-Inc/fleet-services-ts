@@ -123,7 +123,7 @@ export type StoredOnboardingApplication = {
   taxIdentificationNumber: string | null;
   identificationType: OnboardingIdentificationType | null;
   identificationNumber: string | null;
-  /** The M2M licence the applicant chose, priced per device at payment. */
+  /** The M2M licence the applicant chose, charged once per account at payment. */
   m2mPlanCode: string | null;
   /** Monthly or annual; sets the order price, licence period length and renewals. */
   billingCycle: BillingCycle;

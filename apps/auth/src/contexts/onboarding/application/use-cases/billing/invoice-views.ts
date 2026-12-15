@@ -1,5 +1,6 @@
 import {
   effectiveInvoiceStatus,
+  invoiceDeviceCount,
   type InvoiceWithLines,
   type StoredInvoice,
   type StoredInvoiceLine,
@@ -9,7 +10,7 @@ import { toApiPaymentStatus } from '@auth/onboarding/domain/payment-status';
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import { firstPlanLine } from './quotation-views';
 
-export type InvoiceRenewalInfo = { isRenewal: boolean; periodEnd: string | null };
+export type InvoiceRenewalInfo = { isRenewal: boolean; periodEnd: string | null; deviceCount?: number };
 export type InvoiceProductInfo = { productName: string | null; deviceCount: number };
 
 const FIRST_PURCHASE: InvoiceRenewalInfo = { isRenewal: false, periodEnd: null };
@@ -80,7 +81,7 @@ export function toInvoiceDetailView(
   return {
     ...toInvoiceRowView(invoice, quotationNumber, today, renewal, {
       productName: plan?.name ?? null,
-      deviceCount: plan?.quantity ?? 0,
+      deviceCount: renewal.deviceCount ?? invoiceDeviceCount(invoice.lines),
     }),
     billingEmail: invoice.billingEmail,
     taxRateBp: invoice.taxRateBp,

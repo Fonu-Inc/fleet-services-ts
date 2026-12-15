@@ -348,24 +348,21 @@ const installers = {
 const installerTokens = { resolveAccessToken: (token: string) => ({ id: token }) };
 
 describe('Device setup request charges', () => {
-  it('prices quantity × (plan year-1 licence + installation fee) in kobo', async () => {
+  it('charges no subscription when devices are added to an account with a paid period', async () => {
     const charges = await pricing().chargesFor('tenant-001', 3);
     expect(charges).toEqual({
       currency: 'NGN',
       planCode: 'm2m_standard',
       planName: 'M2M Standard License',
-      lines: [
-        { kind: 'licence', quantity: 3, unitPriceKobo: 7_700_000, amountKobo: 23_100_000 },
-        { kind: 'installation', quantity: 3, unitPriceKobo: 2_000_000, amountKobo: 6_000_000 },
-      ],
-      totalKobo: 29_100_000,
+      lines: [{ kind: 'installation', quantity: 3, unitPriceKobo: 2_000_000, amountKobo: 6_000_000 }],
+      totalKobo: 6_000_000,
     });
   });
 
   it('charges an owner operator the owner operator installation fee', async () => {
     const charges = await pricing({ customerType: 'owner_operator' }).chargesFor('tenant-001', 2);
-    expect(charges.lines[1]).toEqual({ kind: 'installation', quantity: 2, unitPriceKobo: 1_250_000, amountKobo: 2_500_000 });
-    expect(charges.totalKobo).toBe(2 * 7_700_000 + 2_500_000);
+    expect(charges.lines).toEqual([{ kind: 'installation', quantity: 2, unitPriceKobo: 1_250_000, amountKobo: 2_500_000 }]);
+    expect(charges.totalKobo).toBe(2_500_000);
   });
 
   it('refuses to price a tenant with no active licence plan', async () => {
@@ -413,17 +410,14 @@ describe('Device setup request mutations', () => {
     expect(result.data.decidedBy).toBe('sys1');
     expect(result.data.decidedAt).not.toBeNull();
     expect(result.data.timeline.map((t) => t.status)).toEqual(['under_review', 'awaiting_payment']);
-    expect(result.data.timeline[1].note).toBe('Looks good · Charges: NGN 97000.00');
-    expect(result.data.charges).toMatchObject({ currency: 'NGN', totalNgn: 97_000 });
+    expect(result.data.timeline[1].note).toBe('Looks good · Charges: NGN 20000.00');
+    expect(result.data.charges).toMatchObject({ currency: 'NGN', totalNgn: 20_000 });
     expect((await repo.findById('dsr-001'))!.charges).toEqual({
       currency: 'NGN',
       planCode: 'm2m_standard',
       planName: 'M2M Standard License',
-      lines: [
-        { kind: 'licence', quantity: 1, unitPriceKobo: 7_700_000, amountKobo: 7_700_000 },
-        { kind: 'installation', quantity: 1, unitPriceKobo: 2_000_000, amountKobo: 2_000_000 },
-      ],
-      totalKobo: 9_700_000,
+      lines: [{ kind: 'installation', quantity: 1, unitPriceKobo: 2_000_000, amountKobo: 2_000_000 }],
+      totalKobo: 2_000_000,
     });
   });
 

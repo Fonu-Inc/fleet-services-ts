@@ -108,9 +108,13 @@ function listWhere(filter: InvoiceListFilter) {
 const PLAN_LINE = (column: string) => `(select l.${column} from billing_invoice_lines l
   where l.invoice_id = i.id and l.kind = 'plan' order by l.position, l.id limit 1)`;
 
+const DEVICE_COUNT = `coalesce(
+  (select l.quantity from billing_invoice_lines l where l.invoice_id = i.id and l.kind = 'installation' order by l.position limit 1),
+  ${PLAN_LINE('quantity')})`;
+
 const LIST_SOURCE = `from (
   select ${HEADER_COLUMNS}, q.number as quotation_number, ${RENEWAL_LINE} as is_renewal,
-    ${PLAN_LINE('name')} as plan_name, ${PLAN_LINE('quantity')} as plan_quantity,
+    ${PLAN_LINE('name')} as plan_name, ${DEVICE_COUNT} as plan_quantity,
     case when i.status in ('issued', 'partially_paid')
               and i.due_date < ?::date and i.total_kobo > i.amount_paid_kobo
          then 'overdue' else i.status end as effective_status
@@ -158,7 +162,7 @@ function tenantScopeClause(scope: TenantInvoiceFilter['scope']): string {
 }
 
 const TENANT_ROW_COLUMNS = `${HEADER_COLUMNS}, ${RENEWAL_LINE} as is_renewal,
-  ${PLAN_LINE('name')} as plan_name, ${PLAN_LINE('quantity')} as plan_quantity,
+  ${PLAN_LINE('name')} as plan_name, ${DEVICE_COUNT} as plan_quantity,
   ${PLAN_LINE('validity_days')} as plan_validity_days,
   (select q.number from billing_quotations q where q.id = i.quotation_id) as quotation_number`;
 

@@ -12,6 +12,7 @@ import {
   type OnboardingPaymentRepository,
   type StoredOnboardingPayment,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
+import { accountChargeKobo } from '@auth/onboarding/domain/onboarding-order';
 import { sendWithRotatedToken } from '@auth/onboarding/application/services/send-with-rotated-token';
 import type { MailDelivery } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
 import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository } from '../../../../tenant-wallet.repository';
@@ -132,7 +133,7 @@ export class OnboardingStockHoldService {
       open: openShort > 0,
       lines: review?.lines ?? [],
       proposal: review ? proposeMix(review.lines) : [],
-      refundKobo: payment ? shortfallRefundKobo(payment.amountKobo, payment.deviceCount, openShort) : 0,
+      refundKobo: payment ? shortfallRefundKobo(payment.amountKobo, payment.deviceCount, openShort, accountChargeKobo(payment.orderSummary)) : 0,
     };
   }
 
@@ -168,7 +169,7 @@ export class OnboardingStockHoldService {
           await this.repo.setShortfall(tx, row.id, line.waiting, 'waitlist');
           await this.repo.joinWaitlist(tx, row.requestId);
         } else {
-          await this.repo.setShortfall(tx, row.id, line.waiting, 'refund_pending', shortfallRefundKobo(payment.amountKobo, payment.deviceCount, line.waiting));
+          await this.repo.setShortfall(tx, row.id, line.waiting, 'refund_pending', shortfallRefundKobo(payment.amountKobo, payment.deviceCount, line.waiting, accountChargeKobo(payment.orderSummary)));
         }
       }
       return payment.reference;

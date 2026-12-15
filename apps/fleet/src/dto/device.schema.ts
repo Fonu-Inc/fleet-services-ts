@@ -267,7 +267,7 @@ export class DeviceSetupRequestSchema {
   @ApiProperty({
     type: DeviceSetupRequestChargesSchema,
     nullable: true,
-    description: "Licence (plan year-1 price) and installation per device, priced when the platform approves. Null before approval.",
+    description: "Plan price once when the tenant has no paid period, and installation per device, priced when the platform approves. Null before approval.",
   })
   charges!: DeviceSetupRequestChargesSchema | null;
   @ApiProperty() createdAt!: string;

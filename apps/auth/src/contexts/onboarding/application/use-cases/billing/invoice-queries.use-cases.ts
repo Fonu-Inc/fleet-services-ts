@@ -64,15 +64,15 @@ export class ListInvoicesUseCase {
       today,
       ...paging,
     });
-    const ends = (await this.periods?.periodEndsForInvoices(items.map((row) => row.invoice.id))) ?? new Map();
+    const periods = (await this.periods?.periodsForInvoices(items.map((row) => row.invoice.id))) ?? new Map();
     return success({
       items: items.map((row) =>
         toInvoiceRowView(
           row.invoice,
           row.quotationNumber,
           today,
-          { isRenewal: row.isRenewal, periodEnd: ends.get(row.invoice.id) ?? null },
-          { productName: row.productName, deviceCount: row.deviceCount },
+          { isRenewal: row.isRenewal, periodEnd: periods.get(row.invoice.id)?.periodEnd ?? null },
+          { productName: row.productName, deviceCount: periods.get(row.invoice.id)?.deviceCount ?? row.deviceCount },
         ),
       ),
       total,
@@ -100,7 +100,7 @@ export class GetInvoiceUseCase {
       this.payments.findByInvoiceId(invoice.id),
     ]);
     const period = await this.periods?.findByRenewalInvoiceId(invoice.id);
-    const renewal = { isRenewal: isRenewalInvoice(invoice), periodEnd: period?.periodEnd ?? null };
+    const renewal = { isRenewal: isRenewalInvoice(invoice), periodEnd: period?.periodEnd ?? null, deviceCount: period?.deviceCount };
     return success(toInvoiceDetailView(invoice, quotationNumber, payments, lagosDate(now), renewal));
   }
 }

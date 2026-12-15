@@ -79,7 +79,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     fleetRequests = new FleetRequests(settings as never, sqlAuthDeviceStock(authRun));
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);
     const mockPricing = { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
-      quantity,planCode:'TEST',planName:'Test',licencePerDeviceKobo:30000,installationPerDeviceKobo:20000,
+      quantity,planCode:'TEST',planName:'Test',licenceKobo:30000,installationPerDeviceKobo:20000,
     }), activateFirstStockPurchase:vi.fn(), recordStockPurchase:vi.fn() };
     const createService = (gateway: unknown, pricing: unknown = mockPricing) => deviceStockServices(repo, {
       fleet: sqlFleetStock(authRun), config: settings, gateway, pricing,
@@ -149,7 +149,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const request = (await requests.findById(item.id))!;
     expect(request.stockReview).toMatchObject({waitForRemainder:true,mix:[{model:original.name,quantity:1},{model:alternate.name,quantity:1}]});
     await service.approvals.approveSetupStock(request,'staff',null);
-    expect(await requests.findById(item.id)).toMatchObject({status:'awaiting_payment',charges:{totalKobo:100000}});
+    expect(await requests.findById(item.id)).toMatchObject({status:'awaiting_payment',charges:{totalKobo:70000}});
     expect(await repo.setupPaidUnitsReady(item.id)).toBe(false);
     expect(await repo.row(item.id)).toMatchObject({requested:3,offered:1,waiting:1,replaced:1});
     const substituteRows = (await repo.list()).filter(row => row.replaces_request_id===item.id);

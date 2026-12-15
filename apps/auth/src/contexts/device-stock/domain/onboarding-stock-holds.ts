@@ -38,10 +38,14 @@ export function dropNoticeDue(need: number, available: number, alreadyNotified: 
   return need > 0 && available < need && !alreadyNotified;
 }
 
-/** The unallocated share of what was paid, rounded down so the total refunded never exceeds the payment. */
-export function shortfallRefundKobo(amountKobo: number, deviceCount: number, short: number): number {
+/**
+ * The unallocated share of what was paid, rounded down so the total refunded never exceeds the payment.
+ * The account-level part (plan, Telecom Master SIM) is kept unless no device is delivered.
+ */
+export function shortfallRefundKobo(amountKobo: number, deviceCount: number, short: number, accountKobo = 0): number {
   if (deviceCount < 1 || short < 1) return 0;
-  return Math.floor((amountKobo * Math.min(short, deviceCount)) / deviceCount);
+  if (short >= deviceCount) return amountKobo;
+  return Math.floor(((amountKobo - Math.min(accountKobo, amountKobo)) * short) / deviceCount);
 }
 
 export function isPaidStockLine(line: unknown): line is PaidStockLine {

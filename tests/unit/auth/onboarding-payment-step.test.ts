@@ -281,7 +281,7 @@ describe("Payment step", () => {
     await applications.save(application({ applicantType: "owner_operator" }));
     const owner = await order.execute("app-1", TOKEN);
     expect(owner.data.order.installationNgn).toBe(18_000);
-    expect(owner.data.order.totalNgn).toBe(50_000 + 18_000);
+    expect(owner.data.order.totalNgn).toBe(25_000 + 18_000);
   });
 
   it("keeps the 15,000 installation price when nothing has been set", async () => {
@@ -307,7 +307,7 @@ describe("Payment step", () => {
 
     const after = await order.execute("app-1", TOKEN);
     expect(after.data.order).toEqual(before.data.order);
-    expect(after.data.order.totalNgn).toBe(80_000);
+    expect(after.data.order.totalNgn).toBe(55_000);
   });
 
   it("marks the order unpayable before the payment stage", async () => {
@@ -384,7 +384,7 @@ describe("Payment step", () => {
     const result = (await limited.execute("app-1", TOKEN)).data.order;
     expect(result.requestedDeviceCount).toBe(baseline.deviceCount);
     expect(result.deviceCount).toBe(baseline.deviceCount - 1);
-    expect(result.devicesNgn).toBe(baseline.devicesNgn - baseline.perDeviceNgn);
+    expect(result.devicesNgn).toBe(baseline.devicesNgn);
     expect(result.installationNgn).toBe(baseline.installationNgn - baseline.installationPerDeviceNgn);
   });
 

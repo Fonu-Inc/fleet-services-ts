@@ -204,7 +204,7 @@ export class SubscriptionNoticeService {
       subject: 'Please review and accept your new subscription price',
       headline: 'Your subscription price is changing',
       paragraphs: [
-        `The renewal price of ${escapeHtml(planName)} is going up from ${ngn(change.oldPerDeviceNgn)} to ${ngn(change.newPerDeviceNgn)} per device.`,
+        `The renewal price of ${escapeHtml(planName)} is going up from ${ngn(change.oldPerDeviceNgn)} to ${ngn(change.newPerDeviceNgn)}.`,
         `You keep your current price until you accept. Please review and accept the new price from Billing by ${change.deadline}. If it is not accepted by then, your account is paused until you accept.`,
       ],
       action: 'Review and accept',
@@ -219,7 +219,7 @@ export class SubscriptionNoticeService {
       subject: 'Your account is paused until you accept the new price',
       headline: 'Your account is paused',
       paragraphs: [
-        `The new renewal price of ${escapeHtml(planName)} (${ngn(change.newPerDeviceNgn)} per device) was not accepted by ${change.deadline}, so your account is paused.`,
+        `The new renewal price of ${escapeHtml(planName)} (${ngn(change.newPerDeviceNgn)}) was not accepted by ${change.deadline}, so your account is paused.`,
         'Your users cannot sign in and your devices, vehicles and tracking links are on hold. Accept the new price from Billing to restore everything automatically.',
       ],
       action: 'Review and accept',

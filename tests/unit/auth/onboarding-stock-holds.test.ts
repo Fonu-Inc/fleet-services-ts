@@ -175,6 +175,8 @@ describe('lost race after payment', () => {
     expect(shortfallRefundKobo(100_000, 3, 1)).toBe(33_333);
     expect(shortfallRefundKobo(100_000, 3, 9)).toBe(100_000);
     expect(shortfallRefundKobo(100_000, 0, 1)).toBe(0);
+    expect(shortfallRefundKobo(400_000, 3, 1, 100_000)).toBe(100_000);
+    expect(shortfallRefundKobo(400_000, 3, 3, 100_000)).toBe(400_000);
   });
 });
 

@@ -83,12 +83,13 @@ export class ListTenantInvoicesUseCase {
       page: paging.page,
       limit: paging.limit,
     });
-    const ends = await this.periods.periodEndsForInvoices(page.items.map((row) => row.invoice.id));
+    const periods = await this.periods.periodsForInvoices(page.items.map((row) => row.invoice.id));
     return success({
       items: page.items.map((row) =>
         tenantInvoiceView(row.invoice, {
           isRenewal: row.isRenewal,
-          periodEnd: ends.get(row.invoice.id) ?? null,
+          periodEnd: periods.get(row.invoice.id)?.periodEnd ?? null,
+          deviceCount: periods.get(row.invoice.id)?.deviceCount,
           graceDays,
           today,
           plan: row.plan,
@@ -116,8 +117,8 @@ export class GetTenantInvoiceUseCase {
   async execute(tenantId: string, invoiceId: string, now = new Date()) {
     const invoice = await this.invoices.findForTenant(tenantId, invoiceId);
     if (!invoice) throw new BillingNotFoundError('Invoice not found');
-    const [ends, { graceDays }, quotationNumber, payments] = await Promise.all([
-      this.periods.periodEndsForInvoices([invoice.id]),
+    const [periods, { graceDays }, quotationNumber, payments] = await Promise.all([
+      this.periods.periodsForInvoices([invoice.id]),
       this.settings.get(),
       this.invoices.findQuotationNumber(invoice.id),
       this.successfulPayments(invoice.id, invoice.quotationId),
@@ -127,7 +128,8 @@ export class GetTenantInvoiceUseCase {
         invoice,
         {
           isRenewal: invoice.isRenewal,
-          periodEnd: ends.get(invoice.id) ?? null,
+          periodEnd: periods.get(invoice.id)?.periodEnd ?? null,
+          deviceCount: periods.get(invoice.id)?.deviceCount,
           graceDays,
           today: lagosDate(now),
           quotationNumber,

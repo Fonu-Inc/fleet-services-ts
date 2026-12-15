@@ -24,7 +24,8 @@ export type SetupRequestChargesInput = {
   planCode: string;
   planName: string;
   quantity: number;
-  licencePerDeviceKobo: number;
+  /** The plan price, charged once; zero when the account already holds a paid period. */
+  licenceKobo: number;
   installationPerDeviceKobo: number;
 };
 
@@ -34,7 +35,7 @@ function line(kind: SetupRequestChargeKind, quantity: number, unitPriceKobo: num
 
 export function buildSetupRequestCharges(input: SetupRequestChargesInput): DeviceSetupRequestCharges {
   const lines = [
-    line("licence", input.quantity, input.licencePerDeviceKobo),
+    ...(input.licenceKobo > 0 ? [line("licence", 1, input.licenceKobo)] : []),
     line("installation", input.quantity, input.installationPerDeviceKobo),
   ];
   return {

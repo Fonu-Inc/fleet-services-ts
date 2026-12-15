@@ -471,7 +471,17 @@ describe("Order pricing by audience", () => {
     const summary = buildOrderSummary(plan, 3, installationFeeFor("owner_operator", fees));
 
     expect(summary.installationNgn).toBe(27_000);
-    expect(summary.totalNgn).toBe(77_000 * 3 + 27_000);
+    expect(summary.totalNgn).toBe(77_000 + 27_000);
+  });
+
+  it("charges the plan once for a 3-device order and installation for each device", () => {
+    const summary = buildOrderSummary(plan, 3, 20_000);
+
+    expect(summary).toMatchObject({ deviceCount: 3, devicesNgn: 77_000, installationNgn: 60_000, subtotalNgn: 137_000 });
+  });
+
+  it("charges no plan on a later batch for an account that already paid", () => {
+    expect(buildOrderSummary(plan, 3, 20_000, 0, 0, "annual", false)).toMatchObject({ devicesNgn: 0, totalNgn: 60_000 });
   });
 
   it("falls back to 15,000 only for settings that are missing", async () => {

@@ -14,15 +14,15 @@ const seed = (paidAt: string, validityDays = 365) => ({
 });
 
 describe("renewal pricing", () => {
-  it("prices live renewal per device in kobo with tax on the subtotal", () => {
-    const pricing = priceRenewal({ perDeviceRenewalNgn: 6_000 }, 5, 750);
-    expect(pricing.unitPriceKobo).toBe(600_000);
-    expect(pricing.totals).toMatchObject({ subtotalKobo: 3_000_000, taxKobo: 225_000, totalKobo: 3_225_000 });
+  it("charges a 3-device renewal the plan once, with tax on the subtotal", () => {
+    const pricing = priceRenewal({ perDeviceRenewalNgn: 6_000 }, 3, 750);
+    expect(pricing).toMatchObject({ unitPriceKobo: 600_000, deviceCount: 3 });
+    expect(pricing.totals).toMatchObject({ subtotalKobo: 600_000, taxKobo: 45_000, totalKobo: 645_000 });
   });
 
   it("charges zero tax when the tax rate is zero", () => {
     expect(priceRenewal({ perDeviceRenewalNgn: 6_000.5 }, 2, 0).totals).toMatchObject({
-      subtotalKobo: 1_200_100, taxKobo: 0, totalKobo: 1_200_100,
+      subtotalKobo: 600_050, taxKobo: 0, totalKobo: 600_050,
     });
   });
 

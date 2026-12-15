@@ -156,7 +156,12 @@ export interface InvoiceRepository {
 
 export function planFactsOf(lines: StoredInvoiceLine[]): InvoicePlanFacts | null {
   const line = lines.find((candidate) => candidate.kind === 'plan');
-  return line ? { name: line.name, quantity: line.quantity, validityDays: line.validityDays } : null;
+  return line ? { name: line.name, quantity: invoiceDeviceCount(lines), validityDays: line.validityDays } : null;
+}
+
+/** The plan is charged once per account, so the device count comes from the installation line. */
+export function invoiceDeviceCount(lines: Pick<StoredInvoiceLine, 'kind' | 'quantity'>[]): number {
+  return (lines.find((line) => line.kind === 'installation') ?? lines.find((line) => line.kind === 'plan'))?.quantity ?? 0;
 }
 
 export function matchesTenantState(

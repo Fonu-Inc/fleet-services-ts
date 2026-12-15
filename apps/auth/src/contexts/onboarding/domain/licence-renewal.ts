@@ -40,7 +40,7 @@ export function priceRenewal(
   return {
     unitPriceKobo,
     deviceCount,
-    totals: computeTotals([{ quantity: deviceCount, unitPriceKobo }], 0, taxRateBp),
+    totals: computeTotals([{ quantity: 1, unitPriceKobo }], 0, taxRateBp),
   };
 }
 

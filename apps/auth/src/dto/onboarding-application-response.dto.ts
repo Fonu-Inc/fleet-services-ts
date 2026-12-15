@@ -195,11 +195,11 @@ export class M2mPlanSchema {
   @ApiProperty() code!: string;
   @ApiProperty() name!: string;
   @ApiProperty() description!: string;
-  @ApiProperty({ type: Number, nullable: true, description: 'First year per device; null when the plan is sold monthly only.' })
+  @ApiProperty({ type: Number, nullable: true, description: 'First year price per account; null when the plan is sold monthly only.' })
   perDeviceYear1Ngn!: number | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Renewal per device; null when the plan is sold monthly only.' })
+  @ApiProperty({ type: Number, nullable: true, description: 'Annual renewal price per account; null when the plan is sold monthly only.' })
   perDeviceRenewalNgn!: number | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Per device per month; null when the plan is sold annually only.' })
+  @ApiProperty({ type: Number, nullable: true, description: 'Price per account per month; null when the plan is sold annually only.' })
   perDeviceMonthlyNgn!: number | null;
   @ApiProperty({ description: 'Days an annual period lasts.' }) validityDays!: number;
   @ApiProperty({ description: 'Days a monthly period lasts.' }) monthlyValidityDays!: number;

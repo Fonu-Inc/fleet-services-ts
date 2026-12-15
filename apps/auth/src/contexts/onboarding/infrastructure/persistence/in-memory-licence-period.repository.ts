@@ -5,6 +5,7 @@ import {
   type LicencePeriodRepository,
   type NewLicencePeriod,
   type PurchaseSeed,
+  type RenewedPeriod,
   type RenewalFacts,
   type RenewalFactsReader,
   type RenewalSettlement,
@@ -125,12 +126,12 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
     return this.all().find((period) => period.renewalInvoiceId === invoiceId) ?? null;
   }
 
-  async periodEndsForInvoices(invoiceIds: string[]): Promise<Map<string, string>> {
+  async periodsForInvoices(invoiceIds: string[]): Promise<Map<string, RenewedPeriod>> {
     const wanted = new Set(invoiceIds);
-    const ends = new Map<string, string>();
+    const ends = new Map<string, RenewedPeriod>();
     for (const period of this.all()) {
       if (period.renewalInvoiceId && wanted.has(period.renewalInvoiceId)) {
-        ends.set(period.renewalInvoiceId, period.periodEnd);
+        ends.set(period.renewalInvoiceId, { periodEnd: period.periodEnd, deviceCount: period.deviceCount });
       }
     }
     return ends;
@@ -193,7 +194,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
       tenantId: current.tenantId,
       applicationId: current.applicationId,
       planCode: line.planCode ?? current.planCode,
-      deviceCount: line.quantity,
+      deviceCount: current.deviceCount,
       origin: 'renewal',
       ...next,
     });

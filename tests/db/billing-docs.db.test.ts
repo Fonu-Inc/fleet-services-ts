@@ -42,7 +42,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const PLAN_NGN = 25_000;
 const INSTALL_NGN = 15_000;
 const DEVICES = 2;
-const TOTAL_KOBO = (PLAN_NGN + INSTALL_NGN) * DEVICES * 100 * 1.075;
+const TOTAL_KOBO = (PLAN_NGN + INSTALL_NGN * DEVICES) * 100 * 1.075;
 
 describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
   const config = { db: dbEnabled ? getConfig() : (undefined as never) } as any;
@@ -238,16 +238,16 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const second = (await pay().execute({ applicationId: app.id, applicationToken: app.token })).data;
 
     expect(second.reference).toBe(first.reference);
-    expect(first.order).toMatchObject({ subtotalNgn: 80_000, taxRateBp: 750, taxNgn: 6000, totalNgn: 86_000 });
+    expect(first.order).toMatchObject({ subtotalNgn: 55_000, taxRateBp: 750, taxNgn: 4125, totalNgn: 59_125 });
     const [{ n }] = (await query(`select count(*)::int as n from billing_quotations where application_id = ?`, [app.id])) as any;
     expect(n).toBe(1);
     const stored = (await payments.findByReference(first.reference))!;
     expect(stored.amountKobo).toBe(TOTAL_KOBO);
     const quotation = (await quotations.findById(stored.quotationId!))!;
-    expect(quotation).toMatchObject({ status: "sent", totalKobo: TOTAL_KOBO, subtotalKobo: 8_000_000, taxKobo: 600_000, taxRateBp: 750 });
+    expect(quotation).toMatchObject({ status: "sent", totalKobo: TOTAL_KOBO, subtotalKobo: 5_500_000, taxKobo: 412_500, taxRateBp: 750 });
     expect(quotation.number).toMatch(/^QT-\d{4}-\d{4}$/);
     expect(quotation.lines.map((l) => [l.kind, l.quantity, l.unitPriceKobo])).toEqual([
-      ["plan", 2, 2_500_000],
+      ["plan", 1, 2_500_000],
       ["installation", 2, 1_500_000],
     ]);
   });
@@ -262,7 +262,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const invoice = (await invoices.findByQuotationId(started.quotationId))!;
     expect(quotation.status).toBe("accepted");
     expect(quotation.acceptedAt).toBeInstanceOf(Date);
-    expect(invoice).toMatchObject({ status: "paid", totalKobo: TOTAL_KOBO, amountPaidKobo: TOTAL_KOBO, taxKobo: 600_000 });
+    expect(invoice).toMatchObject({ status: "paid", totalKobo: TOTAL_KOBO, amountPaidKobo: TOTAL_KOBO, taxKobo: 412_500 });
     expect(invoice.number).toMatch(/^INV-\d{4}-\d{3,}$/);
     expect(invoice.lines.map((l) => [l.kind, l.name, l.unitPriceKobo, l.components])).toEqual(
       quotation.lines.map((l) => [l.kind, l.name, l.unitPriceKobo, l.components]),
@@ -336,8 +336,8 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     const quoted = (await listQuotations.execute({ q: customer })).data;
     expect(quoted.total).toBe(1);
     expect(quoted.items[0]).toMatchObject({
-      customerName: customer, customerType: "enterprise", status: "accepted", subtotalNgn: 80_000, taxNgn: 6000,
-      totalNgn: 86_000, paidNgn: 86_000, outstandingNgn: 0, paymentComplete: true, lineCount: 2, taxRateBp: 750,
+      customerName: customer, customerType: "enterprise", status: "accepted", subtotalNgn: 55_000, taxNgn: 4125,
+      totalNgn: 59_125, paidNgn: 59_125, outstandingNgn: 0, paymentComplete: true, lineCount: 2, taxRateBp: 750,
     });
     expect(Number.isNaN(Date.parse(quoted.items[0].validUntil))).toBe(false);
     expect((await listQuotations.execute({ q: customer, status: "accepted" })).data.total).toBe(1);
@@ -345,13 +345,13 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     expect((await listQuotations.execute({ q: customer, paymentStatus: "incomplete" })).data.total).toBe(0);
     expect((await listQuotations.execute({ q: customer.toUpperCase(), paymentStatus: "complete" })).data.total).toBe(1);
     const detail = (await new GetQuotationUseCase(quotations, payments).execute(started.quotationId)).data;
-    expect(detail.payments).toEqual([{ reference: started.reference, amountNgn: 86_000, status: "successful", paidAt: expect.any(String) }]);
-    expect(detail.lines[0]).toMatchObject({ kind: "plan", quantity: 2, unitPriceNgn: 25_000, lineTotalNgn: 50_000, components: ["GPS", "SIM"] });
+    expect(detail.payments).toEqual([{ reference: started.reference, amountNgn: 59_125, status: "successful", paidAt: expect.any(String) }]);
+    expect(detail.lines[0]).toMatchObject({ kind: "plan", quantity: 1, unitPriceNgn: 25_000, lineTotalNgn: 25_000, components: ["GPS", "SIM"] });
 
     const billed = (await listInvoices.execute({ q: customer })).data;
     expect(billed.total).toBe(1);
     expect(billed.items[0]).toMatchObject({
-      quotationNumber: quoted.items[0].number, status: "paid", totalNgn: 86_000, amountPaidNgn: 86_000, outstandingNgn: 0,
+      quotationNumber: quoted.items[0].number, status: "paid", totalNgn: 59_125, amountPaidNgn: 59_125, outstandingNgn: 0,
       issueDate: lagosDate(new Date()),
     });
     expect(billed.items[0].dueDate).toBe(lagosDate(new Date(Date.now() + 15 * DAY)));
@@ -362,7 +362,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
 
     const paid = (await listPayments.execute({ q: started.reference, status: "successful", method: "bank_transfer" })).data;
     expect(paid.items[0]).toMatchObject({
-      quotationNumber: quoted.items[0].number, invoiceNumber: billed.items[0].number, amountNgn: 86_000, status: "successful",
+      quotationNumber: quoted.items[0].number, invoiceNumber: billed.items[0].number, amountNgn: 59_125, status: "successful",
       method: "bank_transfer", customerName: customer,
     });
     expect((await listPayments.execute({ q: started.reference, status: "failed" })).data.total).toBe(0);

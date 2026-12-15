@@ -44,9 +44,8 @@ export class DeviceSetupRequestUnpricedError extends Error {
 }
 
 /**
- * Prices extra devices the way onboarding prices an order: the tenant's
- * licence plan year-1 price plus the installation fee for their customer type,
- * per device. No tax line, matching the stated formula.
+ * Prices extra devices: installation per device for the tenant's customer type,
+ * plus the plan price once when the tenant has no paid period yet. No tax line.
  */
 @Injectable()
 export class DeviceSetupRequestPricingService {
@@ -83,7 +82,7 @@ export class DeviceSetupRequestPricingService {
       planCode: plan.code,
       planName: plan.name,
       quantity,
-      licencePerDeviceKobo: toKobo(standingTerms(plan, storedBillingCycle(facts?.billingCycle ?? first?.billing_cycle)).firstPerDeviceNgn),
+      licenceKobo: period ? 0 : toKobo(standingTerms(plan, storedBillingCycle(first?.billing_cycle)).firstPerDeviceNgn),
       installationPerDeviceKobo: toKobo(installationFeeFor(customerType, fees)),
     });
     if (!(charges.totalKobo > 0)) throw new DeviceSetupRequestUnpricedError('the prices come to nothing');
@@ -120,13 +119,16 @@ export class DeviceSetupRequestPricingService {
     const charges = await this.chargesFor(p.tenantId, p.quantity, tx);
     const plan = await this.plans.findByCode(charges.planCode);
     const validityDays = plan ? standingTerms(plan, storedBillingCycle(facts?.billingCycle ?? first?.billing_cycle)).validityDays : null;
-    const unit = (kind: string) => charges.lines.find((l) => l.kind === kind)?.unitPriceKobo ?? 0;
+    const licence = charges.lines.find((l) => l.kind === 'licence');
+    const planLine = { kind: 'plan', planCode: charges.planCode, name: charges.planName, quantity: 1, validityDays };
+    const installation = { kind: 'installation', planCode: null, name: 'Installation', validityDays: null };
     // The price can move between approval and payment; the invoice states what was paid.
-    const split = charges.totalKobo === p.amountKobo;
-    const lines = [
-      { kind: 'plan', planCode: charges.planCode, name: charges.planName, unitKobo: split ? unit('licence') : p.amountKobo / p.quantity, validityDays },
-      ...(split ? [{ kind: 'installation', planCode: null, name: 'Installation', unitKobo: unit('installation'), validityDays: null }] : []),
-    ];
+    const lines = charges.totalKobo === p.amountKobo
+      ? [
+        ...(licence ? [{ ...planLine, unitKobo: licence.unitPriceKobo }] : []),
+        { ...installation, quantity: p.quantity, unitKobo: charges.lines.find((l) => l.kind === 'installation')?.unitPriceKobo ?? 0 },
+      ]
+      : [licence ? { ...planLine, unitKobo: p.amountKobo } : { ...installation, quantity: 1, unitKobo: p.amountKobo }];
     const number = await this.numbers.next(p.paidAt);
     const invoiceId = randomUUID();
     const email = facts?.billingEmail ?? p.email;
@@ -136,7 +138,7 @@ export class DeviceSetupRequestPricingService {
       customerName, customerType, email, issueDate: today, amountKobo: p.amountKobo,
     });
     for (const [position, line] of lines.entries()) {
-      await this.records.insertInvoiceLine(tx, randomUUID(), invoiceId, position, { ...line, quantity: p.quantity });
+      await this.records.insertInvoiceLine(tx, randomUUID(), invoiceId, position, line);
     }
     await this.records.insertPaidPayment(tx, randomUUID(), {
       applicationId, tenantId: p.tenantId, reference: p.reference, provider: p.provider, amountKobo: p.amountKobo, email, planCode: charges.planCode,

@@ -1,6 +1,6 @@
 import type { StoredBillingPriceChange } from './billing-price-change.repository';
 
-/** The per-device M2M licence bought before an account exists; not the tenant subscription plans in `subscription-plan.repository.ts`. */
+/** The per-account M2M licence bought before an account exists; not the tenant subscription plans in `subscription-plan.repository.ts`. */
 export type StoredM2mLicensePlan = {
   id: string;
   code: string;
@@ -9,7 +9,7 @@ export type StoredM2mLicensePlan = {
   /** Both null means the plan is not sold annually. */
   perDeviceYear1Ngn: number | null;
   perDeviceRenewalNgn: number | null;
-  /** Per device per month; null means the plan is sold annually only. */
+  /** Per account per month; null means the plan is sold annually only. */
   perDeviceMonthlyNgn: number | null;
   validityDays: number;
   /** Days a monthly period lasts. */

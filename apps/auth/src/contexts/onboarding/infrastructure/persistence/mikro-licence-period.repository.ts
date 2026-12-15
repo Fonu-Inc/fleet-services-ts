@@ -9,6 +9,7 @@ import {
   type LicencePeriodStatus,
   type NewLicencePeriod,
   type PurchaseSeed,
+  type RenewedPeriod,
   type RenewalSettlement,
   type RenewalSettlementInput,
   type StoredLicencePeriod,
@@ -74,7 +75,9 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
 
   async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {
     const rows = await this.run(
-      `select distinct on (a.tenant_id) a.tenant_id, i.application_id, l.plan_code, l.quantity,
+      `select distinct on (a.tenant_id) a.tenant_id, i.application_id, l.plan_code,
+              coalesce((select x.quantity from billing_invoice_lines x
+                         where x.invoice_id = i.id and x.kind = 'installation' limit 1), l.quantity) as quantity,
               l.validity_days, pay.paid_at
          from billing_invoices i
          join onboarding_applications a on a.id = i.application_id
@@ -163,14 +166,17 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     return rows[0] ? toPeriod(rows[0]) : null;
   }
 
-  async periodEndsForInvoices(invoiceIds: string[]): Promise<Map<string, string>> {
+  async periodsForInvoices(invoiceIds: string[]): Promise<Map<string, RenewedPeriod>> {
     if (invoiceIds.length === 0) return new Map();
     const rows = await this.run(
-      `select renewal_invoice_id, to_char(period_end, 'YYYY-MM-DD') as period_end
+      `select renewal_invoice_id, to_char(period_end, 'YYYY-MM-DD') as period_end, device_count
          from tenant_licence_periods where renewal_invoice_id in (${invoiceIds.map(() => '?').join(', ')})`,
       invoiceIds,
     );
-    return new Map(rows.map((row) => [String(row.renewal_invoice_id), String(row.period_end)]));
+    return new Map(rows.map((row) => [
+      String(row.renewal_invoice_id),
+      { periodEnd: String(row.period_end), deviceCount: Number(row.device_count) },
+    ]));
   }
 
   async release(periodId: string, planCode: string): Promise<void> {
@@ -256,7 +262,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     }
 
     const [line] = await query(
-      `select plan_code, quantity, validity_days from billing_invoice_lines
+      `select plan_code, validity_days from billing_invoice_lines
         where invoice_id = ? and kind = 'plan' and is_renewal limit 1`,
       [input.invoiceId],
     );
@@ -274,7 +280,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
        values (?, ?, ?, ?, ?::date, ?::date, 'renewal') returning id`,
       [
         current.tenantId, current.applicationId, String(line.plan_code ?? current.planCode),
-        Number(line.quantity), next.periodStart, next.periodEnd,
+        current.deviceCount, next.periodStart, next.periodEnd,
       ],
     );
     return { outcome: 'renewed', newPeriodEnd: next.periodEnd };

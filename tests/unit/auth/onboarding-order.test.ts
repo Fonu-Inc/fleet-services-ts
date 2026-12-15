@@ -29,9 +29,9 @@ describe("Order summary", () => {
   it("reproduces the order on the payment screen", () => {
     const summary = buildOrderSummary(ADVANCE, 4, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN);
 
-    expect(summary.devicesNgn).toBe(496_000);
+    expect(summary.devicesNgn).toBe(124_000);
     expect(summary.installationNgn).toBe(60_000);
-    expect(summary.totalNgn).toBe(556_000);
+    expect(summary.totalNgn).toBe(184_000);
   });
 
   it("charges installation per device, not per application", () => {
@@ -55,10 +55,10 @@ describe("Order summary", () => {
 describe("Billing cycle", () => {
   const MONTHLY = { ...ADVANCE, perDeviceMonthlyNgn: 12_000 };
 
-  it("prices a monthly order per device per month, for a 30-day period", () => {
+  it("prices a monthly order once per account per month, for a 30-day period", () => {
     const summary = buildOrderSummary(MONTHLY, 4, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN, 0, 0, "monthly");
 
-    expect(summary).toMatchObject({ billingCycle: "monthly", periodDays: 30, perDeviceNgn: 12_000, devicesNgn: 48_000, renewalPerDeviceNgn: 12_000 });
+    expect(summary).toMatchObject({ billingCycle: "monthly", periodDays: 30, perDeviceNgn: 12_000, devicesNgn: 12_000, renewalPerDeviceNgn: 12_000 });
   });
 
   it("keeps annual orders on the first-year price and the plan's validity", () => {

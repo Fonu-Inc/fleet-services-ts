@@ -15,6 +15,7 @@ import {
   settledInvoiceStatus,
   invoiceOverdue,
   matchesTenantState,
+  invoiceDeviceCount,
   planFactsOf,
   type InvoiceListFilter,
   type InvoiceListRow,
@@ -108,7 +109,7 @@ export class InMemoryInvoiceRepository implements InvoiceRepository {
           quotationNumber: await this.findQuotationNumber(invoice.id),
           isRenewal: isRenewalInvoice(invoice),
           productName: plan?.name ?? null,
-          deviceCount: plan?.quantity ?? 0,
+          deviceCount: invoiceDeviceCount(lines),
         };
       }),
     );

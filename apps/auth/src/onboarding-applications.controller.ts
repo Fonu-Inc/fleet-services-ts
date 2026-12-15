@@ -139,7 +139,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   @ApiOperation({
     summary: 'List the M2M licence plans',
     description:
-      'The plans shown on the customer details step. Each is priced per device, with a first year price and a renewal price.',
+      'The plans shown on the customer details step. Each is one price per account per cycle, with a first year price and a renewal price.',
   })
   @ApiOkResponse({ description: 'Plans returned', type: M2mPlansResponse })
   @RateLimited()

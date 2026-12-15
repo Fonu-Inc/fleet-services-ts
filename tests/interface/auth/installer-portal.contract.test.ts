@@ -153,7 +153,7 @@ describe('Installer portal over HTTP (auth)', () => {
     const approved = await platform('approve').send({});
     expect(approved.status).toBe(200);
     expect(approved.body.data.status).toBe('awaiting_payment');
-    expect(approved.body.data.charges).toMatchObject({ currency: 'NGN', planCode: 'm2m_standard', totalNgn: 92_000 });
+    expect(approved.body.data.charges).toMatchObject({ currency: 'NGN', planCode: 'm2m_standard', totalNgn: 15_000 });
     expect(approved.body.data.timeline.map((t: { status: string }) => t.status)).toEqual([
       'under_review', 'awaiting_payment',
     ]);

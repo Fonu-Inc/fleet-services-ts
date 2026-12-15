@@ -191,7 +191,7 @@ export class OnboardingApplicationDevicesController extends BaseAuthController {
   @ApiOperation({
     summary: 'Get the order for an application',
     description:
-      'What the applicant owes: the licence per device, the installation fee, and the total. Priced from the application, never from the request.',
+      'What the applicant owes: the plan once, the installation fee per device, and the total. Priced from the application, never from the request.',
   })
   @ApiOkResponse({ description: 'Order returned', type: ApplicationOrderResponse })
   @TokenErrors()

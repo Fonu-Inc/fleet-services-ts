@@ -56,14 +56,15 @@ export function buildOrderSummary(
   taxRateBp = 0,
   telecomMasterSimNgn = 0,
   billingCycle: BillingCycle = 'annual',
+  chargePlan = true,
 ): OnboardingOrderSummary {
   const terms = cycleTerms(plan, billingCycle);
   if (!terms) throw new Error(`Plan ${plan.code} is not sold on the ${billingCycle} cycle`);
-  const devicesNgn = terms.firstPerDeviceNgn * deviceCount;
+  const devicesNgn = chargePlan ? terms.firstPerDeviceNgn : 0;
   const installationNgn = installationFeePerDeviceNgn * deviceCount;
   const totals = computeTotals(
     [
-      { quantity: deviceCount, unitPriceKobo: toKobo(terms.firstPerDeviceNgn) },
+      { quantity: 1, unitPriceKobo: toKobo(devicesNgn) },
       { quantity: deviceCount, unitPriceKobo: toKobo(installationFeePerDeviceNgn) },
       ...(telecomMasterSimNgn > 0
         ? [{ quantity: 1, unitPriceKobo: toKobo(telecomMasterSimNgn) }]
@@ -90,6 +91,15 @@ export function buildOrderSummary(
     totalNgn: koboToNgn(totals.totalKobo),
     renewalPerDeviceNgn: terms.renewalPerDeviceNgn,
   };
+}
+
+/** What an order charges once per account, tax included: the plan and any Telecom Master SIM. */
+export function accountChargeKobo(order: OnboardingOrderSummary | null): number {
+  if (!order) return 0;
+  // Orders paid before flat pricing charged the plan per device.
+  const planNgn = order.devicesNgn === order.perDeviceNgn ? order.devicesNgn : 0;
+  const net = toKobo(planNgn + (order.telecomMasterSimNgn ?? 0));
+  return net + Math.round((net * order.taxRateBp) / 10_000);
 }
 
 export function toKobo(amountNgn: number): number {

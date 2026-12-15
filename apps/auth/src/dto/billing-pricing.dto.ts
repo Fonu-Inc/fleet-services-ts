@@ -23,11 +23,11 @@ export class CreateLicensePlanDto {
   @IsOptional() @IsString() @Matches(/^[a-z][a-z0-9_]{1,63}$/) code?: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(120) name!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(255) description?: string;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device in the first year. Leave out with perDeviceRenewalNgn to sell monthly only.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per account for the first year. Leave out with perDeviceRenewalNgn to sell monthly only.' })
   @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number | null;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device at renewal. Set together with perDeviceYear1Ngn.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per account at each annual renewal. Set together with perDeviceYear1Ngn.' })
   @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number | null;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month. Leave out to sell annually only. A plan needs at least one cycle.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per account per month. Leave out to sell annually only. A plan needs at least one cycle.' })
   @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
@@ -43,7 +43,7 @@ export class UpdateLicensePlanDto {
   @IsOptional() @IsInt() @Min(1) perDeviceYear1Ngn?: number | null;
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira; null with perDeviceYear1Ngn stops annual billing. A change needs a reason.' })
   @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number | null;
-  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month; null stops monthly billing. A change needs a reason.' })
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per account per month; null stops monthly billing. A change needs a reason.' })
   @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
   @ApiPropertyOptional({ description: 'Required when a price changes.' })
   @IsOptional() @IsString() @MaxLength(500) reason?: string;

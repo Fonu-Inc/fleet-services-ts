@@ -189,16 +189,16 @@ describe("paying from the wallet", () => {
   it("debits the outstanding amount once, marks the invoice paid and extends the licence", async () => {
     const h = await buildRenewals();
     const { invoice } = await issued(h);
-    await fund(h, 5_000_000);
+    await fund(h, 1_000_000);
 
     const { data } = await h.payWallet.execute(TENANT, invoice.id);
 
-    expect(data).toMatchObject({ paidFromWalletNgn: 30_000, newPeriodEnd: "2027-10-08" });
+    expect(data).toMatchObject({ paidFromWalletNgn: 6_000, newPeriodEnd: "2027-10-08" });
     expect(data.invoice).toMatchObject({ status: "paid", outstandingNgn: 0, payable: false });
-    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(2_000_000);
+    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(400_000);
     const debit = h.wallet.ledger.find((e) => e.direction === "debit")!;
     expect(debit).toMatchObject({
-      category: "subscription", amountKobo: 3_000_000, idempotencyKey: `renewal:${invoice.id}`, reference: invoice.number,
+      category: "subscription", amountKobo: 600_000, idempotencyKey: `renewal:${invoice.id}`, reference: invoice.number,
     });
     expect(await h.payments.findByReference(`RNW-W-${invoice.number}`)).toMatchObject({
       method: "wallet", status: "paid", invoiceId: invoice.id,
@@ -218,28 +218,28 @@ describe("paying from the wallet", () => {
   it("reports the shortfall and leaves nothing behind when the balance is too low", async () => {
     const h = await buildRenewals();
     const { invoice } = await issued(h);
-    await fund(h, 1_000_000);
+    await fund(h, 200_000);
 
     const failure = await h.payWallet.execute(TENANT, invoice.id).catch((error) => error);
 
     expect(failure).toBeInstanceOf(RenewalInsufficientBalanceError);
-    expect(failure.shortfallKobo).toBe(2_000_000);
+    expect(failure.shortfallKobo).toBe(400_000);
     expect(await h.payments.findByReference(`RNW-W-${invoice.number}`)).toBeNull();
     expect(await h.invoices.findById(invoice.id)).toMatchObject({ status: "issued" });
 
-    await fund(h, 2_000_000);
+    await fund(h, 400_000);
     expect((await h.payWallet.execute(TENANT, invoice.id)).data.invoice.status).toBe("paid");
   });
 
   it("refunds the debit when settling fails, and a retry pays again", async () => {
     const h = await buildRenewals();
     const { invoice } = await issued(h);
-    await fund(h, 3_000_000);
+    await fund(h, 600_000);
     const real = h.periods.settleRenewalPayment.bind(h.periods);
     h.periods.settleRenewalPayment = async () => { throw new Error("db down"); };
 
     await expect(h.payWallet.execute(TENANT, invoice.id)).rejects.toThrow("db down");
-    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(3_000_000);
+    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(600_000);
 
     h.periods.settleRenewalPayment = real;
     const retry = await h.payWallet.execute(TENANT, invoice.id);
@@ -250,7 +250,7 @@ describe("paying from the wallet", () => {
   it("the sweep settles a wallet renewal whose debit landed but whose settlement and refund both failed", async () => {
     const h = await buildRenewals();
     const { invoice } = await issued(h);
-    await fund(h, 3_000_000);
+    await fund(h, 600_000);
     const real = h.periods.settleRenewalPayment.bind(h.periods);
     h.periods.settleRenewalPayment = async () => { throw new Error("db down"); };
     vi.spyOn(h.wallet, "credit").mockRejectedValueOnce(new Error("wallet down"));
@@ -268,7 +268,7 @@ describe("paying from the wallet", () => {
   it("the sweep refunds a stuck wallet debit once when a card paid the invoice meanwhile", async () => {
     const h = await buildRenewals();
     const { invoice } = await issued(h);
-    await fund(h, 3_000_000);
+    await fund(h, 600_000);
     vi.spyOn(h.payments, "settlePending").mockRejectedValueOnce(new Error("db down"));
     await expect(h.payWallet.execute(TENANT, invoice.id, h.clock.now)).rejects.toThrow("db down");
     expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(0);
@@ -279,7 +279,7 @@ describe("paying from the wallet", () => {
     expect(await h.payWallet.recoverStale(later)).toBe(1);
     expect(await h.payWallet.recoverStale(later)).toBe(0);
 
-    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(3_000_000);
+    expect((await h.wallet.findByTenantId(TENANT))?.balanceKobo).toBe(600_000);
     expect(h.wallet.ledger.filter((e) => e.direction === "credit" && e.category === "refund")).toHaveLength(1);
     expect(await h.invoices.findById(invoice.id)).toMatchObject({ status: "paid" });
   });
@@ -298,16 +298,16 @@ describe("paying by card", () => {
 
     const { data } = await h.payCard.execute(TENANT, invoice.id);
 
-    expect(data).toMatchObject({ amountNgn: 30_000, authorizationUrl: `https://pay.test/${data.reference}` });
+    expect(data).toMatchObject({ amountNgn: 6_000, authorizationUrl: `https://pay.test/${data.reference}` });
     expect(data.reference).toMatch(new RegExp(`^RNW-${invoice.number}-[0-9a-f]{12}$`));
     expect(h.gateway.initiateCharge).toHaveBeenCalledWith({
       reference: data.reference,
-      amountKobo: 3_000_000,
+      amountKobo: 600_000,
       customerEmail: "billing@acme.test",
       metadata: { kind: "renewal", renewalInvoiceId: invoice.id, applicationId: "app-1" },
     });
     expect(await h.payments.findByReference(data.reference)).toMatchObject({
-      status: "pending", invoiceId: invoice.id, quotationId: null, amountKobo: 3_000_000,
+      status: "pending", invoiceId: invoice.id, quotationId: null, amountKobo: 600_000,
       authorizationUrl: data.authorizationUrl,
     });
   });
@@ -362,9 +362,9 @@ describe("tenant views", () => {
     const { invoice } = await issued(h);
 
     const open = (await h.tenantViews.list.execute(TENANT, { status: "open" }, h.clock.now)).data;
-    expect(open).toMatchObject({ total: 1, openTotalNgn: 30_000, nextDueDate: "2026-10-08" });
+    expect(open).toMatchObject({ total: 1, openTotalNgn: 6_000, nextDueDate: "2026-10-08" });
     expect(open.items[0]).toMatchObject({
-      id: invoice.id, kind: "renewal", status: "issued", totalNgn: 30_000, amountPaidNgn: 0, outstandingNgn: 30_000,
+      id: invoice.id, kind: "renewal", status: "issued", totalNgn: 6_000, amountPaidNgn: 0, outstandingNgn: 6_000,
       daysOverdue: 0, graceEndsOn: "2026-10-11", payable: true, periodEnd: "2026-10-08",
     });
 
@@ -372,7 +372,7 @@ describe("tenant views", () => {
     const late = (await h.tenantViews.list.execute(TENANT, {}, h.clock.now)).data;
     expect(late.items[0]).toMatchObject({ status: "overdue", daysOverdue: 2, payable: true });
 
-    await fund(h, 3_000_000);
+    await fund(h, 600_000);
     await h.payWallet.execute(TENANT, invoice.id, h.clock.now);
     const after = (await h.tenantViews.list.execute(TENANT, { status: "open" }, h.clock.now)).data;
     expect(after).toMatchObject({ total: 0, openTotalNgn: 0, nextDueDate: null });
@@ -394,7 +394,7 @@ describe("tenant views", () => {
     const { invoice } = await issued(h);
     const { data } = await h.tenantViews.get.execute(TENANT, invoice.id, h.clock.now);
     expect(data.lines).toEqual([
-      expect.objectContaining({ name: "Standard licence renewal", quantity: 5, unitPriceNgn: 6_000, lineTotalNgn: 30_000 }),
+      expect.objectContaining({ name: "Standard licence renewal", quantity: 1, unitPriceNgn: 6_000, lineTotalNgn: 6_000 }),
     ]);
   });
 

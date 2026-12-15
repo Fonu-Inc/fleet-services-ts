@@ -27,7 +27,7 @@ function operationalOutcome(status: TenantQuotationStatus, deviceCount: number):
 export function tenantQuotationRowView(row: TenantQuotationRow, now: Date) {
   const { quotation, lines } = row;
   const plan = planLine(lines);
-  const deviceCount = plan?.quantity ?? quotation.deviceCount;
+  const deviceCount = quotation.deviceCount;
   const planName = plan?.name ?? quotation.planCode;
   const status = tenantQuotationStatus(quotation, row.paidKobo, now);
   return {

@@ -248,7 +248,7 @@ export class RenewalInvoiceService {
     if (!this.differs(invoice, line, pricing)) return false;
     const { totals } = pricing;
     const updated = await this.invoices.updateRenewalAmounts(invoice.id, {
-      quantity: pricing.deviceCount,
+      quantity: 1,
       unitPriceKobo: pricing.unitPriceKobo,
       subtotalKobo: totals.subtotalKobo,
       taxRateBp,
@@ -268,7 +268,7 @@ export class RenewalInvoiceService {
 
   private differs(invoice: InvoiceWithLines, line: StoredInvoiceLine, pricing: RenewalPricing): boolean {
     return (
-      line.quantity !== pricing.deviceCount ||
+      line.quantity !== 1 ||
       line.unitPriceKobo !== pricing.unitPriceKobo ||
       invoice.totalKobo !== pricing.totals.totalKobo ||
       invoice.taxKobo !== pricing.totals.taxKobo
@@ -380,7 +380,7 @@ export class RenewalInvoiceService {
           planCode: plan.code,
           name: renewalLineName(plan.name),
           description: null,
-          quantity: pricing.deviceCount,
+          quantity: 1,
           unitPriceKobo: pricing.unitPriceKobo,
           validityDays: input.validityDays,
           components: plan.components,

@@ -81,8 +81,10 @@ export class DeviceStockOfferCheckoutService {
     const application = await this.applications.findById(applicationId);
     const plan = application?.m2mPlanCode && await this.plans.findByCode(application.m2mPlanCode);
     if (!application || !plan || !cycleTerms(plan, application.billingCycle)) throw new ConflictException('Pricing for this request is unavailable');
-    const [fees, tax] = await Promise.all([loadInstallationFees(this.settings), loadTaxRateBp(this.settings)]);
-    return buildOrderSummary(plan, quantity, installationFeeFor(application.applicantType, fees), tax, 0, application.billingCycle);
+    const [fees, tax, paid] = await Promise.all([
+      loadInstallationFees(this.settings), loadTaxRateBp(this.settings), this.onboardingPayments.findPaidForApplication(application.id),
+    ]);
+    return buildOrderSummary(plan, quantity, installationFeeFor(application.applicantType, fees), tax, 0, application.billingCycle, !paid);
   }
   async checkout(id: string, offerId: string, token: unknown, reviewedAmount: unknown) {
     this.links.authenticate(id, token);

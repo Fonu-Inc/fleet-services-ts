@@ -154,7 +154,7 @@ export class SettleRenewalPaymentUseCase {
           reference: payment.reference,
           paidOn: lagosDate(payment.paidAt ?? new Date()),
           planName: line?.name ?? invoice.number,
-          deviceCount: line?.quantity ?? payment.deviceCount,
+          deviceCount: period?.deviceCount ?? payment.deviceCount,
           periodStart: period?.periodStart ?? newPeriodEnd,
           periodEnd: newPeriodEnd,
           invoice: settled,

@@ -20,6 +20,7 @@ export function isPayable(invoice: StoredInvoice, isRenewal: boolean): boolean {
 type InvoiceViewContext = {
   isRenewal: boolean;
   periodEnd: string | null;
+  deviceCount?: number;
   graceDays: number;
   today: string;
   plan?: InvoicePlanFacts | null;
@@ -68,7 +69,7 @@ export function tenantInvoiceView(invoice: StoredInvoice, context: InvoiceViewCo
     payable: isPayable(invoice, context.isRenewal),
     periodEnd: context.periodEnd,
     planName: context.plan?.name ?? null,
-    deviceCount: context.plan?.quantity ?? 0,
+    deviceCount: context.deviceCount ?? context.plan?.quantity ?? 0,
     billingPeriod: billingPeriodLabel(invoice, context),
     quotationNumber: context.quotationNumber ?? null,
   };

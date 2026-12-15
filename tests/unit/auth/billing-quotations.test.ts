@@ -231,9 +231,9 @@ describe("order quotation on payment start", () => {
     expect(quotation).toMatchObject({
       number: "QT-" + new Date().getUTCFullYear() + "-0001",
       status: "sent",
-      subtotalKobo: 8_000_000,
+      subtotalKobo: 5_500_000,
       taxKobo: 0,
-      totalKobo: 8_000_000,
+      totalKobo: 5_500_000,
       customerName: "Arne logistics Ltd",
       customerType: "enterprise",
       billingEmail: "accounts@arne.com",
@@ -249,13 +249,13 @@ describe("order quotation on payment start", () => {
 
     const quotation = await linkedQuotation();
     expect(quotation).toMatchObject({
-      subtotalKobo: 12_000_300,
+      subtotalKobo: 7_000_100,
       taxRateBp: 750,
-      taxKobo: 900_023,
-      totalKobo: 12_900_323,
+      taxKobo: 525_008,
+      totalKobo: 7_525_108,
     });
-    expect(charged).toEqual([12_900_323]);
-    expect(started.data.order.totalNgn).toBe(129_003.23);
+    expect(charged).toEqual([7_525_108]);
+    expect(started.data.order.totalNgn).toBe(75_251.08);
     expect(toKobo(started.data.order.totalNgn)).toBe(quotation?.totalKobo);
   });
 
@@ -266,7 +266,7 @@ describe("order quotation on payment start", () => {
 
     const quotation = await linkedQuotation();
     expect(quotation?.lines.map((l) => [l.kind, l.quantity, l.unitPriceKobo, l.validityDays, l.components])).toEqual([
-      ["plan", 2, 2_500_000, 365, ["SIM data", "Platform access"]],
+      ["plan", 1, 2_500_000, 365, ["SIM data", "Platform access"]],
       ["installation", 2, 1_500_000, null, null],
     ]);
   });
@@ -279,13 +279,13 @@ describe("order quotation on payment start", () => {
 
     const quotation = await linkedQuotation();
     expect(quotation?.lines.map((l) => [l.kind, l.name, l.quantity, l.unitPriceKobo])).toEqual([
-      ["plan", "Standard", 2, 2_500_000],
+      ["plan", "Standard", 1, 2_500_000],
       ["installation", "Installation", 2, 1_500_000],
       ["telecom_master_sim", "Telecom Master SIM", 1, 70_000],
     ]);
-    expect(quotation).toMatchObject({ subtotalKobo: 8_070_000, totalKobo: 8_070_000 });
-    expect(started.data.order).toMatchObject({ telecomMasterSimNgn: 700, totalNgn: 80_700 });
-    expect(charged).toEqual([8_070_000]);
+    expect(quotation).toMatchObject({ subtotalKobo: 5_570_000, totalKobo: 5_570_000 });
+    expect(started.data.order).toMatchObject({ telecomMasterSimNgn: 700, totalNgn: 55_700 });
+    expect(charged).toEqual([5_570_000]);
   });
 
   it.each([["existing" as const], [null]])("adds no SIM line when the number type is %s", async (type) => {
@@ -296,7 +296,7 @@ describe("order quotation on payment start", () => {
 
     const quotation = await linkedQuotation();
     expect(quotation?.lines.map((l) => l.kind)).toEqual(["plan", "installation"]);
-    expect(quotation?.totalKobo).toBe(8_000_000);
+    expect(quotation?.totalKobo).toBe(5_500_000);
     expect(started.data.order.telecomMasterSimNgn).toBe(0);
   });
 

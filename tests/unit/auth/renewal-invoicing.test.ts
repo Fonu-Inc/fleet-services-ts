@@ -12,13 +12,13 @@ describe("renewal invoice generation", () => {
     expect(summary.issued).toBe(1);
     expect(invoice).toMatchObject({
       status: "issued", tenantId: TENANT, quotationId: null, dueDate: "2026-10-08", issueDate: "2026-10-01",
-      subtotalKobo: 3_000_000, discountKobo: 0, taxKobo: 0, totalKobo: 3_000_000, amountPaidKobo: 0,
+      subtotalKobo: 600_000, discountKobo: 0, taxKobo: 0, totalKobo: 600_000, amountPaidKobo: 0,
       customerName: "Acme Logistics", billingEmail: "billing@acme.test",
     });
     expect(invoice.number).toMatch(/^INV-2026-/);
     expect(invoice.lines).toEqual([
       expect.objectContaining({
-        kind: "plan", planCode: "m2m_standard", name: "Standard licence renewal", quantity: 5,
+        kind: "plan", planCode: "m2m_standard", name: "Standard licence renewal", quantity: 1,
         unitPriceKobo: 600_000, validityDays: 365, isRenewal: true,
       }),
     ]);
@@ -47,7 +47,7 @@ describe("renewal invoice generation", () => {
     h.addPeriod();
     await h.sweep();
     const [invoice] = await h.openInvoices();
-    expect(invoice).toMatchObject({ taxRateBp: 750, taxKobo: 225_000, totalKobo: 3_225_000 });
+    expect(invoice).toMatchObject({ taxRateBp: 750, taxKobo: 45_000, totalKobo: 645_000 });
   });
 
   it("issues exactly one invoice however often the sweep runs", async () => {
@@ -68,18 +68,13 @@ describe("renewal invoice generation", () => {
     expect((await h.openInvoices())[0]).toMatchObject({ issueDate: "2026-10-01", dueDate: "2026-10-01" });
   });
 
-  it("bills the larger of purchased and installed devices", async () => {
+  it("charges the plan once however many devices the fleet has", async () => {
     const h = await buildRenewals();
-    h.addPeriod({ deviceCount: 5 });
+    h.addPeriod({ deviceCount: 3 });
     h.factsReader.byTenant.set(TENANT, facts({ fleetDeviceCount: 8 }));
     await h.sweep();
-    expect((await h.openInvoices())[0]).toMatchObject({ subtotalKobo: 4_800_000 });
-
-    const g = await buildRenewals();
-    g.addPeriod({ deviceCount: 5 });
-    g.factsReader.byTenant.set(TENANT, facts({ fleetDeviceCount: 2 }));
-    await g.sweep();
-    expect((await g.openInvoices())[0]).toMatchObject({ subtotalKobo: 3_000_000 });
+    expect((await h.openInvoices())[0]).toMatchObject({ subtotalKobo: 600_000 });
+    expect((await h.openInvoices())[0].lines).toEqual([expect.objectContaining({ quantity: 1, unitPriceKobo: 600_000 })]);
   });
 
   it("falls back to the tenant admin email when the application has no billing email", async () => {
@@ -145,7 +140,7 @@ describe("renewal invoice generation", () => {
     const [invoice] = await h.openInvoices();
     expect(h.mail).toHaveLength(1);
     expect(h.mail[0]).toMatchObject({
-      kind: "renewal_issued", to: "admin@acme.test", invoiceNumber: invoice.number, amountOwedNgn: 30_000,
+      kind: "renewal_issued", to: "admin@acme.test", invoiceNumber: invoice.number, amountOwedNgn: 6_000,
       dueDate: "2026-10-08", graceDays: 7, graceEndsOn: "2026-10-15",
     });
     expect([...h.notices.notices.keys()]).toEqual([`renewal_issued:${TENANT}:2026-10-08`]);
@@ -180,19 +175,19 @@ describe("re-pricing before the due date", () => {
     expect(summary.repriced).toBe(1);
     expect(after.id).toBe(before.id);
     expect(after.number).toBe(before.number);
-    expect(after.totalKobo).toBe(3_500_000);
+    expect(after.totalKobo).toBe(700_000);
     expect(after.lines[0].unitPriceKobo).toBe(700_000);
     expect(h.mail).toHaveLength(1);
     expect(h.billingAudit.actions()).toContain("system.billing.renewal_invoice_repriced");
   });
 
-  it("follows a grown fleet", async () => {
+  it("does not re-price for a grown fleet", async () => {
     const h = await buildRenewals();
     h.addPeriod();
     await h.sweep();
     h.factsReader.byTenant.set(TENANT, facts({ fleetDeviceCount: 7 }));
-    await h.sweep();
-    expect((await h.openInvoices())[0].totalKobo).toBe(4_200_000);
+    expect((await h.sweep()).repriced).toBe(0);
+    expect((await h.openInvoices())[0].totalKobo).toBe(600_000);
   });
 
   it("freezes from the due date on", async () => {
@@ -202,7 +197,7 @@ describe("re-pricing before the due date", () => {
     await h.plans.save({ ...PLAN, perDeviceRenewalNgn: 9_000 });
     h.at("2026-10-08");
     expect((await h.sweep()).repriced).toBe(0);
-    expect((await h.openInvoices())[0].totalKobo).toBe(3_000_000);
+    expect((await h.openInvoices())[0].totalKobo).toBe(600_000);
   });
 
   it("freezes once a payment has been started", async () => {

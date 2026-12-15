@@ -78,13 +78,16 @@ export interface LicencePeriodRepository {
   /** Billing cycle per tenant from the application behind the same period; tenants with no application are left out. */
   currentBillingCycles(): Promise<Map<string, BillingCycle>>;
   findByRenewalInvoiceId(invoiceId: string): Promise<StoredLicencePeriod | null>;
-  periodEndsForInvoices(invoiceIds: string[]): Promise<Map<string, string>>;
+  periodsForInvoices(invoiceIds: string[]): Promise<Map<string, RenewedPeriod>>;
   /** Detaches the renewal invoice and syncs the plan so the next sweep reissues. */
   release(periodId: string, planCode: string): Promise<void>;
   end(periodId: string): Promise<void>;
   /** One transaction: applies paid payments to the invoice and, once paid, rolls the period; late extra payments are refunded and reported. */
   settleRenewalPayment(input: RenewalSettlementInput): Promise<RenewalSettlement>;
 }
+
+/** The period a renewal invoice renews: its end and the devices it covers. */
+export type RenewedPeriod = { periodEnd: string; deviceCount: number };
 
 export const LICENCE_PERIOD_REPOSITORY = Symbol('LICENCE_PERIOD_REPOSITORY');
 

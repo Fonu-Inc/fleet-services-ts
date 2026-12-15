@@ -199,13 +199,13 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
         status: "issued", due: "2026-10-10", issued: TODAY, customer_name: `${tag} gen`,
         billing_email: "billing@renewal.test", application_id: t.applicationId, quotation_id: null,
       });
-      expect(Number(invoice.total_kobo) - Number(invoice.tax_kobo)).toBe(3_000_000);
+      expect(Number(invoice.total_kobo) - Number(invoice.tax_kobo)).toBe(600_000);
       expect(Number(invoice.amount_paid_kobo)).toBe(0);
       expect(period.renewal_invoice_id).toBe(invoice.id);
       const lines = await query(`select * from billing_invoice_lines where invoice_id = ?`, [invoice.id]);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ kind: "plan", plan_code: planCode, is_renewal: true, validity_days: 365 });
-      expect(Number(lines[0].quantity)).toBe(5);
+      expect(Number(lines[0].quantity)).toBe(1);
       expect(Number(lines[0].unit_price_kobo)).toBe(600_000);
       expect(auditEntries).toContain("system.billing.renewal_invoice_issued");
 
@@ -236,7 +236,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       expect(await renewalInvoices(t.tenantId)).toHaveLength(1);
     });
 
-    it("bills at least the purchased devices and every device installed for the application", async () => {
+    it("charges the plan once whatever the installed fleet", async () => {
       const t = await tenant("fleet", { periodEnd: "2026-10-08", devices: 2 });
       await query(
         `insert into installation_orders (id, order_number, application_id, tenant_id, scheduled_date, time_slot,
@@ -255,7 +255,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       await service.run(NOW);
       const [invoice] = await renewalInvoices(t.tenantId);
       const [line] = await query(`select quantity from billing_invoice_lines where invoice_id = ?`, [invoice.id]);
-      expect(Number(line.quantity)).toBe(3);
+      expect(Number(line.quantity)).toBe(1);
 
       await query(`delete from installation_device_assignments where order_id = ?`, [id("order")]);
       await query(`delete from installation_orders where id = ?`, [id("order")]);
@@ -341,7 +341,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       await service.run(NOW);
       const [after] = await renewalInvoices(t.tenantId);
       expect(after.id).toBe(before.id);
-      expect(Number(after.total_kobo) - Number(after.tax_kobo)).toBe(3_500_000);
+      expect(Number(after.total_kobo) - Number(after.tax_kobo)).toBe(700_000);
       const [line] = await query(`select unit_price_kobo from billing_invoice_lines where invoice_id = ?`, [after.id]);
       expect(Number(line.unit_price_kobo)).toBe(700_000);
 
@@ -576,7 +576,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       expect(renewals.items.map((row) => row.invoice.id)).toEqual([invoice.id]);
       expect(renewals.items[0].isRenewal).toBe(true);
       expect(firsts.items).toHaveLength(0);
-      expect((await periods.periodEndsForInvoices([invoice.id as string])).get(invoice.id as string)).toBe("2026-10-12");
+      expect((await periods.periodsForInvoices([invoice.id as string])).get(invoice.id as string)?.periodEnd).toBe("2026-10-12");
     });
   });
 });
