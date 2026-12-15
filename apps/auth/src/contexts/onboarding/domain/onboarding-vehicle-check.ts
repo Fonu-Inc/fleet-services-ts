@@ -3,6 +3,7 @@ import type {
   OnboardingApplicantType,
   StoredOnboardingApplication,
   StoredOnboardingApplicationVehicle,
+  VehicleDocumentType,
 } from './onboarding-application.repository';
 import { OnboardingValidationError } from './onboarding-application.validation';
 import { normalizeCompanyName } from './company-name-match';
@@ -38,12 +39,34 @@ export type VehicleCheckOutcome = 'passed' | 'failed' | 'review';
 export const VEHICLE_DETAIL_FIELDS = ['make', 'model', 'chassis_number', 'engine_number'] as const;
 export type VehicleDetailField = (typeof VEHICLE_DETAIL_FIELDS)[number];
 
-/** One vehicle licence upload and what the checks made of it. */
+export const VEHICLE_DOCUMENT_NAME: Record<VehicleDocumentType, string> = {
+  vehicle_license: 'vehicle licence',
+  proof_of_ownership: 'proof of ownership',
+  roadworthiness_certificate: 'roadworthiness certificate',
+};
+
+/** Only the proof of ownership names an owner worth comparing, and only a person's: company vehicles are often registered to people. */
+export function comparesOwner(applicantType: OnboardingApplicantType, documentType: VehicleDocumentType): boolean {
+  return applicantType === 'owner_operator' && documentType === 'proof_of_ownership';
+}
+
+/** The registry is asked once per vehicle, on the proof of ownership. */
+export function asksRegistry(documentType: VehicleDocumentType): boolean {
+  return documentType === 'proof_of_ownership';
+}
+
+/** A proof of ownership does not expire; the licence and the roadworthiness certificate do. */
+export function checksExpiry(documentType: VehicleDocumentType): boolean {
+  return documentType !== 'proof_of_ownership';
+}
+
+/** One vehicle document upload and what the checks made of it. */
 export type StoredVehicleCheck = {
   id: string;
   applicationId: string;
   vehicleId: string;
   documentId: string;
+  documentType: VehicleDocumentType;
   applicationReference: string;
   applicantType: OnboardingApplicantType;
   outcome: VehicleCheckOutcome;
@@ -57,7 +80,7 @@ export type StoredVehicleCheck = {
   model: string;
   chassisNumber: string | null;
   engineNumber: string | null;
-  /** The contact's name for an owner operator, the organisation's for an enterprise. */
+  /** The contact's name for an owner operator, the organisation's for an enterprise; compared only where `comparesOwner`. */
   expectedOwner: string;
   licencePlate: string | null;
   licenceMake: string | null;
@@ -92,60 +115,55 @@ function listed(fields: VehicleDetailField[]): string {
 }
 
 export const VEHICLE_CHECK_MESSAGES = {
-  unreadable: "We couldn't read your vehicle licence clearly. Upload a sharper scan or photo.",
-  unavailable: "We couldn't check your vehicle licence right now. Try again shortly.",
-  plate_mismatch:
-    "The registration number on your vehicle licence doesn't match the one you entered. Check the registration number, or upload the licence for this vehicle.",
-  owner_mismatch_owner_operator: "The owner's name on your vehicle licence doesn't match the name on your application.",
-  owner_mismatch_enterprise: "The owner's name on your vehicle licence doesn't match your organisation's name.",
-  registry_mismatch:
-    "The vehicle registry's record for this registration number doesn't match your application. Check the registration number and the vehicle details.",
-  registry_not_found:
-    "We couldn't find this registration number in the vehicle registry. Check the registration number you entered.",
-  registry_unsupported:
-    "We read your vehicle licence and the details match. The vehicle registry can't be checked automatically right now, so our team will verify it. You can continue once it's verified.",
   passed: 'Vehicle confirmed.',
 } as const;
 
+const DOCUMENT_ARTICLE: Record<VehicleDocumentType, string> = {
+  vehicle_license: 'the licence',
+  proof_of_ownership: 'the proof of ownership',
+  roadworthiness_certificate: 'the roadworthiness certificate',
+};
+
 /** What the applicant is told about one attempt. */
 export function vehicleCheckMessage(
-  check: Pick<StoredVehicleCheck, 'reason' | 'mismatchedFields' | 'applicantType' | 'licenceExpiry'>,
+  check: Pick<StoredVehicleCheck, 'reason' | 'mismatchedFields' | 'applicantType' | 'licenceExpiry' | 'documentType'>,
 ): string {
+  const name = VEHICLE_DOCUMENT_NAME[check.documentType];
+  const again = `upload ${DOCUMENT_ARTICLE[check.documentType]} for this vehicle`;
   switch (check.reason) {
     case null:
       return VEHICLE_CHECK_MESSAGES.passed;
     case 'unreadable':
-      return VEHICLE_CHECK_MESSAGES.unreadable;
+      return `We couldn't read your ${name} clearly. Upload a sharper scan or photo.`;
     case 'reader_unavailable':
     case 'provider_unavailable':
-      return VEHICLE_CHECK_MESSAGES.unavailable;
+      return `We couldn't check your ${name} right now. Try again shortly.`;
     case 'plate_mismatch':
-      return VEHICLE_CHECK_MESSAGES.plate_mismatch;
+      return `The registration number on your ${name} doesn't match the one you entered. Check the registration number, or ${again}.`;
     case 'details_mismatch': {
       const fields = check.mismatchedFields;
       const verb = fields.length > 1 ? "don't" : "doesn't";
-      return `The ${listed(fields)} on your vehicle licence ${verb} match what you entered. Correct the vehicle details, or upload the licence for this vehicle.`;
+      return `The ${listed(fields)} on your ${name} ${verb} match what you entered. Correct the vehicle details, or ${again}.`;
     }
     case 'owner_mismatch':
-      return check.applicantType === 'enterprise'
-        ? VEHICLE_CHECK_MESSAGES.owner_mismatch_enterprise
-        : VEHICLE_CHECK_MESSAGES.owner_mismatch_owner_operator;
+      return `The owner's name on your ${name} doesn't match the name on your application.`;
     case 'expired':
-      return `Your vehicle licence expired${check.licenceExpiry ? ` on ${formatDate(check.licenceExpiry)}` : ''}. Renew it and upload the current licence.`;
+      return `Your ${name} expired${check.licenceExpiry ? ` on ${formatDate(check.licenceExpiry)}` : ''}. Renew it and upload the current one.`;
     case 'registry_mismatch':
-      return VEHICLE_CHECK_MESSAGES.registry_mismatch;
+      return "The vehicle registry's record for this registration number doesn't match your application. Check the registration number and the vehicle details.";
     case 'registry_not_found':
-      return VEHICLE_CHECK_MESSAGES.registry_not_found;
+      return "We couldn't find this registration number in the vehicle registry. Check the registration number you entered.";
     case 'registry_unsupported':
-      return VEHICLE_CHECK_MESSAGES.registry_unsupported;
+      return `We read your ${name} and the details match. The vehicle registry can't be checked automatically right now, so our team will verify it. You can continue once it's verified.`;
   }
 }
 
-/** Shown at submit for a vehicle whose licence has not cleared. */
+/** Shown at submit for a vehicle document that has not cleared. */
 export function vehicleSubmitMessage(check: StoredVehicleCheck, registrationNumber: string): string {
+  const name = VEHICLE_DOCUMENT_NAME[check.documentType];
   return check.outcome === 'review'
-    ? `Our team is still verifying the vehicle licence for ${registrationNumber}. You can submit once it's verified.`
-    : `The vehicle licence for ${registrationNumber} hasn't passed verification. Correct the vehicle details or upload the licence again before you submit.`;
+    ? `Our team is still verifying the ${name} for ${registrationNumber}. You can submit once it's verified.`
+    : `The ${name} for ${registrationNumber} hasn't passed verification. Correct the vehicle details or upload it again before you submit.`;
 }
 
 function formatDate(iso: string): string {
@@ -156,11 +174,11 @@ function formatDate(iso: string): string {
 
 export const VEHICLE_CHECK_REASON_LABEL: Record<VehicleCheckReason, string> = {
   reader_unavailable: 'Document reader unavailable',
-  unreadable: 'Vehicle licence unreadable',
-  plate_mismatch: 'Registration number on the licence does not match',
-  details_mismatch: 'Vehicle details on the licence do not match',
-  owner_mismatch: 'Owner on the licence does not match the applicant',
-  expired: 'Vehicle licence expired',
+  unreadable: 'Document unreadable',
+  plate_mismatch: 'Registration number on the document does not match',
+  details_mismatch: 'Vehicle details on the document do not match',
+  owner_mismatch: 'Owner on the document does not match the applicant',
+  expired: 'Document expired',
   registry_mismatch: 'Vehicle registry record does not match',
   registry_not_found: 'Registration number not found at the registry',
   provider_unavailable: 'Verification provider unavailable',
@@ -168,14 +186,14 @@ export const VEHICLE_CHECK_REASON_LABEL: Record<VehicleCheckReason, string> = {
 };
 
 export const VEHICLE_CHECK_STEP_LABEL: Record<VehicleCheckStepName, string> = {
-  ocr: 'Vehicle licence read',
+  ocr: 'Document read',
   details_match: 'Vehicle details',
-  owner_match: 'Owner on the licence',
-  expiry: 'Licence expiry',
+  owner_match: 'Owner on the document',
+  expiry: 'Expiry',
   registry: 'Vehicle registry',
 };
 
-/** Whose name the licence and the registry must carry. */
+/** Whose name the proof of ownership and the registry must carry, where `comparesOwner`. */
 export function expectedVehicleOwner(
   application: Pick<StoredOnboardingApplication, 'applicantType' | 'contactFullName' | 'organizationName'>,
 ): string {
@@ -204,38 +222,55 @@ export function vehicleCleared(
 ): boolean {
   if (!check) return false;
   if (check.outcome !== 'passed' && !check.verifiedAt) return false;
-  return (
-    normalizePlate(check.registrationNumber) === normalizePlate(vehicle.registrationNumber) &&
-    vehicleOwnerMatches(application.applicantType, check.expectedOwner, expectedVehicleOwner(application))
-  );
+  if (normalizePlate(check.registrationNumber) !== normalizePlate(vehicle.registrationNumber)) return false;
+  return !comparesOwner(application.applicantType, check.documentType) ||
+    vehicleOwnerMatches(application.applicantType, check.expectedOwner, expectedVehicleOwner(application));
 }
 
 export type VehicleCheckState = { vehicleId: string; state: 'cleared' | 'not_cleared'; check: StoredVehicleCheck };
 
-/** Each vehicle's standing upload-time check; vehicles never checked are left out. */
-export async function vehicleChecksAtUpload(
+type CheckedApplication = Pick<StoredOnboardingApplication, 'id' | 'applicantType' | 'contactFullName' | 'organizationName'>;
+
+/** Every vehicle document's standing upload-time check; documents never checked are left out. */
+export async function vehicleDocumentChecks(
   checks: VehicleCheckRepository | undefined,
-  application: Pick<StoredOnboardingApplication, 'id' | 'applicantType' | 'contactFullName' | 'organizationName'>,
+  application: CheckedApplication,
   vehicles: readonly StoredOnboardingApplicationVehicle[],
 ): Promise<VehicleCheckState[]> {
   if (!checks || vehicles.length === 0) return [];
-  const latest = await checks.latestPerVehicle(application.id);
+  const byVehicle = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
+  return (await checks.latestPerDocument(application.id)).flatMap((check) => {
+    const vehicle = byVehicle.get(check.vehicleId);
+    if (!vehicle) return [];
+    return [{ vehicleId: vehicle.id, state: vehicleCleared(check, vehicle, application) ? 'cleared' as const : 'not_cleared' as const, check }];
+  });
+}
+
+/** Each vehicle's registry evidence: its proof of ownership check, or a licence check from before the registry moved there. */
+export async function vehicleChecksAtUpload(
+  checks: VehicleCheckRepository | undefined,
+  application: CheckedApplication,
+  vehicles: readonly StoredOnboardingApplicationVehicle[],
+): Promise<VehicleCheckState[]> {
+  const all = await vehicleDocumentChecks(checks, application, vehicles);
   return vehicles.flatMap((vehicle) => {
-    const check = latest.get(vehicle.id);
-    if (!check) return [];
-    return [{ vehicleId: vehicle.id, state: vehicleCleared(check, vehicle, application) ? 'cleared' : 'not_cleared', check }];
+    const mine = all.filter((entry) => entry.vehicleId === vehicle.id);
+    const found = mine.find((entry) => asksRegistry(entry.check.documentType)) ??
+      mine.find((entry) => entry.check.steps.some((step) => step.step === 'registry'));
+    return found ? [found] : [];
   });
 }
 
 /** The upload-time vehicle check in the engine's vocabulary, for the reviewer's evidence and the decision. */
 export function vehicleResultOf(check: StoredVehicleCheck): KybCheckResult {
+  const name = VEHICLE_DOCUMENT_NAME[check.documentType];
   return {
     check: 'vehicle_registration',
     verdict: 'match',
     reference: check.registrationNumber,
     summary: check.verifiedAt
-      ? `Verified by ${check.verifiedBy?.email ?? 'an admin'} after the vehicle licence upload check ${check.outcome === 'review' ? 'asked for a manual review' : 'failed'}: ${check.summary}`
-      : 'Checked when the vehicle licence was uploaded: the licence, the application and the registry agree.',
+      ? `Verified by ${check.verifiedBy?.email ?? 'an admin'} after the ${name} upload check ${check.outcome === 'review' ? 'asked for a manual review' : 'failed'}: ${check.summary}`
+      : `Checked when the ${name} was uploaded: the document, the application and the registry agree.`,
     fields: [],
     provider: check.provider ?? 'none',
     checkedAt: check.verifiedAt ?? check.createdAt,
@@ -256,6 +291,7 @@ export function applicantVehicleCheck(check: StoredVehicleCheck) {
   const registry = verdictOf(['registry']);
   return {
     vehicleId: check.vehicleId,
+    documentType: check.documentType,
     outcome: check.outcome,
     reason: check.reason,
     message: vehicleCheckMessage(check),
@@ -273,23 +309,25 @@ export type ApplicantVehicleCheck = ReturnType<typeof applicantVehicleCheck>;
 export interface VehicleCheckRepository {
   save(check: StoredVehicleCheck): Promise<void>;
   findById(id: string): Promise<StoredVehicleCheck | null>;
-  latestForVehicle(vehicleId: string): Promise<StoredVehicleCheck | null>;
-  /** Keyed by vehicle id. */
-  latestPerVehicle(applicationId: string): Promise<Map<string, StoredVehicleCheck>>;
+  latestForDocument(vehicleId: string, documentType: VehicleDocumentType): Promise<StoredVehicleCheck | null>;
+  /** The newest attempt for each vehicle and document type. */
+  latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]>;
   /** Newest first. */
   attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]>;
 }
 
 export const VEHICLE_CHECK_REPOSITORY = Symbol('VEHICLE_CHECK_REPOSITORY');
 
-/** The upload refused the vehicle licence; the applicant gets the step verdicts with the message. */
+/** The upload refused a vehicle document; the applicant gets the step verdicts with the message. */
 export class VehicleCheckRefusedError extends OnboardingValidationError {
   constructor(
     message: string,
     readonly vehicleCheck: ApplicantVehicleCheck,
     readonly unavailable: boolean,
+    /** Every document checked in the same request, when a vehicle was added with all three. */
+    readonly vehicleChecks?: ApplicantVehicleCheck[],
   ) {
-    super('vehicle_license', message);
+    super(vehicleCheck.documentType, message);
     this.name = 'VehicleCheckRefusedError';
   }
 }

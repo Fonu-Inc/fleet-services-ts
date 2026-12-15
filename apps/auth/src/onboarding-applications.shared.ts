@@ -102,7 +102,10 @@ export const fieldRefusal = (e: InvalidInstallationDateError | DeviceAssignmentM
 export const onboardingRules = [
   on(IdCheckRefusedError, (e) => checkRefusal({ message: e.message, field: e.field, idCheck: e.idCheck }, e.unavailable)),
   on(VehicleCheckRefusedError, (e) =>
-    checkRefusal({ message: e.message, field: e.field, vehicleCheck: e.vehicleCheck }, e.unavailable),
+    checkRefusal(
+      { message: e.message, field: e.field, vehicleCheck: e.vehicleCheck, ...(e.vehicleChecks ? { vehicleChecks: e.vehicleChecks } : {}) },
+      e.unavailable,
+    ),
   ),
   on(OnboardingValidationError, (e) => new BadRequestException({ message: e.message, field: e.field })),
   on(InvalidDocumentFileError, (e) => new BadRequestException(e.message)),

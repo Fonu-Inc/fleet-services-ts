@@ -127,12 +127,12 @@ describe("Onboarding document upload", () => {
 
     const result = await upload.execute({
       ...target,
-      documentType: "proof_of_ownership",
-      file: pdf("ownership.pdf"),
+      documentType: "customer_request_letter",
+      file: pdf("letter.pdf"),
     });
 
     expect(result.data.documents.map((doc) => doc.documentType)).toEqual([
-      "proof_of_ownership",
+      "customer_request_letter",
     ]);
   });
 
@@ -143,8 +143,8 @@ describe("Onboarding document upload", () => {
     await applications.save(draft);
     const input = {
       ...target,
-      documentType: "proof_of_ownership",
-      file: pdf("ownership.pdf"),
+      documentType: "customer_request_letter",
+      file: pdf("letter.pdf"),
     };
 
     await upload.execute(input);
@@ -164,8 +164,8 @@ describe("Onboarding document upload", () => {
     await expect(
       upload.execute({
         ...target,
-        documentType: "proof_of_ownership",
-        file: pdf("ownership.pdf"),
+        documentType: "customer_request_letter",
+        file: pdf("letter.pdf"),
       }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(await applications.findDocumentsByApplicationId("app-1")).toEqual([]);

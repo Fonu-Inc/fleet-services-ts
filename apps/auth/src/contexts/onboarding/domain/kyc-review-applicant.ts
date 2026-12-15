@@ -22,14 +22,15 @@ export type KycReviewHead =
   | { kind: 'identity'; check: StoredOwnerOperatorIdCheck }
   | { kind: 'vehicle'; check: StoredVehicleCheck };
 
-/** The attempt that stands for each check: the ID card's latest and each vehicle's latest. */
+/** The attempt that stands for each check: the ID card's latest and each vehicle paper's latest. */
 export function reviewHeads(applicant: KycReviewApplicant): KycReviewHead[] {
   const heads: KycReviewHead[] = [];
   if (applicant.identity[0]) heads.push({ kind: 'identity', check: applicant.identity[0] });
   const seen = new Set<string>();
   for (const check of applicant.vehicles) {
-    if (seen.has(check.vehicleId)) continue;
-    seen.add(check.vehicleId);
+    const key = `${check.vehicleId}:${check.documentType}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     heads.push({ kind: 'vehicle', check });
   }
   return heads;

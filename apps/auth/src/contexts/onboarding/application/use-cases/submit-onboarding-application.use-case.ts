@@ -43,6 +43,7 @@ import {
 import {
   VEHICLE_CHECK_REPOSITORY,
   vehicleChecksAtUpload,
+  vehicleDocumentChecks,
   vehicleSubmitMessage,
   type VehicleCheckRepository,
 } from '@auth/onboarding/domain/onboarding-vehicle-check';
@@ -155,14 +156,14 @@ export class SubmitOnboardingApplicationUseCase {
       const liveness = await this.liveness.status({ type: 'application', id: application.id });
       if (liveness?.status !== 'passed') throw new OnboardingValidationError('liveness', LIVENESS_MESSAGES.not_passed);
     }
-    const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
-    const blocked = vehicleChecks.find(
+    const blocked = (await vehicleDocumentChecks(this.vehicleChecks, application, vehicles)).find(
       (entry) => entry.state === 'not_cleared' && documents.some((document) => document.id === entry.check.documentId),
     );
     if (blocked) {
       const vehicle = vehicles.find((entry) => entry.id === blocked.vehicleId);
-      throw new OnboardingValidationError('vehicle_license', vehicleSubmitMessage(blocked.check, vehicle?.registrationNumber ?? blocked.check.registrationNumber));
+      throw new OnboardingValidationError(blocked.check.documentType, vehicleSubmitMessage(blocked.check, vehicle?.registrationNumber ?? blocked.check.registrationNumber));
     }
+    const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
     const clearedVehicles = new Set(vehicleChecks.filter((entry) => entry.state === 'cleared').map((entry) => entry.vehicleId));
 
     const now = new Date();

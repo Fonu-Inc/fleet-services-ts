@@ -17,6 +17,7 @@ import {
   VEHICLE_CHECK_REASON_LABEL,
   VEHICLE_CHECK_REPOSITORY,
   VEHICLE_CHECK_STEP_LABEL,
+  VEHICLE_DOCUMENT_NAME,
   type StoredVehicleCheck,
   type VehicleCheckRepository,
 } from '@auth/onboarding/domain/onboarding-vehicle-check';
@@ -67,6 +68,8 @@ function toVehicleAttempt(check: StoredVehicleCheck) {
     id: check.id,
     vehicleId: check.vehicleId,
     documentId: check.documentId,
+    documentType: check.documentType,
+    documentLabel: documentLabel(check),
     outcome: check.outcome,
     reason: check.reason,
     reasonLabel: check.reason ? VEHICLE_CHECK_REASON_LABEL[check.reason] : null,
@@ -91,13 +94,24 @@ function toVehicleAttempt(check: StoredVehicleCheck) {
   };
 }
 
+function documentLabel(check: StoredVehicleCheck): string {
+  const name = VEHICLE_DOCUMENT_NAME[check.documentType];
+  return `${name[0]!.toUpperCase()}${name.slice(1)}`;
+}
+
+/** One group per vehicle paper: each is checked, failed and verified on its own. */
 function vehicleGroups(checks: StoredVehicleCheck[]) {
   const groups = new Map<string, StoredVehicleCheck[]>();
-  for (const check of checks) groups.set(check.vehicleId, [...(groups.get(check.vehicleId) ?? []), check]);
+  for (const check of checks) {
+    const key = `${check.vehicleId}:${check.documentType}`;
+    groups.set(key, [...(groups.get(key) ?? []), check]);
+  }
   return [...groups.values()].map((attempts) => {
     const latest = attempts[0]!;
     return {
       vehicleId: latest.vehicleId,
+      documentType: latest.documentType,
+      documentLabel: documentLabel(latest),
       registrationNumber: latest.registrationNumber,
       make: latest.make,
       model: latest.model,
@@ -117,7 +131,7 @@ export function toIdCheckSubmission(applicant: KycReviewApplicant) {
   const reasonLabel = lead.kind === 'identity'
     ? lead.check.reason ? ID_CHECK_REASON_LABEL[lead.check.reason] : null
     : lead.check.reason ? VEHICLE_CHECK_REASON_LABEL[lead.check.reason] : null;
-  const prefix = lead.kind === 'vehicle' ? `Vehicle ${lead.check.registrationNumber}: ` : '';
+  const prefix = lead.kind === 'vehicle' ? `Vehicle ${lead.check.registrationNumber}, ${VEHICLE_DOCUMENT_NAME[lead.check.documentType]}: ` : '';
   const decided = reviewHeadsDecision(applicant);
   const identity = applicant.identity;
   return {
@@ -210,12 +224,12 @@ export class OwnerOperatorIdChecksAdmin {
     return { kind: 'verified', item: await this.applicant(verified.applicationId), check: verified };
   }
 
-  /** Lets the applicant continue with the vehicle licence they uploaded; only the vehicle's newest attempt can be let through. */
+  /** Lets the applicant continue with the vehicle paper they uploaded; only that paper's newest attempt can be let through. */
   async verifyVehicle(id: string, verifier: IdCheckVerifier): Promise<VehicleCheckVerifyResult> {
     const check = await this.vehicleChecks?.findById(id);
     if (!check || check.outcome === 'passed') return { kind: 'not_found' };
     if (check.verifiedAt) return { kind: 'verified', item: await this.applicant(check.applicationId), check };
-    const latest = await this.vehicleChecks!.latestForVehicle(check.vehicleId);
+    const latest = await this.vehicleChecks!.latestForDocument(check.vehicleId, check.documentType);
     if (latest?.id !== check.id) return { kind: 'superseded' };
 
     const now = new Date();
@@ -225,11 +239,11 @@ export class OwnerOperatorIdChecksAdmin {
     return { kind: 'verified', item: await this.applicant(check.applicationId), check: verified };
   }
 
-  /** A short-lived link to the vehicle licence one attempt uploaded. */
+  /** A short-lived link to the vehicle paper one attempt uploaded. */
   async vehicleFileLink(id: string): Promise<{ url: string } | null> {
     const check = await this.vehicleChecks?.findById(id);
     if (!check?.fileKey) return null;
-    return { url: await this.presign(check.fileKey, check.fileName ?? 'vehicle-licence', check.mimeType) };
+    return { url: await this.presign(check.fileKey, check.fileName ?? check.documentType.replace(/_/g, '-'), check.mimeType) };
   }
 
   private async approveDocument(documentId: string, reviewer: string, now: Date): Promise<void> {

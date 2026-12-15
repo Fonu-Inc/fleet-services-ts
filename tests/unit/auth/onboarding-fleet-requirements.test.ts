@@ -9,6 +9,7 @@ import {
 } from "@auth/onboarding/domain/onboarding-application.support";
 import type {
   StoredOnboardingApplication,
+  StoredOnboardingApplicationDocument,
   StoredOnboardingApplicationVehicle,
   StoredOnboardingDeviceRequest,
 } from "@auth/onboarding/domain/onboarding-application.repository";
@@ -79,11 +80,12 @@ describe("Required documents by applicant type", () => {
     }
   });
 
-  it("still accepts proof of ownership and vehicle licences without requiring them", () => {
+  it("accepts each vehicle's three papers without asking for them at application level", () => {
     for (const applicantType of ["enterprise", "owner_operator"] as const) {
       expect(acceptedDocumentTypes(applicantType)).toEqual(
-        expect.arrayContaining(["proof_of_ownership", "vehicle_license"]),
+        expect.arrayContaining(["proof_of_ownership", "vehicle_license", "roadworthiness_certificate"]),
       );
+      expect(missingDocumentTypes(applicantType, [])).not.toContain("proof_of_ownership");
     }
   });
 
@@ -97,12 +99,22 @@ describe("Required documents by applicant type", () => {
 });
 
 describe("Per-vehicle documents", () => {
-  it("are no longer required of either type", () => {
+  it("ask every vehicle of either type for its licence, proof of ownership and roadworthiness certificate", () => {
     const vehicles = [vehicle("v1", "LAG-123-ABC"), vehicle("v2", "LAG-456-DEF")];
+    const licence = { vehicleId: "v1", documentType: "vehicle_license" } as StoredOnboardingApplicationDocument;
 
     for (const applicantType of ["enterprise", "owner_operator"] as const) {
-      expect(vehiclesMissingDocuments(applicantType, vehicles, [])).toEqual([]);
+      const missing = vehiclesMissingDocuments(applicantType, vehicles, [licence]);
+      expect(missing.filter((entry) => entry.vehicleId === "v1").map((entry) => entry.documentType)).toEqual([
+        "proof_of_ownership",
+        "roadworthiness_certificate",
+      ]);
+      expect(missing.filter((entry) => entry.vehicleId === "v2")).toHaveLength(3);
     }
+  });
+
+  it("are not asked of a returning customer", () => {
+    expect(vehiclesMissingDocuments("enterprise", [vehicle("v1", "LAG-123-ABC")], [], true)).toEqual([]);
   });
 });
 

@@ -17,9 +17,14 @@ import type {
   StoredOnboardingApplication,
   StoredOnboardingApplicationDocument,
   StoredOnboardingApplicationVehicle,
+  VehicleDocumentType,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   VEHICLE_CHECK_REPOSITORY,
+  VEHICLE_DOCUMENT_NAME,
+  asksRegistry,
+  checksExpiry,
+  comparesOwner,
   expectedVehicleOwner,
   vehicleOwnerMatches,
   type StoredVehicleCheck,
@@ -37,8 +42,9 @@ type Draft = Pick<
 >;
 
 /**
- * Reads a vehicle licence, compares it with the typed vehicle and the applicant,
- * then asks the plate registry. Every attempt is stored, pass or fail.
+ * Reads one vehicle document and compares it with the typed vehicle: the plate always, the owner on an owner operator's
+ * proof of ownership, the expiry on the licence and the roadworthiness certificate, and the plate registry on the proof
+ * of ownership. Every attempt is stored, pass or fail.
  */
 @Injectable()
 export class OnboardingVehicleCheckService {
@@ -55,7 +61,7 @@ export class OnboardingVehicleCheckService {
   async run(
     application: StoredOnboardingApplication,
     vehicle: StoredOnboardingApplicationVehicle,
-    document: StoredOnboardingApplicationDocument,
+    document: StoredOnboardingApplicationDocument & { documentType: VehicleDocumentType },
     bytes: Buffer,
   ): Promise<StoredVehicleCheck | null> {
     // An environment without the reader skips the upload check; the submit-time checks still ask the registry.
@@ -71,6 +77,7 @@ export class OnboardingVehicleCheckService {
       applicationId: application.id,
       vehicleId: vehicle.id,
       documentId: document.id,
+      documentType: document.documentType,
       applicationReference: application.reference,
       applicantType: application.applicantType,
       registrationNumber: normalizePlate(vehicle.registrationNumber),
@@ -97,10 +104,13 @@ export class OnboardingVehicleCheckService {
   private async evaluate(
     application: StoredOnboardingApplication,
     vehicle: StoredOnboardingApplicationVehicle,
-    document: StoredOnboardingApplicationDocument,
+    document: StoredOnboardingApplicationDocument & { documentType: VehicleDocumentType },
     bytes: Buffer,
     expectedOwner: string,
   ): Promise<Draft> {
+    const kind = document.documentType;
+    const name = VEHICLE_DOCUMENT_NAME[kind];
+    const ownerCompared = comparesOwner(application.applicantType, kind);
     const draft: Draft = {
       outcome: 'passed', reason: null, summary: '', steps: [], mismatchedFields: [], licencePlate: null, licenceMake: null,
       licenceModel: null, licenceOwner: null, licenceExpiry: null, registryOwner: null, provider: null,
@@ -110,7 +120,8 @@ export class OnboardingVehicleCheckService {
 
     const extraction = await this.extractor.extract({
       documentId: document.id,
-      documentType: 'vehicle_license',
+      // The reader knows the licence's and the proof of ownership's layouts; a roadworthiness certificate prints the same particulars.
+      documentType: kind === 'roadworthiness_certificate' ? 'vehicle_license' : kind,
       mimeType: document.mimeType,
       bytes,
     });
@@ -127,19 +138,19 @@ export class OnboardingVehicleCheckService {
     draft.licenceModel = read('vehicle_model');
     draft.licenceOwner = read('owner_name');
     draft.licenceExpiry = validIsoDate(read('expiry_date'));
-    if (extraction.outcome === 'rejected' || !draft.licencePlate || !draft.licenceOwner) {
-      const missing = [!draft.licencePlate && 'registration number', !draft.licenceOwner && "owner's name"].filter(Boolean).join(' and ');
+    if (extraction.outcome === 'rejected' || !draft.licencePlate || (ownerCompared && !draft.licenceOwner)) {
+      const missing = [!draft.licencePlate && 'registration number', ownerCompared && !draft.licenceOwner && "owner's name"].filter(Boolean).join(' and ');
       const summary = extraction.outcome === 'rejected'
         ? 'The document reader refused the file.'
         : `The ${missing} could not be read with enough confidence.`;
       step({ step: 'ocr', verdict: 'failed', summary, provider: extraction.engine });
       return fail('unreadable', summary);
     }
-    step({ step: 'ocr', verdict: 'passed', summary: `Read the plate ${draft.licencePlate} and the owner's name.`, provider: extraction.engine });
+    step({ step: 'ocr', verdict: 'passed', summary: ownerCompared ? `Read the plate ${draft.licencePlate} and the owner's name.` : `Read the plate ${draft.licencePlate}.`, provider: extraction.engine });
 
     const typedPlate = normalizePlate(vehicle.registrationNumber);
     if (draft.licencePlate !== typedPlate) {
-      const summary = `The licence reads plate ${draft.licencePlate}, the vehicle was entered as ${typedPlate}.`;
+      const summary = `The ${name} reads plate ${draft.licencePlate}, the vehicle was entered as ${typedPlate}.`;
       step({ step: 'details_match', verdict: 'failed', summary, provider: null });
       return fail('plate_mismatch', summary);
     }
@@ -150,42 +161,46 @@ export class OnboardingVehicleCheckService {
       engine: read('engine_number'),
     });
     if (mismatched.length > 0) {
-      const summary = `The licence and the typed vehicle disagree on: ${mismatched.map((m) => m.label).join(', ')}.`;
+      const summary = `The ${name} and the typed vehicle disagree on: ${mismatched.map((m) => m.label).join(', ')}.`;
       step({ step: 'details_match', verdict: 'failed', summary, provider: null });
       return { ...fail('details_mismatch', summary), mismatchedFields: mismatched.map((m) => m.field) };
     }
-    step({ step: 'details_match', verdict: 'passed', summary: 'The plate and the vehicle details on the licence match.', provider: null });
+    step({ step: 'details_match', verdict: 'passed', summary: `The plate and the vehicle details on the ${name} match.`, provider: null });
 
-    if (!vehicleOwnerMatches(application.applicantType, expectedOwner, draft.licenceOwner)) {
-      const summary = `The licence names "${draft.licenceOwner}" as owner, the application says "${expectedOwner}".`;
-      step({ step: 'owner_match', verdict: 'failed', summary, provider: null });
-      return fail('owner_mismatch', summary);
+    if (ownerCompared) {
+      if (!vehicleOwnerMatches(application.applicantType, expectedOwner, draft.licenceOwner)) {
+        const summary = `The ${name} names "${draft.licenceOwner}" as owner, the application says "${expectedOwner}".`;
+        step({ step: 'owner_match', verdict: 'failed', summary, provider: null });
+        return fail('owner_mismatch', summary);
+      }
+      step({ step: 'owner_match', verdict: 'passed', summary: `The owner's name on the ${name} matches the application.`, provider: null });
     }
-    step({ step: 'owner_match', verdict: 'passed', summary: "The owner's name on the licence matches the application.", provider: null });
 
-    if (draft.licenceExpiry) {
-      if (draft.licenceExpiry < todayIso()) {
-        const summary = `The licence expired on ${draft.licenceExpiry}.`;
+    if (checksExpiry(kind)) {
+      if (draft.licenceExpiry && draft.licenceExpiry < todayIso()) {
+        const summary = `The ${name} expired on ${draft.licenceExpiry}.`;
         step({ step: 'expiry', verdict: 'failed', summary, provider: null });
         return fail('expired', summary);
       }
-      step({ step: 'expiry', verdict: 'passed', summary: `Valid until ${draft.licenceExpiry}.`, provider: null });
-    } else {
-      step({ step: 'expiry', verdict: 'skipped', summary: 'No expiry date could be read.', provider: null });
+      step(draft.licenceExpiry
+        ? { step: 'expiry', verdict: 'passed', summary: `Valid until ${draft.licenceExpiry}.`, provider: null }
+        : { step: 'expiry', verdict: 'skipped', summary: 'No expiry date could be read.', provider: null });
     }
 
+    if (!asksRegistry(kind)) return { ...draft, summary: `The ${name} and the application agree.` };
+
     const result = await this.registry.verifyVehicleRegistration(
-      { registrationNumber: typedPlate, chassisNumber: vehicle.chassisNumber, expectedOwnerName: expectedOwner, make: vehicle.make },
+      { registrationNumber: typedPlate, chassisNumber: vehicle.chassisNumber, expectedOwnerName: ownerCompared ? expectedOwner : null, make: vehicle.make },
       { subjectType: 'application', subjectId: application.id },
     );
     if (result.verdict === 'unavailable' && result.provider === 'none' && result.summary === NO_REGISTRY_FOR_CHECK) {
-      const summary = 'No registry is configured for vehicle registrations. An admin compares the licence with the application.';
+      const summary = `No registry is configured for vehicle registrations. An admin compares the ${name} with the application.`;
       step({ step: 'registry', verdict: 'unavailable', summary, provider: null });
       return { ...draft, outcome: 'review', reason: 'registry_unsupported', summary };
     }
     draft.provider = result.provider === 'none' ? null : result.provider;
     draft.registryOwner = fieldOf(result, 'Registered owner');
-    const verdict = registryVerdict(result, application.applicantType, expectedOwner, vehicle.make);
+    const verdict = registryVerdict(result, ownerCompared ? { applicantType: application.applicantType, expectedOwner } : null, vehicle.make);
     if (verdict.reason) {
       step({
         step: 'registry',
@@ -195,23 +210,22 @@ export class OnboardingVehicleCheckService {
       });
       return fail(verdict.reason, verdict.summary);
     }
-    step({ step: 'registry', verdict: 'passed', summary: 'The registry holds this plate under the applicant.', provider: draft.provider });
-    return { ...draft, summary: 'The licence, the application and the registry agree.' };
+    step({ step: 'registry', verdict: 'passed', summary: ownerCompared ? 'The registry holds this plate under the applicant.' : 'The registry holds this plate for this vehicle.', provider: draft.provider });
+    return { ...draft, summary: `The ${name}, the application and the registry agree.` };
   }
 }
 
-/** The registry's owner is compared the way the licence's was: word for word for a person, by company name otherwise. */
+/** The registry's owner is compared only where the document's was; make and chassis always. */
 function registryVerdict(
   result: KybCheckResult,
-  applicantType: StoredOnboardingApplication['applicantType'],
-  expectedOwner: string,
+  owner: { applicantType: StoredOnboardingApplication['applicantType']; expectedOwner: string } | null,
   make: string,
 ): { reason: VehicleCheckReason | null; summary: string } {
   if (result.verdict === 'not_found') return { reason: 'registry_not_found', summary: result.summary };
   if (result.verdict === 'unavailable') return { reason: 'provider_unavailable', summary: result.summary };
-  const owner = fieldOf(result, 'Registered owner');
-  if (!vehicleOwnerMatches(applicantType, expectedOwner, owner)) {
-    return { reason: 'registry_mismatch', summary: `The registry holds the plate under "${owner ?? 'no name'}", the application says "${expectedOwner}".` };
+  const registered = fieldOf(result, 'Registered owner');
+  if (owner && !vehicleOwnerMatches(owner.applicantType, owner.expectedOwner, registered)) {
+    return { reason: 'registry_mismatch', summary: `The registry holds the plate under "${registered ?? 'no name'}", the application says "${owner.expectedOwner}".` };
   }
   const registryMake = fieldOf(result, 'Vehicle make');
   if (registryMake && !vehicleWordsMatch(make, registryMake)) {

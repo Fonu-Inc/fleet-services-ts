@@ -4,6 +4,6 @@
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_CSV_IMPORT_BYTES = 5 * 1024 * 1024;
 
-export function uploadLimits(maxBytes: number) {
-  return { limits: { fileSize: maxBytes, files: 1 } };
+export function uploadLimits(maxBytes: number, files = 1) {
+  return { limits: { fileSize: maxBytes, files } };
 }

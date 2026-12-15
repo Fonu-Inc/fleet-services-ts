@@ -7,6 +7,7 @@ import {
   type OnboardingApplicantType,
   type OnboardingDocumentType,
   type OnboardingVerificationChannel,
+  type VehicleDocumentType,
   type StoredOnboardingApplication,
   type StoredOnboardingApplicationDocument,
   type StoredOnboardingApplicationVehicle,
@@ -156,8 +157,8 @@ export function acceptedDocumentTypes(
   return ACCEPTED_DOCUMENTS_BY_APPLICANT_TYPE[applicantType];
 }
 
-export function isPerVehicleDocument(type: OnboardingDocumentType): boolean {
-  return PER_VEHICLE_DOCUMENT_TYPES.includes(type);
+export function isPerVehicleDocument(type: OnboardingDocumentType): type is VehicleDocumentType {
+  return (PER_VEHICLE_DOCUMENT_TYPES as readonly OnboardingDocumentType[]).includes(type);
 }
 
 export function missingDocumentTypes(
@@ -178,11 +179,8 @@ export function vehiclesMissingDocuments(
   documents: StoredOnboardingApplicationDocument[],
   returningCustomer = false,
 ): { vehicleId: string; registrationNumber: string; documentType: OnboardingDocumentType }[] {
-  const perVehicleRequired = requiredDocumentTypes(applicantType, returningCustomer).filter(
-    isPerVehicleDocument,
-  );
-  if (perVehicleRequired.length === 0) return [];
-
+  // A returning customer owes only the request letter; a vehicle added one at a time still brings its papers.
+  if (returningCustomer) return [];
   const held = new Set(
     documents
       .filter((document) => document.vehicleId !== null)
@@ -190,7 +188,7 @@ export function vehiclesMissingDocuments(
   );
 
   return vehicles.flatMap((vehicle) =>
-    perVehicleRequired
+    PER_VEHICLE_DOCUMENT_TYPES
       .filter((type) => !held.has(`${vehicle.id}:${type}`))
       .map((documentType) => ({
         vehicleId: vehicle.id,

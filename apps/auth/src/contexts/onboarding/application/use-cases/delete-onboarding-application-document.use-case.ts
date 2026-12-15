@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { DuplicateChecks } from '../../../../duplicate-checks';
 import { errorMessage, orFallback } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import {
@@ -34,6 +35,7 @@ export class DeleteOnboardingApplicationDocumentUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(IDENTITY_CLAIM_REPOSITORY)
     private readonly identityClaims: IdentityClaimRepository,
+    @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
   ) {}
 
   async execute(input: {
@@ -67,11 +69,7 @@ export class DeleteOnboardingApplicationDocumentUseCase {
       application.id,
     );
 
-    await enforceIdentityClaims(
-      this.identityClaims,
-      this.applications,
-      application,
-    );
+    await enforceIdentityClaims(this.identityClaims, this.applications, application, undefined, this.duplicates);
     await touchApplication(this.applications, application);
 
     return {

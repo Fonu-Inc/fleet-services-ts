@@ -4,6 +4,7 @@ import {
   enforceIdentityClaims,
 } from "@auth/onboarding/application/use-cases/support/enforce-identity-claims";
 import { identityClaimsOf } from "@auth/onboarding/domain/identity-claims";
+import type { DuplicateChecks } from "../../../apps/auth/src/duplicate-checks";
 import { InMemoryIdentityClaimRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-identity-claim.repository";
 import { InMemoryOrganizationNameRegistry } from "@auth/onboarding/infrastructure/persistence/in-memory-organization-name-registry";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
@@ -121,6 +122,22 @@ describe("Identity claims", () => {
     await expect(
       enforceIdentityClaims(claims, applications, second),
     ).rejects.toBeInstanceOf(DuplicateIdentityError);
+  });
+
+  it("lets a reused file through when the duplicate checks are off, but never a reused ID number", async () => {
+    const off = { enabled: async () => false } as unknown as DuplicateChecks;
+    await applications.save(application("first", { identificationNumber: "12345678901" }));
+    await documentFor("first", "sha-of-the-cac");
+    await enforceIdentityClaims(claims, applications, (await applications.findById("first"))!);
+
+    const second = application("second");
+    await applications.save(second);
+    await documentFor("second", "sha-of-the-cac");
+    await expect(enforceIdentityClaims(claims, applications, second, undefined, off)).resolves.toBeUndefined();
+
+    const third = application("third", { identificationNumber: "12345678901" });
+    await applications.save(third);
+    await expect(enforceIdentityClaims(claims, applications, third, undefined, off)).rejects.toBeInstanceOf(DuplicateIdentityError);
   });
 
   it("stops blocking once the first application is rejected", async () => {

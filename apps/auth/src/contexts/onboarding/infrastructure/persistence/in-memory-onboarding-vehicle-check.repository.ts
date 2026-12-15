@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { StoredVehicleCheck, VehicleCheckRepository } from '@auth/onboarding/domain/onboarding-vehicle-check';
+import type { VehicleDocumentType } from '@auth/onboarding/domain/onboarding-application.repository';
 
 @Injectable()
 export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRepository {
@@ -14,17 +15,18 @@ export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRep
     return check ? structuredClone(check) : null;
   }
 
-  async latestForVehicle(vehicleId: string): Promise<StoredVehicleCheck | null> {
-    const latest = this.newestFirst().find((check) => check.vehicleId === vehicleId);
+  async latestForDocument(vehicleId: string, documentType: VehicleDocumentType): Promise<StoredVehicleCheck | null> {
+    const latest = this.newestFirst().find((check) => check.vehicleId === vehicleId && check.documentType === documentType);
     return latest ? structuredClone(latest) : null;
   }
 
-  async latestPerVehicle(applicationId: string): Promise<Map<string, StoredVehicleCheck>> {
+  async latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]> {
     const latest = new Map<string, StoredVehicleCheck>();
     for (const check of this.newestFirst()) {
-      if (check.applicationId === applicationId && !latest.has(check.vehicleId)) latest.set(check.vehicleId, structuredClone(check));
+      const key = `${check.vehicleId}:${check.documentType}`;
+      if (check.applicationId === applicationId && !latest.has(key)) latest.set(key, structuredClone(check));
     }
-    return latest;
+    return [...latest.values()];
   }
 
   async attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]> {

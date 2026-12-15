@@ -1,9 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { DuplicateChecks } from '../../../../duplicate-checks';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
+  PER_VEHICLE_DOCUMENT_TYPES,
   type OnboardingApplicationRepository,
   type StoredOnboardingApplicationVehicle,
+  type VehicleDocumentType,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { assertApplicationEditable } from '@auth/onboarding/domain/onboarding-application.support';
 import {
@@ -29,7 +32,12 @@ import { loadApplicationView } from './support/load-application-view';
 import { touchApplication } from './support/touch-application';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
 import { UploadOnboardingApplicationDocumentUseCase, vehicleRefusal } from './upload-onboarding-application-document.use-case';
-import { VehicleCheckRefusedError, applicantVehicleCheck } from '@auth/onboarding/domain/onboarding-vehicle-check';
+import {
+  VEHICLE_DOCUMENT_NAME,
+  VehicleCheckRefusedError,
+  applicantVehicleCheck,
+  type ApplicantVehicleCheck,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
 
 export class VehicleNotFoundError extends Error {
   constructor() {
@@ -60,6 +68,15 @@ export type VehicleCommand = {
   purchaseTypeOther?: unknown;
 };
 
+/** The multipart field each paper arrives in, which is also the field an error names. */
+export const VEHICLE_DOCUMENT_FIELDS: Record<VehicleDocumentType, string> = {
+  vehicle_license: 'vehicleLicense',
+  proof_of_ownership: 'proofOfOwnership',
+  roadworthiness_certificate: 'roadworthiness',
+};
+
+export type VehicleDocumentFiles = Partial<Record<VehicleDocumentType, UploadedDocumentFile>>;
+
 @Injectable()
 export class AddApplicationVehicleUseCase {
   constructor(
@@ -70,18 +87,19 @@ export class AddApplicationVehicleUseCase {
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(UploadOnboardingApplicationDocumentUseCase)
     private readonly uploadDocument: UploadOnboardingApplicationDocumentUseCase,
+    @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
   ) {}
 
   /**
-   * A vehicle joins the application together with its licence. The file is
-   * checked before anything is saved, and the vehicle is taken back out if the
-   * upload still fails, so no vehicle is left without one.
+   * A vehicle joins the application together with its licence, proof of ownership and roadworthiness certificate.
+   * The files are checked before anything is saved, and the vehicle is taken back out if an upload still fails,
+   * so no vehicle is left without its papers. A paper the checks refused stays for the applicant to replace.
    */
   async execute(input: {
     applicationId: string;
     applicationToken: string;
     vehicle: VehicleCommand;
-    licence?: UploadedDocumentFile;
+    files: VehicleDocumentFiles;
   }) {
     const application = await this.getApplication.resolve(
       input.applicationId,
@@ -90,18 +108,19 @@ export class AddApplicationVehicleUseCase {
     assertApplicationEditable(application);
 
     const details = validateVehicleDetails(input.vehicle);
-    if (!input.licence) {
-      throw new OnboardingValidationError(
-        'vehicleLicense',
-        'Vehicle licence document is required',
-      );
+    const files = PER_VEHICLE_DOCUMENT_TYPES.map((documentType) => {
+      const file = input.files[documentType];
+      if (!file) {
+        const name = VEHICLE_DOCUMENT_NAME[documentType];
+        throw new OnboardingValidationError(VEHICLE_DOCUMENT_FIELDS[documentType], `${name[0]!.toUpperCase()}${name.slice(1)} document is required`);
+      }
+      inspectDocumentFile(documentType, file);
+      return { documentType, file };
+    });
+    if (await duplicatesRefused(this.duplicates)) {
+      const clash = await this.applications.findVehicleByRegistration(application.id, details.registrationNumber);
+      if (clash) throw new DuplicateVehicleError(details.registrationNumber);
     }
-    inspectDocumentFile('vehicle_license', input.licence);
-    const clash = await this.applications.findVehicleByRegistration(
-      application.id,
-      details.registrationNumber,
-    );
-    if (clash) throw new DuplicateVehicleError(details.registrationNumber);
 
     const now = new Date();
     const vehicleId = this.idGenerator.generate();
@@ -113,21 +132,46 @@ export class AddApplicationVehicleUseCase {
       updatedAt: now,
     });
 
+    const refusals: VehicleCheckRefusedError[] = [];
+    const checks: ApplicantVehicleCheck[] = [];
+    let stored: Awaited<ReturnType<UploadOnboardingApplicationDocumentUseCase['execute']>> | null = null;
     try {
-      const stored = await this.uploadDocument.execute({
-        applicationId: application.id,
-        applicationToken: input.applicationToken,
-        documentType: 'vehicle_license',
-        vehicleId,
-        file: input.licence,
-      });
-      return { ...stored, message: 'Vehicle added' };
+      for (const { documentType, file } of files) {
+        try {
+          stored = await this.uploadDocument.execute({
+            applicationId: application.id,
+            applicationToken: input.applicationToken,
+            documentType,
+            vehicleId,
+            file,
+          });
+          if (stored.vehicleCheck) checks.push(stored.vehicleCheck);
+        } catch (error) {
+          if (!(error instanceof VehicleCheckRefusedError)) throw error;
+          refusals.push(error);
+          checks.push(error.vehicleCheck);
+        }
+      }
     } catch (error) {
-      // A licence the checks refused stays on the vehicle, so the applicant can correct the details or upload another.
-      if (!(error instanceof VehicleCheckRefusedError)) await this.applications.deleteVehicle(vehicleId);
+      await this.applications.deleteVehicle(vehicleId);
       throw error;
     }
+
+    if (refusals.length > 0) {
+      const lead = refusals.find((error) => !error.unavailable) ?? refusals[0]!;
+      throw new VehicleCheckRefusedError(lead.message, lead.vehicleCheck, lead.unavailable, checks);
+    }
+    return {
+      ...stored!,
+      message: 'Vehicle added',
+      ...(checks.length > 0 ? { vehicleCheck: checks[0], vehicleChecks: checks } : {}),
+    };
   }
+}
+
+/** On unless the platform switched the duplicate checks off (dev). */
+async function duplicatesRefused(duplicates?: DuplicateChecks): Promise<boolean> {
+  return (await duplicates?.enabled()) ?? true;
 }
 
 @Injectable()
@@ -139,6 +183,7 @@ export class UpdateApplicationVehicleUseCase {
     private readonly getApplication: GetOnboardingApplicationUseCase,
     @Inject(UploadOnboardingApplicationDocumentUseCase)
     private readonly uploadDocument: UploadOnboardingApplicationDocumentUseCase,
+    @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
   ) {}
 
   async execute(input: {
@@ -156,7 +201,7 @@ export class UpdateApplicationVehicleUseCase {
     const existing = await this.resolveVehicle(application.id, input.vehicleId);
     const details = validateVehicleDetails(input.vehicle);
 
-    if (details.registrationNumber !== existing.registrationNumber) {
+    if (details.registrationNumber !== existing.registrationNumber && (await duplicatesRefused(this.duplicates))) {
       const clash = await this.applications.findVehicleByRegistration(
         application.id,
         details.registrationNumber,
@@ -167,18 +212,21 @@ export class UpdateApplicationVehicleUseCase {
     const updated = { ...existing, ...details, updatedAt: new Date() };
     await this.applications.saveVehicle(updated);
 
-    // The licence on file was checked against the old details; what it is compared with changed, so it is checked again.
-    const vehicleCheck = checkedDetailsChanged(existing, updated)
+    // The papers on file were checked against the old details; what they are compared with changed, so they are checked again.
+    const rechecked = checkedDetailsChanged(existing, updated)
       ? await this.uploadDocument.recheckVehicle(application, updated)
-      : null;
+      : [];
     await touchApplication(this.applications, application);
-    if (vehicleCheck?.outcome === 'failed') throw vehicleRefusal(vehicleCheck);
+    const failed = rechecked.find((check) => check.outcome === 'failed');
+    if (failed) throw vehicleRefusal(failed, rechecked);
 
     return {
       status: true,
       message: 'Vehicle updated',
       data: await loadApplicationView(this.applications, application),
-      ...(vehicleCheck ? { vehicleCheck: applicantVehicleCheck(vehicleCheck) } : {}),
+      ...(rechecked.length > 0
+        ? { vehicleCheck: applicantVehicleCheck(rechecked[0]!), vehicleChecks: rechecked.map(applicantVehicleCheck) }
+        : {}),
     };
   }
 
@@ -219,7 +267,7 @@ export class RemoveApplicationVehicleUseCase {
       throw new VehicleNotFoundError();
     }
 
-    // Removing the vehicle takes its licence with it: a document filed against
+    // Removing the vehicle takes its papers with it: a document filed against
     // a vehicle that no longer exists can never be reviewed or matched.
     await this.applications.deleteVehicle(vehicle.id);
 

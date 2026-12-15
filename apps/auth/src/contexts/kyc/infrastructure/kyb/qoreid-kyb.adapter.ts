@@ -21,6 +21,7 @@ import {
   compareName,
   comparePersonNameByRole,
   type HttpOutcome,
+  type KybFieldComparison,
   notFound,
   readString,
   requestJson,
@@ -190,9 +191,7 @@ export class QoreIdKybAdapter implements KycProvider {
       return notFound('vehicle_registration', query.registrationNumber, PROVIDER, 'No vehicle is registered under this plate.');
     }
 
-    const fields = [
-      compareName('Registered owner', query.expectedOwnerName, owner),
-    ];
+    const fields: KybFieldComparison[] = query.expectedOwnerName === null ? [] : [compareName('Registered owner', query.expectedOwnerName, owner)];
     // Blank stays blank: a gap in the form is not a disagreement.
     if (query.chassisNumber) {
       fields.push(

@@ -118,7 +118,7 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
           'owner_operator'::varchar as applicant_type
         from onboarding_id_checks
         union all
-        select id, application_id, vehicle_id, outcome, verified_at, created_at, applicant_name, email, applicant_type
+        select id, application_id, vehicle_id || ':' || document_type, outcome, verified_at, created_at, applicant_name, email, applicant_type
         from onboarding_vehicle_checks
       ), heads as (
         select distinct on (application_id, group_key) application_id, ${STATE} as state

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import type { StoredVehicleCheck, VehicleCheckRepository } from '@auth/onboarding/domain/onboarding-vehicle-check';
+import type { VehicleDocumentType } from '@auth/onboarding/domain/onboarding-application.repository';
 
 type Row = Record<string, any>;
 
@@ -16,6 +17,7 @@ export const toVehicleCheck = (r: Row): StoredVehicleCheck => ({
   applicationId: r.application_id,
   vehicleId: r.vehicle_id,
   documentId: r.document_id,
+  documentType: r.document_type ?? 'vehicle_license',
   applicationReference: r.application_reference,
   applicantType: r.applicant_type,
   outcome: r.outcome,
@@ -57,13 +59,13 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
 
   async save(c: StoredVehicleCheck): Promise<void> {
     await this.sql(
-      `insert into onboarding_vehicle_checks (id, application_id, vehicle_id, document_id, application_reference, applicant_type,
+      `insert into onboarding_vehicle_checks (id, application_id, vehicle_id, document_id, document_type, application_reference, applicant_type,
         outcome, reason, summary, mismatched_fields, registration_number, make, model, chassis_number, engine_number, expected_owner,
         licence_plate, licence_make, licence_model, licence_owner, licence_expiry, registry_owner, provider, steps,
         file_key, file_name, mime_type, applicant_name, email, phone, verified_by, verified_at, created_at)
-      values (?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?::jsonb,?,?)
+      values (?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?::jsonb,?,?)
       on conflict (id) do update set verified_by = excluded.verified_by, verified_at = excluded.verified_at`,
-      [c.id, c.applicationId, c.vehicleId, c.documentId, c.applicationReference, c.applicantType,
+      [c.id, c.applicationId, c.vehicleId, c.documentId, c.documentType, c.applicationReference, c.applicantType,
         c.outcome, c.reason, c.summary, JSON.stringify(c.mismatchedFields), c.registrationNumber, c.make, c.model,
         c.chassisNumber, c.engineNumber, c.expectedOwner, c.licencePlate, c.licenceMake, c.licenceModel, c.licenceOwner,
         c.licenceExpiry, c.registryOwner, c.provider, JSON.stringify(c.steps), c.fileKey, c.fileName, c.mimeType,
@@ -76,21 +78,21 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
     return row ? toVehicleCheck(row) : null;
   }
 
-  async latestForVehicle(vehicleId: string): Promise<StoredVehicleCheck | null> {
+  async latestForDocument(vehicleId: string, documentType: VehicleDocumentType): Promise<StoredVehicleCheck | null> {
     const [row] = await this.sql(
-      'select * from onboarding_vehicle_checks where vehicle_id = ? order by created_at desc, id desc limit 1',
-      [vehicleId],
+      'select * from onboarding_vehicle_checks where vehicle_id = ? and document_type = ? order by created_at desc, id desc limit 1',
+      [vehicleId, documentType],
     );
     return row ? toVehicleCheck(row) : null;
   }
 
-  async latestPerVehicle(applicationId: string): Promise<Map<string, StoredVehicleCheck>> {
+  async latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]> {
     const rows = await this.sql(
-      `select distinct on (vehicle_id) * from onboarding_vehicle_checks where application_id = ?
-        order by vehicle_id, created_at desc, id desc`,
+      `select distinct on (vehicle_id, document_type) * from onboarding_vehicle_checks where application_id = ?
+        order by vehicle_id, document_type, created_at desc, id desc`,
       [applicationId],
     );
-    return new Map(rows.map((row) => [row.vehicle_id as string, toVehicleCheck(row)]));
+    return rows.map(toVehicleCheck);
   }
 
   async attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]> {

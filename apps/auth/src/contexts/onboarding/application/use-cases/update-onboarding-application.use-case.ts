@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { DuplicateChecks } from '../../../../duplicate-checks';
 import {
   USER_REPOSITORY,
   type UserRepository,
@@ -47,6 +48,7 @@ export class UpdateOnboardingApplicationUseCase {
     private readonly identityClaims: IdentityClaimRepository,
     @Inject(ORGANIZATION_NAME_REGISTRY)
     private readonly organizationNames?: OrganizationNameRegistry,
+    @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
   ) {}
 
   async execute(
@@ -100,7 +102,7 @@ export class UpdateOnboardingApplicationUseCase {
       await this.applications.invalidateVerificationCodes(application.id, 'sms');
     }
 
-    await enforceIdentityClaims(this.identityClaims, this.applications, updated, this.organizationNames);
+    await enforceIdentityClaims(this.identityClaims, this.applications, updated, this.organizationNames, this.duplicates);
     await this.applications.save(updated);
 
     return {

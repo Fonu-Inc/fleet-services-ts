@@ -11,7 +11,7 @@ export const EXTRACTION_FIELDS = [
   'surname',
   'first_name',
   'middle_name',
-  /** Read off a vehicle licence or certificate of ownership only. */
+  /** Read off a vehicle licence, proof of ownership or roadworthiness certificate only. */
   'registration_number',
   'vehicle_make',
   'vehicle_model',
@@ -34,6 +34,7 @@ export const KYC_DOCUMENT_TYPES = [
   'identification_card',
   'proof_of_ownership',
   'vehicle_license',
+  'roadworthiness_certificate',
   'signed_indemnity_form',
 ] as const;
 export type KycDocumentType = (typeof KYC_DOCUMENT_TYPES)[number];

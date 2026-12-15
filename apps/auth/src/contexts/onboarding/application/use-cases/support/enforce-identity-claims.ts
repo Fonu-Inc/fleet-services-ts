@@ -13,6 +13,7 @@ import type {
   OnboardingApplicationRepository,
   StoredOnboardingApplication,
 } from '@auth/onboarding/domain/onboarding-application.repository';
+import type { DuplicateChecks } from '../../../../../duplicate-checks';
 import {
   applicationNameHolder,
   type OrganizationNameRegistry,
@@ -29,13 +30,16 @@ export async function enforceIdentityClaims(
   applications: OnboardingApplicationRepository,
   application: StoredOnboardingApplication,
   organizationNames?: OrganizationNameRegistry,
+  duplicates?: DuplicateChecks,
 ): Promise<void> {
   const documents = await applications.findDocumentsByApplicationId(
     application.id,
   );
   const claims = identityClaimsOf(application, documents);
   if (claims.length > 0) {
-    const blocking = await blockingIdentityConflicts(identityClaims, applications, claims, application.id);
+    const reusedFilesBlock = (await duplicates?.enabled()) ?? true;
+    const blocking = (await blockingIdentityConflicts(identityClaims, applications, claims, application.id))
+      .filter((claim) => reusedFilesBlock || claim.claimType !== 'document_hash');
     if (blocking.length > 0) {
       throw new DuplicateIdentityError(describeConflict(blocking), [
         ...new Set(blocking.map((claim) => claim.claimType)),

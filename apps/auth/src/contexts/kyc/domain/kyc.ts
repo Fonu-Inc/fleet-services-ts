@@ -59,7 +59,8 @@ export type IdentityQuery = {
 export type VehicleRegistrationQuery = {
   registrationNumber: string;
   chassisNumber: string | null;
-  expectedOwnerName: string;
+  /** Null skips the owner comparison: a company's vehicles are often registered to people. */
+  expectedOwnerName: string | null;
   /** Compared only when the registry returns one. */
   make?: string | null;
 };

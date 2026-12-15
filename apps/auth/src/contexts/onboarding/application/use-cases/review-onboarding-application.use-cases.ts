@@ -215,11 +215,11 @@ export class GetOnboardingApplicationForReviewUseCase {
   private async documentChecks(application: StoredOnboardingApplication): Promise<Map<string, DocumentKycCheck>> {
     const [identity, vehicles] = await Promise.all([
       application.applicantType === 'owner_operator' ? this.idChecks?.latestForApplication(application.id) ?? null : null,
-      this.vehicleChecks?.latestPerVehicle(application.id) ?? new Map(),
+      this.vehicleChecks?.latestPerDocument(application.id) ?? [],
     ]);
     const out = new Map<string, DocumentKycCheck>();
     if (identity) out.set(identity.documentId, { kind: 'identity', checkId: identity.id, state: checkState(identity) });
-    for (const check of vehicles.values()) out.set(check.documentId, { kind: 'vehicle', checkId: check.id, state: checkState(check) });
+    for (const check of vehicles) out.set(check.documentId, { kind: 'vehicle', checkId: check.id, state: checkState(check) });
     return out;
   }
 

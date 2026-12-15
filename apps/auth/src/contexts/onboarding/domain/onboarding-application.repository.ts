@@ -40,19 +40,18 @@ export const REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
 /** An existing MTN customer owes only the request letter, whatever their type. */
 export const RETURNING_CUSTOMER_DOCUMENTS: readonly OnboardingDocumentType[] = ['customer_request_letter'];
 
-/** What an applicant may upload: everything required plus optional proof of ownership and vehicle licences. */
+/** Each vehicle's three papers, filed against the vehicle; the submit gate counts them per vehicle. */
+export const PER_VEHICLE_DOCUMENT_TYPES = ['vehicle_license', 'proof_of_ownership', 'roadworthiness_certificate'] as const;
+export type VehicleDocumentType = (typeof PER_VEHICLE_DOCUMENT_TYPES)[number];
+
+/** What an applicant may upload: the application's documents plus each vehicle's papers. */
 export const ACCEPTED_DOCUMENTS_BY_APPLICANT_TYPE: Record<
   OnboardingApplicantType,
   readonly OnboardingDocumentType[]
 > = {
-  enterprise: [...REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE.enterprise, 'proof_of_ownership', 'vehicle_license'],
-  owner_operator: [...REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE.owner_operator, 'proof_of_ownership', 'vehicle_license'],
+  enterprise: [...REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE.enterprise, ...PER_VEHICLE_DOCUMENT_TYPES],
+  owner_operator: [...REQUIRED_DOCUMENTS_BY_APPLICANT_TYPE.owner_operator, ...PER_VEHICLE_DOCUMENT_TYPES],
 };
-
-/** Document types supplied once per vehicle, so the submit gate counts them against the vehicles. */
-export const PER_VEHICLE_DOCUMENT_TYPES: readonly OnboardingDocumentType[] = [
-  'vehicle_license',
-];
 
 export type OnboardingFulfilment =
   | { method: 'pickup'; pickupLocationId: string }

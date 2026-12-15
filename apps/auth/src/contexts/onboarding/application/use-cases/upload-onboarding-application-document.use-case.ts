@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { KycGate } from '../../../../kyc-gate';
+import { DuplicateChecks } from '../../../../duplicate-checks';
 import { EncryptedDocumentStore } from '../../../../encrypted-document-store';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
@@ -22,6 +23,7 @@ import {
   type StoredOnboardingApplication,
   type StoredOnboardingApplicationDocument,
   type StoredOnboardingApplicationVehicle,
+  type VehicleDocumentType,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import {
   applicationDocumentKey,
@@ -43,6 +45,7 @@ import { ID_CHECK_MESSAGES, IdCheckRefusedError, applicantIdCheck, idCheckApplic
 import { OwnerOperatorIdCheckService } from '../services/owner-operator-id-check.service';
 import { OnboardingVehicleCheckService } from '../services/onboarding-vehicle-check.service';
 import {
+  VEHICLE_DOCUMENT_NAME,
   VehicleCheckRefusedError,
   applicantVehicleCheck,
   vehicleCheckMessage,
@@ -75,6 +78,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
     @Inject(OnboardingVehicleCheckService)
     private readonly vehicleCheck?: OnboardingVehicleCheckService,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
+    @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
   ) {}
 
   async execute(input: {
@@ -98,7 +102,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
       input.vehicleId,
     );
     const vehicleId = vehicle?.id ?? null;
-    const checksVehicle = documentType === 'vehicle_license' && vehicle !== null && this.vehicleCheck !== undefined;
+    const checksVehicle = isPerVehicleDocument(documentType) && vehicle !== null && this.vehicleCheck !== undefined;
     const checksId = needsIdCheck(application.applicantType, documentType);
     if (checksId) await this.kycGate?.assertAvailable('owner_operator');
     if (checksId && !application.identificationType) {
@@ -159,14 +163,14 @@ export class UploadOnboardingApplicationDocumentUseCase {
     }
     if (outcome === 'passed') approveBySystem(document, now);
 
-    const vehicleCheck = checksVehicle
-      ? await this.vehicleCheck!.run(application, vehicle!, document, file.buffer)
+    const vehicleCheck = checksVehicle && isPerVehicleDocument(document.documentType)
+      ? await this.vehicleCheck!.run(application, vehicle!, { ...document, documentType: document.documentType }, file.buffer)
       : null;
     if (vehicleCheck) applyVehicleCheck(document, vehicleCheck, now);
 
     await this.applications.saveDocument(document);
 
-    // Earlier ID cards and licences stay: each check attempt links to its own file for the admin.
+    // Earlier ID cards and vehicle papers stay: each check attempt links to its own file for the admin.
     if (existing && existing.fileKey !== key && !checksId && !vehicleCheck) {
       // Already swallows and logs its own failure, so nothing is gained by waiting.
       void this.removeReplacedObject(existing.fileKey);
@@ -191,7 +195,7 @@ export class UploadOnboardingApplicationDocumentUseCase {
 
     // The conflict check must see the row just saved; the view reads do not, so they run alongside.
     const [, , view] = await Promise.all([
-      enforceIdentityClaims(this.identityClaims, this.applications, application),
+      enforceIdentityClaims(this.identityClaims, this.applications, application, undefined, this.duplicates),
       touchApplication(this.applications, application),
       loadApplicationView(this.applications, application),
     ]);
@@ -205,29 +209,33 @@ export class UploadOnboardingApplicationDocumentUseCase {
     };
   }
 
-  /** Re-runs the vehicle check on the filed licence after the typed details changed; null when there is nothing to check. */
+  /** Re-runs the checks on each paper filed for the vehicle after the typed details changed. */
   async recheckVehicle(
     application: StoredOnboardingApplication,
     vehicle: StoredOnboardingApplicationVehicle,
-  ): Promise<StoredVehicleCheck | null> {
-    if (!this.vehicleCheck) return null;
-    const documents = await this.applications.findDocumentsByApplicationId(application.id);
-    const document = documents.find((entry) => entry.documentType === 'vehicle_license' && entry.vehicleId === vehicle.id);
-    if (!document) return null;
-    let bytes: Buffer;
-    try {
-      bytes = await this.objectStorage.getObject(document.fileKey, 'private');
-    } catch (error) {
-      this.logger.warn(`vehicle_recheck_fetch_failed:${application.reference}:${error instanceof Error ? error.name : 'unknown'}`);
-      throw new ServiceUnavailableException("We couldn't check your vehicle licence right now. Try again shortly.");
+  ): Promise<StoredVehicleCheck[]> {
+    if (!this.vehicleCheck) return [];
+    const documents = (await this.applications.findDocumentsByApplicationId(application.id))
+      .filter((entry) => entry.vehicleId === vehicle.id && isPerVehicleDocument(entry.documentType));
+    const out: StoredVehicleCheck[] = [];
+    for (const document of documents) {
+      const documentType = document.documentType as VehicleDocumentType;
+      let bytes: Buffer;
+      try {
+        bytes = await this.objectStorage.getObject(document.fileKey, 'private');
+      } catch (error) {
+        this.logger.warn(`vehicle_recheck_fetch_failed:${application.reference}:${error instanceof Error ? error.name : 'unknown'}`);
+        throw new ServiceUnavailableException(`We couldn't check your ${VEHICLE_DOCUMENT_NAME[documentType]} right now. Try again shortly.`);
+      }
+      const now = new Date();
+      const check = await this.vehicleCheck.run(application, vehicle, { ...document, documentType }, bytes);
+      if (!check) continue;
+      const updated = { ...document, status: 'pending' as const, rejectionReason: null, reviewedBy: null, reviewedAt: null, updatedAt: now };
+      applyVehicleCheck(updated, check, now);
+      await this.applications.saveDocument(updated);
+      out.push(check);
     }
-    const now = new Date();
-    const check = await this.vehicleCheck.run(application, vehicle, document, bytes);
-    if (!check) return null;
-    const updated = { ...document, status: 'pending' as const, rejectionReason: null, reviewedBy: null, reviewedAt: null, updatedAt: now };
-    applyVehicleCheck(updated, check, now);
-    await this.applications.saveDocument(updated);
-    return check;
+    return out;
   }
 
   private async storeFile(
@@ -332,12 +340,20 @@ export function applyVehicleCheck(document: StoredOnboardingApplicationDocument,
   document.rejectionReason = vehicleCheckMessage(check);
 }
 
-export function vehicleRefusal(check: StoredVehicleCheck): VehicleCheckRefusedError {
+/** The first refusal speaks for the request, preferring one the applicant can fix over an outage; every check rides along. */
+export function vehicleRefusal(check: StoredVehicleCheck, all: StoredVehicleCheck[] = [check]): VehicleCheckRefusedError {
+  const failed = all.filter((entry) => entry.outcome === 'failed');
+  const lead = failed.find((entry) => !outage(entry)) ?? failed[0] ?? check;
   return new VehicleCheckRefusedError(
-    vehicleCheckMessage(check),
-    applicantVehicleCheck(check),
-    check.reason === 'provider_unavailable' || check.reason === 'reader_unavailable',
+    vehicleCheckMessage(lead),
+    applicantVehicleCheck(lead),
+    outage(lead),
+    all.length > 1 ? all.map(applicantVehicleCheck) : undefined,
   );
+}
+
+function outage(check: StoredVehicleCheck): boolean {
+  return check.reason === 'provider_unavailable' || check.reason === 'reader_unavailable';
 }
 
 function needsIdCheck(applicantType: OnboardingApplicantType, documentType: OnboardingDocumentType): boolean {

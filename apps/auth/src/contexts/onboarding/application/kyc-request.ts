@@ -30,10 +30,8 @@ export function onboardingVerificationRequest(
   const licensed = licensedVehicles(documents, vehicles);
   const unchecked = licensed.filter((vehicle) => !clearedVehicleIds.has(vehicle.id));
   const skipVehicles = licensed.length > 0 && unchecked.length === 0;
-  const owner =
-    application.applicantType === 'owner_operator'
-      ? application.contactFullName
-      : application.organizationName;
+  // Only a person's vehicles are compared by owner: company vehicles are often registered to people.
+  const owner = application.applicantType === 'owner_operator' ? application.contactFullName : null;
   const document = documents.find(
     (entry) => entry.documentType === DOCUMENT_WORTH_READING[application.applicantType],
   );
@@ -66,14 +64,14 @@ export function onboardingVerificationRequest(
   };
 }
 
-/** Vehicles with a licence filed; one without has nothing to check, and the submit gate refuses it anyway. */
+/** Vehicles with a proof of ownership or licence filed; one without has nothing to check, and the submit gate refuses it anyway. */
 export function licensedVehicles(
   documents: readonly StoredOnboardingApplicationDocument[],
   vehicles: readonly StoredOnboardingApplicationVehicle[],
 ): StoredOnboardingApplicationVehicle[] {
   const licensed = new Set(
     documents
-      .filter((document) => document.documentType === 'vehicle_license')
+      .filter((document) => document.documentType === 'proof_of_ownership' || document.documentType === 'vehicle_license')
       .map((document) => document.vehicleId),
   );
   return vehicles.filter((vehicle) => licensed.has(vehicle.id));

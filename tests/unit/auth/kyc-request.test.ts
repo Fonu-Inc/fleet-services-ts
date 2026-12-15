@@ -184,13 +184,13 @@ describe('onboardingVerificationRequest', () => {
     ]);
   });
 
-  it('names the company as the owner an enterprise vehicle should show', () => {
+  it('never asks the registry to compare an enterprise vehicle owner', () => {
     const request = onboardingVerificationRequest(
       application({ applicantType: 'enterprise', organizationName: 'Arne Ltd' }),
       [document({ documentType: 'vehicle_license', vehicleId: 'veh-1' })],
       [vehicle()],
     );
 
-    expect(request.vehicles?.[0].expectedOwnerName).toBe('Arne Ltd');
+    expect(request.vehicles?.[0].expectedOwnerName).toBeNull();
   });
 });

@@ -626,6 +626,7 @@ import { AccessNotifyingUserRepository } from './access-notifying-user.repositor
 import { CapabilitiesController, FeaturesController, InternalAccessController, PublicFeaturesController } from './access.controller';
 import { FeatureFlagsService } from './feature-flags.service';
 import { KycGate } from './kyc-gate';
+import { DuplicateChecks } from './duplicate-checks';
 import { InviteGate } from './invite-gate';
 import { TENANT_ROLE_REPOSITORY } from './tenant-role.repository';
 import { InMemoryTenantRoleRepository } from './in-memory-tenant-role.repository';
@@ -1259,6 +1260,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     AccessResolver,
     FeatureFlagsService,
     KycGate,
+    DuplicateChecks,
     InviteGate,
     TenantOrganizationTypeReader,
     AccessChangeNotifier,

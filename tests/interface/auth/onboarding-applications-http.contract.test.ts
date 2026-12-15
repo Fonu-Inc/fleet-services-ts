@@ -16,8 +16,8 @@ const REAL_PNG = Buffer.from(
   'base64',
 );
 
-// What an enterprise applicant uploads once for the whole application. The
-// vehicle licence is per vehicle and is uploaded separately.
+// What an enterprise applicant uploads once for the whole application. Each
+// vehicle's licence, proof of ownership and roadworthiness certificate come with the vehicle.
 const DOCUMENT_TYPES = [
   'customer_request_letter',
   'cac_document',
@@ -25,7 +25,6 @@ const DOCUMENT_TYPES = [
   'signature_card',
   'utility_bill',
   'identification_card',
-  'proof_of_ownership',
 ];
 
 const VEHICLE = {
@@ -212,11 +211,11 @@ describe('Onboarding applications HTTP contract', () => {
       .post(`/auth/onboarding/applications/${id}/vehicles`)
       .set('x-application-token', token);
     for (const [key, value] of Object.entries(details)) pending.field(key, value);
-    const res = await pending.attach(
-      'file',
-      fileFor(`${id}:${details.registrationNumber}`, 'vehicle_license', false),
-      'licence.png',
-    );
+    const papers = `${id}:${details.registrationNumber}`;
+    const res = await pending
+      .attach('file', fileFor(papers, 'vehicle_license', false), 'licence.png')
+      .attach('proofOfOwnership', fileFor(papers, 'proof_of_ownership', false), 'ownership.png')
+      .attach('roadworthiness', fileFor(papers, 'roadworthiness_certificate', false), 'roadworthiness.png');
     expect(res.status).toBe(201);
     const vehicles = res.body.data.vehicles as Array<{
       id: string;
@@ -472,7 +471,7 @@ describe('Onboarding applications HTTP contract', () => {
     expect(invalid.body.field).toBe('businessEmail');
   });
 
-  it('refuses a vehicle without its licence and saves nothing', async () => {
+  it('refuses a vehicle without all three papers and saves nothing', async () => {
     const { id, token } = await startApplication('nolicence@arne.com');
     const add = (attach?: Buffer, name = 'licence.png') => {
       const pending = request(app.getHttpServer())
@@ -483,30 +482,37 @@ describe('Onboarding applications HTTP contract', () => {
     };
 
     const missing = await add();
-    const badFile = await add(Buffer.from('not a document'), 'licence.png');
+    const noOwnership = await add(fileFor(id, 'vehicle_license', false));
+    const noRoadworthiness = await add(fileFor(id, 'vehicle_license', false))
+      .attach('proofOfOwnership', fileFor(id, 'proof_of_ownership', false), 'ownership.png');
+    const badFile = await add(Buffer.from('not a document'), 'licence.png')
+      .attach('proofOfOwnership', fileFor(id, 'proof_of_ownership', false), 'ownership.png')
+      .attach('roadworthiness', fileFor(id, 'roadworthiness_certificate', false), 'roadworthiness.png');
     const read = await request(app.getHttpServer())
       .get(`/auth/onboarding/applications/${id}`)
       .set('x-application-token', token);
 
     expect(missing.status).toBe(400);
     expect(missing.body.field).toBe('vehicleLicense');
+    expect(noOwnership.status).toBe(400);
+    expect(noOwnership.body.field).toBe('proofOfOwnership');
+    expect(noRoadworthiness.body.field).toBe('roadworthiness');
     expect(badFile.status).toBe(400);
     expect(read.body.data.vehicles).toHaveLength(0);
   });
 
-  it('files the licence against the vehicle it came with', async () => {
+  it('files the three papers against the vehicle they came with', async () => {
     const { id, token } = await startApplication('withlicence@arne.com');
     const vehicleId = await addVehicle(id, token);
     const read = await request(app.getHttpServer())
       .get(`/auth/onboarding/applications/${id}`)
       .set('x-application-token', token);
 
-    expect(
-      read.body.data.documents.some(
-        (document: { vehicleId: string; documentType: string }) =>
-          document.vehicleId === vehicleId && document.documentType === 'vehicle_license',
-      ),
-    ).toBe(true);
+    const filed = read.body.data.documents
+      .filter((document: { vehicleId: string }) => document.vehicleId === vehicleId)
+      .map((document: { documentType: string }) => document.documentType)
+      .sort();
+    expect(filed).toEqual(['proof_of_ownership', 'roadworthiness_certificate', 'vehicle_license']);
   });
 
   it('refuses to read an application with the wrong token', async () => {
@@ -775,8 +781,8 @@ describe('Onboarding applications HTTP contract', () => {
       .get(`/auth/system/onboarding/applications/${id}`)
       .set('Authorization', `Bearer ${accessToken}`);
     expect(detail.status).toBe(200);
-    // Eight uploads plus the signed indemnity form the signature produced.
-    expect(detail.body.data.documents).toHaveLength(9);
+    // Six application documents, the vehicle's three papers and the signed indemnity form.
+    expect(detail.body.data.documents).toHaveLength(10);
 
     const approved = await request(app.getHttpServer())
       .post(`/auth/system/onboarding/applications/${id}/approve`)

@@ -9,12 +9,13 @@ import {
   Patch,
   Post,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { ONBOARDING_VEHICLE_PURCHASE_TYPES, ONBOARDING_VEHICLE_TYPES } from '@auth/onboarding';
 import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from '@shared/http';
 import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiErrorBody, ApiErrorResponse, ApiValidationErrorBody, OnboardingFieldErrorBody } from './dto/api-error.dto';
@@ -70,14 +71,14 @@ export class OnboardingApplicationVehiclesController extends BaseAuthController 
   @Post(':applicationId/vehicles')
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
-    summary: 'Add a vehicle with its licence',
+    summary: 'Add a vehicle with its papers',
     description:
-      'Adds one vehicle to the application together with its vehicle licence (PDF, JPG or PNG up to 10MB). A vehicle cannot be added without the licence. A registration can only appear once per application.',
+      'Adds one vehicle together with its vehicle licence (file), proof of ownership (proofOfOwnership) and roadworthiness certificate (roadworthiness), each PDF, JPG or PNG up to 10MB. All three are required. Each is read and compared with the typed vehicle; the proof of ownership is also checked at the plate registry. A paper the checks refuse stays on the vehicle to be replaced through the documents endpoint. A registration can only appear once per application unless the duplicate_vehicle_checks flag is off.',
   })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['registrationNumber', 'vehicleType', 'make', 'model', 'file'],
+      required: ['registrationNumber', 'vehicleType', 'make', 'model', 'file', 'proofOfOwnership', 'roadworthiness'],
       properties: {
         registrationNumber: { type: 'string', example: 'LAG-123-ABC' },
         vehicleType: { type: 'string', enum: [...ONBOARDING_VEHICLE_TYPES] },
@@ -92,13 +93,18 @@ export class OnboardingApplicationVehiclesController extends BaseAuthController 
         purchaseType: { type: 'string', enum: [...ONBOARDING_VEHICLE_PURCHASE_TYPES] },
         purchaseTypeOther: { type: 'string' },
         file: { type: 'string', format: 'binary', description: 'The vehicle licence.' },
+        proofOfOwnership: { type: 'string', format: 'binary', description: 'The proof of ownership (certificate of ownership or purchase receipt).' },
+        roadworthiness: { type: 'string', format: 'binary', description: 'The roadworthiness certificate.' },
       },
     },
   })
-  @ApiCreatedResponse({ description: 'Vehicle added', type: OnboardingApplicationResponse })
+  @ApiCreatedResponse({
+    description: 'Vehicle added. vehicleChecks holds one applicant check per paper (documentType, outcome, reason, message, steps); vehicleCheck is the first, for older clients.',
+    type: OnboardingApplicationResponse,
+  })
   @ApiErrorResponse(
     400,
-    'A field: { message, field }, with field "vehicleLicense" when the licence is missing. Or an unsupported or oversized file: { statusCode, message, error }.',
+    'A missing paper: { message, field } with field "vehicleLicense", "proofOfOwnership" or "roadworthiness". A refused paper: { message, field: <documentType>, vehicleCheck, vehicleChecks }. Or an unsupported or oversized file: { statusCode, message, error }.',
     OnboardingFieldErrorBody,
     ApiErrorBody,
   )
@@ -106,13 +112,18 @@ export class OnboardingApplicationVehiclesController extends BaseAuthController 
   @ApiErrorResponse(409, `${NOT_EDITABLE}, or "<registration> has already been added to this application"`)
   @TooLarge('10MB')
   @ApiErrorResponse(503, '"File upload failed"')
-  @UseInterceptors(FileInterceptor('file', uploadLimits(MAX_DOCUMENT_UPLOAD_BYTES)))
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [{ name: 'file', maxCount: 1 }, { name: 'proofOfOwnership', maxCount: 1 }, { name: 'roadworthiness', maxCount: 1 }],
+      uploadLimits(MAX_DOCUMENT_UPLOAD_BYTES, 3),
+    ),
+  )
   @ApplicationTokenHeader()
   @RecordsApplicationActivity('vehicle_added', 'Vehicle added')
   async addApplicationVehicle(
     @Param('applicationId') applicationId: string,
     @Body() payload: OnboardingVehicleDto,
-    @UploadedFile() licence?: UploadedDocumentFile,
+    @UploadedFiles() files: Partial<Record<'file' | 'proofOfOwnership' | 'roadworthiness', UploadedDocumentFile[]>> = {},
     @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
   ) {
     const token = requireApplicationToken(applicationToken);
@@ -121,7 +132,11 @@ export class OnboardingApplicationVehiclesController extends BaseAuthController 
         applicationId,
         applicationToken: token,
         vehicle: payload,
-        licence,
+        files: {
+          vehicle_license: files.file?.[0],
+          proof_of_ownership: files.proofOfOwnership?.[0],
+          roadworthiness_certificate: files.roadworthiness?.[0],
+        },
       }),
     );
   }

@@ -84,7 +84,8 @@ export type KycIdentifier = {
 export type KycVehicleToCheck = {
   registrationNumber: string;
   chassisNumber: string | null;
-  expectedOwnerName: string;
+  /** Null skips the owner comparison. */
+  expectedOwnerName: string | null;
 };
 
 export type KycDocumentReference = {
