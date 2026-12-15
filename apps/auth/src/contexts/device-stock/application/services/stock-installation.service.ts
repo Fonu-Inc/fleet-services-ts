@@ -18,7 +18,15 @@ import { InstallationDeviceAssignmentRecord, InstallationOrderRecord } from '@au
 import { DeviceStockWaitlistRepository, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { StockInstallationRepository, type PaidStockBatch } from '../../infrastructure/persistence/stock-installation.repository';
 
-type BookingInput = { offerId?: unknown; date?: unknown; timeSlot?: unknown; vehicleIds?: unknown; contactName?: unknown; contactPhone?: unknown };
+type BookingInput = { offerId?: unknown; date?: unknown; timeSlot?: unknown; vehicleIds?: unknown; contactName?: unknown; contactPhone?: unknown; contactEmail?: unknown };
+
+/** The site contact's email is optional; when given it must look like one. */
+export function checkedContactEmail(value: unknown): string | null {
+  const email = typeof value === 'string' ? value.trim() : '';
+  if (!email) return null;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Enter a valid contact email or leave it empty');
+  return email;
+}
 
 function checkedDay(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Choose an installation date');
@@ -123,6 +131,7 @@ export class StockInstallationService {
       if (!contactName || contactName.length > 80 || !/^\+?[0-9]{7,18}$/.test(contactPhone)) {
         throw new BadRequestException('Enter a contact name and valid phone number');
       }
+      const contactEmail = checkedContactEmail(input.contactEmail);
       const ids = input.vehicleIds;
       if (!Array.isArray(ids) || ids.length !== offer.quantity || new Set(ids).size !== ids.length
         || ids.some(id => typeof id !== 'string' || id.length < 1 || id.length > 64)) {
@@ -137,7 +146,7 @@ export class StockInstallationService {
       const sequence = await this.installationStock.nextOrderNumber(tx);
       const order: StoredInstallationOrder = {
         id, tenantId, applicationId: null, stockOfferId: offerId,
-        stockInstallation: { requestId, customerName: offer.organisation, customerEmail: offer.email, vehicles },
+        stockInstallation: { requestId, customerName: offer.organisation, customerEmail: offer.email, contactEmail, vehicles },
         orderNumber: buildOrderNumber(sequence), scheduledDate: day, timeSlot: slot,
         addressLine: (request.address || request.location).slice(0, 200), city: request.city, state: request.state,
         siteContactName: contactName, siteContactPhone: contactPhone, notes: null, installerNotes: null,

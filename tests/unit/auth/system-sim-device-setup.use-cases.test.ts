@@ -411,6 +411,14 @@ describe('Device setup request mutations', () => {
     expect((await repo.findById('dsr-001'))!.status).toBe('under_review');
   });
 
+  it('refuses to reject a request a device partner can fill', async () => {
+    const repo = new InMemoryDeviceSetupRequestRepository();
+    const routing = { needsPlatform: async () => new Set<string>() };
+    const reject = new RejectSystemDeviceSetupRequestUseCase(systemActor() as never, systemUserRepo() as never, repo, routing as never);
+    await expect(reject.execute(TOKEN, 'dsr-001', 'No stock')).rejects.toBeInstanceOf(DeviceSetupRequestPartnerCanFillError);
+    expect((await repo.findById('dsr-001'))!.status).toBe('under_review');
+  });
+
   it('approves and stores charges without confirming payment', async () => {
     const repo = new InMemoryDeviceSetupRequestRepository();
     const result = await approver(repo).execute(TOKEN, 'dsr-001', 'Looks good');

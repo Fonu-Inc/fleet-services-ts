@@ -200,7 +200,7 @@ export function toJobDetail(parts: JobDetailParts) {
       customerName: application?.organizationName ?? order.stockInstallation?.customerName ?? '',
       customerType: application ? CUSTOMER_TYPES[application.applicantType] : null,
       phone: order.siteContactPhone,
-      email: application?.businessEmail ?? order.stockInstallation?.customerEmail ?? null,
+      email: application?.businessEmail ?? order.stockInstallation?.contactEmail ?? order.stockInstallation?.customerEmail ?? null,
       address: `${order.addressLine}, ${order.city}, ${order.state}`,
       ...schedule(order),
     },

@@ -152,6 +152,7 @@ export class RejectSystemDeviceSetupRequestUseCase extends DecideDeviceSetupRequ
     @Inject(TOKEN_SERVICE) tokenService: TokenService,
     @Inject(USER_REPOSITORY) userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) repo: DeviceSetupRequestRepository,
+    @Optional() @Inject(DeviceRequestRouting) private readonly routing?: DeviceRequestRouting,
   ) {
     super(tokenService, userRepository, repo);
   }
@@ -162,6 +163,7 @@ export class RejectSystemDeviceSetupRequestUseCase extends DecideDeviceSetupRequ
 
   protected async outcome(request: StoredDeviceSetupRequest, reason: string | null): Promise<DecisionOutcome> {
     if (!reason) throw new DeviceSetupRejectionReasonRequiredError();
+    if (!(await needsPlatform(this.routing, [request])).has(request.id)) throw new DeviceSetupRequestPartnerCanFillError();
     return { status: 'rejected', timeline: appendSetupRequestTimeline(request, 'rejected', reason), charges: null };
   }
 }

@@ -23,6 +23,7 @@ export type StockInstallation = {
   requestId: string;
   customerName: string;
   customerEmail: string;
+  contactEmail?: string | null;
   vehicles: InstallationVehicle[];
 };
 
