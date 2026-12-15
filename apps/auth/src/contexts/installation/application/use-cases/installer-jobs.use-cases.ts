@@ -1,5 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE } from '@auth/session';
+import { JOB_DEVICE_GUIDES, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -137,6 +138,7 @@ export class InstallerJobsUseCases {
     @Inject(JOB_DEVICE_LOOKUP) private readonly devices: JobDeviceLookup,
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly tickets: SupportTicketRepository,
+    @Optional() @Inject(JOB_DEVICE_GUIDES) private readonly guides?: JobDeviceGuides,
   ) {}
 
   /**
@@ -224,7 +226,7 @@ export class InstallerJobsUseCases {
       accessToken,
       jobId,
     );
-    const [application, assignments, vehicles, ticks, evidence, issues, feedback] = await Promise.all([
+    const [application, assignments, vehicles, ticks, evidence, issues, feedback, row] = await Promise.all([
       (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
       known.assignments ?? this.orders.findAssignments(order.id),
       (order.applicationId ? this.applications.findVehiclesByApplicationId(order.applicationId) : Promise.resolve(order.stockInstallation?.vehicles ?? [])),
@@ -232,6 +234,7 @@ export class InstallerJobsUseCases {
       this.orders.findEvidence(order.id),
       this.tickets.findByRelatedOrders([order.id], INSTALLATION_JOB_CONTEXT),
       this.orders.findFeedback(order.id),
+      this.jobs.list({ orderId: order.id }, { page: 1, limit: 1 }).then((found) => found.items[0] ?? null),
     ]);
     const deviceIds = assignments.flatMap((a) => (a.fleetDeviceId ? [a.fleetDeviceId] : []));
     const [devices, sims] = await Promise.all([
@@ -241,6 +244,7 @@ export class InstallerJobsUseCases {
 
     const detail = toJobDetail({
       order,
+      row,
       application,
       assignments,
       vehicles,
@@ -250,7 +254,12 @@ export class InstallerJobsUseCases {
       ticks,
       evidence,
     });
-    return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback) };
+    const models = assignments.map((a) => {
+      const device = a.fleetDeviceId ? devices?.get(a.fleetDeviceId) : undefined;
+      return { manufacturer: device?.manufacturer ?? a.expectedManufacturer ?? '', model: device?.model ?? a.expectedModel ?? '' };
+    });
+    const deviceGuides = await (this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? []);
+    return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides };
   }
 
   async options(accessToken: string) {

@@ -61,6 +61,7 @@ import {
 } from './support/installer-admin.support';
 import { requireStaff, type Staff } from './support/platform-staff';
 import { InviteGate } from '../../../../invite-gate';
+import { INSTALLER_PHOTO_STORAGE, type InstallerPhotoStorage } from '@auth/installation/domain/ports/installer-photo-storage.port';
 
 const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 const DEFAULT_PAGE_SIZE = 20;
@@ -75,6 +76,8 @@ export type ListInstallerReportsQuery = { installerId?: string; partnerId?: stri
  * The Installers page: add (with invite), edit, suspend, reactivate, resend an invite.
  * Checks the permission itself: the route rule only records until enforcement is on.
  */
+const LIST_PHOTO_URL_TTL_SECONDS = 3600;
+
 @Injectable()
 export class ManageInstallersUseCases {
   constructor(
@@ -93,6 +96,7 @@ export class ManageInstallersUseCases {
     @Optional() @Inject(INSTALLER_PROFILES) private readonly profiles?: InstallerProfiles,
     @Optional() @Inject(INSTALLER_REPORTS) private readonly reports?: InstallerReports,
     @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
+    @Optional() @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos?: InstallerPhotoStorage,
   ) {}
 
   async list(accessToken: string, query: ListInstallersQuery) {
@@ -103,9 +107,10 @@ export class ManageInstallersUseCases {
     const found = await this.installers.list({ ...filters, capacity: this.config?.fleet.installerMaxScheduledJobs }, { page, limit });
     const counts = await this.installers.countByStatus();
     const ids = found.items.map((i) => i.id);
-    const [jobs, profiles] = await Promise.all([
+    const [jobs, profiles, photos] = await Promise.all([
       this.orders.countByInstaller(ids).then(tallyJobs),
       this.profilesOf(ids),
+      this.photoUrls(found.items),
     ]);
     return {
       summary: {
@@ -117,6 +122,7 @@ export class ManageInstallersUseCases {
       items: found.items.map((installer) => ({
         ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
         ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+        photoUrl: photos.get(installer.id) ?? null,
       })),
       page,
       limit,
@@ -144,15 +150,17 @@ export class ManageInstallersUseCases {
     const found = await this.installers.list({ search: query.search, status: query.status, partnerId }, { page, limit });
     const counts = await this.installers.countByStatus(partnerId);
     const ids = found.items.map((i) => i.id);
-    const [jobs, profiles] = await Promise.all([
+    const [jobs, profiles, photos] = await Promise.all([
       this.orders.countByInstaller(ids).then(tallyJobs),
       this.profilesOf(ids),
+      this.photoUrls(found.items),
     ]);
     return {
       summary: { total: counts.invited + counts.active + counts.suspended, active: counts.active, invited: counts.invited, suspended: counts.suspended },
       items: found.items.map((installer) => ({
         ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
         ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+        photoUrl: photos.get(installer.id) ?? null,
       })),
       page,
       limit,
@@ -331,14 +339,24 @@ export class ManageInstallersUseCases {
   }
 
   private async view(installer: StoredInstaller) {
-    const [jobs, profiles] = await Promise.all([
+    const [jobs, profiles, photos] = await Promise.all([
       this.orders.countByInstaller([installer.id]).then(tallyJobs),
       this.profilesOf([installer.id]),
+      this.photoUrls([installer]),
     ]);
     return {
       ...toInstallerView(installer, jobs.get(installer.id), this.capacity(installer.maxActiveJobs)),
       ...(profiles.get(installer.id) ?? EMPTY_INSTALLER_PROFILE),
+      photoUrl: photos.get(installer.id) ?? null,
     };
+  }
+
+  private async photoUrls(installers: StoredInstaller[]): Promise<Map<string, string>> {
+    const photos = this.photos;
+    if (!photos) return new Map();
+    const signed = await Promise.all(installers.filter((i) => i.photoKey).map(async (i) =>
+      [i.id, await photos.url(i.photoKey, LIST_PHOTO_URL_TTL_SECONDS)] as const));
+    return new Map(signed.filter((entry): entry is readonly [string, string] => !!entry[1]));
   }
 
   private profilesOf(ids: string[]): Promise<Map<string, InstallerProfile>> {

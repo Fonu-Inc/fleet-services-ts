@@ -85,6 +85,8 @@ export {
 } from "./domain/ports/installation-evidence-storage.port";
 export { InvalidInstallerPhotoError, MAX_INSTALLER_PHOTO_BYTES } from "./domain/installer-photo";
 export { JOB_DEVICE_LOOKUP, type JobDeviceLookup } from "./domain/ports/job-device-lookup.port";
+export { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from "./domain/ports/job-device-guides.port";
+export { SqlJobDeviceGuides } from "./infrastructure/device-guides/sql-job-device-guides";
 export {
   INSTALLER_PHOTO_STORAGE,
   type InstallerPhotoStorage,

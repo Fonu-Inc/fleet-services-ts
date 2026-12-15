@@ -31,6 +31,12 @@ const ORDER_BY: Record<JobSort, string> = {
   newest: 'o.created_at desc, o.id asc',
 };
 
+/** The job's applicant type; stock jobs have no application, so the tenant's own application or admin onboarding answers. */
+const TENANT_TYPE = `coalesce(app.applicant_type,
+  (select a.applicant_type from onboarding_applications a where a.tenant_id::text = o.tenant_id::text order by a.created_at desc limit 1),
+  (select s.organization_type from system_tenant_onboardings s where s.tenant_id::text = o.tenant_id::text
+     and s.organization_type in ('enterprise', 'owner_operator') order by s.created_at desc limit 1))`;
+
 /** Everything a filter reads; the list columns join on to it. */
 const COUNT_FROM = `
   from installation_orders o
@@ -48,7 +54,19 @@ const FROM = `${COUNT_FROM}
   left join lateral (
     select count(*)::int as device_count, count(distinct a.vehicle_id)::int as vehicle_count
       from installation_device_assignments a where a.order_id = o.id
-  ) units on true`;
+  ) units on true
+  left join lateral (
+    select nullif(nullif(btrim(u.profile->>'fullName'), ''), 'Owner Operator') as full_name
+      from auth_users u join auth_roles r on r.id = u.role_id
+     where u.tenant_id::text = o.tenant_id::text and r.name = 'OWNER_OPERATOR'
+     order by u.created_at limit 1
+  ) holder on true`;
+
+const CUSTOMER_EMAIL = `coalesce(app.business_email, o.stock_installation->>'customerEmail')`;
+/** An owner operator is a person: their name, else the email they sign in with. */
+const CUSTOMER_NAME = `case when ${TENANT_TYPE} = 'owner_operator'
+  then coalesce(holder.full_name, ${CUSTOMER_EMAIL}, app.organization_name, o.stock_installation->>'customerName')
+  else coalesce(app.organization_name, o.stock_installation->>'customerName') end`;
 
 function escapeLike(value: string): string {
   return `%${value.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -80,7 +98,7 @@ function whereOf(filters: JobFilters): { sql: string; params: unknown[] } {
   if (filters.startedBefore) add('o.started_at < ?', filters.startedBefore);
   if (filters.createdFrom) add('o.created_at >= ?', filters.createdFrom);
   if (filters.createdBefore) add('o.created_at < ?', filters.createdBefore);
-  if (filters.tenantType) add('app.applicant_type = ?', filters.tenantType);
+  if (filters.tenantType) add(`${TENANT_TYPE} = ?`, filters.tenantType);
   if (filters.assigned !== undefined) add(filters.assigned ? 'o.installer_id is not null' : 'o.installer_id is null');
 
   const q = filters.search?.trim();
@@ -211,9 +229,8 @@ export class MikroInstallationJobReader implements InstallationJobReader {
     const orm = await getAuthOrm(this.config.db);
     const where = whereOf(filters);
     const rows = await orm.em.getConnection().execute<Row[]>(
-      `select o.*, coalesce(app.organization_name, o.stock_installation->>'customerName') as customer_name,
-              coalesce(app.business_email, o.stock_installation->>'customerEmail') as customer_email,
-              app.applicant_type as applicant_type,
+      `select o.*, ${CUSTOMER_NAME} as customer_name, ${CUSTOMER_EMAIL} as customer_email,
+              ${TENANT_TYPE} as applicant_type,
               coalesce(fv.registration_number, stock_vehicle.v->>'registrationNumber') as registration_number,
               coalesce(fv.make, stock_vehicle.v->>'make') as make,
               coalesce(fv.model, stock_vehicle.v->>'model') as model, fa.fleet_device_id,

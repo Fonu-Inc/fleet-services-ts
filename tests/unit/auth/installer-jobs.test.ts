@@ -178,7 +178,8 @@ async function harness() {
   };
   const tokens = { resolveAccessToken: (token: string) => ({ id: token, email: `${token}@co.com`, role: "INSTALLER", tenantId: "system" }) };
   const tickets = new InMemorySupportTicketRepository();
-  const jobs = new InstallerJobsUseCases(tokens as never, installers, orders, reader, applications, lookup, sims, tickets);
+  const guides = { forModels: vi.fn(async () => [] as never[]) };
+  const jobs = new InstallerJobsUseCases(tokens as never, installers, orders, reader, applications, lookup, sims, tickets, guides);
 
   async function job(id: string, name: string, overrides: Partial<StoredInstallationOrder>, fleetDeviceId: string | null = null) {
     await applications.save(application(id, name));
@@ -193,7 +194,7 @@ async function harness() {
     ]);
   }
 
-  return { installers, orders, applications, reader, sims, fleet, lookup, jobs, job, tickets };
+  return { installers, orders, applications, reader, sims, fleet, lookup, jobs, job, tickets, guides };
 }
 
 describe("installation job statuses", () => {
@@ -546,6 +547,18 @@ describe("an installer's jobs", () => {
       },
     ]);
     expect(h.lookup.forTenant).toHaveBeenCalledWith("tenant-1", ["dev-1"]);
+  });
+
+  it("looks up the setup guide for each fitted model", async () => {
+    const guide = {
+      manufacturer: "Teltonika", model: "FMC130", source: "partner" as const, brand: "Teltonika", deviceType: "obd",
+      features: ["sos"], photoUrls: [], wiringNotes: "Red to 12V", installGuide: null, commands: [], setupSequence: ["Wait 20 seconds"],
+    };
+    h.guides.forModels.mockResolvedValueOnce([guide] as never[]);
+    const detail = await h.jobs.detail("user-ada", "1");
+
+    expect(h.guides.forModels).toHaveBeenCalledWith(null, [{ manufacturer: device("dev-1").manufacturer, model: device("dev-1").model }]);
+    expect(detail.deviceGuides).toEqual([guide]);
   });
 
   it("still answers when fleet is down, without the device", async () => {

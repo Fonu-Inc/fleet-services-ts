@@ -261,6 +261,7 @@ export class ManageInstallationOrdersUseCases {
 
     const detail = toJobDetail({
       order,
+      row,
       application,
       assignments,
       vehicles,

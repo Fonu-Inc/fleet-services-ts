@@ -155,6 +155,8 @@ function toSimView(sim: StoredSim | undefined) {
 
 export type JobDetailParts = {
   order: StoredInstallationOrder;
+  /** The list row's customer, which names owner operators by person and knows stock jobs' tenant type. */
+  row?: Pick<JobRow, 'customerName' | 'customerEmail' | 'tenantType'> | null;
   application: StoredOnboardingApplication | null;
   assignments: StoredDeviceAssignment[];
   vehicles: InstallationVehicle[];
@@ -180,13 +182,17 @@ function toUnitView(assignment: StoredDeviceAssignment, parts: JobDetailParts) {
 function completionOf(parts: JobDetailParts, units: ReturnType<typeof toUnitView>[], checklistCompleted: number) {
   return toCompletionView({
     order: parts.order,
-    customer: parts.application?.organizationName ?? parts.order.stockInstallation?.customerName ?? '',
+    customer: parts.row?.customerName || (parts.application?.organizationName ?? parts.order.stockInstallation?.customerName ?? ''),
     installer: parts.installer?.fullName ?? '',
     vehicles: units.flatMap((unit) => (unit.vehicle ? [unit.vehicle.registrationNumber] : [])),
     devices: units.flatMap((unit) => (unit.device ? [`${unit.device.manufacturer} ${unit.device.model}`.trim()] : [])),
     checklistCompleted,
     evidenceCount: parts.evidence.length,
   });
+}
+
+function customerTypeOf(type: string | null | undefined) {
+  return type && type in CUSTOMER_TYPES ? CUSTOMER_TYPES[type as OnboardingApplicantType] : null;
 }
 
 export function toJobDetail(parts: JobDetailParts) {
@@ -198,8 +204,8 @@ export function toJobDetail(parts: JobDetailParts) {
     jobNumber: order.orderNumber,
     status: order.status,
     customer: {
-      customerName: application?.organizationName ?? order.stockInstallation?.customerName ?? '',
-      customerType: application ? CUSTOMER_TYPES[application.applicantType] : null,
+      customerName: parts.row?.customerName || (application?.organizationName ?? order.stockInstallation?.customerName ?? ''),
+      customerType: customerTypeOf(application?.applicantType ?? parts.row?.tenantType),
       phone: order.siteContactPhone,
       email: application?.businessEmail ?? order.stockInstallation?.contactEmail ?? order.stockInstallation?.customerEmail ?? null,
       address: orderAddress(order),
