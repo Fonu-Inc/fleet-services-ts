@@ -165,4 +165,14 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
       ],
     );
   }
+
+  async claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean> {
+    if (!this.enabled) return false;
+    const rows = await (await this.conn()).execute<Row[]>(
+      `insert into installation_live_notices (assignment_id, order_id) values (?, ?)
+       on conflict (assignment_id) do nothing returning assignment_id`,
+      [assignmentId, orderId],
+    );
+    return rows.length > 0;
+  }
 }

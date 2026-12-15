@@ -205,6 +205,7 @@ export class InternalTenantRecordsController extends InternalFleetControllerBase
   private async devicesByIds(tenantId: string, ids: string) {
     const wanted = idList(ids);
     const [devices, deviceType] = await Promise.all([this.devices.findByIds(tenantId, wanted), this.deviceTypes()]);
+    const window = heartbeatWindow(this.config.fleet.deviceOnlineThresholdSeconds);
     const items = devices.map((device) => ({
       id: device.id,
       name: device.name,
@@ -215,6 +216,9 @@ export class InternalTenantRecordsController extends InternalFleetControllerBase
       statusLabel: DEVICE_LIFECYCLE_LABELS[device.lifecycleStatus],
       deviceType: deviceType(device),
       verificationStatus: device.verificationStatus,
+      vehicleId: device.vehicleId ?? null,
+      lastSeen: device.lastSeen,
+      heartbeat: deviceHeartbeat(device.lastSeen, window),
     }));
     return { status: true, message: "success", data: { total: items.length, items } };
   }

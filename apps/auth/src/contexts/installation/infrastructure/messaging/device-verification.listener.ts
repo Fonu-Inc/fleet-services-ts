@@ -6,6 +6,7 @@ import {
   type DeviceVerificationOutcome,
 } from '@auth/installation/application/use-cases/notify-device-verification.use-case';
 import { DeviceCheckUseCases } from '@auth/installation/application/use-cases/device-check.use-cases';
+import { NotifyCustomerDeviceLiveUseCase } from '@auth/installation/application/use-cases/notify-customer-device-live.use-case';
 
 export const DEVICE_VERIFICATION_SUBJECT = 'tm.*.device.verification.>';
 
@@ -43,6 +44,7 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
     @Optional() @Inject(DeviceCheckUseCases) private readonly checks?: DeviceCheckUseCases,
+    @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -61,6 +63,8 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
       return;
     }
     await this.notify.execute(event);
-    if (event.outcome === 'verified') this.checks?.startForFleetDevice(event.deviceId);
+    if (event.outcome !== 'verified') return;
+    this.checks?.startForFleetDevice(event.deviceId);
+    await this.live?.forFleetDevice(event.deviceId);
   }
 }

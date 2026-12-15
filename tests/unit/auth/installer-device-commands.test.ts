@@ -132,6 +132,7 @@ async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
     checksForOrder: vi.fn(async () => []),
     startCheck: vi.fn(async () => true),
     saveCheck: vi.fn(async () => undefined),
+    claimLiveNotice: vi.fn(async () => true),
   };
   const link = {
     state: vi.fn(async () => ({ configured: true, online: false, gpsFix: null, replies: [] as { text: string; at: Date }[] })),

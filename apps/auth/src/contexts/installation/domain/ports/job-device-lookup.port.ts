@@ -10,6 +10,11 @@ export type JobDevice = {
   deviceType: string | null;
   /** waiting, verified or failed; null before verification was ever started. */
   verificationStatus: string | null;
+  /** The fleet vehicle it is fitted to; set once the job's handover links it. */
+  vehicleId?: string | null;
+  lastSeen?: string | null;
+  /** online, offline or never_reported. */
+  heartbeat?: string | null;
 };
 
 /**

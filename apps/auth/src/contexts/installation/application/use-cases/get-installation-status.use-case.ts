@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -28,6 +28,13 @@ import {
 } from '@auth/installation/domain/ports/installer-photo-storage.port';
 import { scheduledInstants, toFeedbackView } from './support/installation-job.views';
 import { orderAddress } from '@auth/installation/domain/installation-address';
+import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
+
+/** Whether a fitted unit's tracker is reporting, as the customer sees it. */
+function connection(device: JobDevice | undefined) {
+  if (!device || device.verificationStatus !== 'verified') return null;
+  return { connected: device.heartbeat === 'online', lastSignalAt: device.lastSeen ?? null };
+}
 
 @Injectable()
 export class GetInstallationStatusUseCase {
@@ -42,6 +49,7 @@ export class GetInstallationStatusUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos: InstallerPhotoStorage,
     @Inject(PICKUP_LOCATION_REPOSITORY) private readonly pickupLocations: PickupLocationRepository,
+    @Optional() @Inject(JOB_DEVICE_LOOKUP) private readonly devices?: JobDeviceLookup,
   ) {}
 
   /** What the customer sees on the Get Started screen after logging in. */
@@ -77,9 +85,11 @@ export class GetInstallationStatusUseCase {
       this.orders.findFeedback(order.id),
     ]);
 
-    const [photoUrl, pickup] = await Promise.all([
+    const deviceIds = assignments.flatMap((assignment) => (assignment.fleetDeviceId ? [assignment.fleetDeviceId] : []));
+    const [photoUrl, pickup, devices] = await Promise.all([
       this.photos.url(installer?.photoKey ?? null),
       this.pickup(application),
+      deviceIds.length && this.devices ? this.devices.forTenant(order.tenantId, deviceIds) : Promise.resolve(null),
     ]);
 
     return {
@@ -112,6 +122,7 @@ export class GetInstallationStatusUseCase {
         assignments: assignments.map((assignment) => ({
           deviceIndex: assignment.deviceIndex,
           vehicleId: assignment.vehicleId,
+          connection: connection(assignment.fleetDeviceId ? devices?.get(assignment.fleetDeviceId) : undefined),
         })),
         progress: application ? stageProgress(application.stage) : [],
         pickup,

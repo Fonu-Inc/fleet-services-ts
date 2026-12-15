@@ -51,6 +51,8 @@ export interface DeviceCommandLog {
   /** False when a check for this unit is already running and started recently. */
   startCheck(assignmentId: string, orderId: string, now: Date): Promise<boolean>;
   saveCheck(check: DeviceCheck): Promise<void>;
+  /** True the first time only: the customer is told a unit is live once. */
+  claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean>;
 }
 
 export const DEVICE_COMMAND_LOG = Symbol('DEVICE_COMMAND_LOG');

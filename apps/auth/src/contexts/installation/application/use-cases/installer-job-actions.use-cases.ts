@@ -53,6 +53,7 @@ import { JOB_CHANGED_MESSAGE, moveJob } from './support/job-transition';
 import { assertGateOpen } from './support/checklist-gates';
 import type { JobKnown } from './support/installation-job.views';
 import { orderAddress } from '@auth/installation/domain/installation-address';
+import { NotifyCustomerDeviceLiveUseCase } from './notify-customer-device-live.use-case';
 
 /** Seven days, the longest a storage link can last: the customer may open the email later. */
 const EN_ROUTE_PHOTO_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -120,6 +121,7 @@ export class InstallerJobActionsUseCases {
     @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
     @Optional() @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos?: InstallerPhotoStorage,
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly checks?: DeviceCommandLog,
+    @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
   ) {}
 
   /** Accepting an offer schedules it. */
@@ -199,6 +201,7 @@ export class InstallerJobActionsUseCases {
     if (!(await this.completion.complete(completed, order.status, () => this.handOver(order)))) {
       throw new InstallationJobConflictError(JOB_CHANGED_MESSAGE);
     }
+    void this.live?.forOrder(completed, now);
   }
 
   private job(accessToken: string, jobId: string) {

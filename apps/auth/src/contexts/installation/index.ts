@@ -177,6 +177,7 @@ export { InstallerTicketContextService } from "./application/services/installer-
 export { InstallerNotifier } from "./application/services/installer-notifier.service";
 export { InstallerNotificationsUseCases } from "./application/use-cases/installer-notifications.use-cases";
 export { NotifyDeviceVerificationUseCase } from "./application/use-cases/notify-device-verification.use-case";
+export { NotifyCustomerDeviceLiveUseCase } from "./application/use-cases/notify-customer-device-live.use-case";
 
 export { InstallerAccountsAdapter } from "./infrastructure/accounts/installer-accounts.adapter";
 export { FleetJobDeviceLookup } from "./infrastructure/connectivity/fleet-job-device.lookup";

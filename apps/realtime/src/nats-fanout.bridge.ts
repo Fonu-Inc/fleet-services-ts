@@ -33,6 +33,8 @@ const FORWARDED_SUBJECTS = [
   'tm.*.vehicle.owner.assigned',
   // Support ticket changes: raised, replied, customer_replied, status_changed.
   'tm.*.support_ticket.*',
+  // A fitted tracker started reporting after its installation.
+  'tm.*.device.live',
 ] as const;
 
 const SUSPENDED_EVENT = 'tenant.suspended';

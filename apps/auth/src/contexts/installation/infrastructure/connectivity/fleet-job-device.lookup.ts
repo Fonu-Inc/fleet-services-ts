@@ -20,6 +20,9 @@ function toJobDevice(item: Record<string, unknown>): JobDevice {
     statusLabel: String(item.statusLabel ?? ''),
     deviceType: text(item.deviceType),
     verificationStatus: text(item.verificationStatus),
+    vehicleId: text(item.vehicleId),
+    lastSeen: text(item.lastSeen),
+    heartbeat: text(item.heartbeat),
   };
 }
 
