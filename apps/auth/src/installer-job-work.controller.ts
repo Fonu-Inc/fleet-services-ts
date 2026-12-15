@@ -23,9 +23,10 @@ import { InstallerJobsUseCases } from './contexts/installation/application/use-c
 import { InstallerJobActionsUseCases } from './contexts/installation/application/use-cases/installer-job-actions.use-cases';
 import { InstallerJobRecordsUseCases } from './contexts/installation/application/use-cases/installer-job-records.use-cases';
 import { RejectJobOfferUseCase } from './contexts/installation/application/use-cases/reject-job-offer.use-case';
+import { InstallerDeviceCommandsUseCases } from './contexts/installation/application/use-cases/installer-device-commands.use-cases';
 import type { JobKnown } from './contexts/installation/application/use-cases/support/installation-job.views';
 import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
-import { RejectJobOfferDto, SaveInstallerNotesDto, SetChecklistItemDto } from './dto/installer-portal.dto';
+import { RejectJobOfferDto, SaveInstallerNotesDto, SendDeviceCommandDto, SetChecklistItemDto } from './dto/installer-portal.dto';
 import { EvidenceLinkResponse, EvidenceUploadResponse, InstallerJobDetailResponse, RejectedOfferResponse } from './dto/installer-job-response.dto';
 import { ApiErrorResponse } from './dto/api-error.dto';
 import { bearer, mapped, ok } from './installation-http';
@@ -47,7 +48,25 @@ export class InstallerJobWorkController {
     @Inject(InstallerJobRecordsUseCases) private readonly records: InstallerJobRecordsUseCases,
     @Inject(ReportJobIssueUseCase) private readonly issues: ReportJobIssueUseCase,
     @Inject(RejectJobOfferUseCase) private readonly rejections: RejectJobOfferUseCase,
+    @Inject(InstallerDeviceCommandsUseCases) private readonly commands: InstallerDeviceCommandsUseCases,
   ) {}
+
+  @Post('device-commands')
+  @ApiOperation({
+    summary: "Send one of the device partner's saved setup commands to a unit's device by SMS, while en route or in progress",
+  })
+  @Changed('The job, with the send in commandSetup. message is "Command sent".')
+  @InvalidInstallerBody('"This command is not one the device partner saved for this model", "Enter a value for <name>", "Enter the device\'s SIM number", "Bind the device to this unit before sending it commands".')
+  @InstallerErrors(JOB_NOT_FOUND)
+  @ApiErrorResponse(409, `"${'Set off to the customer or start the installation to send commands to the device'}", "Wait a few seconds before sending another command", or "Too many commands sent to this device in the last hour. Try again later"`)
+  @ApiErrorResponse(502, '"The SMS could not be sent: <reason>"; the failed send is recorded on the job')
+  async sendDeviceCommand(
+    @Param('jobId') jobId: string,
+    @Body() body: SendDeviceCommandDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.changed(authorization, jobId, (token) => this.commands.send(token, jobId, body), 'Command sent');
+  }
 
   @Post('accept')
   @ApiOperation({ summary: 'Accept an offer: assigned becomes scheduled' })

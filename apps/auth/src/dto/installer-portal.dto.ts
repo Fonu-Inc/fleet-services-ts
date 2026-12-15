@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { NIGERIAN_STATES } from '@shared/nigeria';
 import {
   INSTALLATION_TIME_SLOTS,
@@ -176,6 +176,28 @@ export class SetChecklistItemDto {
   @ApiProperty({ description: 'Tick or untick the item' })
   @IsBoolean()
   checked!: boolean;
+}
+
+export class SendDeviceCommandDto {
+  @ApiProperty({ description: 'The unit index on the job' })
+  @IsInt()
+  unit!: number;
+
+  @ApiProperty({ description: "One of the model's saved commands, exactly as saved, placeholders included", example: 'SERVER,0,{server_address},{server_port},0#' })
+  @IsString()
+  @MaxLength(500)
+  command!: string;
+
+  @ApiPropertyOptional({ description: 'Values for placeholders the system cannot fill, by placeholder name', example: { apn: 'web.gprs.mtnnigeria.net' } })
+  @IsOptional()
+  @IsObject()
+  values?: Record<string, string>;
+
+  @ApiPropertyOptional({ description: "The device SIM's number; saved on the unit for later sends", example: '+2348031234567' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  simNumber?: string;
 }
 
 export class SaveInstallerNotesDto {

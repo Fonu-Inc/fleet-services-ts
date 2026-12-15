@@ -87,6 +87,11 @@ export { InvalidInstallerPhotoError, MAX_INSTALLER_PHOTO_BYTES } from "./domain/
 export { JOB_DEVICE_LOOKUP, type JobDeviceLookup } from "./domain/ports/job-device-lookup.port";
 export { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from "./domain/ports/job-device-guides.port";
 export { SqlJobDeviceGuides } from "./infrastructure/device-guides/sql-job-device-guides";
+export { DEVICE_COMMAND_LOG } from "./domain/ports/device-command-log.port";
+export { DEVICE_SMS_SENDER } from "./domain/ports/device-sms-sender.port";
+export { SqlDeviceCommandLog } from "./infrastructure/device-commands/sql-device-command-log";
+export { NotificationDeviceSmsSender } from "./infrastructure/device-commands/notification-device-sms.sender";
+export { InstallerDeviceCommandsUseCases } from "./application/use-cases/installer-device-commands.use-cases";
 export {
   INSTALLER_PHOTO_STORAGE,
   type InstallerPhotoStorage,

@@ -1,6 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE } from '@auth/session';
 import { JOB_DEVICE_GUIDES, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
+import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
+import { AppConfigService } from '@shared/config';
+import { commandSetupView, withInputs } from './installer-device-commands.use-cases';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -139,6 +142,8 @@ export class InstallerJobsUseCases {
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
     @Inject(SUPPORT_TICKET_REPOSITORY) private readonly tickets: SupportTicketRepository,
     @Optional() @Inject(JOB_DEVICE_GUIDES) private readonly guides?: JobDeviceGuides,
+    @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly commandLog?: DeviceCommandLog,
+    @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
   ) {}
 
   /**
@@ -258,8 +263,12 @@ export class InstallerJobsUseCases {
       const device = a.fleetDeviceId ? devices?.get(a.fleetDeviceId) : undefined;
       return { manufacturer: device?.manufacturer ?? a.expectedManufacturer ?? '', model: device?.model ?? a.expectedModel ?? '' };
     });
-    const deviceGuides = await (this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? []);
-    return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides };
+    const [guides, commandSetup] = await Promise.all([
+      this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? [],
+      this.commandLog ? commandSetupView(this.commandLog, order, assignments, devices) : null,
+    ]);
+    const deviceGuides = withInputs(guides, this.config?.fleet.telemetryIngestHost ?? '');
+    return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
   }
 
   async options(accessToken: string) {

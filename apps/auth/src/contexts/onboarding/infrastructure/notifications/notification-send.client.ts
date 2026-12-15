@@ -14,6 +14,8 @@ export type NotificationSendRequest = {
   dedupeKey?: string;
 };
 
+export type NotificationSendResult = { messageId: string | null; status: string | null; providerMessageId: string | null };
+
 /** One synchronous send through notification for a message somebody is waiting on. Never retried here. */
 @Injectable()
 export class NotificationSendClient {
@@ -23,11 +25,11 @@ export class NotificationSendClient {
     this.caller = createServiceCaller(config, 'auth');
   }
 
-  async send(request: NotificationSendRequest): Promise<void> {
+  async send(request: NotificationSendRequest): Promise<NotificationSendResult> {
     const headers = this.caller.headers('notification', { tenantId: SYSTEM_TENANT_ID });
     if (!headers) throw new Error('notification_send_unauthenticated');
     const baseUrl = this.config.auth.notificationServiceUrl.replace(/\/+$/, '');
-    const response = await axios.post<{ message?: string }>(
+    const response = await axios.post<{ message?: string; data?: { message_id?: string; status?: string; provider_message_id?: string } }>(
       `${baseUrl}/notify/internal/send`,
       {
         channel: request.channel,
@@ -44,5 +46,7 @@ export class NotificationSendClient {
     if (response.status !== 200) {
       throw new Error(`notification_send_${response.status}:${response.data?.message ?? 'no message'}`);
     }
+    const data = response.data?.data;
+    return { messageId: data?.message_id || null, status: data?.status || null, providerMessageId: data?.provider_message_id || null };
   }
 }

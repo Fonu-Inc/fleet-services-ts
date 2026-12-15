@@ -11,11 +11,16 @@ export type JobDeviceGuide = {
   installGuide: string | null;
   commands: { name: string; command: string; description: string | null }[];
   setupSequence: string[];
+  /** The port devices of this model report to; null when the catalogue has none. */
+  serverPort: number | null;
+  smsPasswordSet: boolean;
 };
 
 export interface JobDeviceGuides {
   /** One guide per model found, in the order asked; models nobody recorded are left out. */
   forModels(partnerId: string | null, models: { manufacturer: string; model: string }[]): Promise<JobDeviceGuide[]>;
+  /** The partner's SMS password for this model, decrypted; null when none is saved. */
+  smsPassword?(partnerId: string | null, model: { manufacturer: string; model: string }): Promise<string | null>;
 }
 
 export const JOB_DEVICE_GUIDES = Symbol('JOB_DEVICE_GUIDES');

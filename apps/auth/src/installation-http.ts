@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -20,6 +21,8 @@ import {
   InstallationJobNotFoundError,
 } from './contexts/installation/domain/installation-job.errors';
 import { InvalidInstallerPhotoError } from './contexts/installation/domain/installer-photo';
+import { DeviceCommandError } from './contexts/installation/domain/device-command';
+import { DeviceCommandSendFailedError } from './contexts/installation/application/use-cases/installer-device-commands.use-cases';
 import { InstallerNotFoundError, InstallerStateError } from './contexts/installation/domain/installer';
 import { InvalidEvidenceError } from './contexts/installation/domain/installation-evidence';
 import { InstallerNotificationNotFoundError } from './contexts/installation/domain/installer-notification';
@@ -55,6 +58,8 @@ export function bearer(authorization?: string): string {
 export const installationRules: readonly ErrorRule[] = [
   on(OnboardingValidationError, (e) => new BadRequestException(e.message)),
   on(InvalidInstallerPhotoError, (e) => new BadRequestException(e.message)),
+  on(DeviceCommandError, (e) => new BadRequestException(e.message)),
+  on(DeviceCommandSendFailedError, (e) => new BadGatewayException(e.message)),
   on(InvalidEvidenceError, (e) => new BadRequestException(e.message)),
   on(InvalidInstallationDateError, (e) => new BadRequestException(e.message)),
   on(InvalidRejectionReasonError, (e) => new BadRequestException(e.message)),
