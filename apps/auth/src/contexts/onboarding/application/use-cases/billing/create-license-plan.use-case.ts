@@ -28,8 +28,6 @@ import {
   requireSomeCycle,
   requireComponents,
   requireName,
-  requireValidityDays,
-  requireMonthlyValidityDays,
 } from './plan-input';
 
 export type CreateLicensePlanInput = {
@@ -41,8 +39,6 @@ export type CreateLicensePlanInput = {
   perDeviceYear1Ngn?: unknown;
   perDeviceRenewalNgn?: unknown;
   perDeviceMonthlyNgn?: unknown;
-  validityDays?: unknown;
-  monthlyValidityDays?: unknown;
   components?: unknown;
   isActive?: boolean;
 };
@@ -72,8 +68,8 @@ export class CreateLicensePlanUseCase {
       description: optionalDescription(input.description),
       ...optionalAnnualPrices(input.perDeviceYear1Ngn, input.perDeviceRenewalNgn),
       perDeviceMonthlyNgn: optionalMonthlyPrice(input.perDeviceMonthlyNgn),
-      validityDays: requireValidityDays(input.validityDays ?? DEFAULT_VALIDITY_DAYS),
-      monthlyValidityDays: requireMonthlyValidityDays(input.monthlyValidityDays ?? MONTHLY_VALIDITY_DAYS),
+      validityDays: DEFAULT_VALIDITY_DAYS,
+      monthlyValidityDays: MONTHLY_VALIDITY_DAYS,
       components:
         input.components === undefined
           ? null

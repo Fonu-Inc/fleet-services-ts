@@ -116,7 +116,6 @@ describe("Licence plan administration", () => {
       ["a bad code", { code: "Not A Code" }],
       ["a zero price", { perDeviceYear1Ngn: 0 }],
       ["a fractional price", { perDeviceRenewalNgn: 10.5 }],
-      ["zero validity", { validityDays: 0 }],
       ["blank components", { components: ["ok", " "] }],
     ])("refuses %s", async (_label, override) => {
       await expect(create.execute(ACTOR, { ...NEW_PLAN, ...override })).rejects.toBeInstanceOf(
@@ -239,16 +238,14 @@ describe("Licence plan administration", () => {
       ).rejects.toBeInstanceOf(BillingValidationError);
     });
 
-    it("edits name, validity and components without touching price history", async () => {
+    it("edits name and components without touching price history", async () => {
       const result = await update.execute(ACTOR, "m2m_pro", {
         name: "M2M Professional",
-        validityDays: 730,
         components: ["GPS tracking", "Fuel sensor"],
       });
 
       expect(result.data.plan).toMatchObject({
         name: "M2M Professional",
-        validityDays: 730,
         components: ["GPS tracking", "Fuel sensor"],
       });
       expect((await history.list({ page: 1, limit: 10 })).total).toBe(0);

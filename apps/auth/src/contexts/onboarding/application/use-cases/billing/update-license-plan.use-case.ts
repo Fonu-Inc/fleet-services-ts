@@ -33,17 +33,13 @@ import {
   optionalMonthlyPrice,
   requireComponents,
   requireSomeCycle,
-  requireMonthlyValidityDays,
   requireName,
-  requireValidityDays,
 } from './plan-input';
 import { SubscriptionLifecycleService } from '../../../../../subscription-lifecycle.service';
 
 export type UpdateLicensePlanInput = {
   name?: unknown;
   description?: unknown;
-  validityDays?: unknown;
-  monthlyValidityDays?: unknown;
   components?: unknown;
   /** Null, with perDeviceRenewalNgn, stops selling the plan annually. */
   perDeviceYear1Ngn?: unknown;
@@ -170,14 +166,6 @@ function applyEdits(
       input.description === undefined
         ? existing.description
         : optionalDescription(input.description),
-    validityDays:
-      input.validityDays === undefined
-        ? existing.validityDays
-        : requireValidityDays(input.validityDays),
-    monthlyValidityDays:
-      input.monthlyValidityDays === undefined
-        ? existing.monthlyValidityDays
-        : requireMonthlyValidityDays(input.monthlyValidityDays),
     components:
       input.components === undefined
         ? existing.components
@@ -193,8 +181,6 @@ function applyEdits(
 const EDITABLE_FIELDS = [
   'name',
   'description',
-  'validityDays',
-  'monthlyValidityDays',
   'perDeviceYear1Ngn',
   'perDeviceRenewalNgn',
   'perDeviceMonthlyNgn',

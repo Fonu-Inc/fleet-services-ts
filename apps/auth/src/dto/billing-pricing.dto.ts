@@ -29,8 +29,6 @@ export class CreateLicensePlanDto {
   @IsOptional() @IsInt() @Min(1) perDeviceRenewalNgn?: number | null;
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira per device per month. Leave out to sell annually only. A plan needs at least one cycle.' })
   @IsOptional() @IsInt() @Min(1) perDeviceMonthlyNgn?: number | null;
-  @ApiPropertyOptional({ default: 365 }) @IsOptional() @IsInt() @Min(1) validityDays?: number;
-  @ApiPropertyOptional({ default: 30, description: 'Days a monthly period lasts.' }) @IsOptional() @IsInt() @Min(1) @Max(366) monthlyValidityDays?: number;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() isActive?: boolean;
@@ -39,8 +37,6 @@ export class CreateLicensePlanDto {
 export class UpdateLicensePlanDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(255) description?: string;
-  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) validityDays?: number;
-  @ApiPropertyOptional({ description: 'Days a monthly period lasts.' }) @IsOptional() @IsInt() @Min(1) @Max(366) monthlyValidityDays?: number;
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'Whole naira; null with perDeviceRenewalNgn stops annual billing. A change needs a reason.' })
