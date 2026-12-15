@@ -23,7 +23,7 @@ export const APPLICATION_REJECTED_TEMPLATE = emailLayout({
   preheader: 'We reviewed the application for {{organizationName}} and cannot approve it at this time.',
   greeting: 'Hello {{organizationName}}!',
   body: [
-    emailParagraph('Thank you for your interest in FleetPro Enterprise.'),
+    emailParagraph('Thank you for your interest in FleetPro.'),
     emailParagraph("After reviewing your application, we're unable to approve your application at this time."),
     emailParagraph('<strong>Reason for Rejection:</strong> {{reason}}'),
     emailParagraph('No account has been created and the application is now closed. You can apply again with the same email address once the points above are resolved.'),
@@ -46,7 +46,7 @@ export const APPLICATION_CHANGES_REQUESTED_TEMPLATE = emailLayout({
   preheader: 'Our reviewers asked for a correction to the application for {{organizationName}}.',
   greeting: 'Hello {{organizationName}}!',
   body: [
-    emailParagraph('Thank you for submitting your application to FleetPro Enterprise.'),
+    emailParagraph('Thank you for submitting your application to FleetPro.'),
     emailParagraph('We are currently reviewing your application and require some additional information before we can proceed.'),
     emailSection('What We Need:', '{{reason}}'),
     emailParagraph('Open your application to replace the documents concerned and submit it again. Nothing else needs redoing.'),
@@ -111,7 +111,7 @@ export const APPLICATION_PAYMENT_OPEN_TEMPLATE = emailLayout({
     emailParagraph(LINK_WARNING),
     REFERENCE,
   ].join('\n'),
-  thanks: 'Welcome to FleetPro Enterprise!',
+  thanks: 'Welcome to FleetPro!',
 });
 
 export const APPLICATION_PAYMENT_REFUNDED_SUBJECT =

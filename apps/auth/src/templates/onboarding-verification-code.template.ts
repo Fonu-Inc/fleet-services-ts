@@ -22,12 +22,12 @@ export const ONBOARDING_VERIFICATION_CODE_TEMPLATE = emailLayout({
   greeting: 'Hello {{organizationName}}!',
   body: [
     emailParagraph(
-      'Thank you for choosing FleetPro Enterprise. Use the verification code below to verify your email address and continue setting up your account.',
+      'Thank you for choosing FleetPro. Use the verification code below to verify your email address and continue setting up your account.',
     ),
     emailCode('{{code}}', 'This code will expire in <strong>{{expiry}}.</strong>'),
     emailNotice(
       'For Your Security',
-      'Do not share this code with anyone. FleetPro Enterprise will never ask you to provide verification code outside the verification process.',
+      'Do not share this code with anyone. FleetPro will never ask you to provide verification code outside the verification process.',
     ),
   ].join('\n'),
   support: emailParagraph(

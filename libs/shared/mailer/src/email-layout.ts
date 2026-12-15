@@ -15,7 +15,7 @@ export type EmailLayoutOptions = {
   body: string;
   /** Replaces the standard support paragraph; false drops it. */
   support?: string | false;
-  /** Replaces "Thank you for choosing FleetPro Enterprise."; false drops it. */
+  /** Replaces "Thank you for choosing FleetPro."; false drops it. */
   thanks?: string | false;
   /** Drops "Best regards" for internal emails. */
   signOff?: boolean;
@@ -118,7 +118,7 @@ export function supportParagraph(): string {
 /** The shared FleetPro email shell. Text may hold {{var}} placeholders for renderTemplate. */
 export function emailLayout(options: EmailLayoutOptions): string {
   const support = options.support === false ? '' : (options.support ?? supportParagraph());
-  const thanks = options.thanks === false ? '' : emailParagraph(options.thanks ?? 'Thank you for choosing FleetPro Enterprise.');
+  const thanks = options.thanks === false ? '' : emailParagraph(options.thanks ?? 'Thank you for choosing FleetPro.');
   const signOff = options.signOff === false ? '' : emailParagraph('Best regards,<br />The FleetPro Team');
   const greeting = options.greeting ? `<p style="margin:0;font-weight:700;">${options.greeting}</p>` : '';
   const subtitle = options.subtitle
@@ -151,7 +151,7 @@ ${thanks}
 ${signOff}
 ${options.note ? emailMeta(options.note) : ''}
 </td></tr>
-<tr><td style="padding:28px 40px;background:#000000;border-radius:0 0 24px 24px;">
+<tr><td style="padding:28px 40px;background-color:#000000;background-image:linear-gradient(#000000,#000000);border-radius:0 0 24px 24px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td valign="middle" width="50%" style="padding-right:16px;">${logo('footer')}</td>
 <td valign="middle" style="padding-left:20px;border-left:1px solid #333333;font-family:${FONT};font-size:12px;line-height:18px;color:#FFFFFF;">
