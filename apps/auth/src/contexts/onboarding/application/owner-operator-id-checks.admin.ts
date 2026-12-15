@@ -1,5 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
+import { LivenessSessions, type StoredLivenessSession } from '@auth/kyc';
+import { livenessView } from './use-cases/owner-operator-liveness.use-cases';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -158,7 +160,12 @@ function reviewHeadsDecision(applicant: KycReviewApplicant) {
     .sort((a, b) => b.verifiedAt!.getTime() - a.verifiedAt!.getTime())[0] ?? null;
 }
 
-export type IdCheckSubmission = ReturnType<typeof toIdCheckSubmission>;
+/** The owner operator's liveness result beside the ID card attempts. */
+function withLiveness(item: ReturnType<typeof toIdCheckSubmission>, session: StoredLivenessSession | undefined) {
+  return { ...item, ownerOperator: { ...item.ownerOperator, liveness: livenessView(session ?? null) } };
+}
+
+export type IdCheckSubmission = ReturnType<typeof withLiveness>;
 
 export type IdCheckVerifyResult =
   | { kind: 'not_found' }
@@ -178,11 +185,13 @@ export class OwnerOperatorIdChecksAdmin {
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
     @Inject(EncryptedDocumentStore) private readonly storage: EncryptedDocumentStore,
     @Optional() @Inject(VEHICLE_CHECK_REPOSITORY) private readonly vehicleChecks?: VehicleCheckRepository,
+    @Optional() @Inject(LivenessSessions) private readonly liveness?: LivenessSessions,
   ) {}
 
   async list(filter: IdCheckListFilter, window: number) {
     const found = await this.checks.listApplicants(filter, window);
-    return { ...found, items: found.items.map(toIdCheckSubmission) };
+    const standings = await this.liveness?.standings('application', found.items.map((item) => item.applicationId));
+    return { ...found, items: found.items.map((item) => withLiveness(toIdCheckSubmission(item), standings?.get(item.applicationId))) };
   }
 
   /** Lets the applicant continue with the card they uploaded; only the newest attempt can be let through. */
@@ -266,11 +275,15 @@ export class OwnerOperatorIdChecksAdmin {
       this.vehicleChecks?.attemptsForApplication(applicationId) ?? Promise.resolve([]),
       this.applications.findById(applicationId),
     ]);
-    return toIdCheckSubmission({
-      applicationId,
-      applicantType: application?.applicantType ?? vehicles[0]?.applicantType ?? 'owner_operator',
-      identity,
-      vehicles,
-    });
+    const standings = await this.liveness?.standings('application', [applicationId]);
+    return withLiveness(
+      toIdCheckSubmission({
+        applicationId,
+        applicantType: application?.applicantType ?? vehicles[0]?.applicantType ?? 'owner_operator',
+        identity,
+        vehicles,
+      }),
+      standings?.get(applicationId),
+    );
   }
 }

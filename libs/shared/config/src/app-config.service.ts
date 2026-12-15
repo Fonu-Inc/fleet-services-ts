@@ -243,6 +243,21 @@ export class AppConfigService {
     };
   }
 
+  /** Widget keys for the liveness check; a provider without its keys never leads it. */
+  get liveness() {
+    return {
+      dojah: {
+        publicKey: this.config.get<string>("DOJAH_PUBLIC_KEY", ""),
+        widgetId: this.config.get<string>("DOJAH_LIVENESS_WIDGET_ID", ""),
+        webhookSecret: this.config.get<string>("DOJAH_WEBHOOK_SECRET", ""),
+      },
+      qoreid: {
+        productCode: this.config.get<string>("QOREID_LIVENESS_PRODUCT", "liveness_nin") || "liveness_nin",
+        webhookSecret: this.config.get<string>("QOREID_WEBHOOK_SECRET", ""),
+      },
+    };
+  }
+
   get kyc() {
     const providerOrder = [...new Set(this.list("KYC_PROVIDER_ORDER").map((name) => name.toLowerCase()))];
     // "pass" clears everyone unchecked (dev); "unavailable" refuses with try-again-later (prod).

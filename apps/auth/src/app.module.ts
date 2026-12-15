@@ -853,6 +853,7 @@ import {
   OWNER_OPERATOR_ID_CHECK_REPOSITORY,
   OwnerOperatorIdCheckService,
   OwnerOperatorIdChecksAdmin,
+  OwnerOperatorLivenessUseCases,
   InMemoryOwnerOperatorIdCheckRepository,
   SqlOwnerOperatorIdCheckRepository,
   VEHICLE_CHECK_REPOSITORY,
@@ -865,6 +866,8 @@ import { OnboardingApplicationVehiclesController } from './onboarding-applicatio
 import { OnboardingApplicationDevicesController } from './onboarding-application-devices.controller';
 import { OnboardingApplicationPaymentController } from './onboarding-application-payment.controller';
 import { OnboardingApplicationDocumentsController } from './onboarding-application-documents.controller';
+import { OnboardingApplicationLivenessController } from './onboarding-application-liveness.controller';
+import { KycLivenessWebhooksController } from './kyc-liveness-webhooks.controller';
 import { OnboardingApplicationVerificationController } from './onboarding-application-verification.controller';
 import { SystemOnboardingApplicationsController } from './system-onboarding-applications.controller';
 import { SystemOnboardingDecisionsController } from './system-onboarding-decisions.controller';
@@ -1024,6 +1027,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     OnboardingApplicationDevicesController,
     OnboardingApplicationPaymentController,
     OnboardingApplicationDocumentsController,
+    OnboardingApplicationLivenessController,
+    KycLivenessWebhooksController,
     OnboardingApplicationVerificationController,
     ContactController,
     InstallationController,
@@ -2435,6 +2440,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     },
     OwnerOperatorIdCheckService,
     OwnerOperatorIdChecksAdmin,
+    OwnerOperatorLivenessUseCases,
     InMemoryOnboardingVehicleCheckRepository,
     SqlOnboardingVehicleCheckRepository,
     {

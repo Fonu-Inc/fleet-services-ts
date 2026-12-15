@@ -13,6 +13,8 @@ export type CreateKycRegistryOptions = {
   registrations?: readonly KycProviderRegistration[];
   clock?: Clock;
   logger?: KycLogger;
+  /** Shared with the liveness check, so an outage seen by one moves the other too. */
+  breaker?: KycCircuitBreaker;
 };
 
 /** Built once at startup: which providers exist is a deployment fact. */
@@ -43,7 +45,7 @@ export function createKycRegistry(
   return new KycProviderRegistry({
     providers,
     audit,
-    breaker: new KycCircuitBreaker(clock),
+    breaker: options.breaker ?? new KycCircuitBreaker(clock),
     clock,
     logger,
   });

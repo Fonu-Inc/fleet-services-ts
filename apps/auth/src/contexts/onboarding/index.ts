@@ -212,6 +212,7 @@ export { onboardingVerificationRequest } from "./application/kyc-request";
 export { IdCheckRefusedError, OWNER_OPERATOR_ID_CHECK_REPOSITORY } from "./domain/owner-operator-id-check";
 export { OwnerOperatorIdCheckService } from "./application/services/owner-operator-id-check.service";
 export { OwnerOperatorIdChecksAdmin } from "./application/owner-operator-id-checks.admin";
+export { OwnerOperatorLivenessUseCases } from "./application/use-cases/owner-operator-liveness.use-cases";
 export { VEHICLE_CHECK_REPOSITORY, VehicleCheckRefusedError } from "./domain/onboarding-vehicle-check";
 export { OnboardingVehicleCheckService } from "./application/services/onboarding-vehicle-check.service";
 export { InMemoryOnboardingVehicleCheckRepository } from "./infrastructure/persistence/in-memory-onboarding-vehicle-check.repository";

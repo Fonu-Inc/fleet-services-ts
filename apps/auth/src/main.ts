@@ -68,6 +68,8 @@ import { PaystackWebhookDto } from "./dto/paystack-webhook.dto";
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new JsonLogger("auth-service"),
+    // Webhook signatures are over the bytes as sent.
+    rawBody: true,
   });
   // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
   app.set("query parser", "extended");

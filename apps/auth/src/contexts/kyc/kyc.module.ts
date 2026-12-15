@@ -2,10 +2,15 @@ import { Module } from '@nestjs/common';
 import { AppConfigService, ConfigModule } from '@shared/config';
 import { ObjectStorageModule } from '@shared/object-storage';
 import { EncryptedDocumentStore } from '../../encrypted-document-store';
-import { systemClock, KYC_CLOCK } from './application/circuit-breaker';
+import { KycCircuitBreaker, systemClock, KYC_CIRCUIT_BREAKER, KYC_CLOCK } from './application/circuit-breaker';
 import { createKycRegistry } from './application/create-kyc-registry';
 import { KycResultListeners } from './application/kyc-result-listeners';
 import { KycVerifications } from './application/kyc-verifications';
+import { LivenessSessions } from './application/liveness-sessions';
+import { LIVENESS_SESSION_REPOSITORY, type LivenessSessionRepository } from './domain/liveness';
+import { buildLivenessProviders } from './infrastructure/liveness/liveness-catalogue';
+import { InMemoryLivenessSessionRepository } from './infrastructure/persistence/in-memory-liveness-session.repository';
+import { MikroLivenessSessionRepository } from './infrastructure/persistence/mikro-liveness-session.repository';
 import { DOCUMENT_EXTRACTOR } from './domain/document-extraction';
 import { KYC_AUDIT_REPOSITORY, type KycAuditRepository } from './domain/kyc-audit';
 import { KYB_VERIFICATION } from './domain/kyc';
@@ -61,11 +66,30 @@ import { KycVerificationSweep } from './infrastructure/sweep/kyc-verification.sw
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
 
+    { provide: KYC_CIRCUIT_BREAKER, useFactory: () => new KycCircuitBreaker(systemClock) },
     {
       provide: KYB_VERIFICATION,
-      inject: [AppConfigService, KYC_AUDIT_REPOSITORY],
-      useFactory: (config: AppConfigService, audit: KycAuditRepository) =>
-        createKycRegistry(config, audit),
+      inject: [AppConfigService, KYC_AUDIT_REPOSITORY, KYC_CIRCUIT_BREAKER],
+      useFactory: (config: AppConfigService, audit: KycAuditRepository, breaker: KycCircuitBreaker) =>
+        createKycRegistry(config, audit, { breaker }),
+    },
+
+    InMemoryLivenessSessionRepository,
+    MikroLivenessSessionRepository,
+    {
+      provide: LIVENESS_SESSION_REPOSITORY,
+      inject: [InMemoryLivenessSessionRepository, MikroLivenessSessionRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemoryLivenessSessionRepository,
+        mikro: MikroLivenessSessionRepository,
+        config: AppConfigService,
+      ): LivenessSessionRepository => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
+    },
+    {
+      provide: LivenessSessions,
+      inject: [AppConfigService, LIVENESS_SESSION_REPOSITORY, KYC_CIRCUIT_BREAKER],
+      useFactory: (config: AppConfigService, sessions: LivenessSessionRepository, breaker: KycCircuitBreaker) =>
+        new LivenessSessions(buildLivenessProviders(config), sessions, breaker),
     },
 
     { provide: KYC_CLOCK, useValue: systemClock },
@@ -79,6 +103,7 @@ import { KycVerificationSweep } from './infrastructure/sweep/kyc-verification.sw
     KYC_VERIFICATION_REPOSITORY,
     KycResultListeners,
     KycVerifications,
+    LivenessSessions,
   ],
 })
 export class KycModule {}

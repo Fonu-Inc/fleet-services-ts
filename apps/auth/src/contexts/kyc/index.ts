@@ -103,6 +103,14 @@ export {
 
 export { KycResultListeners } from './application/kyc-result-listeners';
 export { KycVerifications } from './application/kyc-verifications';
+export { LivenessSessions, type LivenessOpened } from './application/liveness-sessions';
+export {
+  LIVENESS_SESSION_REPOSITORY,
+  LivenessUnavailableError,
+  type LivenessLaunch,
+  type LivenessSubject,
+  type StoredLivenessSession,
+} from './domain/liveness';
 export { CHECK_FAILURE_REASONS, type CheckFailureReason } from './domain/verification';
 export type { KycResultListener } from './domain/kyc-result-listener';
 

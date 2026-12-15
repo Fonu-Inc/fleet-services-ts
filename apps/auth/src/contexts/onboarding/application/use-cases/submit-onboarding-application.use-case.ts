@@ -32,7 +32,8 @@ import {
   applicationNameHolder,
   type OrganizationNameRegistry,
 } from '@auth/onboarding/domain/organization-name-registry';
-import { KycVerifications } from '@auth/kyc';
+import { KycVerifications, LivenessSessions } from '@auth/kyc';
+import { LIVENESS_MESSAGES } from './owner-operator-liveness.use-cases';
 import {
   ID_CHECK_MESSAGES,
   OWNER_OPERATOR_ID_CHECK_REPOSITORY,
@@ -101,6 +102,7 @@ export class SubmitOnboardingApplicationUseCase {
     private readonly vehicleChecks?: VehicleCheckRepository,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
     @Optional() @Inject(ApproveOnboardingApplicationUseCase) private readonly approve?: ApproveOnboardingApplicationUseCase,
+    @Optional() @Inject(LivenessSessions) private readonly liveness?: LivenessSessions,
   ) {}
 
   async execute(applicationId: string, applicationToken: string) {
@@ -148,6 +150,10 @@ export class SubmitOnboardingApplicationUseCase {
         'identification_card',
         ID_CHECK_MESSAGES[idCheck.check.outcome === 'review' ? 'under_review' : 'not_verified'],
       );
+    }
+    if (application.applicantType === 'owner_operator' && kyc === 'checks' && this.liveness) {
+      const liveness = await this.liveness.status({ type: 'application', id: application.id });
+      if (liveness?.status !== 'passed') throw new OnboardingValidationError('liveness', LIVENESS_MESSAGES.not_passed);
     }
     const vehicleChecks = await vehicleChecksAtUpload(this.vehicleChecks, application, vehicles);
     const blocked = vehicleChecks.find(
