@@ -3,7 +3,7 @@ import { StandardApiResponse } from "@shared/openapi";
 import { PaginationMetaSchema } from "@shared/pagination";
 import { VEHICLE_TABS, type VehicleTab } from "../contexts/fleet/vehicles/domain/vehicle-tabs";
 import { FLEET_ASSET_STATUSES } from "../contexts/fleet/shared/domain/fleet-status";
-import { FLEET_FUEL_TYPES, FLEET_VEHICLE_TYPES } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import { FLEET_FUEL_TYPES, FLEET_VEHICLE_TYPES, type FleetVehicleType } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { VehicleGpsDeviceSchema, DeviceSchema } from "./device.schema";
 import { DriverSchema } from "./driver.schema";
 import { BulkImportSkippedSchema } from "./common.schema";
@@ -26,7 +26,7 @@ export class VehicleSchema {
   @ApiProperty({ nullable: true })
   year!: number | null;
   @ApiProperty({ enum: FLEET_VEHICLE_TYPES, nullable: true })
-  type!: "truck" | "van" | "trailer" | null;
+  type!: FleetVehicleType | null;
   @ApiPropertyOptional({ enum: FLEET_FUEL_TYPES, nullable: true })
   fuelType?: "diesel" | "petrol" | "ev" | "hybrid" | null;
   @ApiProperty({ nullable: true })

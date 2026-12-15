@@ -1,3 +1,4 @@
+import { vehiclePapersPendingSql } from '@shared/devices';
 import { Injectable } from '@nestjs/common';
 import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installation/domain/installation-order';
 import type { InstallationVehicle } from '@auth/installation/domain/installation-order.repository';
@@ -83,7 +84,7 @@ export class StockInstallationRepository {
     return row;
   }
 
-  /** Active, plated vehicles with no fitted device and no open installation. */
+  /** Active, plated vehicles with no fitted device, no open installation and no papers still to clear. */
   vehicles(tx: StockTx, tenantId: string, ids?: string[]) {
     return tx.execute<InstallationVehicle[]>(`select v.id, v.plate_number "registrationNumber",
       coalesce(v.type, 'other') "vehicleType", coalesce(v.make, '') make, v.model, v.year, v.vin "chassisNumber", null color
@@ -92,6 +93,7 @@ export class StockInstallationRepository {
           and d.lifecycle_status not in ('faulty','decommissioned'))
         and not exists(select 1 from installation_device_assignments a join installation_orders j on j.id = a.order_id
           where a.vehicle_id = v.id and j.tenant_id = v.tenant_id and j.status not in ('cancelled','completed'))
+        and not ${vehiclePapersPendingSql('v')}
         ${ids ? 'and v.id in (?)' : ''} order by v.plate_number, v.id`, ids ? [tenantId, ids] : [tenantId]);
   }
 }

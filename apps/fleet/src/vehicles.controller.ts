@@ -72,7 +72,7 @@ import {
 import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/insights-history.use-case";
 import { parseUploadedCsv } from "./fleet-error-rules";
 import { errorMessage, orFallback } from "@shared/errors";
-import { FLEET_VEHICLE_TYPES } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
+import { FLEET_VEHICLE_TYPES, type FleetVehicleType } from "./contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { FLEET_ASSET_STATUSES } from "./contexts/fleet/shared/domain/fleet-status";
 import { VehiclesControllerBase } from "./vehicles-base.controller";
 
@@ -351,6 +351,7 @@ export class VehiclesController extends VehiclesControllerBase {
         ...payload,
         tenantId: this.tenantIdFromRequest(req),
         ownerOperatorId: this.ownerOperatorIdFromRequest(req),
+        papersRequired: true,
       }),
     );
     await this.recordActivity(req, {
@@ -493,7 +494,7 @@ export class VehiclesController extends VehiclesControllerBase {
         make: row.make ?? undefined,
         model: row.model,
         year: row.year ?? undefined,
-        type: (row.type ?? undefined) as "truck" | "van" | "trailer" | undefined,
+        type: (row.type ?? undefined) as FleetVehicleType | undefined,
         fuelType: (row.fuelType ?? undefined) as never,
         capacity: row.capacity ?? undefined,
         capacityUnit: row.capacityUnit,
@@ -504,6 +505,7 @@ export class VehiclesController extends VehiclesControllerBase {
         purchaseType: (row.purchaseType ?? undefined) as never,
       })),
       tenantId,
+      papersRequired: true,
     }));
     (result as unknown as Record<string, unknown>)["skipped"] = parsed.errors;
     await this.recordActivity(req, {

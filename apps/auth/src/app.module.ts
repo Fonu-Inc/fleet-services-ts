@@ -1,6 +1,8 @@
 import { InstallationVerificationSweep } from "./contexts/installation/infrastructure/scheduling/installation-verification.sweep";
 import { ManufacturerStockImportController } from './manufacturer-stock-import.controller';
 import { DeviceStockWaitlistController } from './device-stock-waitlist.controller';
+import { TenantVehiclePapersController } from './tenant-vehicle-papers.controller';
+import { TenantVehicleReader, TenantVehiclePapersService } from './tenant-vehicle-papers.service';
 import { type MiddlewareConsumer, type NestModule, Module } from '@nestjs/common';
 import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { SentryExceptionFilter, systemErrorAlerts } from '@shared/observability';
@@ -995,6 +997,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   ],
   controllers: [
     DeviceStockWaitlistController,
+    TenantVehiclePapersController,
     SystemSupportPartnersController,
     AuthController,
     AuthAccountController,
@@ -2460,6 +2463,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? inMemory : sql),
     },
     OnboardingVehicleCheckService,
+    TenantVehicleReader,
+    TenantVehiclePapersService,
     IndemnityTemplateBootstrapService,
     AddApplicationVehicleUseCase,
     UpdateApplicationVehicleUseCase,

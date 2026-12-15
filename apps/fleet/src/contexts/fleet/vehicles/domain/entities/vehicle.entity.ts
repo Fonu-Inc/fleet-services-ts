@@ -12,7 +12,7 @@ export type VehicleGpsDevice = {
   installedAt: string;
 };
 
-export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer"] as const;
+export const FLEET_VEHICLE_TYPES = ["truck", "van", "trailer", "pickup", "sedan", "suv", "hatchback", "bus", "motorcycle"] as const;
 export type FleetVehicleType = (typeof FLEET_VEHICLE_TYPES)[number];
 
 export const FLEET_FUEL_TYPES = ["diesel", "petrol", "ev", "hybrid"] as const;

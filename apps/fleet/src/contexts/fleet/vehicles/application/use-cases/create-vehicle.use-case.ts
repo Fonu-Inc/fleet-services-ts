@@ -36,6 +36,8 @@ export type CreateVehicleCommand = {
   status?: FleetAssetStatus;
   /** Set when an owner operator adds the vehicle, so it appears in their own list. */
   ownerOperatorId?: string;
+  /** Added in the app: the licence, proof of ownership and roadworthiness certificate must clear first. */
+  papersRequired?: boolean;
 };
 
 @Injectable()
@@ -92,6 +94,7 @@ export class CreateVehicleUseCase {
     });
 
     await this.vehicleRepository.save(vehicle);
+    if (command.papersRequired) await this.vehicleRepository.requirePapers?.([vehicle.id], tenantId);
     return vehicle.toPrimitives();
   }
 }

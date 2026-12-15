@@ -78,7 +78,7 @@ describe("Vehicle CSV", () => {
     expect(parsed.rows.map((row) => row.registrationNumber)).toEqual(["LAG-001-AA", "LAG-004-DD"]);
     expect(parsed.errors).toEqual([
       { line: 3, message: "registration_number is required" },
-      { line: 4, message: "type must be one of: truck, van, trailer" },
+      { line: 4, message: "type must be one of: truck, van, trailer, pickup, sedan, suv, hatchback, bus, motorcycle" },
     ]);
   });
 

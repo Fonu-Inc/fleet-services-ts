@@ -49,6 +49,8 @@ export interface VehicleRepository {
   /** All vehicles owned by this operator, for scoping compliance/document views. */
   findAllByOwnerOperatorId(ownerOperatorId: string, tenantId: string): Promise<Vehicle[]>;
   deleteById(id: string, tenantId: string): Promise<void>;
+  /** Holds these vehicles back from device requests until their papers clear. */
+  requirePapers?(ids: string[], tenantId: string): Promise<void>;
 }
 
 export const VEHICLE_REPOSITORY = Symbol("VEHICLE_REPOSITORY");

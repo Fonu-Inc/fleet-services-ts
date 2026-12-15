@@ -166,14 +166,18 @@ export const ONBOARDING_SETUP_LINK_STATUSES = ['sent', 'failed'] as const;
 export type OnboardingSetupLinkStatus =
   (typeof ONBOARDING_SETUP_LINK_STATUSES)[number];
 
+/** The same nine as fleet; car and tricycle stay readable for vehicles added before. */
 export const ONBOARDING_VEHICLE_TYPES = [
   'truck',
   'van',
-  'bus',
-  'car',
-  'suv',
   'trailer',
+  'pickup',
+  'sedan',
+  'suv',
+  'hatchback',
+  'bus',
   'motorcycle',
+  'car',
   'tricycle',
 ] as const;
 export type OnboardingVehicleType = (typeof ONBOARDING_VEHICLE_TYPES)[number];

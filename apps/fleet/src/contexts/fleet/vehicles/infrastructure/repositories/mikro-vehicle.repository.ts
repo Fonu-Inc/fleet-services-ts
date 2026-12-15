@@ -89,6 +89,15 @@ export class MikroVehicleRepository implements VehicleRepository {
     });
   }
 
+  async requirePapers(ids: string[], tenantId: string): Promise<void> {
+    if (ids.length === 0) return;
+    const orm = await getFleetOrm(this.config.db);
+    await orm.em.fork().getConnection().execute(
+      "update fleet_vehicles set papers_required = true where tenant_id = ? and id in (?)",
+      [tenantId, ids],
+    );
+  }
+
   async listIdsAndOwnersByTenant(tenantId: string): Promise<Array<{ id: string; ownerOperatorId: string | null }>> {
     const orm = await getFleetOrm(this.config.db);
     const records = await orm.em.fork().find(VehicleRecord, { tenantId }, { fields: ["id", "ownerOperatorId"] });

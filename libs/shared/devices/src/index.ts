@@ -55,3 +55,5 @@ export * from "./stock-alternatives";
 export * from "./device-request-stock";
 
 export { isLuhnValid } from "./imei";
+
+export { VEHICLE_PAPER_TYPES, vehiclePapersPendingSql, type VehiclePaperType } from "./vehicle-papers";

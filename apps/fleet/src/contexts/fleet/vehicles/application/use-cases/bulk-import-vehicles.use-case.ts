@@ -35,6 +35,8 @@ export type BulkImportVehiclesCommand = {
   /** Set when an owner operator imports, so the vehicles created are theirs. */
   ownerOperatorId?: string;
   items: BulkImportVehicleItem[];
+  /** Vehicles this import creates wait for their papers, as one added on its own does. */
+  papersRequired?: boolean;
 };
 
 @Injectable()
@@ -52,6 +54,7 @@ export class BulkImportVehiclesUseCase {
     let created = 0;
     let updated = 0;
     const records: ReturnType<Vehicle["toPrimitives"]>[] = [];
+    const createdIds: string[] = [];
     const tenantId = (command.tenantId ?? this.runtime.getDefaultTenantId()).trim();
     const rows = await this.matchExisting(command.items, tenantId);
 
@@ -113,8 +116,10 @@ export class BulkImportVehiclesUseCase {
       });
       await this.vehicleRepository.save(createdVehicle);
       records.push(createdVehicle.toPrimitives());
+      createdIds.push(createdVehicle.id);
       created += 1;
     }
+    if (command.papersRequired) await this.vehicleRepository.requirePapers?.(createdIds, tenantId);
 
     return {
       created,

@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { checkDeviceRequestStockInput, parseStockSelections } from "@shared/devices";
 import { requireCity, requireState } from "@shared/nigeria";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
@@ -22,6 +22,7 @@ import {
 } from "../../domain/repositories/device-setup-request.repository";
 import { rethrowAs } from "@shared/errors";
 import { setupRequestErrorRules } from "./setup-request-error-rules";
+import { VehiclePapersGate } from "../../../vehicles/infrastructure/papers/vehicle-papers.gate";
 
 export type CreateDeviceSetupRequestCommand = {
   stockModelId?: string;
@@ -59,6 +60,7 @@ export class CreateDeviceSetupRequestUseCase {
     private readonly runtime: FleetRuntime,
     @Inject(BUNDLE_CATALOG_READER)
     private readonly catalog: BundleCatalogReader,
+    @Optional() @Inject(VehiclePapersGate) private readonly papers?: VehiclePapersGate,
   ) {}
 
   async review(modelId: unknown, quantity: unknown, useCase: unknown, selections: unknown) {
@@ -77,6 +79,7 @@ export class CreateDeviceSetupRequestUseCase {
     const state = command.state?.trim() ? requireState(command.state) : null;
     const city = command.city?.trim() ? requireCity(command.city, state, false) : null;
     const tenantId = command.tenantId ?? this.runtime.getDefaultTenantId();
+    if (command.vehicleId) await this.papers?.assertCleared(tenantId, command.vehicleId);
     const referenceNumber = await nextSetupRequestReference((reference) =>
       this.repository.referenceExists(reference),
     );

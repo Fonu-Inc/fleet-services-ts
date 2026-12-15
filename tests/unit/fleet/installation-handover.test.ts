@@ -12,7 +12,7 @@ import { FleetRuleError } from "../../../apps/fleet/src/contexts/fleet/shared/do
 const TENANT = "tenant-1";
 const VEHICLE = {
   registrationNumber: "LSD-123-XA",
-  vehicleType: "bus",
+  vehicleType: "tricycle",
   make: "Mercedes-Benz",
   model: "Actros 1844",
   year: 1970,

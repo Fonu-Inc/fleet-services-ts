@@ -36,8 +36,11 @@ export type VehicleCheckStep = {
 export type VehicleCheckOutcome = 'passed' | 'failed' | 'review';
 
 /** The typed details a mismatch can name, in the order the applicant reads them. */
-export const VEHICLE_DETAIL_FIELDS = ['make', 'model', 'chassis_number', 'engine_number'] as const;
+export const VEHICLE_DETAIL_FIELDS = ['make', 'model', 'chassis_number', 'engine_number', 'color'] as const;
 export type VehicleDetailField = (typeof VEHICLE_DETAIL_FIELDS)[number];
+
+/** What was typed against what the paper reads, for one disagreeing detail. */
+export type VehicleDetailMismatch = { field: VehicleDetailField; entered: string; read: string };
 
 export const VEHICLE_DOCUMENT_NAME: Record<VehicleDocumentType, string> = {
   vehicle_license: 'vehicle licence',
@@ -74,6 +77,10 @@ export type StoredVehicleCheck = {
   /** Reviewer-facing; the applicant gets `vehicleCheckMessage`. */
   summary: string;
   mismatchedFields: VehicleDetailField[];
+  mismatches?: VehicleDetailMismatch[];
+  /** Set on papers filed for a vehicle added in the app; `vehicleId` is then the fleet vehicle. */
+  tenantId?: string | null;
+  fileHash?: string | null;
   /** What was typed, normalised, when the check ran. */
   registrationNumber: string;
   make: string;
@@ -106,6 +113,7 @@ const DETAIL_LABEL: Record<VehicleDetailField, string> = {
   model: 'model',
   chassis_number: 'chassis number',
   engine_number: 'engine number',
+  color: 'colour',
 };
 
 function listed(fields: VehicleDetailField[]): string {
@@ -126,7 +134,7 @@ const DOCUMENT_ARTICLE: Record<VehicleDocumentType, string> = {
 
 /** What the applicant is told about one attempt. */
 export function vehicleCheckMessage(
-  check: Pick<StoredVehicleCheck, 'reason' | 'mismatchedFields' | 'applicantType' | 'licenceExpiry' | 'documentType'>,
+  check: Pick<StoredVehicleCheck, 'reason' | 'mismatchedFields' | 'applicantType' | 'licenceExpiry' | 'documentType' | 'mismatches'>,
 ): string {
   const name = VEHICLE_DOCUMENT_NAME[check.documentType];
   const again = `upload ${DOCUMENT_ARTICLE[check.documentType]} for this vehicle`;
@@ -141,6 +149,10 @@ export function vehicleCheckMessage(
     case 'plate_mismatch':
       return `The registration number on your ${name} doesn't match the one you entered. Check the registration number, or ${again}.`;
     case 'details_mismatch': {
+      if (check.mismatches?.length) {
+        const lines = check.mismatches.map((m) => `${capitalised(DETAIL_LABEL[m.field])} "${m.entered}" was entered, your ${name} reads "${m.read}".`);
+        return `${lines.join(' ')} Correct the vehicle details, or ${again}.`;
+      }
       const fields = check.mismatchedFields;
       const verb = fields.length > 1 ? "don't" : "doesn't";
       return `The ${listed(fields)} on your ${name} ${verb} match what you entered. Correct the vehicle details, or ${again}.`;
@@ -164,6 +176,10 @@ export function vehicleSubmitMessage(check: StoredVehicleCheck, registrationNumb
   return check.outcome === 'review'
     ? `Our team is still verifying the ${name} for ${registrationNumber}. You can submit once it's verified.`
     : `The ${name} for ${registrationNumber} hasn't passed verification. Correct the vehicle details or upload it again before you submit.`;
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function formatDate(iso: string): string {
@@ -314,6 +330,10 @@ export interface VehicleCheckRepository {
   latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]>;
   /** Newest first. */
   attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]>;
+  /** The newest attempt per paper of each vehicle the tenant added in the app. */
+  latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]>;
+  /** Whether a file with this hash was filed for anyone but this tenant. */
+  fileUsedOutsideTenant(fileHash: string, tenantId: string): Promise<boolean>;
 }
 
 export const VEHICLE_CHECK_REPOSITORY = Symbol('VEHICLE_CHECK_REPOSITORY');

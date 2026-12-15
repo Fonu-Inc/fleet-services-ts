@@ -223,7 +223,7 @@ describe("Vehicle document checks at upload", () => {
 
     const error = await refusal();
 
-    expect(error.message).toBe("The make and model on your vehicle licence don't match what you entered. Correct the vehicle details, or upload the licence for this vehicle.");
+    expect(error.message).toBe('Make "Toyota" was entered, your vehicle licence reads "NISSAN". Model "Hilux" was entered, your vehicle licence reads "CABSTAR". Correct the vehicle details, or upload the licence for this vehicle.');
     expect(error.vehicleCheck.mismatchedFields).toEqual(["make", "model"]);
   });
 

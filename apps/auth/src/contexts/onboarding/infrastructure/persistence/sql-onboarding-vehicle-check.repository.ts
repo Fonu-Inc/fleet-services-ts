@@ -24,6 +24,9 @@ export const toVehicleCheck = (r: Row): StoredVehicleCheck => ({
   reason: r.reason ?? null,
   summary: r.summary,
   mismatchedFields: r.mismatched_fields ?? [],
+  mismatches: r.mismatches ?? [],
+  tenantId: r.tenant_id ?? null,
+  fileHash: r.file_hash ?? null,
   registrationNumber: r.registration_number,
   make: r.make,
   model: r.model,
@@ -62,14 +65,15 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
       `insert into onboarding_vehicle_checks (id, application_id, vehicle_id, document_id, document_type, application_reference, applicant_type,
         outcome, reason, summary, mismatched_fields, registration_number, make, model, chassis_number, engine_number, expected_owner,
         licence_plate, licence_make, licence_model, licence_owner, licence_expiry, registry_owner, provider, steps,
-        file_key, file_name, mime_type, applicant_name, email, phone, verified_by, verified_at, created_at)
-      values (?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?::jsonb,?,?)
+        file_key, file_name, mime_type, applicant_name, email, phone, verified_by, verified_at, created_at, mismatches, tenant_id, file_hash)
+      values (?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?,?,?,?,?,?,?,?::jsonb,?,?,?,?,?,?,?::jsonb,?,?,?::jsonb,?,?)
       on conflict (id) do update set verified_by = excluded.verified_by, verified_at = excluded.verified_at`,
       [c.id, c.applicationId, c.vehicleId, c.documentId, c.documentType, c.applicationReference, c.applicantType,
         c.outcome, c.reason, c.summary, JSON.stringify(c.mismatchedFields), c.registrationNumber, c.make, c.model,
         c.chassisNumber, c.engineNumber, c.expectedOwner, c.licencePlate, c.licenceMake, c.licenceModel, c.licenceOwner,
         c.licenceExpiry, c.registryOwner, c.provider, JSON.stringify(c.steps), c.fileKey, c.fileName, c.mimeType,
-        c.applicantName, c.email, c.phone, c.verifiedBy ? JSON.stringify(c.verifiedBy) : null, c.verifiedAt, c.createdAt],
+        c.applicantName, c.email, c.phone, c.verifiedBy ? JSON.stringify(c.verifiedBy) : null, c.verifiedAt, c.createdAt,
+        JSON.stringify(c.mismatches ?? []), c.tenantId ?? null, c.fileHash ?? null],
     );
   }
 
@@ -88,7 +92,7 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
 
   async latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]> {
     const rows = await this.sql(
-      `select distinct on (vehicle_id, document_type) * from onboarding_vehicle_checks where application_id = ?
+      `select distinct on (vehicle_id, document_type) * from onboarding_vehicle_checks where application_id = ? and tenant_id is null
         order by vehicle_id, document_type, created_at desc, id desc`,
       [applicationId],
     );
@@ -101,5 +105,24 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
       [applicationId],
     );
     return rows.map(toVehicleCheck);
+  }
+
+  async latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]> {
+    if (vehicleIds.length === 0) return [];
+    const rows = await this.sql(
+      `select distinct on (vehicle_id, document_type) * from onboarding_vehicle_checks where tenant_id = ? and vehicle_id in (?)
+        order by vehicle_id, document_type, created_at desc, id desc`,
+      [tenantId, [...vehicleIds]],
+    );
+    return rows.map(toVehicleCheck);
+  }
+
+  async fileUsedOutsideTenant(fileHash: string, tenantId: string): Promise<boolean> {
+    const [row] = await this.sql<{ used: boolean }>(
+      `select exists(select 1 from onboarding_vehicle_checks where file_hash = ? and coalesce(tenant_id, '') <> ?)
+        or exists(select 1 from onboarding_application_documents where file_hash = ? and coalesce(tenant_id, '') <> ?) as used`,
+      [fileHash, tenantId, fileHash, tenantId],
+    );
+    return row?.used === true;
   }
 }

@@ -63,6 +63,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
       id varchar(64) primary key, tenant_id varchar(64), plate_number varchar(64), make varchar(64), model varchar(128),
       year int, vin varchar(32), type varchar(32), status varchar(16)
     )`);
+    await run("alter table fleet_vehicles add column if not exists papers_required boolean not null default false");
     await run("insert into pickup_locations (id,state,area,name,address) values (?,?,'Ikeja','Pickup test site','1 Test Road')", [pickup, state]);
     await run(`insert into fleet_device_setup_requests (id, tenant_id, status, pickup_location_id)
       values (?,?,'awaiting_payment',?)`, [request, tenant, pickup]);

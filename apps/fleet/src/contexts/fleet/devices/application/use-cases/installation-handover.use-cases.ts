@@ -27,7 +27,7 @@ export type OnboardedVehicle = {
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/i;
 
 function vehicleType(value?: string | null): FleetVehicleType | undefined {
-  return FLEET_VEHICLE_TYPES.find((type) => type === value);
+  return FLEET_VEHICLE_TYPES.find((type) => type === (value === "car" ? "sedan" : value));
 }
 
 /** Onboarding accepts values fleet does not; those are left out rather than failing the handover. */

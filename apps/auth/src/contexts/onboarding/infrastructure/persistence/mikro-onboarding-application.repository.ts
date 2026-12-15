@@ -469,6 +469,7 @@ export class MikroOnboardingApplicationRepository
 
   async deleteVehicle(id: string): Promise<void> {
     const em = await this.em();
+    await em.getConnection().execute('delete from onboarding_vehicle_checks where vehicle_id = ? and tenant_id is null', [id]);
     await em.nativeDelete(OnboardingApplicationDocumentRecord, {
       vehicleId: id,
     });

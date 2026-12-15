@@ -27,6 +27,7 @@ import {
   FLEET_VEHICLE_TYPES,
   MAX_ENGINE_CAPACITY_CC,
   VEHICLE_PURCHASE_TYPES,
+  type FleetVehicleType,
   type VehiclePurchaseType,
 } from "../contexts/fleet/vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_CAPACITY_UNITS } from "../contexts/fleet/vehicles/domain/vehicle-capacity";
@@ -73,7 +74,7 @@ export class CreateVehicleDto {
   /** Vehicle body type */
   @IsOptional()
   @IsIn(FLEET_VEHICLE_TYPES)
-  type?: "truck" | "van" | "trailer";
+  type?: FleetVehicleType;
 
   @IsOptional()
   @IsIn(FLEET_FUEL_TYPES)
@@ -338,7 +339,7 @@ export class RecommendDriversQueryDto {
 
   @IsOptional()
   @IsIn(FLEET_VEHICLE_TYPES)
-  vehicleType?: "truck" | "van" | "trailer";
+  vehicleType?: FleetVehicleType;
 
   @IsOptional()
   @Type(() => Number)
@@ -376,7 +377,7 @@ export class RecommendVehiclesQueryDto {
   @ApiPropertyOptional({ enum: FLEET_VEHICLE_TYPES })
   @IsOptional()
   @IsIn(FLEET_VEHICLE_TYPES)
-  vehicleType?: "truck" | "van" | "trailer";
+  vehicleType?: FleetVehicleType;
 
   @ApiPropertyOptional({ enum: FLEET_FUEL_TYPES })
   @IsOptional()

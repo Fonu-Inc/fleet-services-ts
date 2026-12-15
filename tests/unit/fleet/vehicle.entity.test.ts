@@ -57,7 +57,7 @@ describe("Vehicle entity", () => {
   });
 
   it("throws for invalid type", () => {
-    expect(() => makeVehicle({ type: "bus" as any })).toThrow("type must be one of: truck, van, trailer");
+    expect(() => makeVehicle({ type: "tractor" as any })).toThrow("type must be one of: truck, van, trailer");
   });
 
   it("throws for negative capacity", () => {

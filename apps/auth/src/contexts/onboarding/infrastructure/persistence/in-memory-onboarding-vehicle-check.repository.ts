@@ -24,7 +24,7 @@ export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRep
     const latest = new Map<string, StoredVehicleCheck>();
     for (const check of this.newestFirst()) {
       const key = `${check.vehicleId}:${check.documentType}`;
-      if (check.applicationId === applicationId && !latest.has(key)) latest.set(key, structuredClone(check));
+      if (check.applicationId === applicationId && !check.tenantId && !latest.has(key)) latest.set(key, structuredClone(check));
     }
     return [...latest.values()];
   }
@@ -33,6 +33,19 @@ export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRep
     return this.newestFirst()
       .filter((check) => check.applicationId === applicationId)
       .map((check) => structuredClone(check));
+  }
+
+  async latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]> {
+    const latest = new Map<string, StoredVehicleCheck>();
+    for (const check of this.newestFirst()) {
+      const key = `${check.vehicleId}:${check.documentType}`;
+      if (check.tenantId === tenantId && vehicleIds.includes(check.vehicleId) && !latest.has(key)) latest.set(key, structuredClone(check));
+    }
+    return [...latest.values()];
+  }
+
+  async fileUsedOutsideTenant(fileHash: string, tenantId: string): Promise<boolean> {
+    return [...this.checks.values()].some((check) => check.fileHash === fileHash && check.tenantId !== tenantId);
   }
 
   /** Every check, newest first, for the in-memory KYC review list. */

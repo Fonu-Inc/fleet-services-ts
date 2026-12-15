@@ -61,6 +61,7 @@ import {
   UpdateDeviceUseCase,
   ValidateDeviceAssignmentUseCase,
 } from "./contexts/fleet/devices";
+import { VehiclePapersGate } from "./contexts/fleet/vehicles/infrastructure/papers/vehicle-papers.gate";
 import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
   InMemoryDeviceSetupRequestRepository,
@@ -987,6 +988,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
       ) => config.persistence.backend === "in-memory" ? inMemoryRepository : mikroRepository,
     },
     CreateDeviceSetupRequestUseCase,
+    VehiclePapersGate,
     ListDeviceSetupRequestsUseCase,
     GetDeviceSetupRequestUseCase,
     UpdateDeviceSetupRequestStatusUseCase,
