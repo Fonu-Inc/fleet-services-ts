@@ -18,7 +18,7 @@ import { InstallationDeviceAssignmentRecord, InstallationOrderRecord } from '@au
 import { DeviceStockWaitlistRepository, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { StockInstallationRepository, type PaidStockBatch } from '../../infrastructure/persistence/stock-installation.repository';
 
-type BookingInput = { offerId?: unknown; date?: unknown; timeSlot?: unknown; vehicleIds?: unknown; contactName?: unknown; contactPhone?: unknown; contactEmail?: unknown };
+type BookingInput = { offerId?: unknown; date?: unknown; timeSlot?: unknown; vehicleIds?: unknown; contactName?: unknown; contactPhone?: unknown; contactEmail?: unknown; notes?: unknown };
 
 /** The site contact's email is optional; when given it must look like one. */
 export function checkedContactEmail(value: unknown): string | null {
@@ -26,6 +26,14 @@ export function checkedContactEmail(value: unknown): string | null {
   if (!email) return null;
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Enter a valid contact email or leave it empty');
   return email;
+}
+
+/** Optional notes for the installer, up to 1000 characters. */
+export function checkedNotes(value: unknown): string | null {
+  const notes = typeof value === 'string' ? value.trim() : '';
+  if (!notes) return null;
+  if (notes.length > 1000) throw new BadRequestException('Installation notes must be 1000 characters or fewer');
+  return notes;
 }
 
 function checkedDay(value: unknown) {
@@ -132,6 +140,7 @@ export class StockInstallationService {
         throw new BadRequestException('Enter a contact name and valid phone number');
       }
       const contactEmail = checkedContactEmail(input.contactEmail);
+      const notes = checkedNotes(input.notes);
       const ids = input.vehicleIds;
       if (!Array.isArray(ids) || ids.length !== offer.quantity || new Set(ids).size !== ids.length
         || ids.some(id => typeof id !== 'string' || id.length < 1 || id.length > 64)) {
@@ -149,7 +158,7 @@ export class StockInstallationService {
         stockInstallation: { requestId, customerName: offer.organisation, customerEmail: offer.email, contactEmail, vehicles },
         orderNumber: buildOrderNumber(sequence), scheduledDate: day, timeSlot: slot,
         addressLine: (request.address || request.location).slice(0, 200), city: request.city, state: request.state,
-        siteContactName: contactName, siteContactPhone: contactPhone, notes: null, installerNotes: null,
+        siteContactName: contactName, siteContactPhone: contactPhone, notes, installerNotes: null,
         installerId: null, status: 'unassigned', preExceptionStatus: null, assignedAt: null, acceptedAt: null,
         startedAt: null, issueReportedAt: null, completedAt: null, cancelledAt: null, reminderSentAt: null,
         createdAt: now, updatedAt: now,

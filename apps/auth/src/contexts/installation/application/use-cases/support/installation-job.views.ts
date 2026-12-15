@@ -206,9 +206,11 @@ export function toJobDetail(parts: JobDetailParts) {
     customer: {
       customerName: parts.row?.customerName || (application?.organizationName ?? order.stockInstallation?.customerName ?? ''),
       customerType: customerTypeOf(application?.applicantType ?? parts.row?.tenantType),
+      contactName: order.siteContactName || null,
       phone: order.siteContactPhone,
       email: application?.businessEmail ?? order.stockInstallation?.contactEmail ?? order.stockInstallation?.customerEmail ?? null,
       address: orderAddress(order),
+      notes: order.notes,
       ...schedule(order),
     },
     installer: parts.installer
