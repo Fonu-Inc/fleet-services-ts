@@ -526,9 +526,11 @@ describe("an installer's jobs", () => {
     expect(detail.customer).toEqual({
       customerName: "Lagos Express Logistics",
       customerType: "Enterprise",
+      contactName: "Ada",
       phone: "+2347014452219",
       email: "ops@1.ng",
       address: "14 Kudirat Abiola Way, Ikeja, Lagos",
+      notes: null,
       scheduledDate: "2026-09-25",
       scheduledAt: "2026-09-25T07:00:00.000Z",
       scheduledUntil: "2026-09-25T11:00:00.000Z",
