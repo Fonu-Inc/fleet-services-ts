@@ -1,4 +1,4 @@
-import type { InstallationTimeSlot } from './installation-order';
+import { INSTALLATION_SLOT_HOURS, type InstallationTimeSlot } from './installation-order';
 import type { InstallerNotificationPreferences } from './installer';
 import { INSTALLER_TICKET_STATUS_LABELS } from './installer-support';
 
@@ -71,6 +71,7 @@ export type NotificationFacts = {
   reason?: string;
   customer?: string;
   rating?: number;
+  address?: string;
 };
 
 export type NotificationCopy = { title: string; body: string };
@@ -78,6 +79,28 @@ export type NotificationCopy = { title: string; body: string };
 const SLOT_NAMES: Record<InstallationTimeSlot, string> = { morning: 'Morning', afternoon: 'Afternoon' };
 
 const dayMonth = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+const weekdayDayMonth = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+function hour(h: number): string {
+  if (h === 12) return '12pm';
+  return h > 12 ? `${h - 12}pm` : `${h}am`;
+}
+
+/** "Tue 16 Dec, morning (8am–12pm)". Stored dates are the Lagos day at UTC midnight. */
+export function slotWhen(scheduledDate: Date, timeSlot: InstallationTimeSlot): string {
+  const { start, end } = INSTALLATION_SLOT_HOURS[timeSlot];
+  return `${weekdayDayMonth.format(scheduledDate).replace(',', '')}, ${timeSlot} (${hour(start)}–${hour(end)})`;
+}
+
+/** The SMS an installer gets for a new job. */
+export function jobAssignedSms(f: NotificationFacts): string {
+  const head = `FleetPro: New job ${f.jobNumber}, ${slotWhen(f.scheduledDate, f.timeSlot)}`;
+  const tail = '. Open the installer app for details.';
+  const room = 160 - head.length - tail.length - 2;
+  const address = f.address && room > 10 ? `, ${f.address.length > room ? `${f.address.slice(0, room - 1).trimEnd()}…` : f.address}` : '';
+  return `${head}${address}${tail}`;
+}
 
 function deviceName(device: NotifiedDevice | undefined): string {
   if (!device) return 'A device';
@@ -90,7 +113,10 @@ function sentence(text: string | undefined): string {
 }
 
 const COPY: Record<JobNotificationType, (facts: NotificationFacts) => NotificationCopy> = {
-  job_assigned: (f) => ({ title: 'New job assigned', body: `You have been assigned a new installation job (${f.jobNumber}).` }),
+  job_assigned: (f) => ({
+    title: `New job ${f.jobNumber}`,
+    body: `${slotWhen(f.scheduledDate, f.timeSlot)}${f.address ? `, ${f.address}` : ''}. Open the installer app for details.`,
+  }),
   job_updated: (f) => ({ title: 'Job updated', body: `Installation details for Job #${f.jobNumber} have been updated.` }),
   job_reminder: (f) => ({
     title: 'Installation reminder',

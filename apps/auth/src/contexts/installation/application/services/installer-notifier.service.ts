@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
+import { orderAddress } from '@auth/installation/domain/installation-address';
 import {
+  jobAssignedSms,
   notificationCopy,
   preferencesOf,
   ticketChangeKey,
@@ -47,7 +49,7 @@ export function installerSmsEventId(dedupeKey: string): string {
   return createHash('sha256').update(`installer_sms:${dedupeKey}`).digest('hex');
 }
 
-type Message = { inboxOnly?: boolean; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string };
+type Message = { inboxOnly?: boolean; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string; sms?: string };
 
 /** The email copy. Job assignments also get a short SMS below. */
 function outbound(installer: StoredInstaller, copy: NotificationCopy): Pick<TenantNotification, 'channel' | 'recipient' | 'content'> {
@@ -89,9 +91,13 @@ export class InstallerNotifier {
       reason: notice.reason,
       customer: notice.customer,
       rating: notice.rating,
+      address: orderAddress(order),
     });
     const dedupeKey = `${notice.type}:${order.id}:${notice.stamp}`;
-    await this.send(installer, { type: notice.type, copy, orderId: order.id, dedupeKey,
+    const sms = notice.type === 'job_assigned'
+      ? jobAssignedSms({ jobNumber: order.orderNumber, scheduledDate: order.scheduledDate, timeSlot: order.timeSlot, address: orderAddress(order) })
+      : undefined;
+    await this.send(installer, { type: notice.type, copy, sms, orderId: order.id, dedupeKey,
       inboxOnly: Boolean(order.stockOfferId && notice.type === 'job_assigned') }, now);
   }
 
@@ -128,7 +134,7 @@ export class InstallerNotifier {
             recipient: phoneNumber,
             channel: 'sms',
             notificationType: message.type,
-            content: `${message.copy.title}. ${message.copy.body}`,
+            content: message.sms ?? `${message.copy.title}. ${message.copy.body}`,
           },
           installerSmsEventId(message.dedupeKey),
         ),

@@ -16,6 +16,7 @@ import type { StoredInstaller } from '@auth/installation/domain/installer.reposi
 import type { JobDevice, JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 import type { StoredSim } from '@auth/sims/domain/sim.repository';
 import { toActionsView, toChecklistView, toCompletionView, toEvidenceView } from './job-execution.views';
+import { orderAddress } from '@auth/installation/domain/installation-address';
 
 export type DeviceIndex = Map<string, JobDevice>;
 
@@ -201,7 +202,7 @@ export function toJobDetail(parts: JobDetailParts) {
       customerType: application ? CUSTOMER_TYPES[application.applicantType] : null,
       phone: order.siteContactPhone,
       email: application?.businessEmail ?? order.stockInstallation?.contactEmail ?? order.stockInstallation?.customerEmail ?? null,
-      address: `${order.addressLine}, ${order.city}, ${order.state}`,
+      address: orderAddress(order),
       ...schedule(order),
     },
     installer: parts.installer

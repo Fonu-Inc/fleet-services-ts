@@ -258,7 +258,7 @@ export class OnboardingStockHoldService {
       body: [
         emailParagraph(html(`Your payment of ${ngn(payment.amountKobo)} went through, but someone else paid for some of the same devices just before you. Your money is safe.`)),
         emailList(lines),
-        emailParagraph('Choose what to do with the rest: take a different model, accept the mix we suggest, wait for the same model to come back in stock, or get a refund to your TruckMoov wallet.'),
+        emailParagraph('Choose what to do with the rest: take a different model, accept the mix we suggest, wait for the same model to come back in stock, or get a refund to your FleetPro wallet.'),
         emailButton('Choose an option', html(link)),
         emailMeta(html(`Application reference: ${application.reference} · Payment reference: ${payment.reference}`)),
       ].join('\n'),

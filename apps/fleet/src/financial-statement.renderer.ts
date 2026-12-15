@@ -58,7 +58,7 @@ export type StatementOptions = {
 };
 
 const DEFAULT_OPTIONS: Required<Omit<StatementOptions, "companyName" | "preparedBy" | "notes" | "accentColor">> = {
-  title: "TruckMoov — Financial Statement",
+  title: "FleetPro — Financial Statement",
   includeCoverPage: true,
   includeSummary: true,
   includeVehiclePL: true,
@@ -139,7 +139,7 @@ export function renderStatementCsv(s: FinancialStatement, opts: StatementOptions
 export async function renderStatementXlsx(s: FinancialStatement, opts: StatementOptions = {}): Promise<Buffer> {
   const o = withDefaults(opts);
   const wb = new Workbook();
-  wb.creator = opts.companyName ?? "TruckMoov";
+  wb.creator = opts.companyName ?? "FleetPro";
 
   if (o.includeSummary) {
     const summary = wb.addWorksheet("Summary");

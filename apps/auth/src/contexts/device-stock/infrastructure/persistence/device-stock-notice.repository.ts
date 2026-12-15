@@ -9,7 +9,7 @@ export class DeviceStockNoticeRepository {
 
   /** Stock jobs whose current assignment has not been announced by email or SMS yet. */
   stockJobNotices() {
-    return this.stock.atomic(tx => tx.execute<StockJobNotice[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, i.email, i.phone_number,
+    return this.stock.atomic(tx => tx.execute<StockJobNotice[]>(`select j.id, j.installer_id, j.order_number, j.scheduled_date, j.time_slot, j.address_line, j.city, j.state, i.email, i.phone_number,
       j.stock_email_notice_key, j.stock_sms_notice_key, n.notice_key
       from installation_orders j join installers i on i.id = j.installer_id
       cross join lateral (select j.installer_id || ':' || extract(epoch from j.assigned_at)::text notice_key) n

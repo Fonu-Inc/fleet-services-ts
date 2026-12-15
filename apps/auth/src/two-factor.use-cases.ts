@@ -17,7 +17,7 @@ import {
 import { checkCodeAttempt } from './two-factor-attempts';
 
 export const RECOVERY_CODE_COUNT = 8;
-export const TOTP_ISSUER = 'TruckMoov';
+export const TOTP_ISSUER = 'FleetPro';
 
 export class TwoFactorAlreadyEnrolledError extends Error {
   constructor() {

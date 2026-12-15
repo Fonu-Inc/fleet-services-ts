@@ -27,6 +27,7 @@ import {
   type InstallerPhotoStorage,
 } from '@auth/installation/domain/ports/installer-photo-storage.port';
 import { scheduledInstants, toFeedbackView } from './support/installation-job.views';
+import { orderAddress } from '@auth/installation/domain/installation-address';
 
 @Injectable()
 export class GetInstallationStatusUseCase {
@@ -91,7 +92,7 @@ export class GetInstallationStatusUseCase {
           timeSlot: order.timeSlot,
           timeSlotLabel: INSTALLATION_SLOT_LABELS[order.timeSlot],
           ...scheduledInstants(order),
-          location: `${order.addressLine}, ${order.city}, ${order.state}`,
+          location: orderAddress(order),
           siteContactName: order.siteContactName,
           siteContactPhone: order.siteContactPhone,
           notes: order.notes,

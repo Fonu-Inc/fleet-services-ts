@@ -37,7 +37,7 @@ export type StockOffer = {
 };
 export type StockJobNotice = {
   id: string; installer_id: string; notice_key: string; order_number: string; scheduled_date: Date | string;
-  time_slot: InstallationTimeSlot; email: string; phone_number: string;
+  time_slot: InstallationTimeSlot; email: string; phone_number: string; address_line: string; city: string; state: string;
   stock_email_notice_key: string | null; stock_sms_notice_key: string | null;
 };
 export type StockPayment = {

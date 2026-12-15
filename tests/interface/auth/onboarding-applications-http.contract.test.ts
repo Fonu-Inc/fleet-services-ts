@@ -612,7 +612,7 @@ describe('Onboarding applications HTTP contract', () => {
     const sent = sentCodes.at(-1);
     expect(sent?.channel).toBe('sms');
     expect(sent?.to).toBe('+2348000000000');
-    expect(sent?.body).toContain('TruckMoov verification code');
+    expect(sent?.body).toContain('FleetPro verification code');
   });
 
   it('masks the destination it sent a code to', async () => {

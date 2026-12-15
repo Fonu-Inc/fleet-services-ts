@@ -125,15 +125,15 @@ describe("the notification preference matrix", () => {
     await h.notifier.notify(notice("job_assigned"), NOW);
 
     expect(await rows(h)).toMatchObject([
-      { type: "job_assigned", title: "New job assigned", body: "You have been assigned a new installation job (FL-1024).", orderId: "1024", jobNumber: null },
+      { type: "job_assigned", title: "New job FL-1024", body: "Wed 30 Sept, morning (8am–12pm), 14 Kudirat Abiola Way, Ikeja, Lagos. Open the installer app for details.", orderId: "1024", jobNumber: null },
     ]);
     expect(h.publisher.notify.mock.calls).toEqual([[{
       tenantId: "system", notificationType: "job_assigned", channel: "email", recipient: "ada@fieldops.ng",
-      content: "New job assigned\n\nYou have been assigned a new installation job (FL-1024).",
+      content: "New job FL-1024\n\nWed 30 Sept, morning (8am–12pm), 14 Kudirat Abiola Way, Ikeja, Lagos. Open the installer app for details.",
     }]]);
     expect(h.publisher.publish.mock.calls).toEqual([[{
       tenantId: "system", notificationType: "job_assigned", channel: "sms", recipient: "+2348031234567",
-      content: "New job assigned. You have been assigned a new installation job (FL-1024).",
+      content: "FleetPro: New job FL-1024, Wed 30 Sept, morning (8am–12pm), 14 Kudirat Abiola Way, Ikeja, Lagos. Open the installer app for details.",
     }, installerSmsEventId("job_assigned:1024:s1")]]);
     expect(installerSmsEventId("job_assigned:1024:s1")).toBe(
       createHash("sha256").update("installer_sms:job_assigned:1024:s1").digest("hex"),
@@ -469,7 +469,7 @@ describe("producers", () => {
     expect(booked.data.status).toBe("assigned");
     const installerId = (await h.orders.findByApplicationId("app-1"))?.installerId;
     expect(await rows(h, installerId!)).toMatchObject([
-      { type: "job_assigned", body: `You have been assigned a new installation job (${booked.data.orderNumber}).` },
+      { type: "job_assigned", title: `New job ${booked.data.orderNumber}`, body: expect.stringContaining("14 Kudirat Abiola Way, Ikeja, Lagos") },
     ]);
   });
 
@@ -479,7 +479,7 @@ describe("producers", () => {
     await h.sweep.run(NOW);
 
     const installerId = (await h.orders.findById("o1"))?.installerId;
-    expect(await rows(h, installerId!)).toMatchObject([{ type: "job_assigned", body: "You have been assigned a new installation job (FL-o1)." }]);
+    expect(await rows(h, installerId!)).toMatchObject([{ type: "job_assigned", title: "New job FL-o1", body: expect.stringContaining("Open the installer app for details.") }]);
   });
 
   it("tells the assigned installer the admin changed the job", async () => {

@@ -6,7 +6,7 @@ import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
 import { emailButton, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
-import { notificationCopy } from '@auth/installation/domain/installer-notification';
+import { jobAssignedSms, notificationCopy } from '@auth/installation/domain/installer-notification';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { ConfirmApplicationPaymentUseCase } from '@auth/onboarding/application/use-cases/pay-for-application.use-cases';
 import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
@@ -19,8 +19,9 @@ import { DeviceStockAssignmentRepository } from '../../infrastructure/persistenc
 import { DeviceStockNoticeRepository } from '../../infrastructure/persistence/device-stock-notice.repository';
 
 import { DeviceSetupStockApprovalService } from './device-setup-stock-approval.service';
+import { formatAddress } from '@auth/installation/domain/installation-address';
 const EMAIL_LOCK = 8246113070040;
-const emailSubject = 'Devices are available for your TruckMoov request';
+const emailSubject = 'Devices are available for your FleetPro request';
 const html = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 /** The periodic pass: releases and allocation, offer emails, installer notices, automatic assignment and payment rechecks. */
@@ -89,9 +90,11 @@ export class DeviceStockSweepService {
     const publisher = this.notifications;
     const notices = await this.outbox.stockJobNotices();
     for (const job of notices) {
-      const copy = notificationCopy('job_assigned', {
+      const facts = {
         jobNumber: job.order_number, scheduledDate: new Date(job.scheduled_date), timeSlot: job.time_slot,
-      });
+        address: formatAddress(job.address_line, job.city, job.state),
+      };
+      const copy = notificationCopy('job_assigned', facts);
       await Promise.allSettled((['email', 'sms'] as const).map(async channel => {
         const column = channel === 'email' ? 'stock_email_notice_key' : 'stock_sms_notice_key';
         if (job[column] === job.notice_key) return;
@@ -100,7 +103,7 @@ export class DeviceStockSweepService {
           const eventId = createHash('sha256').update(`stock-installation:${job.id}:${job.notice_key}:${channel}`).digest('hex');
           await publisher.publish({
             tenantId: SYSTEM_TENANT_ID, recipient, channel, notificationType: 'job_assigned',
-            content: channel === 'email' ? `${copy.title}\n\n${copy.body}` : `${copy.title}. ${copy.body}`,
+            content: channel === 'email' ? `${copy.title}\n\n${copy.body}` : jobAssignedSms(facts),
           }, eventId);
           await this.outbox.markStockJobNotice(job.id, column, job.notice_key);
         }, undefined, error => this.logger.warn(`stock_installation_notice_retry:${job.id}:${channel}:${String(error)}`));
@@ -115,7 +118,7 @@ export class DeviceStockSweepService {
         const o = e.offer_id ? (await this.repo.offers(r.id)).find(o => o.id === e.offer_id) : null;
         if (r.opted_out_at || e.offer_id && o?.state !== 'held') continue;
         const model = `${r.manufacturer} ${r.model}`;
-        const subject = o ? emailSubject : 'You joined the TruckMoov device stock waitlist';
+        const subject = o ? emailSubject : 'You joined the FleetPro device stock waitlist';
         const waiting = r.replaces_request_id ? (await this.repo.row(r.replaces_request_id)).waiting : r.waiting;
         const text = o ? `${model}: ${o.quantity} available for this offer. ${waiting} still waitlisted.`
           : `You are on the waitlist for ${model}. We will email you when there are units available to offer.`;

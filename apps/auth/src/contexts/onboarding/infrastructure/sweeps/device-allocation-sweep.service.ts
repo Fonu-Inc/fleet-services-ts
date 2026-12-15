@@ -89,7 +89,7 @@ export class DeviceAllocationSweepService implements OnApplicationBootstrap, OnA
         async () => {
           await this.mailer.send({
             to: (application.billingEmailVerifiedAt && application.billingEmail) || application.businessEmail,
-            subject: 'Devices are back in stock for your TruckMoov application',
+            subject: 'Devices are back in stock for your FleetPro application',
             kind: 'device_stock_available',
             template: STOCK_AVAILABLE_TEMPLATE,
             variables: { quantity: String(quantity), reference: application.reference },
@@ -110,7 +110,7 @@ export const STOCK_AVAILABLE_TEMPLATE = emailLayout({
   preheader: 'Up to {{quantity}} of the devices you are waiting for are now in stock.',
   body: [
     emailParagraph('Up to {{quantity}} of the devices you are waiting for are now in stock.'),
-    emailParagraph('No devices have been reserved, assigned, or charged. Contact TruckMoov support to check availability and arrange payment before assignment.'),
+    emailParagraph('No devices have been reserved, assigned, or charged. Contact FleetPro support to check availability and arrange payment before assignment.'),
     emailMeta('Application reference: {{reference}}'),
   ].join('\n'),
 });

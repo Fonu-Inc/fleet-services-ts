@@ -39,7 +39,7 @@ describe("financial statement renderers", () => {
     expect(head).toBe("%PDF-1.4");
     const body = pdf.toString("latin1");
     expect(body).toContain("%%EOF");
-    expect(body).toContain("TruckMoov");
+    expect(body).toContain("FleetPro");
     expect(body).toContain("startxref");
   });
 
@@ -71,7 +71,7 @@ describe("financial statement renderers", () => {
   it("omits cover page and summary in PDF when toggled off", () => {
     const pdf = renderStatementPdf(sample(), { includeCoverPage: false, includeSummary: false });
     const body = pdf.toString("latin1");
-    expect(body).not.toContain("TruckMoov");
+    expect(body).not.toContain("FleetPro");
     expect(body).toContain("Per-Vehicle P&L");
   });
 

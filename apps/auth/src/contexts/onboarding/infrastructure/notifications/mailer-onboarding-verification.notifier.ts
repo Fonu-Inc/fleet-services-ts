@@ -56,7 +56,7 @@ export class MailerOnboardingVerificationNotifier
       await this.notifications.send({
         channel: 'sms',
         to: input.destination,
-        body: `${input.code} is your TruckMoov verification code. It expires in ${expiryMinutes} minutes.`,
+        body: `${input.code} is your FleetPro verification code. It expires in ${expiryMinutes} minutes.`,
         contentType: 'text',
         notificationType: 'onboarding_verification_code',
         otp: input.code,

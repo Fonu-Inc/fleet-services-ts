@@ -51,6 +51,7 @@ import { installerJob } from './support/current-installer';
 import { JOB_CHANGED_MESSAGE, moveJob } from './support/job-transition';
 import { assertGateOpen } from './support/checklist-gates';
 import type { JobKnown } from './support/installation-job.views';
+import { orderAddress } from '@auth/installation/domain/installation-address';
 
 /** Seven days, the longest a storage link can last: the customer may open the email later. */
 const EN_ROUTE_PHOTO_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -68,7 +69,7 @@ function enRouteEmail(order: StoredInstallationOrder, installer: StoredInstaller
     + emailDetails([
       ['Installer', escapeHtml(installer.fullName)],
       ['Phone', escapeHtml(installer.phoneNumber)],
-      ['Address', escapeHtml(`${order.addressLine}, ${order.city}`)],
+      ['Address', escapeHtml(orderAddress(order))],
       ['Installation', escapeHtml(order.orderNumber)],
     ])
     + emailParagraph(`Call them on ${escapeHtml(installer.phoneNumber)} if you need to reach them.`);
@@ -85,8 +86,7 @@ export function enRouteMessages(
   customerEmail: string | null,
   photoUrl: string | null = null,
 ): Pick<TenantNotification, 'channel' | 'recipient' | 'content' | 'contentType' | 'imageUrl'>[] {
-  const line = `${installer.fullName} (${installer.phoneNumber}) is on the way to ${order.addressLine}, ${order.city} for installation ${order.orderNumber}.`;
-  const text = `TruckMoov: ${line}`;
+  const text = `FleetPro: Your installer ${installer.fullName} is on the way to ${orderAddress(order)} for job ${order.orderNumber}. Installer phone: ${installer.phoneNumber}.`;
   return [
     ...(customerEmail
       ? [{ channel: 'email' as const, recipient: customerEmail, content: enRouteEmail(order, installer, photoUrl), contentType: 'html' as const }]

@@ -99,7 +99,7 @@ describe.skipIf(!dbEnabled)('physical stock offers (PostgreSQL)',()=>{
     await expect(assignments.assign(older,[ids[0]!],'admin')).rejects.toThrow(/paid/);
     await expect(service.offers.customer(older,token(newer))).rejects.toThrow(/not found/);
     await service.sweep.sendPending();
-    expect(send.mock.calls.some(([msg])=>(msg as {subject:string}).subject==='Devices are available for your TruckMoov request')).toBe(true);
+    expect(send.mock.calls.some(([msg])=>(msg as {subject:string}).subject==='Devices are available for your FleetPro request')).toBe(true);
     const [offer]=(await service.offers.customer(older,token(older))).offers;
     expect(offer).toMatchObject({quantity:3,amountKobo:26100000,state:'held',initialCheckout:false});
     await expect(service.offers.checkout(older,offer!.id,token(older),26000000)).rejects.toThrow(/Review/);
