@@ -96,6 +96,7 @@ describe('routing a request between partners and the platform', () => {
 
   it('leaves it to the platform when no partner can fill it', async () => {
     const repo = {
+      enabled: true,
       requestModels: vi.fn(async () => [{ id: 'r1', status: 'under_review', ...request }, { id: 'r2', status: 'under_review', ...request, stockModelId: null, manufacturer: 'Teltonika', model: 'FMB920' }]),
       stockedModels: vi.fn(async () => stocked),
     };
