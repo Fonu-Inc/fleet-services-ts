@@ -11,6 +11,8 @@ import type {
   StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerStateError } from '../domain/device-partner';
+import type { WaitingDeviceRequest } from '../domain/device-request-notice';
+import { ORGANISATION_NAME } from '../../../mikro-device-setup-request.repository';
 import type { KycDocument, KycStatus, KycSubject, KycVerdict, StoredKyc } from '../domain/kyc';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { freePlatformStockSql } from '@auth/device-stock/infrastructure/persistence/free-platform-stock.sql';
@@ -384,6 +386,23 @@ export class DevicePartnerRepository {
   private async assertFleet(): Promise<void> {
     const [fleet] = await this.sql<{ present: boolean }>("select to_regclass('fleet_devices') is not null present");
     if (!fleet?.present) throw new ServiceUnavailableException('Device inventory is not available');
+  }
+
+  /** Customer device requests still waiting for review, made since `since`. */
+  async waitingDeviceRequests(since: Date): Promise<WaitingDeviceRequest[]> {
+    const [table] = await this.sql<{ present: boolean }>("select to_regclass('fleet_device_setup_requests') is not null present");
+    if (!table?.present) return [];
+    const rows = await this.sql(`select r.id, r.reference_number, ${ORGANISATION_NAME} organisation_name, r.requesting_email, r.quantity,
+        r.manufacturer, r.model, (select p.name from pickup_locations p where p.id = r.pickup_location_id) pickup_location_name,
+        (select s.model_id from device_setup_stock_reviews s where s.request_id = r.id) stock_model_id, r.created_at
+      from fleet_device_setup_requests r where r.status = 'under_review' and r.created_at > ? order by r.created_at desc limit 200`, [since]);
+    return rows.map((r) => ({
+      id: r.id as string, referenceNumber: r.reference_number as string,
+      requester: (r.organisation_name ?? r.requesting_email ?? 'a customer') as string, quantity: Number(r.quantity ?? 1),
+      manufacturer: (r.manufacturer as string | null) ?? null, model: (r.model as string | null) ?? null,
+      pickupLocationName: (r.pickup_location_name as string | null) ?? null, stockModelId: (r.stock_model_id as string | null) ?? null,
+      createdAt: new Date(r.created_at as string),
+    }));
   }
 
   async stockByModel(partnerId: string) {

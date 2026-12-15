@@ -52,7 +52,7 @@ type Row = {
  * A name the tenant sent wins; otherwise the one the tenants list shows, from
  * onboarding then branding. Fleet has no tenant names, so it stores none.
  */
-const ORGANISATION_NAME = `coalesce(
+export const ORGANISATION_NAME = `coalesce(
   nullif(trim(r.organisation_name), ''),
   (select nullif(trim(o.company->>'companyName'), '')
      from system_tenant_onboardings o
@@ -260,6 +260,13 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     throw new ConflictException(`A device request cannot be moved to ${input.status} here`);
   }
 
+  /** Marks every request whose requester has not had a receipt, and returns them. */
+  async claimForReceipt(): Promise<RequestAwaitingAlert[]> {
+    if (!(await this.tableExists())) return [];
+    return (await this.query<AlertRow>(`update fleet_device_setup_requests r set receipt_sent_at = now()
+      where r.receipt_sent_at is null returning ${ALERT_COLUMNS}`, [])).map(toAlert);
+  }
+
   private async ref(id: string): Promise<SetupRequestRef> {
     const [row] = await this.query<{ tenant_id: string }>('select tenant_id from fleet_device_setup_requests where id = ?', [id]);
     if (!row) throw new NotFoundException('Device request not found');
@@ -276,6 +283,44 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
     return orm.em.getConnection().execute<T[]>(sql, params);
   }
 
+}
+
+export type RequestAwaitingAlert = {
+  id: string;
+  referenceNumber: string;
+  requester: string;
+  requestingEmail: string | null;
+  quantity: number;
+  manufacturer: string | null;
+  model: string | null;
+  pickupLocationName: string | null;
+};
+
+type AlertRow = {
+  id: string;
+  reference_number: string;
+  organisation_name: string | null;
+  requesting_email: string | null;
+  quantity: number | string;
+  manufacturer: string | null;
+  model: string | null;
+  pickup_location_name: string | null;
+};
+
+const ALERT_COLUMNS = `r.id, r.reference_number, ${ORGANISATION_NAME} as organisation_name, r.requesting_email, r.quantity,
+  r.manufacturer, r.model, (select p.name from pickup_locations p where p.id = r.pickup_location_id) as pickup_location_name`;
+
+function toAlert(row: AlertRow): RequestAwaitingAlert {
+  return {
+    id: row.id,
+    referenceNumber: row.reference_number,
+    requester: row.organisation_name ?? row.requesting_email ?? 'A customer',
+    requestingEmail: row.requesting_email,
+    quantity: Number(row.quantity ?? 1),
+    manufacturer: row.manufacturer,
+    model: row.model,
+    pickupLocationName: row.pickup_location_name,
+  };
 }
 
 function lastNote(timeline: Array<{ note: string | null }>): string | null {

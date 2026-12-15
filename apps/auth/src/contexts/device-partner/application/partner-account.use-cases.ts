@@ -18,6 +18,7 @@ import {
 } from '../domain/device-partner';
 import { TenantNotificationPublisher } from '../../../tenant-notification.publisher';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
+import { deviceRequestNoticeMessage, requestsForPartner } from '../domain/device-request-notice';
 import { PartnerPortalUseCases } from './partner-portal.use-cases';
 import { requirePartner } from './partner-caller';
 
@@ -164,9 +165,11 @@ export class PartnerAccountUseCases {
     const caller = { partner, userId };
     const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000);
     const day = (d: Date) => d.toISOString().slice(0, 10);
-    const [dashboard, models, created, completed, attention, verified, partnerTickets] = await Promise.all([
+    const [dashboard, models, stock, requests, created, completed, attention, verified, partnerTickets] = await Promise.all([
       this.portal.dashboardOf(partner),
       this.repo.models({ partnerId: caller.partner.id }),
+      this.repo.stockByModel(caller.partner.id),
+      this.repo.waitingDeviceRequests(since),
       this.orders.listForPartner(caller.partner.id, { createdFrom: day(since), sort: 'newest', limit: 50 }),
       this.orders.listForPartner(caller.partner.id, { statuses: ['completed'], completedFrom: day(since), sort: 'completion', limit: 50 }),
       this.orders.listForPartner(caller.partner.id, { statuses: ['overdue', 'issue_reported', 'unassigned'], sort: 'newest', limit: 50 }),
@@ -186,6 +189,11 @@ export class PartnerAccountUseCases {
           href: '/inventory?view=models', at: m.reviewedAt,
         });
       }
+    }
+    const inStock = new Set(stock.filter((s) => s.available > 0).map((s) => s.model_id));
+    for (const r of requestsForPartner(requests, models.filter((m) => m.status === 'approved' && inStock.has(m.id)))) {
+      push({ id: `device_request:${r.id}`, type: 'device_request', preference: 'deviceRequests', title: `New device request ${r.referenceNumber}`,
+        message: deviceRequestNoticeMessage(r), href: '/devices/requests', at: r.createdAt });
     }
     for (const a of dashboard.alerts.filter((x) => x.type !== 'model_rejected')) {
       push({

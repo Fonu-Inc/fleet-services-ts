@@ -15,7 +15,7 @@ export type DevicePartnerProfile = {
 };
 
 export const PARTNER_NOTIFICATION_PREFERENCES = [
-  'modelDecisions', 'lowStock', 'stockWaitlist', 'newInstallations', 'requiresAttention', 'installationIssues',
+  'modelDecisions', 'deviceRequests', 'lowStock', 'stockWaitlist', 'newInstallations', 'requiresAttention', 'installationIssues',
   'installationsCompleted', 'installerVerification', 'offerResponses', 'support', 'email', 'inPlatform',
 ] as const;
 export type PartnerNotificationPreference = (typeof PARTNER_NOTIFICATION_PREFERENCES)[number];

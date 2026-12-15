@@ -306,6 +306,7 @@ export class DeviceSetupRequestRecord {
   decidedBy?: string | null;
   decidedAt?: Date | null;
   decisionReason?: string | null;
+  receiptSentAt?: Date | null;
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -343,6 +344,7 @@ export const DeviceSetupRequestRecordSchema = new EntitySchema<DeviceSetupReques
     decidedBy: { type: "string", length: 64, nullable: true },
     decidedAt: { type: "datetime", nullable: true },
     decisionReason: { type: "string", length: 1000, nullable: true },
+    receiptSentAt: { type: "datetime", nullable: true },
     createdAt: { type: "datetime", defaultRaw: "now()" },
     updatedAt: { type: "datetime", onUpdate: () => new Date(), defaultRaw: "now()" },
   },
