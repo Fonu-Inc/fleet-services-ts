@@ -46,10 +46,10 @@ export const NOTICE_COPY: Record<NoticeKind, NoticeCopy> = {
     showItems: true,
   },
   renewal_issued: {
-    subject: 'Your licence renewal invoice {{invoiceNumber}} is ready',
-    headline: 'Your licence renewal invoice is ready',
+    subject: 'Your subscription renewal invoice {{invoiceNumber}} is ready',
+    headline: 'Your subscription renewal invoice is ready',
     paragraphs: [
-      'Hello {{customerName}}, invoice {{invoiceNumber}} for {{amountOwedNgn}} renews your licence.',
+      'Hello {{customerName}}, invoice {{invoiceNumber}} for {{amountOwedNgn}} renews your subscription.',
       'It is due on {{dueDate}}. Pay from Billing in the app by {{dueDate}}.',
       'After the due date you have {{graceDays}} before the account is paused.',
     ],

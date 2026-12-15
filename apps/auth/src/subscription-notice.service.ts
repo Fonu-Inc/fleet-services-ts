@@ -135,7 +135,7 @@ export class SubscriptionNoticeService {
         `Your subscription is valid from ${receipt.periodStart} to ${receipt.periodEnd}.`,
       ],
       details: [
-        ['Amount', ngn(koboToNgn(receipt.amountKobo))],
+        ['Amount paid', ngn(koboToNgn(receipt.amountKobo))],
         ['Reference', receipt.reference],
         ['Date', receipt.paidOn],
         ['Plan', receipt.planName],
