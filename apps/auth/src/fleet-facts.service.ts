@@ -465,6 +465,33 @@ export class FleetFactsService {
     });
   }
 
+  /** A tracker's live state on Traccar and the command replies stored since `since`. Null when fleet could not be asked. */
+  async traccarState(imei: string, since: Date | null): Promise<Record<string, unknown> | null> {
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) return null;
+    return this.orWarn(`fleet_traccar_state_failed:${imei}`, null, async () => {
+      const response = await axios.get<{ data?: Record<string, unknown> }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/traccar/state`,
+        { headers, params: { imei, ...(since ? { since: since.toISOString() } : {}) }, timeout: 15000, validateStatus: () => true },
+      );
+      return response.status === 200 ? response.data?.data ?? null : null;
+    });
+  }
+
+  /** Sends a command to the tracker over its GPRS session. Null when fleet could not be asked. */
+  async traccarCommand(imei: string, command: string): Promise<Record<string, unknown> | null> {
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) return null;
+    return this.orWarn(`fleet_traccar_command_failed:${imei}`, null, async () => {
+      const response = await axios.post<{ data?: Record<string, unknown> }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/traccar/commands`,
+        { imei, command },
+        { headers, timeout: 10000, validateStatus: () => true },
+      );
+      return response.status >= 200 && response.status < 300 ? response.data?.data ?? null : null;
+    });
+  }
+
   /** Opens verification on the tenant's named devices, skipping any already waiting or verified. Null when fleet could not be asked. */
   async beginDeviceVerification(
     tenantId: string,

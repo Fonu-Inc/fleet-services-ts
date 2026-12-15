@@ -1,3 +1,4 @@
+import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { emailDetails, emailLayout, emailParagraph } from '@shared/mailer';
 import { lagosToday } from '@shared/devices';
@@ -118,6 +119,7 @@ export class InstallerJobActionsUseCases {
     @Inject(INSTALLATION_COMPLETION) private readonly completion: InstallationCompletion,
     @Inject(TenantNotificationPublisher) private readonly publisher: TenantNotificationPublisher,
     @Optional() @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos?: InstallerPhotoStorage,
+    @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly checks?: DeviceCommandLog,
   ) {}
 
   /** Accepting an offer schedules it. */
@@ -221,7 +223,7 @@ export class InstallerJobActionsUseCases {
       throw new InstallationJobConflictError(`${done}/${CHECKLIST_ITEMS.length} checklist items are complete`);
     }
     for (const gate of CHECKLIST_GATES) {
-      await assertGateOpen({ orders: this.orders, devices: this.devices }, order, gate);
+      await assertGateOpen({ orders: this.orders, devices: this.devices, checks: this.checks }, order, gate);
     }
   }
 

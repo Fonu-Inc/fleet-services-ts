@@ -53,19 +53,38 @@ export class InstallerJobWorkController {
 
   @Post('device-commands')
   @ApiOperation({
-    summary: "Send one of the device partner's saved setup commands to a unit's device by SMS, while en route or in progress",
+    summary:
+      "Send one of the device partner's saved setup commands to a unit. Over GPRS when the tracker is online, so its reply is captured; otherwise data.smsLink opens the installer's own Messages app with the SIM number and command filled in",
   })
-  @Changed('The job, with the send in commandSetup. message is "Command sent".')
+  @Changed('The job, with the send in commandSetup, plus sentVia ("gprs" or "installer_phone") and smsLink (null over GPRS). message is "Command sent" or "Open your Messages app to send".')
   @InvalidInstallerBody('"This command is not one the device partner saved for this model", "Enter a value for <name>", "Enter the device\'s SIM number", "Bind the device to this unit before sending it commands".')
   @InstallerErrors(JOB_NOT_FOUND)
-  @ApiErrorResponse(409, `"${'Set off to the customer or start the installation to send commands to the device'}", "Wait a few seconds before sending another command", or "Too many commands sent to this device in the last hour. Try again later"`)
-  @ApiErrorResponse(502, '"The SMS could not be sent: <reason>"; the failed send is recorded on the job')
+  @ApiErrorResponse(409, `"${'Set off to the customer or start the installation to send commands to the device'}", "Wait for the device to answer the last command", "Wait a few seconds before sending another command", or "Too many commands sent to this device in the last hour. Try again later"`)
+  @ApiErrorResponse(502, '"The command could not be sent: <reason>"; the failed send is recorded on the job')
   async sendDeviceCommand(
     @Param('jobId') jobId: string,
     @Body() body: SendDeviceCommandDto,
     @Headers('authorization') authorization?: string,
   ) {
-    return this.changed(authorization, jobId, (token) => this.commands.send(token, jobId, body), 'Command sent');
+    const token = bearer(authorization);
+    return mapped(async () => {
+      const result = await this.commands.send(token, jobId, body);
+      const job = await this.jobs.detail(token, jobId, {});
+      return ok({ ...job, sentVia: result.via, smsLink: result.smsLink }, result.smsLink ? 'Open your Messages app to send' : 'Command sent');
+    });
+  }
+
+  @Post('units/:unit/device-check')
+  @ApiOperation({ summary: "Run the unit's device check again: reads its settings back over GPRS, fixes the server and APN once if wrong, and checks for a GPS fix" })
+  @Changed('The job; the check runs in the background and shows in commandSetup.units[].check. message is "Device check started".')
+  @InstallerErrors(JOB_NOT_FOUND)
+  @ApiErrorResponse(409, '"The device check is already running", or the job is not en route or in progress')
+  async runDeviceCheck(
+    @Param('jobId') jobId: string,
+    @Param('unit') unit: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.changed(authorization, jobId, (token) => this.commands.runCheck(token, jobId, unit), 'Device check started');
   }
 
   @Post('accept')

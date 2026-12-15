@@ -1,10 +1,11 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { EVENT_BUS, type EventBus, type EventEnvelope } from '@shared/eventbus';
 import {
   NotifyDeviceVerificationUseCase,
   type DeviceVerificationEvent,
   type DeviceVerificationOutcome,
 } from '@auth/installation/application/use-cases/notify-device-verification.use-case';
+import { DeviceCheckUseCases } from '@auth/installation/application/use-cases/device-check.use-cases';
 
 export const DEVICE_VERIFICATION_SUBJECT = 'tm.*.device.verification.>';
 
@@ -41,6 +42,7 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
+    @Optional() @Inject(DeviceCheckUseCases) private readonly checks?: DeviceCheckUseCases,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -59,5 +61,6 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
       return;
     }
     await this.notify.execute(event);
+    if (event.outcome === 'verified') this.checks?.startForFleetDevice(event.deviceId);
   }
 }

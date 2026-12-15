@@ -1,3 +1,4 @@
+import type { DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
 import { coveredVehicles } from '@auth/installation/domain/installation-evidence';
 import type { ChecklistGate } from '@auth/installation/domain/installation-checklist';
 import {
@@ -11,7 +12,7 @@ import type {
 import type { JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 import type { JobKnown } from './installation-job.views';
 
-export type GateReaders = { orders: InstallationOrderRepository; devices: JobDeviceLookup };
+export type GateReaders = { orders: InstallationOrderRepository; devices: JobDeviceLookup; checks?: DeviceCommandLog };
 
 async function assertDevicesVerified(readers: GateReaders, order: StoredInstallationOrder): Promise<JobKnown> {
   const units = await readers.orders.findAssignments(order.id);
@@ -25,7 +26,18 @@ async function assertDevicesVerified(readers: GateReaders, order: StoredInstalla
   if (!verified) {
     throw new InstallationJobConflictError('Every device on this job must be verified before communication can be confirmed');
   }
+  if (readers.checks) await assertChecksPassed(readers.checks, units.map((u) => u.id));
   return { assignments: units, devices };
+}
+
+async function assertChecksPassed(checks: DeviceCommandLog, assignmentIds: string[]): Promise<void> {
+  for (const id of assignmentIds) {
+    const check = await checks.check(id);
+    if (check?.status === 'passed' || check?.status === 'skipped') continue;
+    if (check?.status === 'running') throw new InstallationJobConflictError('The device check is still running. Wait for it to finish');
+    if (check?.status === 'failed') throw new InstallationJobConflictError(`The device check failed: ${check.reason ?? 'unknown reason'}`);
+    throw new InstallationJobConflictError('Run the device check on every unit before confirming communication');
+  }
 }
 
 async function assertEvidence(readers: GateReaders, order: StoredInstallationOrder): Promise<JobKnown> {

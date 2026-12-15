@@ -366,6 +366,8 @@ import { EntitlementReaderService } from "./entitlement-reader.service";
 import { QuotaService } from "./quota.service";
 import { InternalFleetController } from "./internal-fleet.controller";
 import { InternalDevicesController } from "./internal-devices.controller";
+import { InternalTraccarController } from "./internal-traccar.controller";
+import { TraccarCommandGateway } from "./contexts/fleet/devices/infrastructure/traccar/traccar-command.gateway";
 import { InternalTenantRecordsController } from "./internal-tenant-records.controller";
 import { InternalStorageController } from "./internal-storage.controller";
 import { TenantHoldUseCases } from "./contexts/fleet/tenant-hold/application/tenant-hold.use-cases";
@@ -398,6 +400,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
   controllers: [
     InternalFleetController,
     InternalDevicesController,
+    InternalTraccarController,
     InternalTenantRecordsController,
     InternalStorageController,
     FleetController,
@@ -925,6 +928,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     WaybillStallSweepService,
     HttpTraccarDeviceProvisioner,
     NoopTraccarDeviceProvisioner,
+    TraccarCommandGateway,
     {
       provide: TRACCAR_DEVICE_PROVISIONER,
       inject: [HttpTraccarDeviceProvisioner, NoopTraccarDeviceProvisioner, AppConfigService],
@@ -1105,6 +1109,7 @@ export class AppModule implements NestModule {
         // which callers were quietly reading as "fleet is unreachable".
         InternalFleetController,
         InternalDevicesController,
+        InternalTraccarController,
         InternalTenantRecordsController,
         InternalStorageController,
       );

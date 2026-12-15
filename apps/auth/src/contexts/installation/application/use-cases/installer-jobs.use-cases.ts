@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE } from '@auth/session';
 import { JOB_DEVICE_GUIDES, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
+import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { AppConfigService } from '@shared/config';
 import { commandSetupView, withInputs } from './installer-device-commands.use-cases';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -144,6 +145,7 @@ export class InstallerJobsUseCases {
     @Optional() @Inject(JOB_DEVICE_GUIDES) private readonly guides?: JobDeviceGuides,
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly commandLog?: DeviceCommandLog,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
+    @Optional() @Inject(DEVICE_LINK) private readonly link?: DeviceLink,
   ) {}
 
   /**
@@ -265,7 +267,7 @@ export class InstallerJobsUseCases {
     });
     const [guides, commandSetup] = await Promise.all([
       this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? [],
-      this.commandLog ? commandSetupView(this.commandLog, order, assignments, devices) : null,
+      this.commandLog ? commandSetupView(this.commandLog, order, assignments, devices, this.link) : null,
     ]);
     const deviceGuides = withInputs(guides, this.config?.fleet.telemetryIngestHost ?? '');
     return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };

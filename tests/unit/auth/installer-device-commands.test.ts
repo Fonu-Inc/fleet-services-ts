@@ -17,7 +17,19 @@ import {
   redact,
   savedCommand,
 } from "@auth/installation/domain/device-command";
-import { DeviceCommandSendFailedError, withInputs } from "@auth/installation/application/use-cases/installer-device-commands.use-cases";
+import { DeviceCommandSendFailedError, settleReplies, withInputs } from "@auth/installation/application/use-cases/installer-device-commands.use-cases";
+import { DeviceCheckUseCases } from "@auth/installation/application/use-cases/device-check.use-cases";
+import {
+  chooseTransport,
+  compareSettings,
+  expectedApn,
+  hasRecentFix,
+  judge,
+  matchReply,
+  parseGprsSettings,
+  serverCommand,
+  smsUri,
+} from "@auth/installation/domain/device-check";
 
 const NOW = new Date("2026-12-15T21:00:00Z");
 const SYSTEM = { server_address: "track.fleetpro.ng", server_port: "5023", imei: "358657106993442", password: null };
@@ -114,31 +126,49 @@ async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
     saveSimNumber: vi.fn(async (id: string, sim: string) => void sims.set(id, sim)),
     sendsSince: vi.fn(async (id: string, since: Date) => sent.filter((s) => s.assignmentId === id && s.sentAt >= since).reverse()),
     record: vi.fn(async (s: DeviceCommandSend) => void sent.push(s)),
+    settle: vi.fn(async () => undefined),
     forOrder: vi.fn(async () => sent),
+    check: vi.fn(async () => null),
+    checksForOrder: vi.fn(async () => []),
+    startCheck: vi.fn(async () => true),
+    saveCheck: vi.fn(async () => undefined),
   };
-  const sms = { send: vi.fn(async () => ({ messageId: "msg-1", providerMessageId: "dotgo-1", status: "sent" })) };
+  const link = {
+    state: vi.fn(async () => ({ configured: true, online: false, gpsFix: null, replies: [] as { text: string; at: Date }[] })),
+    send: vi.fn(async () => ({ sent: true, reason: null as string | null })),
+  };
   const config = { fleet: { telemetryIngestHost: "track.fleetpro.ng" } };
-  const commands = new InstallerDeviceCommandsUseCases(
-    tokens as never, installers, orders, reader as never, lookup as never, guides as never, log, sms, config as never,
-  );
-  return { commands, sms, sent, sims, log };
+  const checks = new DeviceCheckUseCases(orders, reader as never, lookup as never, guides as never, log, link, config as never, { execute: vi.fn() } as never);
+  const commands = new InstallerDeviceCommandsUseCases(tokens as never, installers, orders, guides as never, log, link, checks, config as never);
+  return { commands, link, sent, sims, log };
 }
 
 describe("sending a setup command", () => {
   let h: Awaited<ReturnType<typeof harness>>;
   beforeEach(async () => { h = await harness(); });
 
-  it("sends the filled command to the SIM the installer gives and remembers it", async () => {
-    await h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER, simNumber: "08031234567" }, NOW);
+  it("gives an sms: link for the installer's own phone while the device is offline, and remembers the SIM", async () => {
+    const result = await h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER, simNumber: "08031234567" }, NOW);
 
-    expect(h.sms.send).toHaveBeenCalledWith("+2348031234567", "SERVER,0,track.fleetpro.ng,5023,0#");
+    expect(result).toEqual({ via: "installer_phone", smsLink: "sms:+2348031234567?body=SERVER%2C0%2Ctrack.fleetpro.ng%2C5023%2C0%23" });
+    expect(h.link.send).not.toHaveBeenCalled();
     expect(h.sims.get("unit-1")).toBe("+2348031234567");
-    expect(h.sent).toMatchObject([{ assignmentId: "unit-1", status: "sent", messageId: "msg-1", sentBy: "victor" }]);
+    expect(h.sent).toMatchObject([{ assignmentId: "unit-1", via: "installer_phone", status: "opened_on_phone", sentBy: "victor" }]);
+  });
+
+  it("sends over GPRS once the device is online and waits for its reply", async () => {
+    h.link.state.mockResolvedValue({ configured: true, online: true, gpsFix: null, replies: [] });
+    const result = await h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW);
+
+    expect(result).toEqual({ via: "gprs", smsLink: null });
+    expect(h.link.send).toHaveBeenCalledWith("358657106993442", "SERVER,0,track.fleetpro.ng,5023,0#");
+    expect(h.sent).toMatchObject([{ via: "gprs", status: "awaiting_reply" }]);
+    await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, new Date(NOW.getTime() + 10_000)))
+      .rejects.toThrow("Wait for the device to answer the last command");
   });
 
   it("needs a SIM number when none is known", async () => {
     await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW)).rejects.toThrow("Enter the device's SIM number");
-    expect(h.sms.send).not.toHaveBeenCalled();
   });
 
   it("is only for the installer's own job", async () => {
@@ -155,7 +185,6 @@ describe("sending a setup command", () => {
   it("refuses a command the partner did not save", async () => {
     await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: "FACTORY#", simNumber: "08031234567" }, NOW))
       .rejects.toThrow(DeviceCommandError);
-    expect(h.sms.send).not.toHaveBeenCalled();
   });
 
   it("spaces sends to one device", async () => {
@@ -164,10 +193,90 @@ describe("sending a setup command", () => {
       .rejects.toThrow("Wait a few seconds before sending another command");
   });
 
-  it("records a failed send", async () => {
-    h.sms.send.mockRejectedValueOnce(new Error("notification_send_503:sms provider down"));
-    await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER, simNumber: "08031234567" }, NOW))
-      .rejects.toThrow(DeviceCommandSendFailedError);
-    expect(h.sent).toMatchObject([{ status: "failed", error: "notification_send_503:sms provider down" }]);
+  it("records a GPRS send the tracking server refused", async () => {
+    h.link.state.mockResolvedValue({ configured: true, online: true, gpsFix: null, replies: [] });
+    h.link.send.mockResolvedValueOnce({ sent: false, reason: "The device is offline" });
+    await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW)).rejects.toThrow(DeviceCommandSendFailedError);
+    expect(h.sent).toMatchObject([{ via: "gprs", status: "failed", error: "The device is offline" }]);
+  });
+});
+
+const SAMPLE = "GPRS,ON;Currently use APN:internet,,;APN Auto set:OFF;SERVER,0,ippublic,5023;URL,http://maps.google.com/maps?q=N6.5,E3.3";
+
+describe("reading a tracker's settings back", () => {
+  it("parses the GPRSSET# reply", () => {
+    expect(parseGprsSettings(SAMPLE)).toEqual({ gprsOn: true, apn: "internet", serverMode: 0, host: "ippublic", port: 5023 });
+    expect(parseGprsSettings("gprs,off;")).toEqual({ gprsOn: false, apn: null, serverMode: null, host: null, port: null });
+  });
+
+  it("names each setting that differs from what we expect", () => {
+    const actual = parseGprsSettings(SAMPLE);
+    expect(compareSettings(actual, { host: "ippublic", port: 5023, apn: "internet" })).toEqual([]);
+    expect(compareSettings(actual, { host: "track.fleetpro.ng", port: 5023, apn: "web.gprs.mtnnigeria.net" })).toEqual([
+      { field: "server host", actual: "ippublic", expected: "track.fleetpro.ng" },
+      { field: "apn", actual: "internet", expected: "web.gprs.mtnnigeria.net" },
+    ]);
+    expect(compareSettings(actual, { host: null, port: null, apn: null })).toEqual([]);
+  });
+
+  it("takes the expected APN from a literal saved command only", () => {
+    expect(expectedApn([{ command: "APN,internet#" }])).toBe("internet");
+    expect(expectedApn([{ command: "APN,{apn}#" }])).toBeNull();
+    expect(serverCommand("1.2.3.4", 5023)).toBe("SERVER,0,1.2.3.4,5023,0#");
+    expect(serverCommand("track.fleetpro.ng", 5023)).toBe("SERVER,1,track.fleetpro.ng,5023,0#");
+  });
+});
+
+describe("matching replies to commands", () => {
+  const sentAt = new Date("2026-12-15T21:00:00Z");
+  const at = (s: number) => new Date(sentAt.getTime() + s * 1000);
+
+  it("takes the first reply inside the window", () => {
+    expect(matchReply(sentAt, [{ text: "old", at: at(-30) }, { text: "ok", at: at(4) }, { text: "later", at: at(9) }])?.text).toBe("ok");
+    expect(matchReply(sentAt, [{ text: "late", at: at(61) }])).toBeNull();
+  });
+
+  it("settles a waiting command with its reply, or no reply once the window closes", async () => {
+    const base = { orderId: "job-1", assignmentId: "unit-1", via: "gprs" as const, status: "awaiting_reply" as const, reply: null, replyAt: null, error: null, sentBy: null };
+    const sends: DeviceCommandSend[] = [{ ...base, id: "a", command: "GPRSSET#", sentAt }, { ...base, id: "b", command: "PARAM#", sentAt: at(-120) }];
+    const log = { settle: vi.fn(async () => undefined) };
+    const link = { state: vi.fn(async () => ({ configured: true, online: true, gpsFix: null, replies: [{ text: SAMPLE, at: at(3) }] })), send: vi.fn() };
+    await settleReplies(log as never, link, sends, () => "358657106993442", at(30));
+    expect(log.settle).toHaveBeenCalledWith("a", "replied", SAMPLE, at(3));
+    expect(log.settle).toHaveBeenCalledWith("b", "no_reply", null, null);
+  });
+});
+
+describe("judging a unit", () => {
+  const ok = { online: true, readBack: parseGprsSettings(SAMPLE), mismatches: [], expectedKnown: true, gpsFix: true };
+
+  it("passes only with telemetry, matching settings and a GPS fix", () => {
+    expect(judge(ok)).toEqual({ status: "passed", reason: null });
+    expect(judge({ ...ok, online: false }).reason).toBe("The device is not connected to the tracking server");
+    expect(judge({ ...ok, readBack: null }).reason).toBe("The device did not answer the settings check");
+    expect(judge({ ...ok, mismatches: [{ field: "server port", actual: "5013", expected: "5023" }] }).reason)
+      .toBe("Wrong server port: device has 5013, expected 5023");
+    expect(judge({ ...ok, gpsFix: false }).status).toBe("failed");
+  });
+
+  it("falls back to telemetry and GPS when nothing is expected", () => {
+    expect(judge({ ...ok, readBack: null, expectedKnown: false })).toEqual({ status: "passed", reason: null });
+  });
+
+  it("needs a recent valid fix", () => {
+    const now = new Date("2026-12-15T21:00:00Z");
+    expect(hasRecentFix({ valid: true, fixTime: new Date(now.getTime() - 60_000) }, now)).toBe(true);
+    expect(hasRecentFix({ valid: false, fixTime: now }, now)).toBe(false);
+    expect(hasRecentFix({ valid: true, fixTime: new Date(now.getTime() - 3_600_000) }, now)).toBe(false);
+  });
+});
+
+describe("choosing how a command travels", () => {
+  it("uses GPRS only when the tracking server sees the device online", () => {
+    expect(chooseTransport({ configured: true, online: true })).toBe("gprs");
+    expect(chooseTransport({ configured: true, online: false })).toBe("installer_phone");
+    expect(chooseTransport({ configured: false, online: true })).toBe("installer_phone");
+    expect(chooseTransport(null)).toBe("installer_phone");
+    expect(smsUri("+2348031234567", "APN,web#")).toBe("sms:+2348031234567?body=APN%2Cweb%23");
   });
 });

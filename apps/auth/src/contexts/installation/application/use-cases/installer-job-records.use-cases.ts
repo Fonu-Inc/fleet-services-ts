@@ -1,5 +1,6 @@
+import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
 import { createHash, randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
@@ -78,6 +79,7 @@ export class InstallerJobRecordsUseCases {
     @Inject(TICKET_FILE_SCANNER) private readonly scanner: TicketFileScanner,
     @Inject(AppConfigService) config: AppConfigService,
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
+    @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly checks?: DeviceCommandLog,
   ) {
     this.scanRequired = config.fleet.documentScanRequired;
   }
@@ -99,7 +101,7 @@ export class InstallerJobRecordsUseCases {
       await this.orders.deleteTick(order.id, item.key);
       return;
     }
-    const known = await assertGateOpen({ orders: this.orders, devices: this.devices }, order, item.gated);
+    const known = await assertGateOpen({ orders: this.orders, devices: this.devices, checks: this.checks }, order, item.gated);
     await this.orders.saveTick({ orderId: order.id, itemKey: item.key, checkedAt: now, checkedBy: installer.id });
     return known;
   }

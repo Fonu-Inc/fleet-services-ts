@@ -1,0 +1,108 @@
+import { Inject, Injectable } from "@nestjs/common";
+import axios from "axios";
+import { AppConfigService } from "@shared/config";
+
+const REQUEST_TIMEOUT_MS = 6000;
+
+export type TraccarCommandReply = { text: string; at: string };
+
+export type TraccarDeviceState = {
+  configured: boolean;
+  known: boolean;
+  online: boolean;
+  lastUpdate: string | null;
+  gpsFix: { valid: boolean; fixTime: string | null } | null;
+  replies: TraccarCommandReply[];
+};
+
+export type TraccarCommandOutcome = { configured: boolean; sent: boolean; reason: string | null };
+
+const OFFLINE: Omit<TraccarDeviceState, "configured" | "known"> = { online: false, lastUpdate: null, gpsFix: null, replies: [] };
+
+/**
+ * Commands to a tracker over its live GPRS session, and the replies Traccar stored for them.
+ * Replies come from Traccar's commandResult events, so no forwarding config is needed.
+ */
+@Injectable()
+export class TraccarCommandGateway {
+  private readonly baseUrl: string;
+  private readonly authHeader: string;
+
+  constructor(@Inject(AppConfigService) config: AppConfigService) {
+    this.baseUrl = config.traccar.baseUrl.replace(/\/+$/, "");
+    const token = Buffer.from(`${config.traccar.serviceEmail}:${config.traccar.servicePassword}`).toString("base64");
+    this.authHeader = `Basic ${token}`;
+  }
+
+  get configured(): boolean {
+    return Boolean(this.baseUrl);
+  }
+
+  async state(imei: string, since: Date | null): Promise<TraccarDeviceState> {
+    if (!this.configured) return { configured: false, known: false, ...OFFLINE };
+    const device = await this.device(imei);
+    if (!device) return { configured: true, known: false, ...OFFLINE };
+    const [gpsFix, replies] = await Promise.all([this.latestFix(device.id), since ? this.replies(device.id, since) : []]);
+    return {
+      configured: true,
+      known: true,
+      online: device.status === "online",
+      lastUpdate: typeof device.lastUpdate === "string" ? device.lastUpdate : null,
+      gpsFix,
+      replies,
+    };
+  }
+
+  async send(imei: string, data: string): Promise<TraccarCommandOutcome> {
+    if (!this.configured) return { configured: false, sent: false, reason: "Traccar is not configured" };
+    const device = await this.device(imei);
+    if (!device) return { configured: true, sent: false, reason: "The device is not registered on the tracking server" };
+    const res = await axios.post(
+      `${this.baseUrl}/api/commands/send`,
+      { deviceId: device.id, type: "custom", attributes: { data, noQueue: true } },
+      { headers: this.headers(), validateStatus: () => true, timeout: REQUEST_TIMEOUT_MS },
+    );
+    if (res.status === 200) return { configured: true, sent: true, reason: null };
+    return { configured: true, sent: false, reason: res.status === 202 ? "The device is offline" : `The tracking server refused the command (${res.status})` };
+  }
+
+  private headers() {
+    return { "Content-Type": "application/json", Accept: "application/json", Authorization: this.authHeader };
+  }
+
+  private async get<T>(path: string, params: Record<string, string | number>): Promise<T | null> {
+    const res = await axios.get(`${this.baseUrl}${path}`, { params, headers: this.headers(), validateStatus: () => true, timeout: REQUEST_TIMEOUT_MS });
+    return res.status >= 200 && res.status < 300 ? (res.data as T) : null;
+  }
+
+  private async device(imei: string): Promise<{ id: number; status?: string; lastUpdate?: unknown } | null> {
+    const rows = await this.get<Array<{ id?: number; uniqueId?: string; status?: string; lastUpdate?: unknown }>>("/api/devices", { uniqueId: imei });
+    const found = Array.isArray(rows) ? rows.find((r) => r?.uniqueId === imei && typeof r.id === "number") : undefined;
+    return found ? { id: found.id!, status: found.status, lastUpdate: found.lastUpdate } : null;
+  }
+
+  private async latestFix(deviceId: number): Promise<TraccarDeviceState["gpsFix"]> {
+    const rows = await this.get<Array<{ valid?: boolean; fixTime?: string }>>("/api/positions", { deviceId });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    return latest ? { valid: latest.valid === true, fixTime: latest.fixTime ?? null } : null;
+  }
+
+  private async replies(deviceId: number, since: Date): Promise<TraccarCommandReply[]> {
+    const events = await this.get<Array<{ eventTime?: string; positionId?: number; attributes?: Record<string, unknown> }>>(
+      "/api/reports/events",
+      { deviceId, type: "commandResult", from: since.toISOString(), to: new Date(Date.now() + 60_000).toISOString() },
+    );
+    if (!Array.isArray(events)) return [];
+    const out: TraccarCommandReply[] = [];
+    for (const event of events) {
+      let text = typeof event.attributes?.result === "string" ? event.attributes.result : null;
+      if (!text && event.positionId) {
+        const positions = await this.get<Array<{ attributes?: Record<string, unknown> }>>("/api/positions", { id: event.positionId });
+        const result = Array.isArray(positions) ? positions[0]?.attributes?.result : null;
+        text = typeof result === "string" ? result : null;
+      }
+      if (text && event.eventTime) out.push({ text, at: event.eventTime });
+    }
+    return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+}
