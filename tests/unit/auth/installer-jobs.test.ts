@@ -36,6 +36,7 @@ import { lagosDate, lagosToday } from "@shared/devices";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
+import { InvalidAccessTokenError } from "@auth/session/domain/errors/invalid-access-token.error";
 import { NigerianAddressError } from "@shared/nigeria";
 import {
   HISTORY_EXPORT_CAP,
@@ -556,8 +557,8 @@ describe("an installer's jobs", () => {
     expect((await h.jobs.list("user-ada", {})).items[0].firstDevice).toBeNull();
   });
 
-  it("is refused to a caller who is not an installer", async () => {
-    await expect(h.jobs.list("user-nobody", {})).rejects.toThrow("reserved for installers");
+  it("signs out a caller whose installer no longer exists", async () => {
+    await expect(h.jobs.list("user-nobody", {})).rejects.toBeInstanceOf(InvalidAccessTokenError);
   });
 
   it("shuts out a suspended installer whose token was issued before the suspension", async () => {
@@ -693,8 +694,8 @@ describe("the Installation Jobs page", () => {
       expect(HISTORY_EXPORT_CAP).toBe(5000);
     });
 
-    it("is refused to a caller who is not an installer", async () => {
-      await expect(h.jobs.exportHistory("user-nobody", {})).rejects.toThrow("reserved for installers");
+    it("signs out a caller whose installer no longer exists", async () => {
+      await expect(h.jobs.exportHistory("user-nobody", {})).rejects.toBeInstanceOf(InvalidAccessTokenError);
     });
   });
 });

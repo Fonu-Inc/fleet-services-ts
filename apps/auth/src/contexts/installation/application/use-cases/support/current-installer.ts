@@ -24,7 +24,9 @@ export async function currentInstaller(
   const user = deps.tokens.resolveAccessToken(accessToken);
   if (!user) throw new InvalidAccessTokenError();
   const installer = await (cached ? deps.installers.findByUserIdCached(user.id) : deps.installers.findByUserId(user.id));
-  if (installer?.status !== 'active') throw new ForbiddenError('This endpoint is reserved for installers');
+  // A deleted installer's token still verifies; 401 lets the portal sign it out instead of hiding every route.
+  if (!installer) throw new InvalidAccessTokenError();
+  if (installer.status !== 'active') throw new ForbiddenError('This endpoint is reserved for installers');
   return installer;
 }
 

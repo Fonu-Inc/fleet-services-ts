@@ -8,6 +8,7 @@ import {
   type StoredInstaller,
 } from "@auth/installation";
 import { ChangeSystemPasswordUseCase, ForbiddenError, InvalidCredentialsError } from "@auth/session";
+import { InvalidAccessTokenError } from "@auth/session/domain/errors/invalid-access-token.error";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { InMemorySessionStore } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-session.store";
@@ -230,10 +231,10 @@ describe("changing the installer's password", () => {
     await expect(change.execute("user-ada", { currentPassword: "OldPass123!", newPassword: "NewPass456!" })).resolves.toBeTruthy();
   });
 
-  it("is closed to a suspended installer and to staff, and the system route stays closed to installers", async () => {
+  it("is closed to a suspended installer, signs staff out, and the system route stays closed to installers", async () => {
     await installers.save(installer("ada", { status: "suspended" }));
     await expect(change.execute("user-ada", { currentPassword: "OldPass123!", newPassword: "NewPass456!" })).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(change.execute("user-staff", { currentPassword: "OldPass123!", newPassword: "NewPass456!" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(change.execute("user-staff", { currentPassword: "OldPass123!", newPassword: "NewPass456!" })).rejects.toBeInstanceOf(InvalidAccessTokenError);
 
     await installers.save(installer("ada"));
     await expect(system.execute({ accessToken: "user-ada", currentPassword: "OldPass123!", newPassword: "NewPass456!" })).rejects.toBeInstanceOf(ForbiddenError);
