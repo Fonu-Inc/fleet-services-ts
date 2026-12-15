@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
-import { emailDetails, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
+import { emailButton, emailDetails, emailLayout, emailParagraph, MailerService } from '@shared/mailer';
 import { errorMessage } from '@shared/errors';
 import { sweepSafely } from '@shared/observability';
 import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/auth-orm';
@@ -45,7 +45,36 @@ export function deviceRequestReceipt(r: RequestAwaitingAlert & { requestingEmail
   };
 }
 
-/** Emails each new device request's requester a receipt. */
+export const DEVICE_REQUEST_READY_TEMPLATE = emailLayout({
+  title: 'Choose your installation date',
+  preheader: 'Device request {{reference}} is approved. Pick a date and time for installation.',
+  body: [
+    emailParagraph('Your device request is approved and your devices are reserved for you.'),
+    '{{details}}',
+    emailParagraph('Choose a date and time slot so we can send an installer.'),
+    emailButton('Choose installation date', '{{url}}'),
+  ].join('\n'),
+});
+
+export function deviceRequestReadyToBook(r: RequestAwaitingAlert & { requestingEmail: string }, appUrl: string) {
+  const rows: Array<[string, string]> = [['Reference', r.referenceNumber], ['Devices', requestedDevices(r)]];
+  if (r.pickupLocationName) rows.push(['Pickup point', r.pickupLocationName]);
+  const url = new URL(`/devices/requests?request=${encodeURIComponent(r.id)}`, appUrl).toString();
+  return {
+    to: r.requestingEmail,
+    subject: `Choose an installation date for ${r.referenceNumber}`,
+    kind: 'device_request_ready_to_book',
+    dedupeKey: `device_request_ready_to_book:${r.id}`,
+    template: DEVICE_REQUEST_READY_TEMPLATE,
+    variables: {
+      reference: escapeHtml(r.referenceNumber),
+      details: emailDetails(rows.map(([label, value]) => [label, escapeHtml(value)])),
+      url: escapeHtml(url),
+    },
+  };
+}
+
+/** Emails each new device request's requester a receipt, and again once it is ready to book. */
 @Injectable()
 export class DeviceRequestReceiptsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(DeviceRequestReceiptsService.name);
@@ -75,6 +104,12 @@ export class DeviceRequestReceiptsService implements OnApplicationBootstrap, OnA
         await this.mailer.send(deviceRequestReceipt({ ...r, requestingEmail: r.requestingEmail }))
           .then(() => { sent += 1; })
           .catch((error: unknown) => this.logger.warn(`device_request_receipt_failed:${r.id}:${errorMessage(error)}`));
+      }
+      for (const r of await this.repo.claimForBookingPrompt()) {
+        if (!r.requestingEmail) continue;
+        await this.mailer.send(deviceRequestReadyToBook({ ...r, requestingEmail: r.requestingEmail }, this.config.app.tenantAppUrl))
+          .then(() => { sent += 1; })
+          .catch((error: unknown) => this.logger.warn(`device_request_booking_prompt_failed:${r.id}:${errorMessage(error)}`));
       }
       return sent;
     });

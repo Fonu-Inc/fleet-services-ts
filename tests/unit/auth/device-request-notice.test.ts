@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderTemplate } from '@shared/mailer';
 import { deviceRequestNoticeMessage, requestsForPartner, type WaitingDeviceRequest } from '@auth/device-partner/domain/device-request-notice';
-import { deviceRequestReceipt } from '../../../apps/auth/src/device-request-receipts.service';
+import { deviceRequestReadyToBook, deviceRequestReceipt } from '../../../apps/auth/src/device-request-receipts.service';
 
 const request = (overrides: Partial<WaitingDeviceRequest> = {}): WaitingDeviceRequest => ({
   id: 'r1', referenceNumber: 'DVR-598241', requester: 'Acme Logistics', quantity: 2, manufacturer: 'CNCOTE', model: 'TK003',
@@ -50,5 +50,18 @@ describe('deviceRequestReceipt', () => {
   it('leaves out the pickup point when there is none', () => {
     const mail = deviceRequestReceipt(base);
     expect(renderTemplate(mail.template, mail.variables)).not.toContain('Pickup point');
+  });
+});
+
+describe('deviceRequestReadyToBook', () => {
+  it('asks the requester to choose an installation date, linking to the request', () => {
+    const mail = deviceRequestReadyToBook({ id: 'r7', referenceNumber: 'DVR-100007', requester: 'Acme', requestingEmail: 'ops@acme.test',
+      quantity: 1, manufacturer: 'CNCOTE', model: 'TK003', pickupLocationName: null }, 'https://dev.fleetpro.truckmoov.com');
+    expect(mail.subject).toBe('Choose an installation date for DVR-100007');
+    expect(mail.dedupeKey).toBe('device_request_ready_to_book:r7');
+    const html = renderTemplate(mail.template, mail.variables);
+    expect(html).toContain('https://dev.fleetpro.truckmoov.com/devices/requests?request=r7');
+    expect(html).toContain('Choose installation date');
+    expect(html).not.toContain('{{');
   });
 });

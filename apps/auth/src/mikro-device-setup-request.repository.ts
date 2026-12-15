@@ -267,6 +267,13 @@ export class MikroDeviceSetupRequestRepository implements DeviceSetupRequestRepo
       where r.receipt_sent_at is null returning ${ALERT_COLUMNS}`, [])).map(toAlert);
   }
 
+  /** Requests now ready to book whose requester has not been told yet. */
+  async claimForBookingPrompt(): Promise<RequestAwaitingAlert[]> {
+    if (!(await this.tableExists())) return [];
+    return (await this.query<AlertRow>(`update fleet_device_setup_requests r set booking_prompt_sent_at = now()
+      where r.booking_prompt_sent_at is null and r.status = 'ready_for_installation' returning ${ALERT_COLUMNS}`, [])).map(toAlert);
+  }
+
   private async ref(id: string): Promise<SetupRequestRef> {
     const [row] = await this.query<{ tenant_id: string }>('select tenant_id from fleet_device_setup_requests where id = ?', [id]);
     if (!row) throw new NotFoundException('Device request not found');
