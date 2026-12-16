@@ -13,7 +13,7 @@ import { ListPriceChangesUseCase } from "@auth/onboarding/application/use-cases/
 import { SetLicensePlanActiveUseCase } from "@auth/onboarding/application/use-cases/billing/set-license-plan-active.use-case";
 import { UpdateLicensePlanUseCase } from "@auth/onboarding/application/use-cases/billing/update-license-plan.use-case";
 import { InMemoryPlanFeatureRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-plan-feature.repository";
-import { loadInstallationFees } from "@auth/onboarding/application/use-cases/support/installation-fees";
+import { loadInstallationFees, PriceNotConfiguredError, requiredInstallationFee } from "@auth/onboarding/application/use-cases/support/installation-fees";
 import {
   BillingConflictError,
   BillingNotFoundError,
@@ -29,10 +29,6 @@ import type {
   BillingAudit,
   BillingAuditEntry,
 } from "@auth/onboarding/domain/ports/billing-audit.port";
-import {
-  M2mLicensePlansBootstrapService,
-  M2M_LICENSE_PLAN_SEEDS,
-} from "@auth/onboarding/infrastructure/bootstrap/m2m-license-plans-bootstrap.service";
 import { InMemoryBillingPriceChangeRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-price-change.repository";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
 import { InMemoryM2mLicensePlanRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-m2m-license-plan.repository";
@@ -317,44 +313,6 @@ describe("Licence plan administration", () => {
   });
 });
 
-describe("Licence plan bootstrap", () => {
-  it("seeds missing plans once", async () => {
-    const plans = new InMemoryM2mLicensePlanRepository();
-    const bootstrap = new M2mLicensePlansBootstrapService(plans);
-
-    await bootstrap.onApplicationBootstrap();
-    await bootstrap.onApplicationBootstrap();
-
-    expect((await plans.list({ page: 1, limit: 50 })).total).toBe(M2M_LICENSE_PLAN_SEEDS.length);
-  });
-
-  it("never overwrites an edited price, name, state or components", async () => {
-    const history = new InMemoryBillingPriceChangeRepository();
-    const plans = new InMemoryM2mLicensePlanRepository(history);
-    const bootstrap = new M2mLicensePlansBootstrapService(plans);
-    await bootstrap.onApplicationBootstrap();
-    const update = new UpdateLicensePlanUseCase(plans, { generate: () => "h-1" }, new RecordingAudit());
-    await update.execute(ACTOR, "m2m_standard", {
-      name: "Renamed",
-      perDeviceYear1Ngn: 81_000,
-      perDeviceRenewalNgn: 71_000,
-      components: ["Kept"],
-      reason: "Repriced",
-    });
-    await new SetLicensePlanActiveUseCase(plans, new RecordingAudit()).execute(ACTOR, "m2m_advance", false);
-
-    await bootstrap.onApplicationBootstrap();
-
-    expect(await plans.findByCode("m2m_standard")).toMatchObject({
-      name: "Renamed",
-      perDeviceYear1Ngn: 81_000,
-      perDeviceRenewalNgn: 71_000,
-      components: ["Kept"],
-    });
-    expect((await plans.findByCode("m2m_advance"))!.isActive).toBe(false);
-  });
-});
-
 describe("Installation price", () => {
   let history: InMemoryBillingPriceChangeRepository;
   let settings: InMemoryBillingSettingsRepository;
@@ -371,16 +329,25 @@ describe("Installation price", () => {
     update = new UpdateInstallationPriceUseCase(settings, history, { generate: () => `c-${++n}` }, audit);
   });
 
-  it("reads the live 15,000 when nothing has been stored", async () => {
+  it("reads no price when the admin has not set one", async () => {
     expect((await get.execute()).data).toMatchObject({
-      enterpriseNgn: 15_000,
-      ownerOperatorNgn: 15_000,
+      enterpriseNgn: null,
+      ownerOperatorNgn: null,
+      telecomMasterSimNgn: null,
       lastChangedAt: null,
       priceHistory: [],
     });
   });
 
+  it("refuses to price an installation the admin has not set", async () => {
+    expect(() => requiredInstallationFee("enterprise" as never, { enterpriseNgn: null, ownerOperatorNgn: 9_000 })).toThrow(PriceNotConfiguredError);
+  });
+
   it("writes history only for the audience that changed, plus one activity entry", async () => {
+    await settings.savePriced([
+      { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "installation_fee_owner_operator_ngn", value: 15_000 },
+    ], "admin", []);
     const result = await update.execute(ACTOR, {
       enterpriseNgn: 15_000,
       ownerOperatorNgn: 12_000,
@@ -401,8 +368,12 @@ describe("Installation price", () => {
     expect(audit.entries.map((e) => e.action)).toEqual(["system.billing.installation_price_changed"]);
   });
 
-  it("defaults the Telecom Master SIM to 700 and records a change to it", async () => {
-    expect((await get.execute()).data.telecomMasterSimNgn).toBe(700);
+  it("records a change to the Telecom Master SIM price", async () => {
+    await settings.savePriced([
+      { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "installation_fee_owner_operator_ngn", value: 15_000 },
+      { key: "telecom_master_sim_ngn", value: 700 },
+    ], "admin", []);
 
     const result = await update.execute(ACTOR, {
       enterpriseNgn: 15_000,
@@ -421,6 +392,10 @@ describe("Installation price", () => {
   });
 
   it("is a no-op when both prices match, with no reason needed", async () => {
+    await settings.savePriced([
+      { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "installation_fee_owner_operator_ngn", value: 15_000 },
+    ], "admin", []);
     await update.execute(ACTOR, { enterpriseNgn: 15_000, ownerOperatorNgn: 15_000 });
 
     expect((await history.list({ page: 1, limit: 10 })).total).toBe(0);
@@ -435,7 +410,7 @@ describe("Installation price", () => {
   ])("refuses %s and stores nothing", async (_label, input) => {
     await expect(update.execute(ACTOR, input)).rejects.toBeInstanceOf(BillingValidationError);
 
-    expect((await loadInstallationFees(settings)).enterpriseNgn).toBe(15_000);
+    expect((await loadInstallationFees(settings)).enterpriseNgn).toBeNull();
     expect((await history.list({ page: 1, limit: 10 })).total).toBe(0);
   });
 });
@@ -468,7 +443,7 @@ describe("Order pricing by audience", () => {
   });
 
   it("prices installation per device from the fee passed in", () => {
-    const summary = buildOrderSummary(plan, 3, installationFeeFor("owner_operator", fees));
+    const summary = buildOrderSummary(plan, 3, requiredInstallationFee("owner_operator", fees));
 
     expect(summary.installationNgn).toBe(27_000);
     expect(summary.totalNgn).toBe(77_000 + 27_000);
@@ -484,10 +459,10 @@ describe("Order pricing by audience", () => {
     expect(buildOrderSummary(plan, 3, 20_000, 0, 0, "annual", false)).toMatchObject({ devicesNgn: 0, totalNgn: 60_000 });
   });
 
-  it("falls back to 15,000 only for settings that are missing", async () => {
+  it("leaves a missing setting unset instead of inventing a price", async () => {
     const settings = new InMemoryBillingSettingsRepository();
     await settings.savePriced([{ key: "installation_fee_owner_operator_ngn", value: 9_000 }], "a", []);
 
-    expect(await loadInstallationFees(settings)).toEqual({ enterpriseNgn: 15_000, ownerOperatorNgn: 9_000 });
+    expect(await loadInstallationFees(settings)).toEqual({ enterpriseNgn: null, ownerOperatorNgn: 9_000 });
   });
 });

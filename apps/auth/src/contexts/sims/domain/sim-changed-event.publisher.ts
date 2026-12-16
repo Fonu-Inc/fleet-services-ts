@@ -5,7 +5,7 @@ export type SimChangedAction = 'assigned' | 'updated' | 'unassigned' | 'suspende
 export type SimChangedEvent = {
   tenant_id: string;
   sim_id: string;
-  iccid: string;
+  iccid: string | null;
   msisdn: string | null;
   carrier: string;
   plan: string;

@@ -3,21 +3,16 @@ import type { StoredM2mLicensePlan } from './m2m-license-plan.repository';
 import { computeTotals, koboToNgn } from './quotation-totals';
 import { cycleTerms, type BillingCycle } from './billing-cycle';
 
-/** Default cost of installing one device; the live figure is a billing setting. */
-export const DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN = 15_000;
-
-/** One SIM for a new Telecom Master number, collected at the MTN service centre. */
-export const DEFAULT_TELECOM_MASTER_SIM_NGN = 700;
-
+/** Per-device installation prices set in admin pricing; null until an admin sets one. */
 export type InstallationFees = {
-  enterpriseNgn: number;
-  ownerOperatorNgn: number;
+  enterpriseNgn: number | null;
+  ownerOperatorNgn: number | null;
 };
 
 export function installationFeeFor(
   applicantType: OnboardingApplicantType,
   fees: InstallationFees,
-): number {
+): number | null {
   return applicantType === 'owner_operator'
     ? fees.ownerOperatorNgn
     : fees.enterpriseNgn;

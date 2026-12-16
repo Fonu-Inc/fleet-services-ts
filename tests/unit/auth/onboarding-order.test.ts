@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOrderSummary,
-  DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN,
   toKobo,
 } from "@auth/onboarding/domain/onboarding-order";
+const INSTALL_NGN = 15_000;
 import type { StoredM2mLicensePlan } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { cycleTerms, renewalLeadDaysFor, standingTerms } from "@auth/onboarding/domain/billing-cycle";
 
@@ -27,7 +27,7 @@ const ADVANCE: StoredM2mLicensePlan = {
 
 describe("Order summary", () => {
   it("reproduces the order on the payment screen", () => {
-    const summary = buildOrderSummary(ADVANCE, 4, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN);
+    const summary = buildOrderSummary(ADVANCE, 4, INSTALL_NGN);
 
     expect(summary.devicesNgn).toBe(124_000);
     expect(summary.installationNgn).toBe(60_000);
@@ -35,15 +35,15 @@ describe("Order summary", () => {
   });
 
   it("charges installation per device, not per application", () => {
-    const one = buildOrderSummary(ADVANCE, 1, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN);
-    const ten = buildOrderSummary(ADVANCE, 10, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN);
+    const one = buildOrderSummary(ADVANCE, 1, INSTALL_NGN);
+    const ten = buildOrderSummary(ADVANCE, 10, INSTALL_NGN);
 
-    expect(one.installationNgn).toBe(DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN);
-    expect(ten.installationNgn).toBe(DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN * 10);
+    expect(one.installationNgn).toBe(INSTALL_NGN);
+    expect(ten.installationNgn).toBe(INSTALL_NGN * 10);
   });
 
   it("carries the renewal price so it is known before committing", () => {
-    expect(buildOrderSummary(ADVANCE, 2, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN).renewalPerDeviceNgn).toBe(80_000);
+    expect(buildOrderSummary(ADVANCE, 2, INSTALL_NGN).renewalPerDeviceNgn).toBe(80_000);
   });
 
   it("converts to kobo without floating point drift", () => {
@@ -56,7 +56,7 @@ describe("Billing cycle", () => {
   const MONTHLY = { ...ADVANCE, perDeviceMonthlyNgn: 12_000 };
 
   it("prices a monthly order once per account per month, for a 30-day period", () => {
-    const summary = buildOrderSummary(MONTHLY, 4, DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN, 0, 0, "monthly");
+    const summary = buildOrderSummary(MONTHLY, 4, INSTALL_NGN, 0, 0, "monthly");
 
     expect(summary).toMatchObject({ billingCycle: "monthly", periodDays: 30, perDeviceNgn: 12_000, devicesNgn: 12_000, renewalPerDeviceNgn: 12_000 });
   });

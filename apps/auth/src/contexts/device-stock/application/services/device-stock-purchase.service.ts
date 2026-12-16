@@ -14,19 +14,19 @@ export class DeviceStockPurchaseService {
     @Inject(DeviceStockCheckoutRepository) private readonly checkouts: DeviceStockCheckoutRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly tenantPricing: DeviceSetupRequestPricingService,
   ) {}
-  async advancePaidSetup(offerId: string, tx: StockTx, note?: string) {
+  async advancePaidSetup(offerId: string, tx: StockTx, note?: string, channel?: string | null) {
     const root = await this.checkouts.paidSetupOffer(tx, offerId);
     if (!root) return;
-    await this.recordPurchase(offerId, tx);
+    await this.recordPurchase(offerId, tx, channel);
     await this.tenantPricing.activateFirstStockPurchase(tx, root.tenant_id, root.quantity, new Date(root.paid_at));
     if (await tableExists(tx.getConnection(), 'fleet_device_setup_requests')) await this.syncPaidSetup(root.id, tx, note);
   }
   /** Invoice and payment row for a paid tenant offer; does nothing once recorded. */
-  private async recordPurchase(offerId: string, tx: StockTx) {
+  private async recordPurchase(offerId: string, tx: StockTx, channel?: string | null) {
     const p = await this.checkouts.paidPurchase(tx, offerId);
     if (p) await this.tenantPricing.recordStockPurchase(tx, {
       tenantId: p.tenant_id, reference: p.reference, provider: p.provider,
-      amountKobo: kobo(p.amount_kobo), quantity: p.quantity, paidAt: new Date(p.paid_at), email: p.email, organisation: p.organisation
+      amountKobo: kobo(p.amount_kobo), quantity: p.quantity, paidAt: new Date(p.paid_at), email: p.email, organisation: p.organisation, channel,
     });
   }
   /** Purchases paid before invoicing existed, or whose recording failed. */

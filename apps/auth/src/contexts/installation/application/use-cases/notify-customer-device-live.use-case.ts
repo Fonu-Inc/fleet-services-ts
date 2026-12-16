@@ -18,6 +18,7 @@ import {
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
 import { INSTALLATION_FLEET, type InstallationFleet } from '@auth/installation/domain/ports/installation-fleet.port';
 import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
+import { InstalledSimRegistrar } from '@auth/sims/application/services/installed-sim.registrar';
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
 
 export const DEVICE_LIVE_EVENT = 'device.live';
@@ -91,6 +92,7 @@ export class NotifyCustomerDeviceLiveUseCase {
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly log?: DeviceCommandLog,
+    @Optional() @Inject(InstalledSimRegistrar) private readonly sims?: InstalledSimRegistrar,
   ) {}
 
   /** A device fleet verified where no device check runs for it. */
@@ -136,7 +138,9 @@ export class NotifyCustomerDeviceLiveUseCase {
       for (const unit of ready) {
         const device = devices.get(unit.fleetDeviceId!)!;
         const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId)!;
-        if (!device.vehicleId || !(await this.log.claimLiveNotice(unit.id, order.id))) continue;
+        if (!device.vehicleId) continue;
+        await this.registerSim(order, unit, device, vehicle);
+        if (!(await this.log.claimLiveNotice(unit.id, order.id))) continue;
         await this.send(order, {
           vehicleName: vehicleName(vehicle),
           plate: vehicle.registrationNumber,
@@ -148,6 +152,25 @@ export class NotifyCustomerDeviceLiveUseCase {
       }
     } catch (error) {
       this.logger.warn(`device_live_notice_failed:${order.orderNumber}:${errorMessage(error)}`);
+    }
+  }
+
+  /** The fitted unit's SIM goes on the customer's SIM list; a failure here never holds back the notice. */
+  private async registerSim(order: StoredInstallationOrder, unit: StoredDeviceAssignment, device: JobDevice, vehicle: InstallationVehicle) {
+    if (!this.sims || !this.log) return;
+    try {
+      const msisdn = await this.log.simNumber(unit.id, device.imei ?? null);
+      if (!msisdn) return;
+      await this.sims.register({
+        tenantId: order.tenantId,
+        msisdn,
+        fleetDeviceId: unit.fleetDeviceId!,
+        imei: device.imei ?? null,
+        fleetVehicleId: device.vehicleId ?? null,
+        deviceName: vehicleName(vehicle) || null,
+      });
+    } catch (error) {
+      this.logger.warn(`installed_sim_register_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
     }
   }
 

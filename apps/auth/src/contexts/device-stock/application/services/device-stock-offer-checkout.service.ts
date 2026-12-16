@@ -5,8 +5,8 @@ import { tableExists } from '@shared/db';
 import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository } from '@auth/onboarding/domain/onboarding-application.repository';
 import { M2M_LICENSE_PLAN_REPOSITORY, type M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@auth/onboarding/domain/billing-settings.repository';
-import { buildOrderSummary, installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
-import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { buildOrderSummary, toKobo } from '@auth/onboarding/domain/onboarding-order';
+import { loadInstallationFees, requiredInstallationFee } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
 import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { OrderQuotationService } from '@auth/onboarding/application/services/order-quotation.service';
@@ -84,7 +84,7 @@ export class DeviceStockOfferCheckoutService {
     const [fees, tax, paid] = await Promise.all([
       loadInstallationFees(this.settings), loadTaxRateBp(this.settings), this.onboardingPayments.findPaidForApplication(application.id),
     ]);
-    return buildOrderSummary(plan, quantity, installationFeeFor(application.applicantType, fees), tax, 0, application.billingCycle, !paid);
+    return buildOrderSummary(plan, quantity, requiredInstallationFee(application.applicantType, fees), tax, 0, application.billingCycle, !paid);
   }
   async checkout(id: string, offerId: string, token: unknown, reviewedAmount: unknown) {
     this.links.authenticate(id, token);
@@ -166,7 +166,7 @@ export class DeviceStockOfferCheckoutService {
       await this.checkouts.failOtherOpenPayments(tx, p.offer_id, reference);
       await this.repo.markPaid(o.id, tx);
       await this.checkouts.markPaymentPaid(tx, reference);
-      await this.purchases.advancePaidSetup(o.id, tx);
+      await this.purchases.advancePaidSetup(o.id, tx, undefined, paid.channel);
       return false;
     });
     if (success && !review) await this.bootstrapOnboarding(reference);

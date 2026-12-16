@@ -17,9 +17,10 @@ import {
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
-import { installationFeeFor, toKobo } from '@auth/onboarding/domain/onboarding-order';
+import { toKobo } from '@auth/onboarding/domain/onboarding-order';
 import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
-import { loadInstallationFees } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { loadInstallationFees, requiredInstallationFee } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { methodFromChannel } from '@auth/onboarding/domain/payment-method';
 import { INVOICE_NUMBER_ALLOCATOR, type InvoiceNumberAllocator } from '@auth/onboarding/domain/ports/invoice-number.port';
 import { DeviceSetupPricingRepository } from '../../infrastructure/persistence/device-setup-pricing.repository';
 
@@ -34,6 +35,8 @@ export type StockPurchasePayment = {
   paidAt: Date;
   email: string;
   organisation: string;
+  /** The provider's channel at settlement; null when it didn't say (demo, retries). */
+  channel?: string | null;
 };
 
 export class DeviceSetupRequestUnpricedError extends Error {
@@ -88,7 +91,7 @@ export class DeviceSetupRequestPricingService {
       planName: plan.name,
       quantity,
       licenceKobo: period ? 0 : toKobo(standingTerms(plan, storedBillingCycle(first?.billing_cycle)).firstPerDeviceNgn),
-      installationPerDeviceKobo: toKobo(installationFeeFor(customerType, fees)),
+      installationPerDeviceKobo: toKobo(requiredInstallationFee(customerType, fees)),
     });
     if (!(charges.totalKobo > 0)) throw new DeviceSetupRequestUnpricedError('the prices come to nothing');
     return charges;
@@ -147,7 +150,7 @@ export class DeviceSetupRequestPricingService {
     }
     await this.records.insertPaidPayment(tx, randomUUID(), {
       applicationId, tenantId: p.tenantId, reference: p.reference, provider: p.provider, amountKobo: p.amountKobo, email, planCode: charges.planCode,
-      quantity: p.quantity, invoiceId, customerName, paidAt: p.paidAt,
+      quantity: p.quantity, invoiceId, customerName, paidAt: p.paidAt, method: methodFromChannel(p.channel) ?? 'other',
     });
   }
 

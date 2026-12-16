@@ -429,6 +429,7 @@ import { MikroSubscriptionPlanRepository } from './mikro-subscription-plan.repos
 import { SubscriptionPlansBootstrapService } from './subscription-plans-bootstrap.service';
 import { CheckTenantSeatLimitUseCase } from './check-tenant-seat-limit.use-case';
 import { SIM_REPOSITORY } from '@auth/sims/domain/sim.repository';
+import { InstalledSimRegistrar } from '@auth/sims/application/services/installed-sim.registrar';
 import { AUTH_EVENT_REPOSITORY } from './auth-event.repository';
 import { InMemoryAuthEventRepository } from './in-memory-auth-event.repository';
 import { MikroAuthEventRepository } from './mikro-auth-event.repository';
@@ -801,7 +802,6 @@ import {
   InMemoryIndemnityAgreementRepository,
   InMemoryM2mLicensePlanRepository,
   M2M_LICENSE_PLAN_REPOSITORY,
-  M2mLicensePlansBootstrapService,
   MikroIndemnityAgreementRepository,
   MikroM2mLicensePlanRepository,
   AbandonedApplicationSweepService,
@@ -2317,6 +2317,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InstallerNotificationsUseCases,
     NotifyDeviceVerificationUseCase,
     NotifyCustomerDeviceLiveUseCase,
+    InstalledSimRegistrar,
     DeviceVerificationListener,
     InstallerAssignmentService,
     IssueSetupLinkUseCase,
@@ -2371,7 +2372,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ConfirmApplicationPaymentUseCase,
     SetBillingEmailUseCase,
     GetOnboardingApplicationTimelineUseCase,
-    M2mLicensePlansBootstrapService,
     PlanFeaturesBootstrapService,
     InMemoryIndemnityAgreementRepository,
     MikroIndemnityAgreementRepository,

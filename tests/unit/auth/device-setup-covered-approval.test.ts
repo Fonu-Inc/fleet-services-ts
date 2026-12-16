@@ -22,10 +22,12 @@ function setup(covered: boolean) {
     heldSetupOffers: vi.fn(async () => ['o1']),
     dropOfferEmails: vi.fn(),
     heldTenantSetupRequests: vi.fn(async () => [{ id: 'r1', tenant_id: 't1' }]),
+    paidSetupOffer: vi.fn(async () => ({ id: 'r1', tenant_id: 't1', quantity: 1, paid_at: new Date('2026-12-16T10:00:00Z') })),
   };
   const pricing = {
     coveredBySubscription: vi.fn(async () => covered),
     chargesFor: vi.fn(async (_t: string, qty: number) => ({ totalKobo: 100 * qty })),
+    activateFirstStockPurchase: vi.fn(),
   };
   const purchases = { syncPaidSetup: vi.fn() };
   const service = new DeviceSetupStockApprovalService(repo as never, checkouts as never, pricing as never, purchases as never);
@@ -42,6 +44,7 @@ describe('approving a device request', () => {
     expect(repo.setupRequests.decide).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ charges: null }));
     expect(repo.markPaid).toHaveBeenCalledWith('o1', expect.anything());
     expect(checkouts.dropOfferEmails).toHaveBeenCalledWith(expect.anything(), ['o1']);
+    expect(pricing.activateFirstStockPurchase).toHaveBeenCalledWith(expect.anything(), 't1', 1, expect.any(Date));
     expect(purchases.syncPaidSetup).toHaveBeenCalledWith('r1', expect.anything(), 'Covered by subscription');
   });
 

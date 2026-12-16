@@ -3,7 +3,6 @@ import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 import { MikroM2mLicensePlanRepository } from "../../apps/auth/src/contexts/onboarding/infrastructure/persistence/mikro-m2m-license-plan.repository";
 import { MikroBillingSettingsRepository } from "../../apps/auth/src/contexts/onboarding/infrastructure/persistence/mikro-billing-settings.repository";
 import { MikroBillingPriceChangeRepository } from "../../apps/auth/src/contexts/onboarding/infrastructure/persistence/mikro-billing-price-change.repository";
-import { M2mLicensePlansBootstrapService } from "../../apps/auth/src/contexts/onboarding/infrastructure/bootstrap/m2m-license-plans-bootstrap.service";
 import { UpdateLicensePlanUseCase } from "../../apps/auth/src/contexts/onboarding/application/use-cases/billing/update-license-plan.use-case";
 import { SetLicensePlanActiveUseCase } from "../../apps/auth/src/contexts/onboarding/application/use-cases/billing/set-license-plan-active.use-case";
 import {
@@ -352,36 +351,7 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
     });
   });
 
-  describe("bootstrap", () => {
-    it("seeds missing plans and never overwrites an edited price", async () => {
-      const bootstrap = new M2mLicensePlansBootstrapService(plans);
-      await bootstrap.onApplicationBootstrap();
-      await query(
-        `update m2m_license_plans set per_device_year1_ngn = 99999, per_device_renewal_ngn = 88888, is_active = false
-         where code = 'm2m_standard'`,
-      );
-      await bootstrap.onApplicationBootstrap();
-      await Promise.all([bootstrap.onApplicationBootstrap(), bootstrap.onApplicationBootstrap()]);
-
-      const standard = await plans.findByCode("m2m_standard");
-      expect(standard).toMatchObject({ perDeviceYear1Ngn: 99999, perDeviceRenewalNgn: 88888, isActive: false });
-      const rows = await query(`select count(*)::int as n from m2m_license_plans where code in ('m2m_standard','m2m_advance')`);
-      expect(rows[0].n).toBe(2);
-    });
-
-    it("seeds from empty when the plan row is missing", async () => {
-      const saved = (await query(`select * from m2m_license_plans where code = 'm2m_advance'`))[0];
-      await query(`delete from m2m_license_plans where code = 'm2m_advance'`);
-      await new M2mLicensePlansBootstrapService(plans).onApplicationBootstrap();
-      const seeded = await plans.findByCode("m2m_advance");
-      expect(seeded).toMatchObject({ perDeviceYear1Ngn: 124000, perDeviceRenewalNgn: 80000, validityDays: 365, isActive: true });
-      await query(`update m2m_license_plans set per_device_year1_ngn = ?, per_device_renewal_ngn = ? where code = 'm2m_advance'`, [
-        saved.per_device_year1_ngn,
-        saved.per_device_renewal_ngn,
-      ]);
-    });
-  });
-
+  
   describe("installation price", () => {
     const getPrice = () => new GetInstallationPriceUseCase(settings, history);
     const setPrice = () => new UpdateInstallationPriceUseCase(settings, history, ids, audit as any);

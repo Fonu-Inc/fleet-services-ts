@@ -83,7 +83,7 @@ export const SystemDeviceModelRecordSchema =
 
 export class IotSimRecord {
   id!: string;
-  iccid!: string;
+  iccid!: string | null;
   imsi!: string | null;
   msisdn!: string | null;
   carrier!: string;
@@ -122,7 +122,7 @@ export const IotSimRecordSchema = new EntitySchema<IotSimRecord>({
   tableName: 'iot_sims',
   properties: {
     id: { type: 'string', primary: true },
-    iccid: { type: 'string', length: 32, unique: true },
+    iccid: { type: 'string', length: 32, unique: true, nullable: true },
     imsi: { type: 'string', length: 32, nullable: true },
     msisdn: { type: 'string', length: 32, nullable: true },
     carrier: { type: 'string', length: 64 },

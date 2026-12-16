@@ -30,7 +30,7 @@ export class ImportSystemSimsUseCase {
     });
 
     const existing = new Set(
-      (await this.simRepo.findByIccids(rows.map((r) => cleanText(r.iccid)))).map((s) => s.iccid),
+      (await this.simRepo.findByIccids(rows.map((r) => cleanText(r.iccid)))).flatMap((s) => (s.iccid ? [s.iccid] : [])),
     );
     const seen = new Set<string>();
     const results: ImportSimRowOutcome[] = [];

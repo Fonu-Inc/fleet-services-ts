@@ -191,6 +191,11 @@ describe("order quotation on payment start", () => {
     payments = new InMemoryOnboardingPaymentRepository();
     plans = new InMemoryM2mLicensePlanRepository();
     settings = new InMemoryBillingSettingsRepository();
+    await settings.savePriced([
+      { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "installation_fee_owner_operator_ngn", value: 15_000 },
+      { key: "telecom_master_sim_ngn", value: 700 },
+    ], "admin", []);
     charged = [];
     await applications.save(application());
     kit = buildQuotationKit(plans, settings, payments);

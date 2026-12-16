@@ -81,7 +81,12 @@ export class DeviceSetupStockApprovalService {
   /** The subscription pays: held units settle as a payment would, with no checkout or offer email. */
   private async settleCovered(requestId: string, tx: StockTx) {
     const offers = await this.checkouts.heldSetupOffers(tx, requestId);
-    for (const offerId of offers) await this.repo.markPaid(offerId, tx);
+    for (const offerId of offers) {
+      await this.repo.markPaid(offerId, tx);
+      // Covered units join the licence, so they show as covered and renew with it.
+      const paid = await this.checkouts.paidSetupOffer(tx, offerId);
+      if (paid) await this.tenantPricing.activateFirstStockPurchase(tx, paid.tenant_id, paid.quantity, new Date(paid.paid_at));
+    }
     await this.checkouts.dropOfferEmails(tx, offers);
     await this.purchases.syncPaidSetup(requestId, tx, 'Covered by subscription');
   }

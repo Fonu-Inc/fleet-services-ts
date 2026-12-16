@@ -27,6 +27,8 @@ import {
 import { success, toPriceChangeView } from './billing-views';
 import { installationFeesFrom, telecomMasterSimNgnFrom } from '../support/installation-fees';
 
+type SetFees = { enterpriseNgn: number; ownerOperatorNgn: number };
+
 const ITEM_REF = 'installation_fee';
 const SIM_ITEM_REF = 'telecom_master_sim';
 const RECENT_HISTORY_LIMIT = 10;
@@ -108,7 +110,7 @@ export class UpdateInstallationPriceUseCase {
   ) {}
 
   async execute(actor: BillingActor, input: UpdateInstallationPriceInput) {
-    const next: InstallationFees = {
+    const next: SetFees = {
       enterpriseNgn: requirePositiveInt('enterpriseNgn', input.enterpriseNgn),
       ownerOperatorNgn: requirePositiveInt('ownerOperatorNgn', input.ownerOperatorNgn),
     };
@@ -126,10 +128,10 @@ export class UpdateInstallationPriceUseCase {
 
     await this.settings.editPriced(actor.userId, (stored) => {
       const currentSim = telecomMasterSimNgnFrom(stored);
-      applied.sim = nextSim ?? currentSim;
+      applied.sim = nextSim ?? currentSim ?? 0;
       applied.changed = realChanges(this.deltas(installationFeesFrom(stored), next));
       applied.simChanged = realChanges([
-        { field: 'unit_price', oldPriceNgn: currentSim, newPriceNgn: applied.sim },
+        { field: 'unit_price', oldPriceNgn: currentSim ?? 0, newPriceNgn: applied.sim },
       ]);
       if (applied.changed.length === 0 && applied.simChanged.length === 0) return null;
       applied.reason = requireReason(input.reason);
@@ -155,10 +157,10 @@ export class UpdateInstallationPriceUseCase {
     return success(await view(this.settings, this.history));
   }
 
-  private deltas(current: InstallationFees, next: InstallationFees): PriceDelta[] {
+  private deltas(current: InstallationFees, next: SetFees): PriceDelta[] {
     return [
-      { field: 'enterprise', oldPriceNgn: current.enterpriseNgn, newPriceNgn: next.enterpriseNgn },
-      { field: 'owner_operator', oldPriceNgn: current.ownerOperatorNgn, newPriceNgn: next.ownerOperatorNgn },
+      { field: 'enterprise', oldPriceNgn: current.enterpriseNgn ?? 0, newPriceNgn: next.enterpriseNgn },
+      { field: 'owner_operator', oldPriceNgn: current.ownerOperatorNgn ?? 0, newPriceNgn: next.ownerOperatorNgn },
     ];
   }
 

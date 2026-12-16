@@ -18,8 +18,8 @@ export const SIM_PLANS = [
 ] as const;
 
 export class DuplicateSimIccidError extends Error {
-  constructor(iccid: string) {
-    super(`A SIM with ICCID ${iccid} already exists`);
+  constructor(iccid: string | null) {
+    super(iccid ? `A SIM with ICCID ${iccid} already exists` : 'This SIM is already registered');
   }
 }
 
@@ -27,7 +27,7 @@ export type SimCarrier = (typeof SIM_CARRIERS)[number];
 
 export type StoredSim = {
   id: string;
-  iccid: string;
+  iccid: string | null;
   imsi: string | null;
   msisdn: string | null;
   carrier: string;

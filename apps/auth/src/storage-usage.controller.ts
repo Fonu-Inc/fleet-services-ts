@@ -9,7 +9,8 @@ import { TenantStorageUsageResponse } from './dto/storage-usage.dto';
 import { FLEET_STORAGE_KEYS, FleetStorageClient } from './fleet-storage.client';
 import { StorageQuotaService } from './storage-quota.service';
 import { BYTES_PER_GB, type StorageUsage } from './storage-usage.repository';
-import { SUBSCRIPTION_PLAN_REPOSITORY, type SubscriptionPlanRepository } from './subscription-plan.repository';
+import { LICENCE_PERIOD_REPOSITORY, type LicencePeriodRepository } from '@auth/onboarding/domain/licence-period.repository';
+import { M2M_LICENSE_PLAN_REPOSITORY, type M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import { KYC_DOCUMENT_REPOSITORY, type KycDocumentRepository } from './tenant-kyc-document.repository';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
 
@@ -24,7 +25,8 @@ export class StorageUsageController {
     @Inject(StorageQuotaService) private readonly quota: StorageQuotaService,
     @Inject(KYC_DOCUMENT_REPOSITORY) private readonly kycDocuments: KycDocumentRepository,
     @Inject(TENANT_ONBOARDING_REPOSITORY) private readonly onboarding: TenantOnboardingRepository,
-    @Inject(SUBSCRIPTION_PLAN_REPOSITORY) private readonly plans: SubscriptionPlanRepository,
+    @Inject(LICENCE_PERIOD_REPOSITORY) private readonly periods: LicencePeriodRepository,
+    @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Inject(FleetStorageClient) private readonly fleetStorage: FleetStorageClient,
   ) {}
 
@@ -51,13 +53,14 @@ export class StorageUsageController {
       throw new NotFoundException('Not found');
     }
 
-    const planCode = onboarding?.subscription?.planCode;
-    const [report, kycDocs, plan, fleet] = await Promise.all([
+    // Named after the subscription Billing shows, not the legacy tier the quota still reads.
+    const [report, kycDocs, period, fleet] = await Promise.all([
       this.quota.report(actor.tenantId),
       this.kycDocuments.findAllByTenantId(actor.tenantId),
-      planCode ? this.plans.findByCode(planCode) : null,
+      this.periods.findActiveByTenant(actor.tenantId),
       this.fleetStorage.categories(actor.tenantId),
     ]);
+    const plan = period ? await this.plans.findByCode(period.planCode) : null;
 
     const kyc = { files: kycDocs.length, bytes: kycDocs.reduce((sum, doc) => sum + (doc.fileSize ?? 0), 0) };
     const counted = (source: StorageUsage['source']) =>

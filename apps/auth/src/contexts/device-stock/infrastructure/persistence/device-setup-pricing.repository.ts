@@ -15,7 +15,7 @@ export type StockPurchaseInvoice = {
 export type StockPurchaseInvoiceLine = { kind: string; planCode: string | null; name: string; quantity: number; unitKobo: number; validityDays: number | null };
 export type StockPurchasePaymentRow = {
   applicationId: string; tenantId: string; reference: string; provider: string; amountKobo: number; email: string;
-  planCode: string; quantity: number; invoiceId: string; customerName: string; paidAt: Date;
+  planCode: string; quantity: number; invoiceId: string; customerName: string; paidAt: Date; method: string;
 };
 
 /** Licence period, invoice and payment rows behind tenant stock purchases; every method runs in the caller's transaction. */
@@ -70,10 +70,10 @@ export class DeviceSetupPricingRepository {
 
   async insertPaidPayment(tx: EntityManager, id: string, p: StockPurchasePaymentRow) {
     await tx.execute(`insert into onboarding_payments (id, application_id, tenant_id, reference, provider, amount_kobo,
-        billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at)
-      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?)`,
+        billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at, method)
+      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?,?)`,
     [id, p.applicationId, p.tenantId, p.reference, p.provider, p.amountKobo, p.email, p.planCode,
-      p.quantity, p.invoiceId, p.customerName, p.paidAt]);
+      p.quantity, p.invoiceId, p.customerName, p.paidAt, p.method]);
   }
 
   /** Row-locked so concurrent paid batches add their units one at a time. */

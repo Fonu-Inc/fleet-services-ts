@@ -29,7 +29,6 @@ export {
 } from "./domain/onboarding-payment.repository";
 export {
   buildOrderSummary,
-  DEFAULT_INSTALLATION_FEE_PER_DEVICE_NGN,
   installationFeeFor,
   type InstallationFees,
   toKobo,
@@ -276,10 +275,6 @@ export { AbandonedApplicationSweepService } from "./infrastructure/retention/aba
 
 export { InMemoryVerificationResultRepository } from "./infrastructure/persistence/in-memory-verification-result.repository";
 export { MikroVerificationResultRepository } from "./infrastructure/persistence/mikro-verification-result.repository";
-export {
-  M2M_LICENSE_PLAN_SEEDS,
-  M2mLicensePlansBootstrapService,
-} from "./infrastructure/bootstrap/m2m-license-plans-bootstrap.service";
 export { OnboardingApplicationRateLimitGuard } from "./infrastructure/http/onboarding-application-rate-limit.guard";
 export { MailerOnboardingAdminNotifier } from "./infrastructure/notifications/mailer-onboarding-admin.notifier";
 export { MailerOnboardingDecisionNotifier } from "./infrastructure/notifications/mailer-onboarding-decision.notifier";

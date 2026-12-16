@@ -43,7 +43,7 @@ import {
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
 import { assertStageAdvance } from '@auth/onboarding/domain/onboarding-stage';
 import { GetOnboardingApplicationUseCase } from './get-onboarding-application.use-case';
-import { installationFeesFrom, telecomMasterSimNgnFrom } from './support/installation-fees';
+import { installationFeesFrom, requiredInstallationFee, requirePrice, telecomMasterSimNgnFrom } from './support/installation-fees';
 import { loadTaxRateBp } from './support/billing-terms';
 import { methodFromChannel } from '@auth/onboarding/domain/payment-method';
 import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
@@ -632,9 +632,9 @@ async function priceApplication(
   const order = buildOrderSummary(
     plan as StoredM2mLicensePlan,
     deviceCount,
-    installationFeeFor(application.applicantType, installationFeesFrom(stored)),
+    requiredInstallationFee(application.applicantType, installationFeesFrom(stored)),
     await loadTaxRateBp(settings),
-    deviceCount > 0 && application.telecomMasterNumberType === 'new' ? telecomMasterSimNgnFrom(stored) : 0,
+    deviceCount > 0 && application.telecomMasterNumberType === 'new' ? requirePrice(telecomMasterSimNgnFrom(stored), 'The Telecom Master SIM price') : 0,
     application.billingCycle,
   );
   return deviceCount < requested ? { ...order, requestedDeviceCount: requested } : order;

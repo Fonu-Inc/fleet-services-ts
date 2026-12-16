@@ -56,7 +56,7 @@ export class RegisterSimsUseCase {
       const sim = this.newSim(input, actor.tenantId, now);
       try {
         await this.simRepository.save(sim);
-        created.push({ id: sim.id, iccid: sim.iccid });
+        created.push({ id: sim.id, iccid: input.iccid });
       } catch (error) {
         if (!(error instanceof DuplicateSimIccidError)) throw error;
         skipped.push({ iccid: input.iccid, reason: 'A SIM with this ICCID is already registered' });

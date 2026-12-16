@@ -22,7 +22,7 @@ export class InMemorySimRepository implements SimRepository {
       const q = filters.search.toLowerCase();
       sims = sims.filter(
         (s) =>
-          s.iccid.toLowerCase().includes(q) ||
+          (s.iccid?.toLowerCase().includes(q) ?? false) ||
           (s.msisdn && s.msisdn.toLowerCase().includes(q)) ||
           s.carrier.toLowerCase().includes(q) ||
           (s.tenantId !== null && !!filters.tenantIds?.includes(s.tenantId)),
@@ -49,7 +49,7 @@ export class InMemorySimRepository implements SimRepository {
   }
 
   async findByIccids(iccids: string[]): Promise<StoredSim[]> {
-    return [...this.store.values()].filter((s) => iccids.includes(s.iccid));
+    return [...this.store.values()].filter((s) => s.iccid !== null && iccids.includes(s.iccid));
   }
 
   async findByDeviceIds(deviceIds: string[]): Promise<StoredSim[]> {
@@ -61,7 +61,7 @@ export class InMemorySimRepository implements SimRepository {
   }
 
   async save(sim: StoredSim): Promise<void> {
-    const clash = [...this.store.values()].find((s) => s.iccid === sim.iccid && s.id !== sim.id);
+    const clash = sim.iccid === null ? undefined : [...this.store.values()].find((s) => s.iccid === sim.iccid && s.id !== sim.id);
     if (clash) throw new DuplicateSimIccidError(sim.iccid);
     this.store.set(sim.id, sim);
   }
