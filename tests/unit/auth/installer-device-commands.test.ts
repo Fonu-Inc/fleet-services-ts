@@ -197,7 +197,7 @@ describe("sending a setup command", () => {
 
   it("records a GPRS send the tracking server refused", async () => {
     h.link.state.mockResolvedValue({ configured: true, online: true, gpsFix: null, replies: [] });
-    h.link.send.mockResolvedValueOnce({ sent: false, reason: "The device is offline" });
+    h.link.send.mockResolvedValueOnce({ sent: false, queued: false, reason: "The device is offline" });
     await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW)).rejects.toThrow(DeviceCommandSendFailedError);
     expect(h.sent).toMatchObject([{ via: "gprs", status: "failed", error: "The device is offline" }]);
   });
