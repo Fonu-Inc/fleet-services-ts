@@ -3,7 +3,7 @@ import { ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { Portals, OnResource } from "@shared/access";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
-import { RolesGuard } from "@shared/rbac";
+import { Role, Roles, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
 import { BaseFleetController, type FleetRequestContext } from "./base.controller";
 import { getFleetOrm } from "./contexts/fleet/shared/infrastructure/persistence/fleet-orm";
@@ -33,6 +33,7 @@ export class DeviceInsightsController extends BaseFleetController {
   }
 
   @Get("digests")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
   @ApiOperation({ summary: "End-of-day device insights, newest first" })
   @ApiQuery({ name: "days", required: false, description: `How many days back, at most ${MAX_DAYS}` })
   async digests(@Req() req: FleetRequestContext, @Query("days") days?: string) {

@@ -14,6 +14,7 @@ const DEFAULTS = {
   fuelAlerts: true,
   geofenceAlerts: true,
   emailDigest: false,
+  deviceInsights: true,
 };
 
 function harness(users: unknown[], tenant: string | null = "tenant-a", organizationType: string | null = "owner_operator") {
