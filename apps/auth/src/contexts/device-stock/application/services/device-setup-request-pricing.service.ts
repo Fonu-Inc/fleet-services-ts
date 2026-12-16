@@ -168,6 +168,6 @@ export class DeviceSetupRequestPricingService {
     const plan = await this.plans.findByCode(source.plan_code);
     if (!plan || plan.validityDays <= 0) throw new DeviceSetupRequestUnpricedError('the M2M licence validity is unavailable');
     const { validityDays } = standingTerms(plan, storedBillingCycle(source.billing_cycle));
-    await this.records.insertPeriod(tx, { tenantId, applicationId: source.id, planCode: plan.code, quantity, start, end: addDaysToDate(start, validityDays) });
+    await this.records.insertPeriod(tx, { tenantId, applicationId: source.id, planCode: plan.code, quantity, start, end: addDaysToDate(start, validityDays), paidAt });
   }
 }

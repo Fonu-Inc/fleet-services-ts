@@ -21,6 +21,7 @@ type Row = Record<string, unknown>;
 const asDate = (value: unknown) => new Date(value as string | number | Date);
 const asNullableString = (value: unknown) => (value == null ? null : String(value));
 
+// Owned by the tenant its licence is keyed to: the invoice's application, as purchaseSeeds joins it.
 const SOURCE = `from (
   select p.id, p.application_id, p.tenant_id, p.reference, p.provider, p.amount_kobo,
     p.authorization_url, p.billing_email, p.plan_code, p.device_count, p.order_summary,
@@ -36,13 +37,14 @@ const SOURCE = `from (
       (select l.validity_days from billing_quotation_lines l
         where l.quotation_id = p.quotation_id and l.kind = 'plan' order by l.position limit 1)
     ) as validity_days,
-    coalesce(p.tenant_id, i.tenant_id, q.tenant_id, a.tenant_id) as owner_tenant_id,
+    coalesce(ia.tenant_id, a.tenant_id, i.tenant_id, q.tenant_id, p.tenant_id) as owner_tenant_id,
     exists (select 1 from billing_invoice_lines l
              where l.invoice_id = p.invoice_id and l.kind = 'plan' and l.is_renewal) as is_renewal
   from onboarding_payments p
   left join billing_quotations q on q.id = p.quotation_id
   left join billing_invoices i on i.id = p.invoice_id
   left join onboarding_applications a on a.id = p.application_id
+  left join onboarding_applications ia on ia.id = i.application_id
   left join m2m_license_plans m on m.code = p.plan_code
 ) x`;
 

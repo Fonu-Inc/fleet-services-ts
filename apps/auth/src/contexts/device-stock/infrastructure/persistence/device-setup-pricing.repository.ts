@@ -88,10 +88,10 @@ export class DeviceSetupPricingRepository {
       [quantity, periodId]);
   }
 
-  async insertPeriod(tx: EntityManager, p: { tenantId: string; applicationId: string; planCode: string; quantity: number; start: string; end: string }) {
+  async insertPeriod(tx: EntityManager, p: { tenantId: string; applicationId: string; planCode: string; quantity: number; start: string; end: string; paidAt: Date }) {
     await tx.execute(`insert into tenant_licence_periods
-      (tenant_id, application_id, plan_code, device_count, period_start, period_end)
-      values (?,?,?,?,?::date,?::date) on conflict do nothing`,
-    [p.tenantId, p.applicationId, p.planCode, p.quantity, p.start, p.end]);
+      (tenant_id, application_id, plan_code, device_count, period_start, period_end, paid_at)
+      values (?,?,?,?,?::date,?::date,?) on conflict do nothing`,
+    [p.tenantId, p.applicationId, p.planCode, p.quantity, p.start, p.end, p.paidAt]);
   }
 }
