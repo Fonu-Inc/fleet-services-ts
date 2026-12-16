@@ -245,6 +245,8 @@ import { OnboardingController } from './onboarding.controller';
 import { TenantSimsController } from './tenant-sims.controller';
 import { DataBundlesController } from './data-bundles.controller';
 import { CommunicationsWalletController } from './communications-wallet.controller';
+import { CommunicationsEstimateController } from './communications-estimate.controller';
+import { EstimateUsageUseCase } from './estimate-usage.use-case';
 import { GetCommunicationsRatesUseCase } from './get-communications-rates.use-case';
 import {
   GetCommunicationsSpendBreakdownUseCase,
@@ -1108,6 +1110,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     TenantSimsController,
     DataBundlesController,
     CommunicationsWalletController,
+    CommunicationsEstimateController,
     ReadinessController,
     FileLinksController,
   ],
@@ -2717,6 +2720,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetSpendTrendUseCase,
     GetSpendBreakdownUseCase,
     GetCommunicationsRatesUseCase,
+    EstimateUsageUseCase,
     GetCommunicationsSpendBreakdownUseCase,
     GetCommunicationsSpendTrendUseCase,
     GetCarrierDistributionUseCase,
