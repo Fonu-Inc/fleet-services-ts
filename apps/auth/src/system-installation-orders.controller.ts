@@ -175,7 +175,10 @@ export class SystemInstallationOrdersController {
   @ApiOperation({
     summary: "Every command sent to each unit and its latest device check, in full: the text as sent (SMS password masked), raw replies, and the server settings expected and read back",
   })
-  @ApiOkResponse({ description: 'data.units[]: index, manufacturer, model, imei, sends[] (newest first) and check (null before the first)' })
+  @ApiOkResponse({
+    description: 'data.units[]: index, manufacturer, model, imei, sends[] (newest first), check (null before the first) and notices[]',
+    schema: { type: 'object', properties: { success: { type: 'boolean' }, message: { type: 'string' }, data: { type: 'object', properties: { units: { type: 'array', items: { type: 'object' } } } } } },
+  })
   @StaffErrors(JOB_NOT_FOUND)
   async deviceCommands(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.commands.forOrder(bearer(authorization), id)));

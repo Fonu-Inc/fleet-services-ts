@@ -192,14 +192,18 @@ describe('Onboarding applications HTTP contract', () => {
     return adminToken;
   }
 
+  // Each application gets its own phone: OTP sends are limited per phone number.
+  let applications = 0;
   async function startApplication(email: string) {
+    const phone = `+234 80 0000 ${String(applications++).padStart(4, '0')}`;
     const res = await request(app.getHttpServer())
       .post('/auth/onboarding/applications')
-      .send(applicationPayload({ businessEmail: email }));
+      .send(applicationPayload({ businessEmail: email, organizationPhone: phone }));
     expect(res.status).toBe(201);
     return {
       id: res.body.data.id as string,
       token: res.body.data.applicationToken as string,
+      phone: phone.replace(/\s/g, ''),
     };
   }
 
@@ -604,7 +608,7 @@ describe('Onboarding applications HTTP contract', () => {
   });
 
   it('sends the onboarding SMS through the platform sender', async () => {
-    const { id, token } = await startApplication('smsbill@arne.com');
+    const { id, token, phone } = await startApplication('smsbill@arne.com');
 
     const res = await request(app.getHttpServer())
       .post(`/auth/onboarding/applications/${id}/verify/phone/send`)
@@ -613,7 +617,7 @@ describe('Onboarding applications HTTP contract', () => {
     expect(res.status).toBe(201);
     const sent = sentCodes.at(-1);
     expect(sent?.channel).toBe('sms');
-    expect(sent?.to).toBe('+2348000000000');
+    expect(sent?.to).toBe(phone);
     expect(sent?.body).toContain('FleetPro verification code');
   });
 
