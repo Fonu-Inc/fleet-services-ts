@@ -330,6 +330,27 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       expect(Number(period.device_count)).toBe(4);
       expect((await periods.purchaseSeeds()).filter((seed) => seed.tenantId === t.tenantId)).toHaveLength(0);
     });
+
+    it("seeds a period from an application paid before quotations existed, once", async () => {
+      const t = await tenant("prequote");
+      await query(`update onboarding_applications set billing_cycle = 'annual' where id = ?`, [t.applicationId]);
+      await payments.save({
+        id: id("prequote-pay"), applicationId: t.applicationId, reference: id("prequote-ref"), provider: "paystack", amountKobo: 9_200_000,
+        authorizationUrl: null, billingEmail: "b@x.test", planCode, deviceCount: 1, orderSummary: null, quotationId: null,
+        invoiceId: null, method: "card", customerName: null, note: null, autoReconciled: true, status: "paid",
+        paidAt: new Date("2026-10-01T11:46:23Z"), createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      expect((await periods.purchaseSeeds(t.applicationId))).toEqual([
+        expect.objectContaining({ tenantId: t.tenantId, planCode, quantity: 1, validityDays: 365 }),
+      ]);
+      await service.seedPeriods(TODAY);
+      await service.seedPeriods(TODAY);
+      const rows = await periodRows(t.tenantId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ origin: "purchase", start: "2026-10-01", finish: "2027-10-01", status: "active", plan_code: planCode });
+      expect(rows[0]!.paid_at).toBeTruthy();
+    });
   });
 
   describe("cancellation and re-pricing", () => {

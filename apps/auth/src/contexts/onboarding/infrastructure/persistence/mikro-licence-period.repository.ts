@@ -15,7 +15,7 @@ import {
   type StoredLicencePeriod,
 } from '@auth/onboarding/domain/licence-period.repository';
 import { nextPeriodDates } from '@auth/onboarding/domain/licence-renewal';
-import { storedBillingCycle, type BillingCycle } from '@auth/onboarding/domain/billing-cycle';
+import { MONTHLY_VALIDITY_DAYS, storedBillingCycle, type BillingCycle } from '@auth/onboarding/domain/billing-cycle';
 import { recomputeInvoicePaid } from './mikro-invoice.repository';
 
 type Row = Record<string, unknown>;
@@ -75,29 +75,43 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
   }
 
   async purchaseSeeds(applicationId?: string): Promise<PurchaseSeed[]> {
+    const scope = applicationId ? 'and a.id = ?' : '';
     const rows = await this.run(
-      `select distinct on (a.tenant_id) a.tenant_id, i.application_id, l.plan_code,
-              coalesce((select x.quantity from billing_invoice_lines x
-                         where x.invoice_id = i.id and x.kind = 'installation' limit 1), l.quantity) as quantity,
-              l.validity_days, pay.paid_at
-         from billing_invoices i
-         join onboarding_applications a on a.id = i.application_id
-         join billing_invoice_lines l
-           on l.invoice_id = i.id and l.kind = 'plan' and not l.is_renewal
-         join lateral (
-           select max(p.paid_at) as paid_at from onboarding_payments p
-            where p.status = 'paid'
-              and (p.invoice_id = i.id
-                   or (i.quotation_id is not null and p.quotation_id = i.quotation_id))
-         ) pay on pay.paid_at is not null
-        where i.status = 'paid' and a.tenant_id is not null and a.tenant_id <> 'system'
-          and l.quantity > 0 and l.validity_days > 0
-          and not exists (select 1 from tenant_terminations t where t.tenant_id = a.tenant_id)
-          ${applicationId ? 'and a.id = ?' : ''}
-          and l.plan_code is not null and l.validity_days is not null
-          and not exists (select 1 from tenant_licence_periods t where t.tenant_id = a.tenant_id)
-        order by a.tenant_id, pay.paid_at desc`,
-      applicationId ? [applicationId] : [],
+      `select distinct on (tenant_id) * from (
+         select a.tenant_id, i.application_id, l.plan_code,
+                coalesce((select x.quantity from billing_invoice_lines x
+                           where x.invoice_id = i.id and x.kind = 'installation' limit 1), l.quantity) as quantity,
+                l.validity_days, pay.paid_at
+           from billing_invoices i
+           join onboarding_applications a on a.id = i.application_id
+           join billing_invoice_lines l
+             on l.invoice_id = i.id and l.kind = 'plan' and not l.is_renewal
+           join lateral (
+             select max(p.paid_at) as paid_at from onboarding_payments p
+              where p.status = 'paid'
+                and (p.invoice_id = i.id
+                     or (i.quotation_id is not null and p.quotation_id = i.quotation_id))
+           ) pay on pay.paid_at is not null
+          where i.status = 'paid' and l.plan_code is not null and l.validity_days is not null ${scope}
+         union all
+         -- Paid before quotations existed: no invoice, so the application carries the plan.
+         select a.tenant_id, a.id, a.m2m_plan_code,
+                coalesce((select sum(r.quantity)::int from onboarding_device_requests r where r.application_id = a.id), 1),
+                case when a.billing_cycle = 'monthly' then coalesce(pl.monthly_validity_days, ${MONTHLY_VALIDITY_DAYS}) else pl.validity_days end,
+                pay.paid_at
+           from onboarding_applications a
+           join m2m_license_plans pl on pl.code = a.m2m_plan_code
+           join lateral (
+             select max(p.paid_at) as paid_at from onboarding_payments p
+              where p.application_id = a.id and p.status = 'paid' and p.quotation_id is null and p.invoice_id is null
+           ) pay on pay.paid_at is not null
+          where not exists (select 1 from billing_invoices i where i.application_id = a.id) ${scope}
+       ) seed
+       where tenant_id is not null and tenant_id <> 'system' and quantity > 0 and validity_days > 0
+         and not exists (select 1 from tenant_terminations t where t.tenant_id = seed.tenant_id)
+         and not exists (select 1 from tenant_licence_periods t where t.tenant_id = seed.tenant_id)
+       order by tenant_id, paid_at desc`,
+      applicationId ? [applicationId, applicationId] : [],
     );
     return rows.map((row) => ({
       tenantId: String(row.tenant_id),
