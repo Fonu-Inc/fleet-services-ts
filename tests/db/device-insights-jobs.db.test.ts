@@ -36,7 +36,13 @@ describe.skipIf(!dbEnabled)("device insights stored jobs", () => {
     const config = { db, persistence: { backend: "mikro-orm" }, fleet: { deviceOnlineThresholdSeconds: 600 }, app: { tenantAppUrl: "https://app.test" } };
     service = new DeviceInsightsDigestService(
       config as never,
-      { publish: async (subject: string) => { if (pushFails) throw new Error("nats down"); published.push(subject); } } as never,
+      {
+        publish: async (subject: string, _envelope: unknown, options?: { requireAck: boolean }) => {
+          if (!options?.requireAck) throw new Error("digest push must be acknowledged");
+          if (pushFails) throw new Error("nats down");
+          published.push(subject);
+        },
+      } as never,
       { send: async () => undefined } as never,
       { recipients: async () => [] } as never,
       { read: async () => (contextUp ? { timezone: "Africa/Lagos", carrierBlocked: [] } : null) } as never,

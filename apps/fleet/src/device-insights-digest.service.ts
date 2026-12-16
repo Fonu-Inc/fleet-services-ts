@@ -240,7 +240,7 @@ export class DeviceInsightsDigestService implements OnApplicationBootstrap, OnAp
         title: "Today's device insights",
         body: digestHeadline(digest),
       },
-    });
+    }, { requireAck: true });
   }
 
   private async email(tenantId: string, digestId: string, digest: DeviceInsightsDigest): Promise<void> {
