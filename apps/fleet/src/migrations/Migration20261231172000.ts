@@ -1,7 +1,6 @@
 import { Migration } from "@mikro-orm/migrations";
 
 const plate = (column: string) => `regexp_replace(upper(coalesce(${column}, '')), '[[:space:]./-]', '', 'g')`;
-const ISO_DAY = `'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`;
 
 /**
  * Stepped compliance reminders (30, 14, 7 and 1 days) and a one-off alert on expiry, and the vehicle papers
@@ -16,7 +15,7 @@ export class Migration20261231172000 extends Migration {
     // A document already reminded under the old single window keeps quiet until its next step.
     this.addSql(`update "fleet_compliance_documents" c set "last_reminder_offset" = case
         when l.days_left <= 1 then 1 when l.days_left <= 7 then 7 when l.days_left <= 14 then 14 else 30 end
-      from (select id, case when expiry_date ~ ${ISO_DAY} then expiry_date::date - current_date end as days_left
+      from (select id, expiry_date - current_date as days_left
         from "fleet_compliance_documents") l
       where l.id = c.id and c.reminder_sent_at is not null and c.superseded_at is null and l.days_left between 0 and 30;`);
 
@@ -29,7 +28,7 @@ export class Migration20261231172000 extends Migration {
           ("id", "tenant_id", "vehicle_id", "document_type", "document_name", "expiry_date", "reminder_days", "created_at", "updated_at")
         select gen_random_uuid()::text, v.tenant_id, v.id, p.document_type,
           case p.document_type when 'vehicle_license' then 'Vehicle licence' else 'Roadworthiness certificate' end,
-          to_char(p.licence_expiry, 'YYYY-MM-DD'), 30, now(), now()
+          p.licence_expiry, 30, now(), now()
         from (
           select distinct on (owner_tenant, plate, c.document_type) c.document_type, c.licence_expiry, owner_tenant, plate
           from "onboarding_vehicle_checks" c

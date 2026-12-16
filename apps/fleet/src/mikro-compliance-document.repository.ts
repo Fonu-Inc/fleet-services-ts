@@ -59,8 +59,7 @@ export class MikroComplianceDocumentRepository implements ComplianceDocumentRepo
   async findDueForReminder(today: string): Promise<StoredComplianceDocument[]> {
     return this.query(
       `select c.* from fleet_compliance_documents c
-        cross join lateral (select case when c.expiry_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-          then c.expiry_date::date - ?::date end as days_left) l
+        cross join lateral (select c.expiry_date - ?::date as days_left) l
         where c.superseded_at is null
           and l.days_left between 0 and 30
           and (case when l.days_left <= 1 then 1 when l.days_left <= 7 then 7 when l.days_left <= 14 then 14 else 30 end)
