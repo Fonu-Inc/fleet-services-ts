@@ -88,10 +88,10 @@ describe('a repricing must not change what was already charged', () => {
   });
 });
 
-// A mistyped rate would drain every wallet before anyone noticed.
+// The admin sets the price; code only refuses a rate that is not a positive whole kobo amount.
 describe('rate bounds', () => {
-  it('refuses a rate far above the plausible range', () => {
-    expect(() => assertRateWithinBounds('sms', 60_000)).toThrow(RateOutOfBoundsError);
+  it('accepts whatever positive rate the admin sets', () => {
+    expect(() => assertRateWithinBounds('sms', 60_000)).not.toThrow();
   });
 
   it('refuses a zero or negative rate', () => {
@@ -107,7 +107,7 @@ describe('rate bounds', () => {
     const service = new CommunicationRateService(new InMemoryCommunicationRatesRepository());
 
     await expect(
-      service.reprice('sms', 60_000, { actorId: 'staff-1' }),
+      service.reprice('sms', 0, { actorId: 'staff-1' }),
     ).rejects.toBeInstanceOf(RateOutOfBoundsError);
     await expect(service.history('sms')).resolves.toHaveLength(1);
   });

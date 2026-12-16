@@ -45,22 +45,10 @@ export interface CommunicationRatesRepository {
 
 export const COMMUNICATION_RATES_REPOSITORY = Symbol('COMMUNICATION_RATES_REPOSITORY');
 
-/** What a rate may be set to, per channel, in kobo: a typo must not drain every wallet. */
-export const RATE_BOUNDS_KOBO: Record<CommunicationChannel, { min: number; max: number }> = {
-  sms: { min: 1, max: 5_000 },
-  whatsapp: { min: 1, max: 5_000 },
-  voice: { min: 1, max: 20_000 },
-  ai: { min: 1, max: 50_000 },
-  iot_sim: { min: 1, max: 200_000 },
-};
-
+/** The price itself is the platform admin's to set; only a positive whole number of kobo is refused otherwise. */
 export class RateOutOfBoundsError extends Error {
   constructor(channel: CommunicationChannel, rateKobo: number) {
-    const bounds = RATE_BOUNDS_KOBO[channel];
-    super(
-      `${channel} rate of ${rateKobo / 100} is outside the permitted range ` +
-        `${bounds.min / 100} to ${bounds.max / 100}`,
-    );
+    super(`${channel} rate of ${rateKobo / 100} must be more than zero, in whole kobo`);
   }
 }
 
@@ -71,8 +59,7 @@ export class ChannelDisabledError extends Error {
 }
 
 export function assertRateWithinBounds(channel: CommunicationChannel, rateKobo: number): void {
-  const bounds = RATE_BOUNDS_KOBO[channel];
-  if (!Number.isFinite(rateKobo) || rateKobo < bounds.min || rateKobo > bounds.max) {
+  if (!Number.isInteger(rateKobo) || rateKobo < 1) {
     throw new RateOutOfBoundsError(channel, rateKobo);
   }
 }
