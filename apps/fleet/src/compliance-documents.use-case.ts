@@ -6,6 +6,7 @@ import {
   type ComplianceDocumentRepository,
   type ComplianceDocumentStatus,
   type StoredComplianceDocument,
+  CLEARED_REMINDERS,
   computeDocumentStatus,
 } from "./compliance-document.repository";
 import { ComplianceReminderWindowService } from "./compliance-reminder-window.service";
@@ -39,6 +40,20 @@ const EXPORT_HEADERS = [
   "Expiry Date",
   "Status",
 ] as const;
+
+/** A vehicle paper checked by auth: at onboarding, or uploaded in the app. */
+export type VehiclePaper = {
+  documentType: string;
+  expiryDate: string;
+  documentNumber?: string | null;
+  fileUrl?: string | null;
+};
+
+const PAPER_NAME: Record<string, string> = {
+  vehicle_license: "Vehicle licence",
+  roadworthiness_certificate: "Roadworthiness certificate",
+  proof_of_ownership: "Proof of ownership",
+};
 
 export type CreateComplianceDocumentInput = {
   documentType: string;
@@ -129,7 +144,7 @@ export class ComplianceDocumentsUseCase {
       fileUrl: data.fileUrl ?? null,
       fileSize: data.fileSize ?? null,
       notes: data.notes ?? null,
-      reminderSentAt: null,
+      ...CLEARED_REMINDERS,
       supersededAt: null,
       supersededById: null,
       createdAt: new Date(),
@@ -150,7 +165,7 @@ export class ComplianceDocumentsUseCase {
     const updated = { ...existing, ...data, updatedAt: new Date() };
     // A new expiry re-arms the reminder, otherwise a renewed document would
     // never be announced again.
-    if (updated.expiryDate !== existing.expiryDate) updated.reminderSentAt = null;
+    if (updated.expiryDate !== existing.expiryDate) Object.assign(updated, CLEARED_REMINDERS);
     await this.repo.save(updated);
     return this.withStatus(updated);
   }
@@ -213,7 +228,7 @@ export class ComplianceDocumentsUseCase {
       expiryDate: newExpiry,
       fileUrl: data.fileUrl ?? existing.fileUrl,
       fileSize: data.fileSize ?? existing.fileSize,
-      reminderSentAt: null,
+      ...CLEARED_REMINDERS,
       supersededAt: null,
       supersededById: null,
       createdAt: now,
@@ -223,12 +238,38 @@ export class ComplianceDocumentsUseCase {
 
     await this.repo.save({
       ...existing,
+      ...CLEARED_REMINDERS,
       supersededAt: now,
       supersededById: replacement.id,
       updatedAt: now,
     });
 
     return this.withStatus(replacement);
+  }
+
+  /**
+   * Files each paper as the vehicle's current document of that type. Idempotent:
+   * the same expiry changes nothing, a later one renews, an earlier one is ignored.
+   */
+  async syncVehiclePapers(tenantId: string, vehicleId: string, papers: VehiclePaper[]): Promise<void> {
+    for (const paper of papers) {
+      const current = (await this.repo.findAllByTenant(tenantId, { vehicleId, documentType: paper.documentType }))
+        .sort((a, b) => (b.expiryDate ?? "").localeCompare(a.expiryDate ?? ""))[0];
+      if (!current) {
+        await this.create(tenantId, {
+          documentType: paper.documentType,
+          documentName: PAPER_NAME[paper.documentType] ?? paper.documentType,
+          documentNumber: paper.documentNumber ?? null,
+          vehicleId,
+          expiryDate: paper.expiryDate,
+          fileUrl: paper.fileUrl ?? null,
+        });
+        continue;
+      }
+      if (current.expiryDate && paper.expiryDate <= current.expiryDate) continue;
+      const renewed = await this.renew(tenantId, current.id, { expiryDate: paper.expiryDate, fileUrl: paper.fileUrl ?? undefined });
+      if (paper.documentNumber) await this.update(tenantId, renewed.id, { documentNumber: paper.documentNumber });
+    }
   }
 
   async setFileUrl(tenantId: string, id: string, fileUrl: string, fileSize: number | null, owned: OwnedVehicles = null) {

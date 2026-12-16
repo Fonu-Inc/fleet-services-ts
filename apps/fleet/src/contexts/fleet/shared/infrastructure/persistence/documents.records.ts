@@ -14,6 +14,8 @@ export class ComplianceDocumentRecord {
   fileSize!: number | null;
   notes!: string | null;
   reminderSentAt!: Date | null;
+  lastReminderOffset?: number | null;
+  expiredAlertedAt?: Date | null;
   supersededAt!: Date | null;
   supersededById!: string | null;
   createdAt!: Date;
@@ -37,6 +39,8 @@ export const ComplianceDocumentRecordSchema = new EntitySchema<ComplianceDocumen
     fileSize: { type: "integer", nullable: true },
     notes: { type: "text", nullable: true },
     reminderSentAt: { type: "datetime", nullable: true },
+    lastReminderOffset: { type: "integer", nullable: true },
+    expiredAlertedAt: { type: "datetime", nullable: true },
     supersededAt: { type: "datetime", nullable: true },
     supersededById: { type: "string", length: 255, nullable: true },
     createdAt: { type: "datetime", defaultRaw: "now()" },

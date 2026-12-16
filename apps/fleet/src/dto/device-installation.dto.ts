@@ -7,6 +7,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   Matches,
@@ -86,6 +87,38 @@ export class BeginJobVerificationDto {
   reconcile?: boolean;
 }
 
+export class VehiclePaperDto {
+  @ApiProperty({ enum: ["vehicle_license", "roadworthiness_certificate"] })
+  @IsIn(["vehicle_license", "roadworthiness_certificate"])
+  documentType!: string;
+
+  @ApiProperty({ example: "2027-03-31" })
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  expiryDate!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  documentNumber?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  fileUrl?: string | null;
+}
+
+export class VehiclePapersDto {
+  @ApiProperty({ type: VehiclePaperDto, isArray: true })
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => VehiclePaperDto)
+  papers!: VehiclePaperDto[];
+}
+
 export class InstalledUnitVehicleDto {
   @ApiProperty()
   @IsString()
@@ -119,6 +152,14 @@ export class InstalledUnitVehicleDto {
   @IsString()
   @MaxLength(64)
   chassisNumber?: string | null;
+
+  @ApiPropertyOptional({ type: VehiclePaperDto, isArray: true, description: "The newest passed check of each paper with an expiry." })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => VehiclePaperDto)
+  papers?: VehiclePaperDto[];
 }
 
 export class InstalledUnitDto {

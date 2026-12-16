@@ -1,10 +1,12 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { ComplianceDocumentsUseCase } from "../../../apps/fleet/src/compliance-documents.use-case";
 import type { ComplianceReminderWindowService } from "../../../apps/fleet/src/compliance-reminder-window.service";
-import type {
-  ComplianceDocumentFilters,
-  ComplianceDocumentRepository,
-  StoredComplianceDocument,
+import {
+  dueReminderStep,
+  isExpiredUnalerted,
+  type ComplianceDocumentFilters,
+  type ComplianceDocumentRepository,
+  type StoredComplianceDocument,
 } from "../../../apps/fleet/src/compliance-document.repository";
 
 class FakeRepo implements ComplianceDocumentRepository {
@@ -25,23 +27,24 @@ class FakeRepo implements ComplianceDocumentRepository {
       if (doc.tenantId !== tenantId) return false;
       if (!filters?.includeSuperseded && doc.supersededAt !== null) return false;
       if (filters?.vehicleId && doc.vehicleId !== filters.vehicleId) return false;
+      if (filters?.documentType && doc.documentType !== filters.documentType) return false;
       return true;
     });
   }
   async deleteById(id: string): Promise<void> {
     this.docs.delete(id);
   }
-  async findDueForReminder(onOrBefore: string): Promise<StoredComplianceDocument[]> {
-    return [...this.docs.values()].filter(
-      (d) =>
-        d.expiryDate !== null &&
-        d.expiryDate <= onOrBefore &&
-        d.reminderSentAt === null &&
-        d.supersededAt === null,
-    );
+  async findDueForReminder(today: string): Promise<StoredComplianceDocument[]> {
+    return [...this.docs.values()].filter((d) => dueReminderStep(d, today) !== null);
   }
-  async markReminded(ids: string[], sentAt: Date): Promise<void> {
-    for (const doc of this.docs.values()) if (ids.includes(doc.id)) doc.reminderSentAt = sentAt;
+  async markReminded(reminders: { id: string; offset: number }[], sentAt: Date): Promise<void> {
+    for (const { id, offset } of reminders) Object.assign(this.docs.get(id)!, { reminderSentAt: sentAt, lastReminderOffset: offset });
+  }
+  async findExpiredUnalerted(today: string): Promise<StoredComplianceDocument[]> {
+    return [...this.docs.values()].filter((d) => isExpiredUnalerted(d, today));
+  }
+  async markExpiredAlerted(ids: string[], at: Date): Promise<void> {
+    for (const id of ids) this.docs.get(id)!.expiredAlertedAt = at;
   }
 }
 
@@ -133,18 +136,33 @@ describe("Compliance document renewal", () => {
     const original = await seed();
     await useCase.renew("tenant-a", original.id, { expiryDate: "2027-09-01" });
 
-    const due = await repo.findDueForReminder("2030-01-01");
+    const due = await repo.findDueForReminder("2027-08-25");
 
     expect(due).toHaveLength(1);
     expect(due[0]?.expiryDate).toBe("2027-09-01");
   });
 
-  it("arms the reminder on the replacement", async () => {
+  it("arms the reminder on the replacement and clears the superseded one", async () => {
     const original = await seed();
+    await repo.markReminded([{ id: original.id, offset: 7 }], new Date());
+    await repo.markExpiredAlerted([original.id], new Date());
 
     const renewed = await useCase.renew("tenant-a", original.id, { expiryDate: "2027-09-01" });
 
-    expect(renewed.reminderSentAt).toBeNull();
+    expect(renewed).toMatchObject({ reminderSentAt: null, lastReminderOffset: null, expiredAlertedAt: null });
+    expect(await repo.findById(original.id, "tenant-a")).toMatchObject({ lastReminderOffset: null, expiredAlertedAt: null });
+  });
+
+  it("clears the reminder stamps when the expiry changes", async () => {
+    const original = await seed();
+    await repo.markReminded([{ id: original.id, offset: 1 }], new Date());
+    await repo.markExpiredAlerted([original.id], new Date());
+
+    const unchanged = await useCase.update("tenant-a", original.id, { notes: "scan" });
+    expect(unchanged.lastReminderOffset).toBe(1);
+
+    const moved = await useCase.update("tenant-a", original.id, { expiryDate: "2026-12-01" });
+    expect(moved).toMatchObject({ reminderSentAt: null, lastReminderOffset: null, expiredAlertedAt: null });
   });
 
   it("defaults the new expiry to one year on from the old one", async () => {

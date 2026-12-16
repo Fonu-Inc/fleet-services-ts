@@ -22,6 +22,7 @@ type ExpiringDocument = {
   document_type?: unknown;
   document_name?: unknown;
   expiry_date?: unknown;
+  days_left?: unknown;
   already_expired?: unknown;
 };
 
@@ -126,16 +127,20 @@ export class ComplianceReminderListener
    */
   private composeDigest(documents: ExpiringDocument[]): string {
     const expired = documents.filter((doc) => doc.already_expired === true);
+    const soonest = Math.min(...documents.map(daysLeftOf).filter((days): days is number => days !== null));
     const subject =
       expired.length > 0
         ? `Action needed: ${expired.length} compliance document(s) have expired`
-        : `${documents.length} compliance document(s) expiring soon`;
+        : Number.isFinite(soonest)
+          ? `${documents.length} compliance document(s) expiring soon: ${inDays(soonest)}`
+          : `${documents.length} compliance document(s) expiring soon`;
 
     const lines = documents.map((doc) => {
       const name = stringOr(doc.document_name, stringOr(doc.document_type, 'Document'));
       const expiry = stringOr(doc.expiry_date, 'unknown date');
-      const state = doc.already_expired === true ? 'EXPIRED' : 'expires';
-      return `- ${name}: ${state} ${expiry}`;
+      if (doc.already_expired === true) return `- ${name}: EXPIRED ${expiry}`;
+      const days = daysLeftOf(doc);
+      return days === null ? `- ${name}: expires ${expiry}` : `- ${name}: expires ${expiry} (${daysLeftText(days)})`;
     });
 
     return [
@@ -148,6 +153,20 @@ export class ComplianceReminderListener
       'A vehicle with a lapsed document may not be legal to operate.',
     ].join('\n');
   }
+}
+
+function daysLeftOf(doc: ExpiringDocument): number | null {
+  return typeof doc.days_left === 'number' && Number.isInteger(doc.days_left) && doc.days_left >= 0 ? doc.days_left : null;
+}
+
+function daysLeftText(days: number): string {
+  if (days === 0) return 'last day';
+  return days === 1 ? '1 day left' : `${days} days left`;
+}
+
+function inDays(days: number): string {
+  if (days === 0) return 'the first expires today';
+  return days === 1 ? 'the first expires in 1 day' : `the first expires in ${days} days`;
 }
 
 function stringOr(value: unknown, fallback: string): string {

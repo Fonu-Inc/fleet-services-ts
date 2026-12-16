@@ -48,6 +48,16 @@ export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRep
     return [...this.checks.values()].some((check) => check.fileHash === fileHash && check.tenantId !== tenantId);
   }
 
+  async latestPassedWithExpiry(vehicleId: string): Promise<StoredVehicleCheck[]> {
+    const latest = new Map<string, StoredVehicleCheck>();
+    for (const check of this.newestFirst()) {
+      if (check.vehicleId === vehicleId && check.outcome === 'passed' && check.licenceExpiry && !latest.has(check.documentType)) {
+        latest.set(check.documentType, structuredClone(check));
+      }
+    }
+    return [...latest.values()];
+  }
+
   /** Every check, newest first, for the in-memory KYC review list. */
   all(): StoredVehicleCheck[] {
     return this.newestFirst().map((check) => structuredClone(check));

@@ -37,7 +37,7 @@ import {
   PlatformSetupRequestDecisionDto,
   PlatformSetupRequestStepDto,
 } from "./dto/device-setup-request.dto";
-import { BeginJobVerificationDto, InstalledUnitDto } from "./dto/device-installation.dto";
+import { BeginJobVerificationDto, InstalledUnitDto, VehiclePapersDto } from "./dto/device-installation.dto";
 import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/fleet/vehicles";
 import { readSetupRequestCharges, deviceStatusFromLifecycle } from "@shared/devices";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
@@ -414,5 +414,13 @@ export class InternalDevicesController extends InternalFleetControllerBase {
   async installedUnit(@Param("tenantId") tenantId: string, @Body() payload: InstalledUnitDto) {
     const data = await this.runDeviceAction(() => this.handover.handOver(tenantId, payload));
     return { status: true, message: "Unit handed over", data };
+  }
+
+  /** A vehicle paper that passed its check in the app; a repeat changes nothing. */
+  @Post("tenants/:tenantId/vehicles/:vehicleId/papers")
+  @UseGuards(PlatformActorGuard)
+  async vehiclePapers(@Param("tenantId") tenantId: string, @Param("vehicleId") vehicleId: string, @Body() payload: VehiclePapersDto) {
+    await this.runDeviceAction(() => this.handover.recordPapers(tenantId, vehicleId, payload.papers));
+    return { status: true, message: "Papers filed", data: null };
   }
 }

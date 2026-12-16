@@ -558,6 +558,34 @@ export class FleetFactsService {
     });
   }
 
+  /** Files vehicle papers that passed their check as the vehicle's compliance documents; a repeat changes nothing. */
+  async fileVehiclePapers(
+    tenantId: string,
+    vehicleId: string,
+    papers: { documentType: string; expiryDate: string }[],
+  ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+    if (!isSafePathId(tenantId) || !isSafePathId(vehicleId)) {
+      return { ok: false, status: 404, message: 'Vehicle not found' };
+    }
+
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) return { ok: false, status: 503, message: 'Fleet service is not configured' };
+
+    return this.orWarn(`fleet_vehicle_papers_failed:${tenantId}:${vehicleId}`, UNREACHABLE, async () => {
+      const response = await axios.post<{ message?: string }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/tenants/${encodeURIComponent(tenantId)}/vehicles/${encodeURIComponent(vehicleId)}/papers`,
+        { papers },
+        { headers, timeout: 8000, validateStatus: () => true },
+      );
+      if (response.status >= 200 && response.status < 300) return { ok: true };
+      return {
+        ok: false,
+        status: response.status,
+        message: safeDownstreamMessage(response.data?.message, 'The fleet service refused the vehicle papers'),
+      };
+    });
+  }
+
   /** Platform status changes on a setup request; fleet owns the row. */
   async changeSetupRequest(
     tenantId: string,

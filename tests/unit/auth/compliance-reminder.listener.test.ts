@@ -128,6 +128,24 @@ describe('ComplianceReminderListener', () => {
     expect(content).toContain('expires 2026-08-25');
   });
 
+  it('says how many days are left', async () => {
+    await start([{ id: 'u1', email: 'a@carrier.ng', accountStatus: 'enabled' }]);
+
+    await handler(buildEvent({
+      data: {
+        documents: [
+          { id: 'doc-1', document_name: 'Vehicle licence', expiry_date: '2026-12-30', days_left: 14, already_expired: false },
+          { id: 'doc-2', document_name: 'Roadworthiness certificate', expiry_date: '2026-12-17', days_left: 1, already_expired: false },
+        ],
+      },
+    }));
+
+    const content: string = bus.publish.mock.calls[0][1].data.content;
+    expect(content.split('\n')[0]).toBe('2 compliance document(s) expiring soon: the first expires in 1 day');
+    expect(content).toContain('Vehicle licence: expires 2026-12-30 (14 days left)');
+    expect(content).toContain('Roadworthiness certificate: expires 2026-12-17 (1 day left)');
+  });
+
   it('leads with an action-needed subject when a document has already expired', async () => {
     await start([{ id: 'u1', email: 'a@carrier.ng', accountStatus: 'enabled' }]);
 

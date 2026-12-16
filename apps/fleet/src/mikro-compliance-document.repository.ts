@@ -56,26 +56,54 @@ export class MikroComplianceDocumentRepository implements ComplianceDocumentRepo
     await em.nativeDelete(ComplianceDocumentRecord, { id, tenantId });
   }
 
-  async findDueForReminder(onOrBeforeDate: string): Promise<StoredComplianceDocument[]> {
-    const orm = await getFleetOrm(this.config.db);
-    const rows = await orm.em.getConnection().execute<ComplianceDocumentRecord[]>(
-      `select * from fleet_compliance_documents
-        where expiry_date is not null
-          and expiry_date <= ?
-          and reminder_sent_at is null
-          and superseded_at is null
-        order by tenant_id asc, expiry_date asc`,
-      [onOrBeforeDate],
+  async findDueForReminder(today: string): Promise<StoredComplianceDocument[]> {
+    return this.query(
+      `select c.* from fleet_compliance_documents c
+        cross join lateral (select case when c.expiry_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          then c.expiry_date::date - ?::date end as days_left) l
+        where c.superseded_at is null
+          and l.days_left between 0 and 30
+          and (case when l.days_left <= 1 then 1 when l.days_left <= 7 then 7 when l.days_left <= 14 then 14 else 30 end)
+            < coalesce(c.last_reminder_offset, 2147483647)
+        order by c.tenant_id asc, c.expiry_date asc`,
+      [today],
     );
-    return rows as unknown as StoredComplianceDocument[];
   }
 
-  async markReminded(ids: string[], sentAt: Date): Promise<void> {
+  async markReminded(reminders: { id: string; offset: number }[], sentAt: Date): Promise<void> {
+    if (reminders.length === 0) return;
+    const orm = await getFleetOrm(this.config.db);
+    const connection = orm.em.getConnection();
+    for (const offset of new Set(reminders.map((r) => r.offset))) {
+      const ids = reminders.filter((r) => r.offset === offset).map((r) => r.id);
+      await connection.execute(
+        `update fleet_compliance_documents set reminder_sent_at = ?, last_reminder_offset = ? where id = any(?::text[])`,
+        [sentAt, offset, pgTextArray(ids)],
+      );
+    }
+  }
+
+  async findExpiredUnalerted(today: string): Promise<StoredComplianceDocument[]> {
+    return this.query(
+      `select * from fleet_compliance_documents
+        where vehicle_id is not null and expiry_date is not null and expiry_date < ? and expired_alerted_at is null and superseded_at is null
+        order by tenant_id asc, expiry_date asc`,
+      [today],
+    );
+  }
+
+  async markExpiredAlerted(ids: string[], at: Date): Promise<void> {
     if (ids.length === 0) return;
     const orm = await getFleetOrm(this.config.db);
     await orm.em.getConnection().execute(
-      `update fleet_compliance_documents set reminder_sent_at = ? where id = any(?::text[])`,
-      [sentAt, pgTextArray(ids)],
+      `update fleet_compliance_documents set expired_alerted_at = ? where id = any(?::text[])`,
+      [at, pgTextArray(ids)],
     );
+  }
+
+  private async query(sql: string, params: unknown[]): Promise<StoredComplianceDocument[]> {
+    const em = (await getFleetOrm(this.config.db)).em.fork();
+    const rows = await em.getConnection().execute<Record<string, unknown>[]>(sql, params);
+    return rows.map((row) => em.map(ComplianceDocumentRecord, row) as unknown as StoredComplianceDocument);
   }
 }

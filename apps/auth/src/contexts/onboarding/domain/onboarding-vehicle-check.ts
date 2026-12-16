@@ -334,6 +334,8 @@ export interface VehicleCheckRepository {
   latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]>;
   /** Whether a file with this hash was filed for anyone but this tenant. */
   fileUsedOutsideTenant(fileHash: string, tenantId: string): Promise<boolean>;
+  /** The newest passed check of each paper of one vehicle that read an expiry. */
+  latestPassedWithExpiry(vehicleId: string): Promise<StoredVehicleCheck[]>;
 }
 
 export const VEHICLE_CHECK_REPOSITORY = Symbol('VEHICLE_CHECK_REPOSITORY');

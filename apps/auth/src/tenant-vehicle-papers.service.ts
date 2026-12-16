@@ -15,6 +15,7 @@ import {
   VEHICLE_CHECK_REPOSITORY,
   VEHICLE_DOCUMENT_NAME,
   applicantVehicleCheck,
+  checksExpiry,
   expectedVehicleOwner,
   vehicleCheckMessage,
   type StoredVehicleCheck,
@@ -23,6 +24,7 @@ import {
 import { evaluateVehiclePaper, type VehiclePaperDraft } from '@auth/onboarding/application/services/vehicle-paper-check';
 import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/auth-orm';
 import { DuplicateChecks } from './duplicate-checks';
+import { FleetFactsService } from './fleet-facts.service';
 import { EncryptedDocumentStore } from './encrypted-document-store';
 
 export type TenantVehicle = {
@@ -84,6 +86,7 @@ export class TenantVehiclePapersService {
     @Inject(EncryptedDocumentStore) private readonly storage: EncryptedDocumentStore,
     @Inject(TenantVehicleReader) private readonly vehicles: TenantVehicleReader,
     @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
+    @Optional() @Inject(FleetFactsService) private readonly fleet?: Pick<FleetFactsService, 'fileVehiclePapers'>,
   ) {}
 
   async upload(tenantId: string, vehicleId: string, documentType: unknown, file?: UploadedDocumentFile) {
@@ -155,8 +158,18 @@ export class TenantVehiclePapersService {
     };
     await this.checks.save(check);
     if (check.reason) this.logger.warn(`tenant_vehicle_check_${check.outcome}:${vehicleId}:${check.reason}`);
+    await this.fileWithFleet(tenantId, check);
     const [papers] = await this.standing(tenantId, [vehicleId]);
     return { check: { ...applicantVehicleCheck(check), message: paperMessage(check) }, papers };
+  }
+
+  /** A paper that passed with an expiry becomes the vehicle's compliance document; a failure here never fails the upload. */
+  private async fileWithFleet(tenantId: string, check: StoredVehicleCheck): Promise<void> {
+    if (!this.fleet || check.outcome !== 'passed' || !check.licenceExpiry || !checksExpiry(check.documentType)) return;
+    const answer = await this.fleet.fileVehiclePapers(tenantId, check.vehicleId, [
+      { documentType: check.documentType, expiryDate: check.licenceExpiry },
+    ]);
+    if (!answer.ok) this.logger.warn(`tenant_vehicle_paper_fleet_failed:${check.vehicleId}:${answer.status}`);
   }
 
   async standing(tenantId: string, vehicleIds: readonly string[]): Promise<TenantVehiclePapers[]> {

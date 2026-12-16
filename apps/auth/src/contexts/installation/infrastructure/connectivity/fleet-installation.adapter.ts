@@ -1,4 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { normalizePlate } from '@auth/kyc';
+import {
+  VEHICLE_CHECK_REPOSITORY,
+  checksExpiry,
+  type VehicleCheckRepository,
+} from '@auth/onboarding/domain/onboarding-vehicle-check';
 import { FleetFactsService } from '../../../../fleet-facts.service';
 import {
   FleetDeviceRefusedError,
@@ -13,7 +19,10 @@ import type {
 
 @Injectable()
 export class FleetInstallationAdapter implements InstallationFleet {
-  constructor(@Inject(FleetFactsService) private readonly fleet: FleetFactsService) {}
+  constructor(
+    @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
+    @Optional() @Inject(VEHICLE_CHECK_REPOSITORY) private readonly checks?: Pick<VehicleCheckRepository, 'latestPassedWithExpiry'>,
+  ) {}
 
   async beginVerification(tenantId: string, deviceIds: string[], reconcile = false): Promise<VerificationStart[] | null> {
     const items = await this.fleet.beginDeviceVerification(tenantId, deviceIds, reconcile);
@@ -36,11 +45,22 @@ export class FleetInstallationAdapter implements InstallationFleet {
         model: vehicle.model,
         year: vehicle.year,
         chassisNumber: vehicle.chassisNumber,
+        papers: await this.papers(vehicle),
       },
     });
     if (answer.ok) return;
     if (answer.status >= 500) throw new FleetUnavailableError();
     throw new FleetDeviceRefusedError(answer.message);
+  }
+
+  /** Papers read for a different plate are left behind. */
+  private async papers(vehicle: InstalledUnit['vehicle']) {
+    if (!this.checks) return [];
+    const plate = normalizePlate(vehicle.registrationNumber);
+    const passed = await this.checks.latestPassedWithExpiry(vehicle.id);
+    return passed
+      .filter((check) => checksExpiry(check.documentType) && check.licenceExpiry && check.registrationNumber === plate)
+      .map((check) => ({ documentType: check.documentType, expiryDate: check.licenceExpiry! }));
   }
 
   async advanceSetupRequest(tenantId: string, requestId: string, step: SetupRequestStep, note: string): Promise<void> {

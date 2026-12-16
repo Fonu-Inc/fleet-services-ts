@@ -88,6 +88,7 @@ describe("papers for a vehicle added in the app", () => {
   let extract: ReturnType<typeof vi.fn>;
   let fleet: TenantVehicle[];
   let service: TenantVehiclePapersService;
+  let fileVehiclePapers: ReturnType<typeof vi.fn>;
   let ids = 0;
 
   beforeEach(async () => {
@@ -109,6 +110,7 @@ describe("papers for a vehicle added in the app", () => {
     } as StoredOnboardingApplication);
     extract = vi.fn(async () => licence({ vehicle_color: "BLACK" }));
     fleet = [{ id: "veh-1", plateNumber: "KJA-123-AB", make: "Lexus", model: "RX350", vin: null, engineNumber: null, color: "Black", papersRequired: true }];
+    fileVehiclePapers = vi.fn(async () => ({ ok: true }));
     const reader = { find: vi.fn(async (_tenant: string, wanted: readonly string[]) => fleet.filter((v) => wanted.includes(v.id))) } as unknown as TenantVehicleReader;
     service = new TenantVehiclePapersService(
       { documentExtraction: { serviceUrl: "http://reader" } } as unknown as AppConfigService,
@@ -119,6 +121,8 @@ describe("papers for a vehicle added in the app", () => {
       applications,
       { putObject: vi.fn(async () => "key") } as unknown as EncryptedDocumentStore,
       reader,
+      undefined,
+      { fileVehiclePapers } as never,
     );
   });
 
@@ -135,6 +139,16 @@ describe("papers for a vehicle added in the app", () => {
     expect(result.check.outcome).toBe("passed");
     [standing] = await service.standing("tenant-1", ["veh-1"]);
     expect(standing).toMatchObject({ vehicleId: "veh-1", required: true, cleared: true });
+  });
+
+  it("files a passed paper with an expiry as the vehicle's compliance document", async () => {
+    await service.upload("tenant-1", "veh-1", "vehicle_license", file);
+    await service.upload("tenant-1", "veh-1", "proof_of_ownership", { ...file, buffer: Buffer.concat([PNG, Buffer.from([2])]) });
+    extract.mockResolvedValueOnce(licence({ vehicle_color: "GREY" }));
+    await service.upload("tenant-1", "veh-1", "roadworthiness_certificate", { ...file, buffer: Buffer.concat([PNG, Buffer.from([3])]) });
+
+    expect(fileVehiclePapers).toHaveBeenCalledTimes(1);
+    expect(fileVehiclePapers).toHaveBeenCalledWith("tenant-1", "veh-1", [{ documentType: "vehicle_license", expiryDate: "2099-01-31" }]);
   });
 
   it("returns a failed paper with its own reason instead of refusing it", async () => {

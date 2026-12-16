@@ -125,4 +125,14 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
     );
     return row?.used === true;
   }
+
+  async latestPassedWithExpiry(vehicleId: string): Promise<StoredVehicleCheck[]> {
+    const rows = await this.sql(
+      `select distinct on (document_type) * from onboarding_vehicle_checks
+        where vehicle_id = ? and outcome = 'passed' and licence_expiry is not null
+        order by document_type, created_at desc, id desc`,
+      [vehicleId],
+    );
+    return rows.map(toVehicleCheck);
+  }
 }

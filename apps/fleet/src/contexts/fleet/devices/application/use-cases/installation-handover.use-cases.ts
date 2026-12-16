@@ -1,5 +1,7 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
+import { ComplianceDocumentsUseCase, type VehiclePaper } from "../../../../../compliance-documents.use-case";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
+import { VehicleNotFoundError } from "../../../vehicles/domain/errors/vehicle-not-found.error";
 import { CreateVehicleUseCase } from "../../../vehicles/application/use-cases/create-vehicle.use-case";
 import { FLEET_VEHICLE_TYPES, type FleetVehicleType } from "../../../vehicles/domain/entities/vehicle.entity";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../../vehicles/domain/repositories/vehicle.repository";
@@ -22,6 +24,7 @@ export type OnboardedVehicle = {
   model: string;
   year?: number | null;
   chassisNumber?: string | null;
+  papers?: VehiclePaper[];
 };
 
 const VIN = /^[A-HJ-NPR-Z0-9]{17}$/i;
@@ -50,6 +53,7 @@ export class InstallationHandoverUseCases {
     @Inject(AssignDeviceToVehicleUseCase) private readonly assignDevice: AssignDeviceToVehicleUseCase,
     @Inject(RetryTraccarRegistrationsUseCase) private readonly registration: RetryTraccarRegistrationsUseCase,
     @Optional() @Inject(DEVICE_IDENTITY_EVENT_PUBLISHER) private readonly identities?: DeviceIdentityEventPublisher,
+    @Optional() @Inject(ComplianceDocumentsUseCase) private readonly compliance?: Pick<ComplianceDocumentsUseCase, "syncVehiclePapers">,
   ) {}
 
   async beginVerification(tenantId: string, deviceIds: string[], reconcile = false): Promise<VerificationStart[]> {
@@ -63,7 +67,14 @@ export class InstallationHandoverUseCases {
   async handOver(tenantId: string, unit: { deviceId: string; vehicle: OnboardedVehicle }) {
     const vehicleId = await this.vehicleFor(tenantId, unit.vehicle);
     const device = await this.assignDevice.execute({ tenantId, deviceId: unit.deviceId, vehicleId });
+    if (unit.vehicle.papers?.length) await this.compliance?.syncVehiclePapers(tenantId, vehicleId, unit.vehicle.papers);
     return { vehicleId, deviceId: device.id, lifecycleStatus: device.lifecycleStatus };
+  }
+
+  /** A paper that passed its check in the app becomes the vehicle's compliance document. */
+  async recordPapers(tenantId: string, vehicleId: string, papers: VehiclePaper[]): Promise<void> {
+    if (!(await this.vehicles.findById(vehicleId, tenantId))) throw new VehicleNotFoundError(vehicleId);
+    await this.compliance?.syncVehiclePapers(tenantId, vehicleId, papers);
   }
 
   private async beginOne(tenantId: string, deviceId: string, device: Device | undefined, reconcile: boolean): Promise<VerificationStart> {
