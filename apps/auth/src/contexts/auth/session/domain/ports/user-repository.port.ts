@@ -16,6 +16,7 @@ export type NotificationPreferences = {
   fuelAlerts: boolean;
   geofenceAlerts: boolean;
   emailDigest: boolean;
+  deviceInsights: boolean;
 };
 
 export type DispatcherPreferences = {
@@ -62,6 +63,7 @@ export function defaultNotificationPreferences(): NotificationPreferences {
     fuelAlerts: true,
     geofenceAlerts: true,
     emailDigest: false,
+    deviceInsights: true,
   };
 }
 
@@ -90,6 +92,7 @@ export function normalizeStoredUser(user: StoredUser): StoredUser {
       fuelAlerts: (raw.fuelAlerts as boolean) ?? true,
       geofenceAlerts: (raw.geofenceAlerts as boolean) ?? true,
       emailDigest: (raw.emailDigest as boolean) ?? (raw.emailAlerts as boolean) ?? false,
+      deviceInsights: (raw.deviceInsights as boolean) ?? true,
     };
   }
   return {

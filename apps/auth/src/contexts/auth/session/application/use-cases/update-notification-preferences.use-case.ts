@@ -21,6 +21,7 @@ export type UpdateNotificationPreferencesCommand = {
   fuelAlerts?: boolean;
   geofenceAlerts?: boolean;
   emailDigest?: boolean;
+  deviceInsights?: boolean;
 };
 
 @Injectable()
@@ -46,6 +47,7 @@ export class UpdateNotificationPreferencesUseCase {
       fuelAlerts: command.fuelAlerts ?? current.fuelAlerts,
       geofenceAlerts: command.geofenceAlerts ?? current.geofenceAlerts,
       emailDigest: command.emailDigest ?? current.emailDigest,
+      deviceInsights: command.deviceInsights ?? current.deviceInsights,
     };
 
     await this.userRepo.updateNotificationPreferences(actor.id, merged);

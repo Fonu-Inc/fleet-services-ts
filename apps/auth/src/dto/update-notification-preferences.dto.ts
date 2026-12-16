@@ -36,4 +36,8 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   emailDigest?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  deviceInsights?: boolean;
 }

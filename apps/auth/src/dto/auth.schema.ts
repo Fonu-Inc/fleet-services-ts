@@ -262,6 +262,9 @@ export class NotificationPreferencesSchema {
 
   @ApiProperty()
   emailDigest!: boolean;
+
+  @ApiProperty()
+  deviceInsights!: boolean;
 }
 
 export class NotificationPreferencesDataSchema {

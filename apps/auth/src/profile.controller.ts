@@ -221,6 +221,7 @@ export class ProfileController extends BaseAuthController {
         fuelAlerts: payload.fuelAlerts,
         geofenceAlerts: payload.geofenceAlerts,
         emailDigest: payload.emailDigest,
+        deviceInsights: payload.deviceInsights,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',

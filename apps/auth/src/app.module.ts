@@ -353,6 +353,7 @@ import { InstallerNotificationsController } from './installer-notifications.cont
 import { InstallerSettingsController } from './installer-settings.controller';
 import { InternalInstallersController } from './internal-installers.controller';
 import { InternalNotificationRecipientsController } from './internal-notification-recipients.controller';
+import { InternalDeviceInsightsController } from './internal-device-insights.controller';
 import { InternalTenantContactController } from './internal-tenant-contact.controller';
 import { InternalOnboardingGateController } from './internal-onboarding-gate.controller';
 import { OnboardingGate, OnboardingSettledGuard } from './onboarding-gate';
@@ -1050,6 +1051,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InstallerSupportController,
     InternalInstallersController,
     InternalNotificationRecipientsController,
+    InternalDeviceInsightsController,
     InternalTenantContactController,
     InternalOnboardingGateController,
     SystemInstallersController,
