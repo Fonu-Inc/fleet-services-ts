@@ -649,6 +649,19 @@ export class MikroOnboardingApplicationRepository
     });
   }
 
+  async countRecentVerificationCodesTo(
+    channel: OnboardingVerificationChannel,
+    destination: string,
+    since: Date,
+  ): Promise<number> {
+    const em = await this.em();
+    return em.count(OnboardingVerificationCodeRecord, {
+      channel,
+      destination,
+      createdAt: { $gte: since },
+    });
+  }
+
   async invalidateVerificationCodes(
     applicationId: string,
     channel: OnboardingVerificationChannel,

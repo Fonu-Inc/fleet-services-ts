@@ -1,4 +1,5 @@
 import type { KybVerdict, KybVerificationCheck } from './kyc';
+import type { PlatformUsageEvent } from '../../../platform-usage-events';
 
 export const KYC_AUDIT_EVENTS = ['call', 'switch'] as const;
 export type KycAuditEvent = (typeof KYC_AUDIT_EVENTS)[number];
@@ -45,3 +46,23 @@ export type KycCallContext = {
   subjectType?: KycAuditSubjectType | null;
   subjectId?: string | null;
 };
+
+/** Only a call that reached a provider is billable; skips and switches are not. */
+export function kycUsageEvent(auditId: string, occurredAt: Date, log: KycAuditLog): PlatformUsageEvent | null {
+  if (log.event !== 'call' || log.outcome === 'skipped' || !log.check) return null;
+  return {
+    occurredAt,
+    kind: 'kyc',
+    purpose: log.check,
+    tenantId: null,
+    subjectType: log.subjectType,
+    subjectId: log.subjectId,
+    provider: log.provider,
+    providerReference: log.providerReference,
+    units: 1,
+    recipientNetwork: null,
+    outcome: log.outcome === 'answered' ? (log.verdict ?? 'answered') : 'failed',
+    isRetry: false,
+    sourceId: `kyc:${auditId}`,
+  };
+}

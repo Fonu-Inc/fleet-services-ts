@@ -12,6 +12,8 @@ export type NotificationSendRequest = {
   notificationType: string;
   otp?: string;
   dedupeKey?: string;
+  /** Recorded on the usage row only; the send itself stays a platform send. */
+  usage?: { tenantId?: string | null; subjectType?: string; subjectId?: string };
 };
 
 export type NotificationSendResult = { messageId: string | null; status: string | null; providerMessageId: string | null };
@@ -40,6 +42,9 @@ export class NotificationSendClient {
         notification_type: request.notificationType,
         otp: request.otp,
         dedupe_key: request.dedupeKey,
+        usage_tenant_id: request.usage?.tenantId ?? undefined,
+        subject_type: request.usage?.subjectType,
+        subject_id: request.usage?.subjectId,
       },
       { headers, timeout: 12_000, validateStatus: () => true },
     );

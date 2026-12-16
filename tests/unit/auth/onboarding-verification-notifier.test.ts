@@ -33,7 +33,9 @@ describe('MailerOnboardingVerificationNotifier', () => {
     expect(body).toMatchObject({
       channel: 'sms', to: '+2348031234567', content_type: 'text', otp: '482913', dedupe_key: 'app-1',
       notification_type: 'onboarding_verification_code',
+      subject_type: 'application', subject_id: 'app-1',
     });
+    expect((body as { usage_tenant_id?: string }).usage_tenant_id).toBeUndefined();
     expect((body as { body: string }).body).toContain('482913');
     expect(options).toMatchObject({ timeout: 12_000 });
   });

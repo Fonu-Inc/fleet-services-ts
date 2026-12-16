@@ -17,6 +17,8 @@ import {
   VERIFICATION_CODE_TTL_MS,
   VERIFICATION_MAX_ATTEMPTS,
   VERIFICATION_MAX_SENDS_PER_HOUR,
+  VERIFICATION_MAX_SENDS_PER_PHONE_PER_DAY,
+  VERIFICATION_MAX_SENDS_PER_PHONE_PER_HOUR,
   VERIFICATION_RESEND_COOLDOWN_MS,
 } from '@auth/onboarding/domain/onboarding-application.support';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
@@ -44,8 +46,8 @@ export class ChannelAlreadyVerifiedError extends Error {
 }
 
 export class VerificationSendLimitError extends Error {
-  constructor() {
-    super('Too many codes requested for this application, try again later');
+  constructor(message = 'Too many codes requested for this application, try again later') {
+    super(message);
     this.name = 'VerificationSendLimitError';
   }
 }
@@ -85,6 +87,7 @@ export class SendOnboardingVerificationCodeUseCase {
     await this.assertSendAllowed(application.id, input.channel);
 
     const destination = destinationFor(application, input.channel);
+    if (input.channel === 'sms') await this.assertPhoneSendAllowed(destination);
     const code = generateVerificationCode();
     const now = new Date();
 
@@ -132,6 +135,20 @@ export class SendOnboardingVerificationCodeUseCase {
         resendAfterSeconds: VERIFICATION_RESEND_COOLDOWN_MS / 1000,
       },
     };
+  }
+
+  private async assertPhoneSendAllowed(phone: string): Promise<void> {
+    const now = Date.now();
+    const [lastHour, lastDay] = await Promise.all([
+      this.applications.countRecentVerificationCodesTo('sms', phone, new Date(now - 60 * 60 * 1000)),
+      this.applications.countRecentVerificationCodesTo('sms', phone, new Date(now - 24 * 60 * 60 * 1000)),
+    ]);
+    if (
+      lastHour >= VERIFICATION_MAX_SENDS_PER_PHONE_PER_HOUR ||
+      lastDay >= VERIFICATION_MAX_SENDS_PER_PHONE_PER_DAY
+    ) {
+      throw new VerificationSendLimitError('Too many codes requested for this phone number, try again later');
+    }
   }
 
   private async assertSendAllowed(

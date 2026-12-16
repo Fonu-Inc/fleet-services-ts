@@ -43,6 +43,7 @@ export class MailerOnboardingVerificationNotifier
         notificationType: 'onboarding_verification_code',
         otp: input.code,
         dedupeKey: input.applicationId,
+        usage: { subjectType: 'application', subjectId: input.applicationId },
       });
     } catch (error) {
       this.logger.error(`Onboarding email code dispatch failed: ${errorMessage(error)}`);
@@ -61,6 +62,7 @@ export class MailerOnboardingVerificationNotifier
         notificationType: 'onboarding_verification_code',
         otp: input.code,
         dedupeKey: input.applicationId,
+        usage: { subjectType: 'application', subjectId: input.applicationId },
       });
     } catch (error) {
       this.logger.error(`Onboarding SMS code dispatch failed: ${errorMessage(error)}`);

@@ -433,6 +433,19 @@ export class InMemoryOnboardingApplicationRepository
     ).length;
   }
 
+  async countRecentVerificationCodesTo(
+    channel: OnboardingVerificationChannel,
+    destination: string,
+    since: Date,
+  ): Promise<number> {
+    return [...this.codes.values()].filter(
+      (code) =>
+        code.channel === channel &&
+        code.destination === destination &&
+        code.createdAt.getTime() >= since.getTime(),
+    ).length;
+  }
+
   async invalidateVerificationCodes(
     applicationId: string,
     channel: OnboardingVerificationChannel,

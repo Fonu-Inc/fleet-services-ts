@@ -253,6 +253,10 @@ import {
   GetCommunicationsSpendTrendUseCase,
 } from './get-communications-spend-analytics.use-case';
 import { ActivityLogListener } from './activity-log.listener';
+import { PlatformUsageListener } from './platform-usage.listener';
+import { PLATFORM_USAGE_REPOSITORY, type PlatformUsageRepository } from './platform-usage-events';
+import { InMemoryPlatformUsageRepository } from './in-memory-platform-usage.repository';
+import { MikroPlatformUsageRepository } from './mikro-platform-usage.repository';
 import { ComplianceReminderListener } from './compliance-reminder.listener';
 import { ACTIVITY_LOG_REPOSITORY } from './activity-log.repository';
 import {
@@ -1732,6 +1736,18 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ): CommunicationRatesRepository =>
         config.persistence.backend === 'mikro-orm' ? mikro : inMemory,
     },
+    InMemoryPlatformUsageRepository,
+    MikroPlatformUsageRepository,
+    {
+      provide: PLATFORM_USAGE_REPOSITORY,
+      inject: [InMemoryPlatformUsageRepository, MikroPlatformUsageRepository, AppConfigService],
+      useFactory: (
+        inMemory: PlatformUsageRepository,
+        mikro: PlatformUsageRepository,
+        config: AppConfigService,
+      ): PlatformUsageRepository =>
+        config.persistence.backend === 'mikro-orm' ? mikro : inMemory,
+    },
     InMemoryPlatformAlertSettingsRepository,
     MikroPlatformAlertSettingsRepository,
     {
@@ -1825,6 +1841,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     CompleteProfileUseCase,
     ActivityLogService,
     ActivityLogListener,
+    PlatformUsageListener,
     ComplianceReminderListener,
     GetActivityLogUseCase,
     GetSystemSettingsUseCase,

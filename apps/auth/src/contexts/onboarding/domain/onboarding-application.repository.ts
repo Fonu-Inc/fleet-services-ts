@@ -393,6 +393,11 @@ export interface OnboardingApplicationRepository {
     channel: OnboardingVerificationChannel,
     since: Date,
   ): Promise<number>;
+  countRecentVerificationCodesTo(
+    channel: OnboardingVerificationChannel,
+    destination: string,
+    since: Date,
+  ): Promise<number>;
   invalidateVerificationCodes(
     applicationId: string,
     channel: OnboardingVerificationChannel,

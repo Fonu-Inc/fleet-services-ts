@@ -20,6 +20,9 @@ export const VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
 export const VERIFICATION_MAX_ATTEMPTS = 5;
 export const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 export const VERIFICATION_MAX_SENDS_PER_HOUR = 5;
+/** Across every application, so a number cannot be flooded by opening new ones. */
+export const VERIFICATION_MAX_SENDS_PER_PHONE_PER_HOUR = 5;
+export const VERIFICATION_MAX_SENDS_PER_PHONE_PER_DAY = 10;
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 /** How long an unsubmitted application survives untouched, measured from its last activity. */

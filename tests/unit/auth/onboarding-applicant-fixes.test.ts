@@ -8,6 +8,7 @@ import {
   ChannelAlreadyVerifiedError,
   SendOnboardingVerificationCodeUseCase,
   VerificationResendTooSoonError,
+  VerificationSendLimitError,
 } from "@auth/onboarding/application/use-cases/verify-onboarding-application-contact.use-cases";
 import { RequestApplicationDevicesUseCase } from "@auth/onboarding/application/use-cases/manage-application-device-requests.use-cases";
 import { SubmitOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/submit-onboarding-application.use-case";
@@ -66,10 +67,12 @@ describe("sending a verification code", () => {
       ...overrides,
     }) as never;
 
-  function build(app: unknown, latest: { createdAt: Date } | null) {
+  function build(app: unknown, latest: { createdAt: Date } | null, sentToPhone = { hour: 0, day: 0 }) {
     const applications = {
       findLatestVerificationCode: vi.fn(async () => latest),
       countRecentVerificationCodes: vi.fn(async () => 0),
+      countRecentVerificationCodesTo: vi.fn(async (_channel: string, _to: string, since: Date) =>
+        Date.now() - since.getTime() > 2 * 60 * 60 * 1000 ? sentToPhone.day : sentToPhone.hour),
       invalidateVerificationCodes: vi.fn(async () => undefined),
       saveVerificationCode: vi.fn(async () => undefined),
     };
@@ -107,6 +110,25 @@ describe("sending a verification code", () => {
 
     expect(result.data.resendAfterSeconds).toBe(60);
     expect(notifier.sendSmsCode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["five in the last hour", { hour: 5, day: 5 }],
+    ["ten in the last day", { hour: 0, day: 10 }],
+  ])("refuses an SMS code to a phone that already had %s, across applications", async (_label, sentToPhone) => {
+    const { useCase, notifier } = build(application(), null, sentToPhone);
+
+    await expect(useCase.execute(input("sms"))).rejects.toThrow(VerificationSendLimitError);
+    await expect(useCase.execute(input("sms"))).rejects.toThrow("this phone number");
+    expect(notifier.sendSmsCode).not.toHaveBeenCalled();
+  });
+
+  it("does not apply the phone limit to email codes", async () => {
+    const { useCase, notifier } = build(application(), null, { hour: 9, day: 99 });
+
+    await useCase.execute(input("email"));
+
+    expect(notifier.sendEmailCode).toHaveBeenCalledTimes(1);
   });
 
   it.each([
