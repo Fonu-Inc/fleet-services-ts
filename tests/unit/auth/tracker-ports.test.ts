@@ -263,24 +263,20 @@ describe("staff querying a tracker over data", () => {
     overrides: { intervalMovingSeconds: null, intervalParkedSeconds: null, heartbeatMinutes: null, apn: null },
   });
 
-  it("sends exactly the model's settings or location command", async () => {
+  it("sends exactly the model's settings command", async () => {
     const h = connections();
     const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model("PARAM#"));
     const result = await h.service.query(IMEI, "settings_read", NOW);
     expect(lookup).toHaveBeenCalledWith(IMEI, "settings_read");
     expect(h.link.send).toHaveBeenCalledWith(IMEI, "PARAM#");
     expect(result).toMatchObject({ sent: true, queued: false, reason: null, command: "PARAM#", sentAt: NOW.toISOString() });
-
-    lookup.mockResolvedValue(model("WHERE#"));
-    await h.service.query(IMEI, "location", NOW);
-    expect(h.link.send).toHaveBeenLastCalledWith(IMEI, "WHERE#");
   });
 
   it("never sends any other purpose", async () => {
     const h = connections();
     const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model("SERVER,1,1.2.3.4,5023,0#"));
-    for (const purpose of ["server_setup", "engine_cut", "engine_restore", "restart", "apn", undefined, "SETTINGS_READ"]) {
-      await expect(h.service.query(IMEI, purpose, NOW)).rejects.toThrow("purpose must be one of: settings_read, location");
+    for (const purpose of ["location", "server_setup", "engine_cut", "engine_restore", "restart", "apn", undefined, "SETTINGS_READ"]) {
+      await expect(h.service.query(IMEI, purpose, NOW)).rejects.toThrow("purpose must be one of: settings_read");
     }
     expect(lookup).not.toHaveBeenCalled();
     expect(h.link.send).not.toHaveBeenCalled();
@@ -289,11 +285,11 @@ describe("staff querying a tracker over data", () => {
   it("refuses with 409 when the model has no such command or it has placeholders, and 404 for an unknown tracker", async () => {
     const h = connections();
     const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model(null));
-    await expect(h.service.query(IMEI, "location", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
+    await expect(h.service.query(IMEI, "settings_read", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
     lookup.mockResolvedValue(model("PARAM,{password}#"));
     await expect(h.service.query(IMEI, "settings_read", NOW)).rejects.toThrow("needs values filled in");
     lookup.mockResolvedValue(null);
-    await expect(h.service.query(IMEI, "location", NOW)).rejects.toBeInstanceOf(InstallationJobNotFoundError);
+    await expect(h.service.query(IMEI, "settings_read", NOW)).rejects.toBeInstanceOf(InstallationJobNotFoundError);
     expect(h.link.send).not.toHaveBeenCalled();
   });
 
@@ -316,7 +312,7 @@ describe("staff querying a tracker over data", () => {
 describe("the admin query endpoint", () => {
   function admin(permissions: string[]) {
     const connections = {
-      query: vi.fn(async () => ({ sent: true, queued: false, reason: null, command: "WHERE#", sentAt: NOW.toISOString(), fleetDeviceId: "dev-1" })),
+      query: vi.fn(async () => ({ sent: true, queued: false, reason: null, command: "PARAM#", sentAt: NOW.toISOString(), fleetDeviceId: "dev-1" })),
       replies: vi.fn(async () => ({ reachable: true, replies: [], online: true, gpsFix: null })),
     };
     const tokens = { resolveAccessToken: () => ({ id: "staff-1", email: "ops@fleetpro.ng", role: "PLATFORM_ADMIN" }) };
@@ -328,12 +324,12 @@ describe("the admin query endpoint", () => {
 
   it("needs manage, records the send, and never returns the fleet device id", async () => {
     const h = admin(["admin.installations.manage"]);
-    expect(await h.uc.query("t", ` ${IMEI} `, "location")).toEqual({ sent: true, queued: false, reason: null, command: "WHERE#", sentAt: NOW.toISOString() });
-    expect(h.connections.query).toHaveBeenCalledWith(IMEI, "location");
+    expect(await h.uc.query("t", ` ${IMEI} `, "settings_read")).toEqual({ sent: true, queued: false, reason: null, command: "PARAM#", sentAt: NOW.toISOString() });
+    expect(h.connections.query).toHaveBeenCalledWith(IMEI, "settings_read");
     expect(h.activity.record.mock.calls[0]![0]).toMatchObject({ action: "system.device.query_sent", entityId: "dev-1", actorId: "staff-1" });
 
     const reader = admin(["admin.installations.read"]);
-    await expect(reader.uc.query("t", IMEI, "location")).rejects.toThrow();
+    await expect(reader.uc.query("t", IMEI, "settings_read")).rejects.toThrow();
     expect(reader.connections.query).not.toHaveBeenCalled();
     await reader.uc.replies("t", IMEI, NOW.toISOString());
     expect(reader.connections.replies).toHaveBeenCalledWith(IMEI, NOW.toISOString());

@@ -63,12 +63,16 @@ export { hasTypedIpv4, maskEndpoint, revealsEndpoint, type ServerEndpoint } from
 export {
   COMMAND_PURPOSES,
   INSTALLER_SETUP_ORDER,
+  LOCATION_COMMAND_MESSAGE,
+  LOCATION_REDACTED,
   REQUIRED_COMMAND_PURPOSES,
   inferPurpose,
   isCommandPurpose,
+  isLocationCommand,
   missingPurposesMessage,
   missingRequiredPurposes,
   purposeLabel,
   purposeOf,
+  redactPosition,
   type CommandPurpose,
 } from "./command-purpose";

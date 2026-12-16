@@ -4,7 +4,7 @@ import { SecretCipherService } from '@shared/crypto';
 import { orFallback } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
-import { inferPurpose, purposeOf } from '@shared/devices';
+import { inferPurpose, isLocationCommand, purposeOf } from '@shared/devices';
 import type { JobDeviceGuide, JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
 import type { SetupValues } from '@auth/installation/domain/device-command';
 import { overridesOf } from '@auth/installation/infrastructure/device-guides/sql-model-setup-values.store';
@@ -108,6 +108,7 @@ export class SqlJobDeviceGuides implements JobDeviceGuides {
       photoUrls: photoUrls.filter((u): u is string => !!u),
       ...splitGuide((row.wiring_notes as string | null) ?? null),
       commands: list<{ name: string; command: string; purpose?: unknown; description?: string }>(row.commands)
+        .filter((c) => c.purpose !== 'location' && !isLocationCommand(c.command))
         .map((c) => ({ name: c.name, command: c.command, purpose: purposeOf(c), description: c.description ?? null })),
       setupSequence: list<string>(row.setup_sequence),
       serverPort,
@@ -131,7 +132,7 @@ function fromCatalog(pair: Pair, row: Row): JobDeviceGuide {
     photoUrls: list<string>(row.diagram_urls),
     wiringNotes: (row.wiring_notes as string | null) ?? null,
     installGuide: (row.configuration_instructions as string | null) ?? null,
-    commands: list<string>(row.sms_commands).map((command) => ({ name: command, command, purpose: inferPurpose(command), description: null })),
+    commands: list<string>(row.sms_commands).filter((c) => !isLocationCommand(c)).map((command) => ({ name: command, command, purpose: inferPurpose(command), description: null })),
     setupSequence: [],
     serverPort: portOf(row.default_port),
     smsPasswordSet: false,

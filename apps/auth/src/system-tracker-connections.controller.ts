@@ -35,10 +35,10 @@ export class SystemTrackerConnectionsController {
   @Post(':imei/query')
   @HttpCode(200)
   @Requires('admin.installations.manage')
-  @ApiOperation({ summary: "Send the model's read-only settings or location command to the tracker over data" })
-  @ApiBody({ schema: { type: 'object', required: ['purpose'], properties: { purpose: { type: 'string', enum: ['settings_read', 'location'] } } } })
+  @ApiOperation({ summary: "Send the model's read-only settings command to the tracker over data" })
+  @ApiBody({ schema: { type: 'object', required: ['purpose'], properties: { purpose: { type: 'string', enum: ['settings_read'] } } } })
   @ApiOkResponse({ description: 'data: sent, queued, reason, command (the text sent), sentAt' })
-  @ApiErrorResponse(400, 'purpose is not settings_read or location')
+  @ApiErrorResponse(400, 'purpose is not settings_read')
   @ApiErrorResponse(404, '"No fleet device has this IMEI"')
   @ApiErrorResponse(409, 'The model has no command for this purpose, or it needs values filled in')
   async query(@Param('imei') imei: string, @Body() body: { purpose?: unknown } | undefined, @Headers('authorization') authorization?: string) {

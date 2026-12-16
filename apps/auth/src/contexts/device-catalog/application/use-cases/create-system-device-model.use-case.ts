@@ -1,3 +1,4 @@
+import { isLocationCommand } from '@shared/devices';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
@@ -79,7 +80,7 @@ export class CreateSystemDeviceModelUseCase {
       status: command.status,
       configurationInstructions:
         command.configurationInstructions?.trim() || null,
-      smsCommands: [...(command.smsCommands ?? [])],
+      smsCommands: (command.smsCommands ?? []).filter((c) => !isLocationCommand(c)),
       wiringNotes: command.wiringNotes?.trim() || null,
       diagramUrls: [...(command.diagramUrls ?? [])],
       createdByUserId: actor.id,

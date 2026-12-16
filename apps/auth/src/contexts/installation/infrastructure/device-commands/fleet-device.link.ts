@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { LOCATION_COMMAND_MESSAGE, isLocationCommand, redactPosition } from '@shared/devices';
 import { FleetFactsService } from '../../../../fleet-facts.service';
 import type { DeviceLink, DeviceLinkSend, DeviceLinkState } from '@auth/installation/domain/ports/device-link.port';
 import type { DeviceTelemetry, TelemetryReport } from '@auth/installation/domain/device-telemetry';
@@ -71,7 +72,7 @@ export class FleetDeviceLink implements DeviceLink {
       gpsFix: fix ? { valid: fix.valid === true, fixTime: date(fix.fixTime) } : null,
       replies: replies.flatMap((r) => {
         const at = date(r.at);
-        return typeof r.text === 'string' && at ? [{ text: r.text, at }] : [];
+        return typeof r.text === 'string' && at ? [{ text: redactPosition(r.text), at }] : [];
       }),
     };
   }
@@ -82,6 +83,7 @@ export class FleetDeviceLink implements DeviceLink {
   }
 
   async send(imei: string, command: string): Promise<DeviceLinkSend> {
+    if (isLocationCommand(command)) return { sent: false, reason: LOCATION_COMMAND_MESSAGE };
     const data = await this.fleet.traccarCommand(imei, command);
     if (!data) return { sent: false, reason: 'The tracking server could not be reached' };
     return { sent: data.sent === true, queued: data.queued === true, reason: typeof data.reason === 'string' ? data.reason : null };

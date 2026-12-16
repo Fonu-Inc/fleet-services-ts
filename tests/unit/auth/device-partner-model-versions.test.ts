@@ -50,6 +50,14 @@ describe('approved model edits', () => {
     await expect(uc.updateModel('t', 'm1', { commands: [{ name: 'X', command: 'X#', purpose: 'teleport' }] })).rejects.toThrow();
   });
 
+  it('refuse a command that makes the tracker report its location', async () => {
+    const { uc, current } = portal(live());
+    for (const commands of [[{ name: 'Where', command: 'WHERE#' }], [{ name: 'Where', command: ' where # ', purpose: 'other' }], [{ name: 'X', command: 'X#', purpose: 'location' }]]) {
+      await expect(uc.updateModel('t', 'm1', { commands })).rejects.toMatchObject({ name: 'OnboardingValidationError', message: expect.stringContaining("Commands that report the tracker's location are not allowed") });
+    }
+    expect(current().pendingRevision).toBeNull();
+  });
+
   it('refuse a {password} command while the model has no SMS password', async () => {
     const { uc, current } = portal(live());
     const commands = [{ name: 'Timer', command: 'TIMER,{password},{interval_moving}#', purpose: 'reporting_interval' }];

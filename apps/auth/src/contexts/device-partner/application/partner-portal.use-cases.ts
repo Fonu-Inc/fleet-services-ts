@@ -4,7 +4,7 @@ import { AdminJobChangesUseCases } from '@auth/installation/application/use-case
 import type { PermissionKey } from '@shared/access';
 import { AppConfigService } from '@shared/config';
 import { SecretCipherService } from '@shared/crypto';
-import { COMMAND_PURPOSES, inferPurpose, isCommandPurpose, isLuhnValid, type CommandPurpose } from '@shared/devices';
+import { COMMAND_PURPOSES, LOCATION_COMMAND_MESSAGE, inferPurpose, isCommandPurpose, isLocationCommand, isLuhnValid, type CommandPurpose } from '@shared/devices';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
@@ -684,12 +684,14 @@ export class PartnerPortalUseCases {
       purpose: this.purpose(c?.purpose, c?.command),
       ...(c?.description ? { description: text('commands.description', c.description, 1, 500) } : {}),
     }));
+    if (commands.some((c) => isLocationCommand(c.command))) fail('commands', LOCATION_COMMAND_MESSAGE);
     const problem = typedIpProblem(commands);
     return problem ? fail('commands', problem) : commands;
   }
 
   /** Left out, it is inferred from the command text, so older clients keep working. */
   private purpose(value: unknown, command: unknown): CommandPurpose {
+    if (value === 'location') return fail('commands.purpose', LOCATION_COMMAND_MESSAGE);
     if (value === undefined || value === null || value === '') return inferPurpose(typeof command === 'string' ? command : '');
     if (!isCommandPurpose(value)) return fail('commands.purpose', `commands.purpose must be one of: ${COMMAND_PURPOSES.join(', ')}`);
     return value;

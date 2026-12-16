@@ -36,7 +36,7 @@ export class TrackerConnectionInputError extends Error {
 }
 
 /** The only commands staff may send over data from Platform Admin: they read the tracker and change nothing. */
-export const QUERY_PURPOSES = ['settings_read', 'location'] as const;
+export const QUERY_PURPOSES = ['settings_read'] as const;
 export type QueryPurpose = (typeof QUERY_PURPOSES)[number];
 
 export type CarrierState = { carrier: Carrier | null; blocked: boolean };

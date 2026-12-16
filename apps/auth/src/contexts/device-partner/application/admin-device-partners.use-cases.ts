@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
-import { missingPurposesMessage, missingRequiredPurposes } from '@shared/devices';
+import { isLocationCommand, missingPurposesMessage, missingRequiredPurposes } from '@shared/devices';
 import { Role } from '@shared/rbac';
 import {
   AUTH_NOTIFIER, EmailTakenError, ID_GENERATOR, INVITE_REPOSITORY, SESSION_STORE, TOKEN_SERVICE, USER_REPOSITORY,
@@ -401,7 +401,7 @@ export class AdminDevicePartnersUseCases {
         id: randomUUID(), manufacturer: model.manufacturer, model: model.model, deviceType: model.deviceType, protocolType: 'TCP',
         defaultPort: null, supportedFeatures: [...new Set(model.features.map((f) => FEATURE_TO_CATALOG[f]).filter(Boolean))],
         status: 'supported', configurationInstructions: model.setupSequence.join('\n') || null,
-        smsCommands: model.commands.map((c) => c.command), wiringNotes: model.wiringNotes, diagramUrls: [],
+        smsCommands: model.commands.map((c) => c.command).filter((c) => !isLocationCommand(c)), wiringNotes: model.wiringNotes, diagramUrls: [],
         createdByUserId: staff.id, createdAt: now, updatedAt: now,
       };
       await this.catalog.save(catalog);

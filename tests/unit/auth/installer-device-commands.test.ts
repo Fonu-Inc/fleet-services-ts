@@ -324,7 +324,7 @@ describe("setup steps for the installer", () => {
         { name: "Server", command: SERVER, purpose: "server_setup" as const, description: null },
         { name: "Timer", command: "TIMER,{interval_moving},{interval_parked}#", purpose: "reporting_interval" as const, description: null },
         { name: "Heartbeat", command: "HBT,{heartbeat_minutes}#", purpose: "heartbeat" as const, description: null },
-        { name: "Where", command: "WHERE#", purpose: "location" as const, description: null },
+        { name: "Restart", command: "RESET#", purpose: "restart" as const, description: null },
       ],
     };
     const steps = setupSteps(guide as never, { host: "track.fleetpro.ng", port: 5023 }, { ...SYSTEM, interval_moving: "20", interval_parked: "600", heartbeat_minutes: "3", apn: "web" });

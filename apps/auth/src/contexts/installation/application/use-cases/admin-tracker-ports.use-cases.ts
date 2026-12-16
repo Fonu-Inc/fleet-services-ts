@@ -56,7 +56,7 @@ export class AdminTrackerPortsUseCases {
     return this.connections.clearBlock(imei, staff.id);
   }
 
-  /** Sends a read-only command (settings or location) to the tracker over data, so staff can watch its reply. */
+  /** Sends the model's read-only settings command to the tracker over data, so staff can watch its reply. */
   async query(accessToken: string, imei: string, purpose: unknown) {
     const staff = await this.staff(accessToken, 'admin.installations.manage');
     const { fleetDeviceId, ...result } = await this.connections.query(imei.trim(), purpose);

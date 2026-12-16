@@ -13,11 +13,11 @@ import { NotifyCustomerDeviceLiveUseCase } from "@auth/installation/application/
 import { ModelSetupValuesService, SetupValueError } from "@auth/installation/application/services/model-setup-values.service";
 import { SqlModelSetupValuesStore } from "@auth/installation/infrastructure/device-guides/sql-model-setup-values.store";
 import { ChecklistAutoTicker } from "@auth/installation/application/services/checklist-auto-ticker.service";
-import { toTelemetry } from "@auth/installation/infrastructure/device-commands/fleet-device.link";
+import { FleetDeviceLink, toTelemetry } from "@auth/installation/infrastructure/device-commands/fleet-device.link";
 import { autoTicks, checklistItem } from "@auth/installation/domain/installation-checklist";
 import { carrierOf } from "@auth/installation/domain/device-telemetry";
 import { platformValues, stepValues } from "@auth/installation/domain/platform-values";
-import { inferPurpose, missingRequiredPurposes, purposeOf } from "@shared/devices";
+import { COMMAND_PURPOSES, inferPurpose, isLocationCommand, missingRequiredPurposes, purposeOf, redactPosition } from "@shared/devices";
 
 const NOW = new Date("2026-12-16T10:00:00Z");
 const RANGES = {
@@ -34,11 +34,17 @@ describe("command purposes", () => {
     expect(inferPurpose("HBT,3#")).toBe("heartbeat");
     expect(inferPurpose("APN,web#")).toBe("apn");
     expect(inferPurpose("GPRSSET#")).toBe("settings_read");
-    expect(inferPurpose("WHERE#")).toBe("location");
+    expect(inferPurpose("WHERE#")).toBe("other");
     expect(inferPurpose("RELAY,1#")).toBe("engine_cut");
     expect(inferPurpose("RELAY,0#")).toBe("engine_restore");
     expect(inferPurpose("RESET#")).toBe("other");
     expect(purposeOf({ command: "RESET#", purpose: "restart" })).toBe("restart");
+  });
+
+  it("has no location purpose and knows the location commands", () => {
+    expect(COMMAND_PURPOSES).not.toContain("location");
+    for (const c of ["WHERE#", " where , 1 #", "URL#", "POSITION#"]) expect(isLocationCommand(c)).toBe(true);
+    for (const c of ["PARAM#", "STATUS#", "RESET#"]) expect(isLocationCommand(c)).toBe(false);
   });
 
   it("names the required purposes still missing", () => {
@@ -83,6 +89,38 @@ describe("platform values", () => {
     expect(stepValues("HBT,{heartbeat_minutes},{password}#", values)).toEqual([{ key: "heartbeat_minutes", label: "Heartbeat", unit: "minutes", value: 3 }]);
     expect(stepValues("SERVER,1,{server_address},{server_port},0#", values)).toEqual([]);
     expect(stepValues("APN,{apn}#", values)).toEqual([{ key: "apn", label: "APN", unit: null, value: "web.gprs.mtnnigeria.net" }]);
+  });
+});
+
+describe("the fleet device link and location", () => {
+  function link(replies: { text: string; at: string }[] = []) {
+    const fleet = {
+      traccarCommand: vi.fn(async () => ({ sent: true, queued: false })),
+      traccarState: vi.fn(async () => ({ configured: true, online: true, gpsFix: null, replies })),
+    };
+    return { link: new FleetDeviceLink(fleet as never), fleet };
+  }
+
+  it("refuses a location command without calling fleet", async () => {
+    const h = link();
+    for (const command of ["WHERE#", " where# ", "URL#", "POSITION#"]) {
+      expect(await h.link.send("358657106990000", command)).toEqual({ sent: false, reason: "Commands that report the tracker's location are not allowed" });
+    }
+    expect(h.fleet.traccarCommand).not.toHaveBeenCalled();
+    expect((await h.link.send("358657106990000", "PARAM#")).sent).toBe(true);
+  });
+
+  it("removes any reply that carries a position", async () => {
+    const at = "2026-12-16T10:00:00.000Z";
+    const h = link([
+      { text: "Current position! Lat:N6.607782,Lon:E3.354683,Course:0.00,Speed:0.00", at },
+      { text: "N6.607782,E3.354683", at },
+      { text: "http://maps.google.com/maps?q=N6.607782,E3.354683", at },
+      { text: "APN:web.gprs.mtnnigeria.net", at },
+    ]);
+    const state = await h.link.state("358657106990000");
+    expect(state!.replies.map((r) => r.text)).toEqual(["Location removed", "Location removed", "Location removed", "APN:web.gprs.mtnnigeria.net"]);
+    expect(redactPosition("lat = 6.6")).toBe("Location removed");
   });
 });
 

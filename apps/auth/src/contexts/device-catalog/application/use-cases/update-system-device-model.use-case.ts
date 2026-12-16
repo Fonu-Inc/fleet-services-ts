@@ -1,3 +1,4 @@
+import { isLocationCommand } from '@shared/devices';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   DEVICE_MODEL_CATALOG_REPOSITORY,
@@ -97,7 +98,7 @@ export class UpdateSystemDeviceModelUseCase {
       smsCommands:
         command.smsCommands === undefined
           ? existing.smsCommands
-          : [...command.smsCommands],
+          : command.smsCommands.filter((c) => !isLocationCommand(c)),
       wiringNotes:
         command.wiringNotes === undefined
           ? existing.wiringNotes
