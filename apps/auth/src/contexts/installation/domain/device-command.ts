@@ -50,6 +50,19 @@ const SYSTEM_ALIASES: Record<string, keyof SystemValues> = {
   apn: 'apn',
 };
 
+/** Values only the platform fills: the installer is never asked to type them. */
+const PLATFORM_ONLY = new Set<keyof SystemValues>(['server_address', 'server_port', 'password']);
+
+export const SERVER_DETAILS_MISSING = 'FleetPro has not set the server details yet. Contact support.';
+
+/** True when the command points the tracker at a server and the platform has no address or port to fill in. */
+export function needsMissingServerDetails(template: string, system: SystemValues): boolean {
+  return placeholdersOf(template).some((name) => {
+    const known = SYSTEM_ALIASES[name];
+    return (known === 'server_address' || known === 'server_port') && !system[known];
+  });
+}
+
 export const SEND_COMMAND_STATUSES = ['en_route', 'in_progress'] as const;
 export const MIN_SECONDS_BETWEEN_SENDS = 5;
 export const MAX_SENDS_PER_HOUR = 40;
@@ -62,7 +75,7 @@ export function placeholdersOf(template: string): string[] {
 export function inputsFor(template: string, system: SystemValues): string[] {
   return placeholdersOf(template).filter((name) => {
     const known = SYSTEM_ALIASES[name];
-    return known !== 'password' && (!known || !system[known]);
+    return !known || (!PLATFORM_ONLY.has(known) && !system[known]);
   });
 }
 
@@ -74,6 +87,7 @@ export function fillCommand(template: string, system: SystemValues, values: Reco
     const systemValue = known ? system[known] ?? null : null;
     if (systemValue) return systemValue;
     if (known === 'password') throw new DeviceCommandError('This command uses the SMS password, but the model has none. Ask the device partner to add it');
+    if (known === 'server_address' || known === 'server_port') throw new DeviceCommandError(SERVER_DETAILS_MISSING);
     const value = typeof given[name] === 'string' ? (given[name] as string).trim() : '';
     if (!value) throw new DeviceCommandError(`Enter a value for ${name.replace(/_/g, ' ')}`);
     if (!INPUT_VALUE.test(value)) throw new DeviceCommandError(`${name.replace(/_/g, ' ')} must be up to 64 letters, digits or . , : + - @ / _`);

@@ -84,7 +84,7 @@ export function usesProxy(serverPort: number | null, proxy: ProxyPorts | null): 
   return !!proxy && (serverPort === null || serverPort === proxy.directPort);
 }
 
-/** The port an installer's setup command carries. */
-export function installerPort(serverPort: number | null, proxy: ProxyPorts | null): number | null {
-  return usesProxy(serverPort, proxy) ? proxy.enrolmentPort : serverPort;
+/** The port an installer's setup command carries; with no proxy and no model port, Traccar's direct port. */
+export function installerPort(serverPort: number | null, proxy: ProxyPorts | null, directPort: number | null = null): number | null {
+  return usesProxy(serverPort, proxy) ? proxy.enrolmentPort : serverPort ?? directPort;
 }

@@ -52,7 +52,8 @@ export type CheckTelemetry = {
   carrierBlocked: boolean;
 };
 
-export type UnitNoticeKind = 'live' | 'communicating';
+/** server_details_alert is per job (assignment id `job:<order id>`): staff are told once. */
+export type UnitNoticeKind = 'live' | 'communicating' | 'server_details_alert';
 
 export type UnitNotice = {
   assignmentId: string;

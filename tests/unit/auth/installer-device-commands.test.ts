@@ -16,8 +16,11 @@ import {
   inputsFor,
   redact,
   savedCommand,
+  SERVER_DETAILS_MISSING,
 } from "@auth/installation/domain/device-command";
+import { installerPort } from "@auth/installation/domain/tracker-ports";
 import { setupSteps, toSendView, withInputs } from "@auth/installation/application/use-cases/installer-device-commands.use-cases";
+import { ServerDetailsAlert } from "@auth/installation/application/services/server-details-alert.service";
 import { DeviceCheckUseCases, toInstallerCheckView } from "@auth/installation/application/use-cases/device-check.use-cases";
 import { hasRecentFix, smsUri } from "@auth/installation/domain/device-check";
 import { CARRIER_BLOCK_MESSAGE, judgeTelemetry, telemetryFacts, type DeviceTelemetry, type TelemetryReport } from "@auth/installation/domain/device-telemetry";
@@ -33,11 +36,18 @@ describe("filling a device command", () => {
     expect(fillCommand("APN,{apn}#", SYSTEM, { apn: " web.gprs.mtnnigeria.net " })).toBe("APN,web.gprs.mtnnigeria.net#");
   });
 
-  it("asks for a system value this deployment does not have", () => {
-    const noHost = { ...SYSTEM, server_address: null };
-    expect(inputsFor(SERVER, noHost)).toEqual(["server_address"]);
-    expect(() => fillCommand(SERVER, noHost)).toThrow("Enter a value for server address");
-    expect(fillCommand(SERVER, noHost, { server_address: "1.2.3.4" })).toBe("SERVER,0,1.2.3.4,5023,0#");
+  it("never asks the installer for the server address or port, even when the platform has none", () => {
+    const noHost = { ...SYSTEM, server_address: null, server_port: null };
+    expect(inputsFor(SERVER, noHost)).toEqual([]);
+    expect(inputsFor("SERVER,{server_ip},{port}#", noHost)).toEqual([]);
+    expect(() => fillCommand(SERVER, noHost, { server_address: "1.2.3.4", server_port: "5023" })).toThrow(SERVER_DETAILS_MISSING);
+  });
+
+  it("falls back to Traccar's direct port when there is no proxy and no model port", () => {
+    const proxy = { enrolmentPort: 5117, enrolling: [5117], maskPorts: [5117], directPort: 5023 };
+    expect(installerPort(null, null, 5023)).toBe(5023);
+    expect(installerPort(5027, null, 5023)).toBe(5027);
+    expect(installerPort(null, proxy, 5023)).toBe(5117);
   });
 
   it("refuses values that could change the command", () => {
@@ -66,7 +76,8 @@ describe("filling a device command", () => {
 
   it("tells the installer which values to type per command", () => {
     const guide = { manufacturer: "CNCOTE", model: "TK003", serverPort: null, smsPasswordSet: true, setupSequence: [], wiringNotes: null, installGuide: null, commands: [{ name: "Server", command: SERVER, description: null }] };
-    expect(withInputs([guide] as never, "track.fleetpro.ng")[0]!.commands[0]!.inputs).toEqual(["server_port"]);
+    expect(withInputs([guide] as never, "track.fleetpro.ng")[0]!.commands[0]!.inputs).toEqual([]);
+    expect(withInputs([guide] as never, "track.fleetpro.ng", null, 5023)[0]!.commands[0]!.inputs).toEqual([]);
   });
 
   it("never gives the installer the server port or a typed server address", () => {
@@ -113,7 +124,7 @@ function order(overrides: Partial<StoredInstallationOrder> = {}): StoredInstalla
   };
 }
 
-async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
+async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}, host = "track.fleetpro.ng", serverPort: number | null = 5023) {
   const installers = new InMemoryInstallerRepository();
   const orders = new InMemoryInstallationOrderRepository();
   await installers.save(installer("victor"));
@@ -129,7 +140,7 @@ async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
   };
   const guides = {
     forModels: vi.fn(async () => [{
-      manufacturer: "CNCOTE", model: "TK003", serverPort: 5023, smsPasswordSet: false,
+      manufacturer: "CNCOTE", model: "TK003", serverPort, smsPasswordSet: false,
       commands: [
         { name: "Server", command: SERVER, purpose: "server_setup", description: null },
         { name: "APN", command: "APN,{apn}#", purpose: "apn", description: null },
@@ -157,10 +168,14 @@ async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
     state: vi.fn(async () => ({ configured: true, online: false, gpsFix: null, replies: [] as { text: string; at: Date }[] })),
     send: vi.fn(async () => ({ sent: true, queued: false, reason: null as string | null })),
   };
-  const config = { fleet: { telemetryIngestHost: "track.fleetpro.ng" } };
+  const config = { fleet: { telemetryIngestHost: host }, trackerProxy: { directPort: 5023 } };
   const checks = new DeviceCheckUseCases(orders, reader as never, lookup as never, guides as never, log, link, config as never, { execute: vi.fn() } as never);
-  const commands = new InstallerDeviceCommandsUseCases(tokens as never, installers, orders, guides as never, log, checks, config as never);
-  return { commands, link, sent, sims, log };
+  const alerts = { raise: vi.fn(async (_alert: Record<string, unknown>) => undefined) };
+  const serverAlert = new ServerDetailsAlert(alerts as never);
+  const commands = new InstallerDeviceCommandsUseCases(
+    tokens as never, installers, orders, guides as never, log, checks, config as never, undefined, undefined, undefined, serverAlert,
+  );
+  return { commands, link, sent, sims, log, alerts };
 }
 
 describe("sending a setup command", () => {
@@ -204,6 +219,25 @@ describe("sending a setup command", () => {
   it("refuses a command the partner did not save", async () => {
     await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: "FACTORY#", simNumber: "08031234567" }, NOW))
       .rejects.toThrow(DeviceCommandError);
+  });
+
+  it("fills Traccar's direct port when the model has none and there is no proxy", async () => {
+    const direct = await harness({}, "track.fleetpro.ng", null);
+    const result = await direct.commands.send("user-victor", "job-1", { unit: 1, command: SERVER, simNumber: "08031234567" }, NOW);
+    expect(result.smsLink).toContain("track.fleetpro.ng%2C5023");
+  });
+
+  it("refuses the server setup with 409 while the host is not set, alerts staff once, and still sends other steps", async () => {
+    const noHost = await harness({}, "");
+    const send = (at: Date) => noHost.commands.send("user-victor", "job-1", { unit: 1, command: SERVER, simNumber: "08031234567" }, at);
+    await expect(send(NOW)).rejects.toThrow(InstallationJobConflictError);
+    await expect(send(new Date(NOW.getTime() + 10_000))).rejects.toThrow(SERVER_DETAILS_MISSING);
+    expect(noHost.alerts.raise).toHaveBeenCalledTimes(1);
+    expect(noHost.alerts.raise.mock.calls[0]![0]).toMatchObject({ alertType: "installation_issues", subject: expect.stringContaining("TELEMETRY_INGEST_HOST is not set") });
+    expect(noHost.sent).toEqual([]);
+
+    const apn = await noHost.commands.send("user-victor", "job-1", { unit: 1, command: "APN,{apn}#", simNumber: "08031234567" }, NOW);
+    expect(apn.smsLink).toContain("APN%2Cweb.gprs.mtnnigeria.net");
   });
 
   it("spaces sends to one device", async () => {
@@ -302,6 +336,11 @@ describe("setup steps for the installer", () => {
     expect(steps[2]!.values).toEqual([]);
     expect(steps[1]!.inputs).toEqual([]);
     expect(JSON.stringify(steps)).not.toMatch(/track\.fleetpro\.ng|5023/);
+    expect(steps.every((s) => s.blocked === undefined)).toBe(true);
+
+    const noHost = setupSteps(guide as never, { host: null, port: 5023 }, { ...SYSTEM, server_address: null, heartbeat_minutes: "3" });
+    expect(noHost.find((s) => s.purpose === "server_setup")).toMatchObject({ blocked: "FleetPro has not set the server details yet. Contact support.", inputs: [] });
+    expect(noHost.filter((s) => s.purpose !== "server_setup").every((s) => s.blocked === undefined)).toBe(true);
   });
 });
 

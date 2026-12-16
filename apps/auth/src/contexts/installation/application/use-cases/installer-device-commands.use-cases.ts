@@ -18,6 +18,7 @@ import { telemetryFacts, type Carrier } from '@auth/installation/domain/device-t
 import { carrierBlocked } from '@auth/installation/domain/tracker-connection';
 import { TrackerConnectionsService } from '../services/tracker-connections.service';
 import { ChecklistAutoTicker } from '../services/checklist-auto-ticker.service';
+import { ServerDetailsAlert } from '../services/server-details-alert.service';
 import { INSTALLER_SETUP_ORDER, maskEndpoint, revealsEndpoint, type CommandPurpose, type ServerEndpoint } from '@shared/devices';
 import { installerPort, type ProxyPorts } from '@auth/installation/domain/tracker-ports';
 import { TrackerPortsService } from '../services/tracker-ports.service';
@@ -31,6 +32,8 @@ import {
   checkedSimNumber,
   fillCommand,
   inputsFor,
+  needsMissingServerDetails,
+  SERVER_DETAILS_MISSING,
   redact,
   savedCommand,
   savedCommandName,
@@ -108,7 +111,11 @@ function knownValues(guide: Pick<JobDeviceGuide, 'smsPasswordSet' | 'setupValues
   };
 }
 
-export type SetupStep = { purpose: CommandPurpose; name: string; command: string; inputs: string[]; values: StepValue[] };
+export type SetupStep = {
+  purpose: CommandPurpose; name: string; command: string; inputs: string[]; values: StepValue[];
+  /** Why the step cannot be sent yet; the other steps still can. */
+  blocked?: string;
+};
 
 /** The required setup commands in the order the installer sends them, masked; the model's other commands stay available as extras. */
 export function setupSteps(guide: JobDeviceGuide | undefined | null, endpoint: ServerEndpoint, system: SystemValues): SetupStep[] {
@@ -122,6 +129,8 @@ export function setupSteps(guide: JobDeviceGuide | undefined | null, endpoint: S
     return [{
       purpose, name: revealsEndpoint(name, endpoint) ? SERVER_SETTINGS : name, command, inputs: inputsFor(command, system),
       values: stepValues(found.command, guide.setupValues),
+      ...(purpose === 'server_setup' && (!system.server_address || !system.server_port || needsMissingServerDetails(command, system))
+        ? { blocked: SERVER_DETAILS_MISSING } : {}),
     }];
   });
 }
@@ -135,6 +144,7 @@ export async function commandSetupView(
   guides: JobDeviceGuide[],
   serverAddress: string | null,
   proxy: ProxyPorts | null = null,
+  directPort: number | null = null,
 ) {
   const [sends, checks] = await Promise.all([log.forOrder(order.id), log.checksForOrder(order.id)]);
   const units = await Promise.all(assignments.map(async (a) => {
@@ -149,7 +159,7 @@ export async function commandSetupView(
       model,
       imei: device?.imei ?? null,
       simNumber: await log.simNumber(a.id, device?.imei ?? null),
-      steps: guide ? setupSteps(guide, endpoint, knownValues(guide, serverAddress, installerPort(guide.serverPort, proxy))) : [],
+      steps: guide ? setupSteps(guide, endpoint, knownValues(guide, serverAddress, installerPort(guide.serverPort, proxy, directPort))) : [],
       sends: sends.filter((s) => s.assignmentId === a.id).slice(0, 20).map((s) => toSendView(s, endpoint, guide?.commands)),
       check: toInstallerCheckView(checks.find((c) => c.assignmentId === a.id) ?? null),
     };
@@ -162,11 +172,11 @@ export async function commandSetupView(
  * The server port is left out, and a literal address or port in the partner's text goes back to its placeholder.
  * With the proxy on, the port filled in is the current enrolment port.
  */
-export function withInputs(guides: JobDeviceGuide[], serverAddress: string, proxy: ProxyPorts | null = null) {
+export function withInputs(guides: JobDeviceGuide[], serverAddress: string, proxy: ProxyPorts | null = null, directPort: number | null = null) {
   return guides.map(({ serverPort, ...guide }) => {
     const endpoint = { host: serverAddress || null, port: serverPort, ports: proxy?.maskPorts };
     const mask = (text: string) => maskEndpoint(text, endpoint);
-    const system = knownValues(guide, serverAddress, installerPort(serverPort, proxy));
+    const system = knownValues(guide, serverAddress, installerPort(serverPort, proxy, directPort));
     const { setupValues: _values, ...rest } = guide;
     return {
       ...rest,
@@ -196,6 +206,7 @@ export class InstallerDeviceCommandsUseCases {
     @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
     @Optional() @Inject(TrackerConnectionsService) private readonly connections?: TrackerConnectionsService,
     @Optional() @Inject(ChecklistAutoTicker) private readonly ticker?: ChecklistAutoTicker,
+    @Optional() @Inject(ServerDetailsAlert) private readonly serverAlert?: ServerDetailsAlert,
   ) {}
 
   private async jobUnit(accessToken: string, jobId: string, unitIndex: unknown) {
@@ -249,14 +260,18 @@ export class InstallerDeviceCommandsUseCases {
     if (!guide) throw new DeviceCommandError('No commands are saved for this device model');
     const proxy = (await this.ports?.proxyPorts()) ?? null;
     const endpoint = { host: this.config.fleet.telemetryIngestHost || null, port: guide.serverPort, ports: proxy?.maskPorts };
-    const port = installerPort(guide.serverPort, proxy);
+    const port = installerPort(guide.serverPort, proxy, this.config.trackerProxy.directPort);
     const template = savedCommand(guide.commands, input.command, endpoint);
+    const server = { server_address: this.config.fleet.telemetryIngestHost || null, server_port: port ? String(port) : null };
+    if (needsMissingServerDetails(template, { ...server, imei: null, password: null })) {
+      if (!server.server_address) await this.serverAlert?.raise(order, now);
+      throw new InstallationJobConflictError(SERVER_DETAILS_MISSING);
+    }
     const model = { manufacturer: guide.manufacturer, model: guide.model };
     const password = (await this.guides.smsPassword?.(partnerId, model)) ?? null;
     const values = input.values && typeof input.values === 'object' ? (input.values as Record<string, unknown>) : {};
     const text = fillCommand(template, {
-      server_address: this.config.fleet.telemetryIngestHost || null,
-      server_port: port ? String(port) : null,
+      ...server,
       imei: device?.imei ?? null,
       password,
       ...setupSystemValues(guide.setupValues),

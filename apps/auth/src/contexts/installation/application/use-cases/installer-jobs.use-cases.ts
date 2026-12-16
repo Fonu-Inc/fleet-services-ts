@@ -5,6 +5,7 @@ import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/do
 import { AppConfigService } from '@shared/config';
 import { commandSetupView, withInputs } from './installer-device-commands.use-cases';
 import { TrackerPortsService } from '../services/tracker-ports.service';
+import { ServerDetailsAlert } from '../services/server-details-alert.service';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -146,6 +147,7 @@ export class InstallerJobsUseCases {
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly commandLog?: DeviceCommandLog,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
+    @Optional() @Inject(ServerDetailsAlert) private readonly serverAlert?: ServerDetailsAlert,
   ) {}
 
   /**
@@ -269,11 +271,15 @@ export class InstallerJobsUseCases {
     const loadGuides = this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? Promise.resolve([]);
     const log = this.commandLog;
     const proxy = (await this.ports?.proxyPorts()) ?? null;
+    const directPort = this.config?.trackerProxy.directPort ?? null;
     const [guides, commandSetup] = await Promise.all([
       loadGuides,
-      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, found, serverAddress, proxy)) : null,
+      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, found, serverAddress, proxy, directPort)) : null,
     ]);
-    const deviceGuides = withInputs(guides, serverAddress, proxy);
+    const deviceGuides = withInputs(guides, serverAddress, proxy, directPort);
+    if (commandSetup?.units.some((u) => u.steps.some((step) => step.blocked)) && !serverAddress) {
+      void this.serverAlert?.raise(order).catch(() => undefined);
+    }
     return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
   }
 

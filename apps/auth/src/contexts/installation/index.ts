@@ -100,6 +100,7 @@ export { TRACKER_PORT_STORE } from "./domain/ports/tracker-port-store.port";
 export { TRACKER_CONNECTION_STORE } from "./domain/ports/tracker-connection-store.port";
 export { TrackerConnectionsService } from "./application/services/tracker-connections.service";
 export { ChecklistAutoTicker } from "./application/services/checklist-auto-ticker.service";
+export { ServerDetailsAlert } from "./application/services/server-details-alert.service";
 export { ModelSetupValuesService } from "./application/services/model-setup-values.service";
 export { SqlModelSetupValuesStore } from "./infrastructure/device-guides/sql-model-setup-values.store";
 export { SqlTrackerConnectionStore } from "./infrastructure/tracker-connections/sql-tracker-connection.store";
