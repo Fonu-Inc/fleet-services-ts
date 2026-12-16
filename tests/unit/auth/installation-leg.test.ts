@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
+
+const execute = vi.fn();
+vi.mock("../../../apps/auth/src/contexts/auth/session/infrastructure/persistence/auth-orm", () => ({
+  getAuthOrm: async () => ({ em: { getConnection: () => ({ execute }) } }),
+}));
 import { InMemoryInstallationOrderRepository } from "@auth/installation";
 import type { StoredInstallationOrder } from "@auth/installation/domain/installation-order.repository";
-import type { UnitNotice, UnitNoticeKind } from "@auth/installation/domain/ports/device-command-log.port";
+import type { NoticeOutcome, UnitFacts, UnitNotice, UnitNoticeKind } from "@auth/installation/domain/ports/device-command-log.port";
+import { SqlDeviceCommandLog } from "@auth/installation/infrastructure/device-commands/sql-device-command-log";
+import { fillCommand, inputsFor } from "@auth/installation/domain/device-command";
 import { NotifyCustomerDeviceLiveUseCase } from "@auth/installation/application/use-cases/notify-customer-device-live.use-case";
 import { ModelSetupValuesService, SetupValueError } from "@auth/installation/application/services/model-setup-values.service";
 import { SqlModelSetupValuesStore } from "@auth/installation/infrastructure/device-guides/sql-model-setup-values.store";
@@ -95,6 +102,16 @@ describe("reading telemetry from fleet", () => {
     expect(t.reports[1]).toMatchObject({ externalPower: true, ignition: false, signal: 4, satellites: 9, cells: [{ mcc: 621, mnc: 30 }] });
     expect(carrierOf(t, { allowedMcc: "621", allowedMncs: ["30"] })).toEqual({ carrier: "mtn", detail: "MCC 621 MNC 30" });
   });
+
+  it("ignores empty cells (MCC or MNC 0) and trims the allowed codes", () => {
+    const report = (cells: { mcc: number; mnc: number }[]) => ({
+      at: NOW, fixTime: NOW, valid: true, ignition: null, externalPower: null, signal: null, satellites: null, iccid: null, cells,
+    });
+    const rules = { allowedMcc: " 621 ", allowedMncs: [" 30"] };
+    const t = (reports: ReturnType<typeof report>[]) => ({ configured: true, known: true, online: true, lastUpdate: NOW, reports });
+    expect(carrierOf(t([report([{ mcc: 0, mnc: 0 }])]), rules)).toEqual({ carrier: "unknown", detail: null });
+    expect(carrierOf(t([report([{ mcc: 621, mnc: 30 }]), report([{ mcc: 621, mnc: 0 }])]), rules)).toEqual({ carrier: "mtn", detail: "MCC 621 MNC 30" });
+  });
 });
 
 describe("the system-owned checklist items", () => {
@@ -118,21 +135,52 @@ describe("the system-owned checklist items", () => {
     const devices = { forTenant: vi.fn(async () => new Map([["dev-1", { id: "dev-1", imei: "358657106993442", verificationStatus: status }]])) };
     const ticker = new ChecklistAutoTicker(orders, devices as never, { check: vi.fn(async () => null) } as never);
 
-    await ticker.sync(order, new Map([["dev-1", true]]), NOW);
+    await ticker.sync(order, new Map([["dev-1", { externalPower: true, at: NOW }]]), NOW);
     const ticks = await orders.findTicks("job-1");
     expect(ticks.map((t) => t.itemKey).sort()).toEqual(["confirm_device_communicating", "verify_device_communication", "verify_device_power"]);
     expect(ticks.every((t) => t.checkedBy === "system")).toBe(true);
 
     status = "pending";
-    await ticker.sync(order, new Map([["dev-1", false]]), NOW);
+    await ticker.sync(order, new Map([["dev-1", { externalPower: false, at: NOW }]]), NOW);
     expect(await orders.findTicks("job-1")).toEqual([]);
+  });
+
+  it("judges power on each unit's own stored reading, so one unit's reading does not untick another", async () => {
+    const orders = new InMemoryInstallationOrderRepository();
+    const order = { id: "job-1", orderNumber: "FL-1", tenantId: "t1", status: "in_progress" } as unknown as StoredInstallationOrder;
+    await orders.save({ ...order, scheduledDate: NOW, createdAt: NOW, updatedAt: NOW } as never);
+    await orders.replaceAssignments("job-1", [
+      { id: "unit-1", orderId: "job-1", deviceIndex: 1, vehicleId: "veh-1", fleetDeviceId: "dev-1", createdAt: NOW },
+      { id: "unit-2", orderId: "job-1", deviceIndex: 2, vehicleId: "veh-2", fleetDeviceId: "dev-2", createdAt: NOW },
+    ]);
+    const devices = { forTenant: vi.fn(async () => new Map(["dev-1", "dev-2"].map((id) => [id, { id, imei: null, verificationStatus: "verified" }]))) };
+    const facts = new Map<string, UnitFacts>();
+    const log = {
+      check: vi.fn(async () => ({ telemetry: { externalPower: false } })),
+      saveUnitFacts: vi.fn(async (id: string, _order: string, f: UnitFacts) => {
+        const old = facts.get(id);
+        if (!old?.at || !f.at || old.at <= f.at) facts.set(id, f);
+      }),
+      unitFacts: vi.fn(async () => new Map(facts)),
+    };
+    const ticker = new ChecklistAutoTicker(orders, devices as never, log as never);
+    const power = async () => (await orders.findTicks("job-1")).some((t) => t.itemKey === "verify_device_power");
+
+    await ticker.sync(order, new Map([["dev-1", { externalPower: true, at: NOW }]]), NOW);
+    expect(await power()).toBe(false);
+    await ticker.sync(order, new Map([["dev-2", { externalPower: true, at: NOW }]]), NOW);
+    expect(await power()).toBe(true);
+    await ticker.sync(order, new Map([["dev-2", { externalPower: true, at: new Date(NOW.getTime() + 60_000) }]]), NOW);
+    expect(await power()).toBe(true);
+    await ticker.sync(order, new Map([["dev-1", { externalPower: false, at: new Date(NOW.getTime() - 60_000) }]]), NOW);
+    expect(await power()).toBe(true);
   });
 });
 
 describe("customer notices per unit", () => {
   const VEHICLE = { id: "veh-1", registrationNumber: "LSD-123-AB", vehicleType: "truck", make: "Toyota", model: "Hilux", year: 2020, chassisNumber: null, color: null };
 
-  async function harness(status: StoredInstallationOrder["status"], send: () => Promise<void> = async () => undefined) {
+  async function harness(status: StoredInstallationOrder["status"], send: (n: { channel: string }) => Promise<void> = async () => undefined) {
     const orders = new InMemoryInstallationOrderRepository();
     const stored = {
       id: "job-1", orderNumber: "FL-1012", reminderSentAt: null, applicationId: null, tenantId: "tenant-1",
@@ -150,13 +198,17 @@ describe("customer notices per unit", () => {
       claimLiveNotice: vi.fn(async () => true),
       claimNotice: vi.fn(async (assignmentId: string, orderId: string, kind: UnitNoticeKind) => {
         const n = notices.get(`${assignmentId}:${kind}`);
-        if (n && n.status !== "failed") return false;
-        notices.set(`${assignmentId}:${kind}`, { assignmentId, orderId, kind, status: "sending", attempts: (n?.attempts ?? 0) + 1, error: null, sentAt: null, updatedAt: NOW });
-        return true;
+        if (n && n.status !== "failed") return null;
+        notices.set(`${assignmentId}:${kind}`, {
+          assignmentId, orderId, kind, status: "sending", attempts: (n?.attempts ?? 0) + 1, error: null, channels: n?.channels ?? {}, sentAt: null, updatedAt: NOW,
+        });
+        return { sentChannels: Object.keys(n?.channels ?? {}).filter((c) => n!.channels[c] === "sent") };
       }),
-      settleNotice: vi.fn(async (assignmentId: string, kind: UnitNoticeKind, outcome: { sent: boolean; error?: string | null }) => {
+      settleNotice: vi.fn(async (assignmentId: string, kind: UnitNoticeKind, outcome: NoticeOutcome) => {
         const n = notices.get(`${assignmentId}:${kind}`)!;
-        notices.set(`${assignmentId}:${kind}`, { ...n, status: outcome.sent ? "sent" : "failed", error: outcome.error ?? null });
+        notices.set(`${assignmentId}:${kind}`, {
+          ...n, status: outcome.sent ? "sent" : "failed", error: outcome.error ?? null, channels: { ...n.channels, ...outcome.channels },
+        });
       }),
       ordersMissingLiveNotice: vi.fn(async () => [...notices.values()].some((n) => n.kind === "live" && n.status === "sent") ? [] : ["job-1"]),
     };
@@ -166,11 +218,12 @@ describe("customer notices per unit", () => {
       }]])),
     };
     const publisher = { notify: vi.fn(send) };
+    const bus = { publish: vi.fn(async () => undefined) };
     const live = new NotifyCustomerDeviceLiveUseCase(
       orders, { findById: vi.fn(), findVehiclesByApplicationId: vi.fn() } as never, devices as never, { handOver: vi.fn() } as never,
-      publisher as never, { publish: vi.fn(async () => undefined) } as never, { app: { tenantAppUrl: "https://app.fleetpro.ng" } } as never, log as never,
+      publisher as never, bus as never, { app: { tenantAppUrl: "https://app.fleetpro.ng" } } as never, log as never,
     );
-    return { live, stored, publisher, notices };
+    return { live, stored, publisher, notices, bus };
   }
 
   it("tells the customer once that the tracker is communicating with FleetPro", async () => {
@@ -189,11 +242,51 @@ describe("customer notices per unit", () => {
     let fail = true;
     const h = await harness("completed", async () => { if (fail) throw new Error("notification service down"); });
     await h.live.forOrder(h.stored, NOW);
-    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", error: "notification service down", attempts: 1 });
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", attempts: 1, channels: { email: "failed", sms: "failed", in_app: "sent" } });
+    expect(h.notices.get("unit-1:live")?.error).toContain("notification service down");
 
     fail = false;
     expect(await h.live.retryMissing(NOW)).toBe(1);
     expect(h.notices.get("unit-1:live")).toMatchObject({ status: "sent", attempts: 2 });
     expect(await h.live.retryMissing(NOW)).toBe(0);
+    expect(h.bus.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-sends only the channel that failed", async () => {
+    let smsDown = true;
+    const h = await harness("completed", async (n) => { if (n.channel === "sms" && smsDown) throw new Error("sms gateway down"); });
+    await h.live.forOrder(h.stored, NOW);
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", channels: { email: "sent", sms: "failed", in_app: "sent" } });
+
+    smsDown = false;
+    await h.live.retryMissing(NOW);
+    const channels = h.publisher.notify.mock.calls.map(([n]) => (n as unknown as { channel: string }).channel);
+    expect(channels.filter((c) => c === "email")).toHaveLength(1);
+    expect(channels.filter((c) => c === "sms")).toHaveLength(2);
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "sent", channels: { email: "sent", sms: "sent", in_app: "sent" } });
+  });
+
+  it("only retries units linked to a vehicle, oldest completion first", async () => {
+    execute.mockReset();
+    execute.mockResolvedValueOnce([{ id: "job-old" }, { id: "job-new" }]);
+    const log = new SqlDeviceCommandLog({ persistence: { backend: "mikro-orm" }, db: {} } as never);
+    expect(await log.ordersMissingLiveNotice(NOW, 50)).toEqual(["job-old", "job-new"]);
+    const sql = String(execute.mock.calls[0]![0]).replace(/\s+/g, " ");
+    expect(sql).toContain("join fleet_devices d on d.id::text = a.fleet_device_id::text and d.vehicle_id is not null");
+    expect(sql).toContain("order by o.completed_at asc");
+  });
+});
+
+describe("the SMS password placeholder", () => {
+  const system = { server_address: "h", server_port: "1", imei: null, password: null };
+  it("is never asked of the installer", () => {
+    expect(inputsFor("HBT,{password},{heartbeat_minutes}#", system)).toEqual(["heartbeat_minutes"]);
+    expect(inputsFor("HBT,{sms_password}#", { ...system, password: "known" })).toEqual([]);
+  });
+
+  it("is refused in a send when the model has no SMS password, even if one is typed", () => {
+    expect(() => fillCommand("HBT,{password},3#", system, { password: "123456" })).toThrow("the model has none");
+    expect(fillCommand("HBT,{password},3#", { ...system, password: "123456" })).toBe("HBT,123456,3#");
+    expect(fillCommand("HBT,3#", system)).toBe("HBT,3#");
   });
 });

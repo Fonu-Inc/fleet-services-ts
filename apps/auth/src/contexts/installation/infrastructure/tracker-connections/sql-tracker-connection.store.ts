@@ -1,18 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { inferPurpose, purposeOf } from '@shared/devices';
+import { overridesOf } from '@auth/installation/infrastructure/device-guides/sql-model-setup-values.store';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
-import { emptyConnection, type TrackerConnection } from '@auth/installation/domain/tracker-connection';
+import { MOVE_RESET, emptyConnection, type TrackerConnection } from '@auth/installation/domain/tracker-connection';
 import type { ServerSetupTemplate, TrackerConnectionStore } from '@auth/installation/domain/ports/tracker-connection-store.port';
 
 type Row = Record<string, unknown>;
+
+/** The tracker had moved (or was on a pool port) before this enrolment-port connection. */
+const REFITTED = '(tracker_connections.moved_at is not null or tracker_connections.on_permanent_port is true)';
 
 const COLUMNS: Record<keyof Omit<TrackerConnection, 'imei'>, string> = {
   port: 'port', at: 'at', onPermanentPort: 'on_permanent_port', movedAt: 'moved_at', moveAttempts: 'move_attempts',
   lastMoveAt: 'last_move_at', moveError: 'move_error', moveAlertedAt: 'move_alerted_at', carrier: 'carrier',
   carrierDetail: 'carrier_detail', carrierCheckedAt: 'carrier_checked_at', carrierBlockedAt: 'carrier_blocked_at',
   carrierBlockReason: 'carrier_block_reason', carrierBlockClearedBy: 'carrier_block_cleared_by',
-  carrierBlockClearedAt: 'carrier_block_cleared_at', apnProbeSentAt: 'apn_probe_sent_at', apnReported: 'apn_reported',
+  carrierBlockClearedAt: 'carrier_block_cleared_at', carrierBlockClearedReason: 'carrier_block_cleared_reason', apnProbeSentAt: 'apn_probe_sent_at', apnReported: 'apn_reported',
 };
 
 const date = (v: unknown) => (v ? new Date(v as string) : null);
@@ -40,6 +44,7 @@ export function toConnection(r: Row): TrackerConnection {
     carrierBlockReason: (r.carrier_block_reason as string | null) ?? null,
     carrierBlockClearedBy: (r.carrier_block_cleared_by as string | null) ?? null,
     carrierBlockClearedAt: date(r.carrier_block_cleared_at),
+    carrierBlockClearedReason: (r.carrier_block_cleared_reason as string | null) ?? null,
     apnProbeSentAt: date(r.apn_probe_sent_at),
     apnReported: (r.apn_reported as string | null) ?? null,
   };
@@ -80,6 +85,7 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
     if (!this.enabled) {
       const c = { ...(this.memory.get(imei) ?? emptyConnection(imei)) };
       if (c.at && c.at > at) return c;
+      if (!onPermanentPort && (c.movedAt || c.onPermanentPort === true)) Object.assign(c, MOVE_RESET);
       Object.assign(c, { port, at, onPermanentPort, movedAt: c.movedAt ?? (onPermanentPort && c.moveAttempts > 0 ? at : null) });
       this.memory.set(imei, c);
       return c;
@@ -88,8 +94,14 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
       `insert into tracker_connections (imei, port, at, on_permanent_port, updated_at) values (?, ?, ?, ?, now())
        on conflict (imei) do update set
          port = excluded.port, at = excluded.at, on_permanent_port = excluded.on_permanent_port,
-         moved_at = case when tracker_connections.moved_at is null and excluded.on_permanent_port and tracker_connections.move_attempts > 0
-           then excluded.at else tracker_connections.moved_at end,
+         moved_at = case
+           when not excluded.on_permanent_port then case when ${REFITTED} then null else tracker_connections.moved_at end
+           when tracker_connections.moved_at is null and tracker_connections.move_attempts > 0 then excluded.at
+           else tracker_connections.moved_at end,
+         move_attempts = case when not excluded.on_permanent_port and ${REFITTED} then 0 else tracker_connections.move_attempts end,
+         last_move_at = case when not excluded.on_permanent_port and ${REFITTED} then null else tracker_connections.last_move_at end,
+         move_alerted_at = case when not excluded.on_permanent_port and ${REFITTED} then null else tracker_connections.move_alerted_at end,
+         move_error = case when not excluded.on_permanent_port and ${REFITTED} then null else tracker_connections.move_error end,
          updated_at = now()
        where tracker_connections.at is null or tracker_connections.at <= excluded.at
        returning *`,
@@ -115,12 +127,54 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
   }
 
   async unmoved(since: Date, limit: number): Promise<TrackerConnection[]> {
-    if (!this.enabled) return [...this.memory.values()].filter((c) => c.onPermanentPort === false && !c.movedAt && c.at && c.at >= since).slice(0, limit);
+    if (!this.enabled) {
+      return [...this.memory.values()].filter((c) => c.onPermanentPort === false && !c.movedAt
+        && ((c.at && c.at >= since) || (!c.at && c.lastMoveAt && c.lastMoveAt >= since))).slice(0, limit);
+    }
     const rows = await (await this.conn()).execute<Row[]>(
-      `select * from tracker_connections where on_permanent_port = false and moved_at is null and at >= ? order by at desc limit ?`,
-      [since, limit],
+      `select * from tracker_connections
+        where on_permanent_port = false and moved_at is null
+          and (at >= ? or (at is null and last_move_at >= ?))
+        order by coalesce(at, last_move_at) desc limit ?`,
+      [since, since, limit],
     );
     return rows.map(toConnection);
+  }
+
+  async claimBlock(imei: string, reason: string, now: Date): Promise<boolean> {
+    if (!this.enabled) {
+      const c = this.memory.get(imei) ?? emptyConnection(imei);
+      if (c.carrierBlockedAt || c.carrierBlockClearedReason === reason) return false;
+      this.memory.set(imei, { ...c, carrierBlockedAt: now, carrierBlockReason: reason });
+      return true;
+    }
+    const rows = await (await this.conn()).execute<Row[]>(
+      `insert into tracker_connections (imei, carrier_blocked_at, carrier_block_reason, updated_at) values (?, ?, ?, now())
+       on conflict (imei) do update set carrier_blocked_at = excluded.carrier_blocked_at,
+         carrier_block_reason = excluded.carrier_block_reason, updated_at = now()
+       where tracker_connections.carrier_blocked_at is null
+         and tracker_connections.carrier_block_cleared_reason is distinct from excluded.carrier_block_reason
+       returning imei`,
+      [imei, now, reason],
+    );
+    return rows.length > 0;
+  }
+
+  async claimApnProbe(imei: string, now: Date): Promise<boolean> {
+    if (!this.enabled) {
+      const c = this.memory.get(imei) ?? emptyConnection(imei);
+      if (c.apnProbeSentAt) return false;
+      this.memory.set(imei, { ...c, apnProbeSentAt: now });
+      return true;
+    }
+    const rows = await (await this.conn()).execute<Row[]>(
+      `insert into tracker_connections (imei, apn_probe_sent_at, updated_at) values (?, ?, now())
+       on conflict (imei) do update set apn_probe_sent_at = excluded.apn_probe_sent_at, updated_at = now()
+       where tracker_connections.apn_probe_sent_at is null
+       returning imei`,
+      [imei, now],
+    );
+    return rows.length > 0;
   }
 
   async awaitingApn(since: Date, limit: number): Promise<TrackerConnection[]> {
@@ -140,7 +194,8 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
     const manufacturer = String(device.manufacturer ?? '');
     const model = String(device.model ?? '');
     const [partner] = await conn.execute<Row[]>(
-      `select m.partner_id, m.commands from device_partner_models m
+      `select m.partner_id, m.commands, c.interval_moving_seconds, c.interval_parked_seconds, c.heartbeat_minutes, c.apn
+         from device_partner_models m
          left join device_partner_restocks r on r.partner_model_id = m.id and r.imei = ? and r.status <> 'rejected'
          left join system_device_models c on c.id::text = m.catalog_id::text
         where m.status = 'approved'
@@ -152,7 +207,7 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
       [imei, `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`, `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`],
     );
     const [catalog] = partner ? [] : await conn.execute<Row[]>(
-      `select sms_commands from system_device_models where lower(btrim(manufacturer)) = ? and lower(btrim(model)) = ? limit 1`,
+      `select sms_commands, interval_moving_seconds, interval_parked_seconds, heartbeat_minutes, apn from system_device_models where lower(btrim(manufacturer)) = ? and lower(btrim(model)) = ? limit 1`,
       [manufacturer.trim().toLowerCase(), model.trim().toLowerCase()],
     );
     const commands = json(partner?.commands ?? catalog?.sms_commands);
@@ -163,6 +218,7 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
       partnerId: partner?.partner_id ? String(partner.partner_id) : null,
       serverSetup: commandFor(commands, ['server_setup']),
       settingsRead: commandFor(commands, ['settings_read']),
+      overrides: overridesOf(partner ?? catalog),
     };
   }
 }

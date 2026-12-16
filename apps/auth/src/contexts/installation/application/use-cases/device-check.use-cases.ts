@@ -174,8 +174,8 @@ export class DeviceCheckUseCases {
     check.finishedAt = new Date();
     await this.log.saveCheck(check);
     if (ctx.unit.fleetDeviceId) {
-      const power = check.telemetry ? new Map([[ctx.unit.fleetDeviceId, check.telemetry.externalPower]]) : new Map<string, boolean | null>();
-      await this.ticker?.sync(ctx.order, power);
+      const t = check.telemetry;
+      await this.ticker?.sync(ctx.order, t ? new Map([[ctx.unit.fleetDeviceId, { externalPower: t.externalPower, at: t.lastReportAt ? new Date(t.lastReportAt) : null }]]) : new Map());
     }
     if (check.status === 'passed' || check.status === 'skipped') await this.live?.forUnit(ctx.order, ctx.unit);
     if (check.status === 'failed' && ctx.device) {

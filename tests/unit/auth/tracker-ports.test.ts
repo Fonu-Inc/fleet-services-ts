@@ -78,6 +78,7 @@ function connections(mode: "off" | "log" | "enforce" = "enforce") {
   vi.spyOn(store, "serverSetupFor").mockResolvedValue({
     fleetDeviceId: "dev-1", manufacturer: "CNCOTE", model: "TK003", partnerId: "partner-1",
     serverSetup: "SERVER,1,{server_address},{server_port},0#", settingsRead: "PARAM#",
+    overrides: { intervalMovingSeconds: null, intervalParkedSeconds: null, heartbeatMinutes: null, apn: null },
   });
   const ports = { settings: vi.fn(async () => settings()), poolPortFor: vi.fn(async () => 5102) };
   const link = {
@@ -124,6 +125,49 @@ describe("moving a tracker from its enrolment port to its pool port", () => {
     expect(h.alerts.raise.mock.calls[0]![0]).toMatchObject({ alertType: "installation_issues", subject: expect.stringContaining("3442") });
     await h.service.sweep(MIN(400));
     expect(h.alerts.raise).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves a re-fitted tracker again when it turns up on an enrolment port after its move", async () => {
+    const h = connections();
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
+    await h.service.record({ imei: IMEI, port: 5102, at: MIN(2).toISOString() }, MIN(2));
+    await h.service.record({ imei: IMEI, port: 5117, at: HOURS(48).toISOString() }, HOURS(48));
+
+    expect(await h.store.get(IMEI)).toMatchObject({ onPermanentPort: false, movedAt: null, moveAttempts: 1, moveAlertedAt: null, lastMoveAt: HOURS(48) });
+    expect(h.link.send.mock.calls.filter(([, c]) => String(c).startsWith("SERVER"))).toHaveLength(2);
+  });
+
+  it("keeps counting attempts while an un-moved tracker keeps reconnecting on the enrolment port", async () => {
+    const h = connections();
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
+    await h.service.record({ imei: IMEI, port: 5117, at: MIN(31).toISOString() }, MIN(31));
+    expect(await h.store.get(IMEI)).toMatchObject({ moveAttempts: 2, movedAt: null });
+  });
+
+  it("sends the model's own setup values in the move", async () => {
+    const h = connections();
+    vi.mocked(h.store.serverSetupFor).mockResolvedValue({
+      fleetDeviceId: "dev-1", manufacturer: "CNCOTE", model: "TK003", partnerId: null,
+      serverSetup: "SERVER,1,{server_address},{server_port},{interval_moving},{heartbeat_minutes}#", settingsRead: null,
+      overrides: { intervalMovingSeconds: 20, intervalParkedSeconds: null, heartbeatMinutes: 5, apn: null },
+    });
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
+    expect(h.link.send).toHaveBeenCalledWith(IMEI, "SERVER,1,track.fleetpro.ng,5102,20,5#");
+  });
+
+  it("re-sends and alerts on a staff move for a tracker the proxy never saw", async () => {
+    const h = connections();
+    await h.service.moveNow(IMEI, NOW);
+    for (let i = 1; i <= 6; i++) await h.service.sweep(MIN(30 * i));
+    expect(h.link.send.mock.calls.filter(([, c]) => String(c).startsWith("SERVER"))).toHaveLength(6);
+    expect(h.alerts.raise).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds every port an un-moved tracker is on, however long ago it was seen", async () => {
+    const store = { settings: vi.fn(async () => settings()), unmovedPorts: vi.fn(async () => [5105]) };
+    const service = new TrackerPortsService({ persistence: { backend: "in-memory" } } as never, store as never);
+    expect(await service.unmovedPorts()).toEqual([5105]);
+    expect(store.unmovedPorts).toHaveBeenCalledWith();
   });
 
   it("keeps an old enrolment port open while an un-moved tracker uses it, and never rotates onto it", () => {
@@ -187,11 +231,26 @@ describe("the carrier check", () => {
     expect(await h.store.get(IMEI)).toMatchObject({ apnReported: "internet.ng", carrierBlockReason: "APN internet.ng is not the MTN APN" });
   });
 
-  it("is not blocked again after staff clear it", async () => {
+  it("is not blocked again for the reason staff cleared, but is for new evidence", async () => {
     const h = connections();
     await h.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW);
     await h.service.clearBlock(IMEI, "staff-1", MIN(1));
     expect(await h.service.evaluateCarrier(IMEI, cellReport(621, 20), MIN(2))).toEqual({ carrier: "other", blocked: false });
-    expect((await h.service.adminView(IMEI)).carrier).toMatchObject({ blocked: false, clearedBy: "staff-1" });
+    expect((await h.service.adminView(IMEI)).carrier).toMatchObject({ blocked: false, clearedBy: "staff-1", clearedReason: "Network MCC 621 MNC 20" });
+
+    expect(await h.service.evaluateCarrier(IMEI, cellReport(624, 1), MIN(3))).toEqual({ carrier: "other", blocked: true });
+    expect(await h.store.get(IMEI)).toMatchObject({ carrierBlockReason: "Network MCC 624 MNC 1" });
+  });
+
+  it("blocks and notifies once when checks race, and probes the APN once", async () => {
+    const h = connections();
+    const notify = vi.spyOn(h.service as never, "notifyBlocked").mockResolvedValue(undefined as never);
+    const results = await Promise.all([1, 2, 3].map(() => h.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW)));
+    expect(results.every((r) => r.blocked)).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    const mtn = connections();
+    await Promise.all([1, 2, 3].map(() => mtn.service.evaluateCarrier("358657106990000", cellReport(621, 30), NOW)));
+    expect(mtn.link.send.mock.calls.filter(([, c]) => c === "PARAM#")).toHaveLength(1);
   });
 });

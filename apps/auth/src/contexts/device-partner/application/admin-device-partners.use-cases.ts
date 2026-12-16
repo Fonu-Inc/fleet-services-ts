@@ -26,7 +26,7 @@ import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure
 import { AccessResolver } from '../../../access-resolver';
 import { ActivityLogService } from '../../../activity-log.service';
 import {
-  DevicePartnerNotFoundError, DevicePartnerStateError, typedIpProblem,
+  DevicePartnerNotFoundError, DevicePartnerStateError, passwordProblem, typedIpProblem,
   type DevicePartnerStatus, type PartnerModelStatus, type RestockStatus, type StoredDevicePartner, type StoredPartnerModel,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type DevicePartnerListFilter, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
@@ -380,6 +380,9 @@ export class AdminDevicePartnersUseCases {
     if (problem) throw new DevicePartnerStateError(problem);
     const missing = missingRequiredPurposes(model.pendingRevision?.commands ?? model.commands);
     if (missing.length) throw new DevicePartnerStateError(missingPurposesMessage(missing));
+    const version = model.pendingRevision ?? model;
+    const noPassword = passwordProblem(version.commands, !!version.smsPasswordEnc);
+    if (noPassword) throw new DevicePartnerStateError(noPassword);
     if (model.pendingRevision) {
       const { submittedAt: _submitted, ...revision } = model.pendingRevision;
       const next: StoredPartnerModel = {

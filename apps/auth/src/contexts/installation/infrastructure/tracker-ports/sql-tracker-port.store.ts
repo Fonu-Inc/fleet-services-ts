@@ -85,11 +85,11 @@ export class SqlTrackerPortStore implements TrackerPortStore {
     return rows[0] ? String(rows[0].id) : null;
   }
 
-  async unmovedPorts(since: Date): Promise<number[]> {
+  async unmovedPorts(): Promise<number[]> {
     if (!this.enabled) return [];
     const rows = await (await this.conn()).execute<Row[]>(
       `select distinct port from tracker_connections
-        where port is not null and moved_at is null and on_permanent_port is not true and at >= ?`, [since]);
+        where port is not null and moved_at is null and on_permanent_port is not true`);
     return rows.map((r) => Number(r.port));
   }
 }

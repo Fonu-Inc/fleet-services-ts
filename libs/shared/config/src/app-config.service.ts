@@ -95,7 +95,7 @@ export class AppConfigService {
     };
   }
 
-  /** Values the platform fills into tracker setup commands, and the checks that keep trackers on TruckMoov MTN SIMs. */
+  /** Values the platform fills into tracker setup commands, and the checks that keep trackers on FleetPro MTN SIMs. */
   get trackerSetup() {
     const list = (key: string, fallback: string) =>
       this.config.get<string>(key, fallback).split(",").map((v) => v.trim()).filter(Boolean);
@@ -117,7 +117,7 @@ export class AppConfigService {
       heartbeatMinutes: ranges.heartbeat_minutes.recommended,
       apn: this.config.get<string>("TRACKER_APN", "web.gprs.mtnnigeria.net"),
       allowedApns: list("TRACKER_ALLOWED_APNS", "web.gprs.mtnnigeria.net"),
-      allowedMcc: this.config.get<string>("TRACKER_ALLOWED_MCC", "621"),
+      allowedMcc: String(this.config.get<string>("TRACKER_ALLOWED_MCC", "621")).trim(),
       allowedMncs: list("TRACKER_ALLOWED_MNC", "30"),
       iccidPrefix: this.config.get<string>("TRACKER_ICCID_PREFIX", "8923401"),
       carrierCheck: (mode === "off" || mode === "enforce" ? mode : "log") as "off" | "log" | "enforce",

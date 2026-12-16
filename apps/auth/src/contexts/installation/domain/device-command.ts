@@ -62,7 +62,7 @@ export function placeholdersOf(template: string): string[] {
 export function inputsFor(template: string, system: SystemValues): string[] {
   return placeholdersOf(template).filter((name) => {
     const known = SYSTEM_ALIASES[name];
-    return !known || !system[known];
+    return known !== 'password' && (!known || !system[known]);
   });
 }
 
@@ -73,6 +73,7 @@ export function fillCommand(template: string, system: SystemValues, values: Reco
     const known = SYSTEM_ALIASES[name];
     const systemValue = known ? system[known] ?? null : null;
     if (systemValue) return systemValue;
+    if (known === 'password') throw new DeviceCommandError('This command uses the SMS password, but the model has none. Ask the device partner to add it');
     const value = typeof given[name] === 'string' ? (given[name] as string).trim() : '';
     if (!value) throw new DeviceCommandError(`Enter a value for ${name.replace(/_/g, ' ')}`);
     if (!INPUT_VALUE.test(value)) throw new DeviceCommandError(`${name.replace(/_/g, ' ')} must be up to 64 letters, digits or . , : + - @ / _`);

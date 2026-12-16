@@ -15,7 +15,9 @@ import {
   type StoredDeviceAssignment,
   type StoredInstallationOrder,
 } from '@auth/installation/domain/installation-order.repository';
-import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
+import {
+  DEVICE_COMMAND_LOG, type DeviceCommandLog, type NoticeChannelStatus, type UnitNoticeKind,
+} from '@auth/installation/domain/ports/device-command-log.port';
 import { INSTALLATION_FLEET, type InstallationFleet } from '@auth/installation/domain/ports/installation-fleet.port';
 import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 import { InstalledSimRegistrar } from '@auth/sims/application/services/installed-sim.registrar';
@@ -136,19 +138,41 @@ export class NotifyCustomerDeviceLiveUseCase {
       : order.stockInstallation?.vehicles ?? [];
     const plate = vehicles.find((v) => v.id === unit.vehicleId)?.registrationNumber;
     if (!plate) return false;
-    if (!(await this.log.claimNotice(unit.id, order.id, 'communicating', now))) return false;
-    try {
-      const email = await this.customerEmail(order);
-      for (const message of deviceCommunicatingMessages(plate, email, order.siteContactPhone || null)) {
-        await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_communicating', ...message });
+    const claim = await this.log.claimNotice(unit.id, order.id, 'communicating', now);
+    if (!claim) return false;
+    const email = await this.customerEmail(order);
+    const sends = deviceCommunicatingMessages(plate, email, order.siteContactPhone || null).map((message) => ({
+      channel: message.channel,
+      send: () => this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_communicating', ...message }),
+    }));
+    return this.deliver(order, unit, 'communicating', claim.sentChannels, sends, now);
+  }
+
+  /**
+   * Sends each channel not sent on an earlier try and stores every channel's outcome, so a retry re-sends only
+   * the channels that failed.
+   */
+  private async deliver(
+    order: StoredInstallationOrder, unit: StoredDeviceAssignment, kind: UnitNoticeKind, alreadySent: string[],
+    sends: { channel: string; send: () => Promise<unknown> }[], now: Date,
+  ): Promise<boolean> {
+    const channels: Record<string, NoticeChannelStatus> = {};
+    const errors: string[] = [];
+    for (const { channel, send } of sends) {
+      if (alreadySent.includes(channel)) continue;
+      try {
+        await send();
+        channels[channel] = 'sent';
+      } catch (error) {
+        channels[channel] = 'failed';
+        errors.push(`${channel}: ${errorMessage(error)}`);
       }
-      await this.log.settleNotice?.(unit.id, 'communicating', { sent: true }, now);
-      return true;
-    } catch (error) {
-      await this.log.settleNotice?.(unit.id, 'communicating', { sent: false, error: errorMessage(error) }, now).catch(() => undefined);
-      this.logger.error(`device_communicating_notice_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
-      return false;
     }
+    const sent = errors.length === 0;
+    await this.log!.settleNotice?.(unit.id, kind, { sent, error: sent ? null : errors.join('; '), channels }, now)
+      .catch((error: unknown) => this.logger.error(`device_${kind}_notice_settle_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`));
+    if (!sent) this.logger.error(`device_${kind}_notice_failed:${order.orderNumber}:${unit.id}:${errors.join('; ')}`);
+    return sent;
   }
 
   /** Completed orders whose live notice never went out (or failed): tries them again. */
@@ -194,24 +218,20 @@ export class NotifyCustomerDeviceLiveUseCase {
         const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId)!;
         if (!device.vehicleId) continue;
         await this.registerSim(order, unit, device, vehicle);
-        const claimed = this.log.claimNotice
-          ? await this.log.claimNotice(unit.id, order.id, 'live', now)
-          : await this.log.claimLiveNotice(unit.id, order.id);
-        if (!claimed) continue;
-        try {
-          await this.send(order, {
-            vehicleName: vehicleName(vehicle),
-            plate: vehicle.registrationNumber,
-            fleetVehicleId: device.vehicleId,
-            device,
-            connectedAt: device.lastSeen ? new Date(device.lastSeen) : now,
-            orderNumber: order.orderNumber,
-          });
-          await this.log.settleNotice?.(unit.id, 'live', { sent: true }, now);
-        } catch (error) {
-          await this.log.settleNotice?.(unit.id, 'live', { sent: false, error: errorMessage(error) }, now).catch(() => undefined);
-          this.logger.error(`device_live_notice_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
+        const live: LiveUnit = {
+          vehicleName: vehicleName(vehicle),
+          plate: vehicle.registrationNumber,
+          fleetVehicleId: device.vehicleId,
+          device,
+          connectedAt: device.lastSeen ? new Date(device.lastSeen) : now,
+          orderNumber: order.orderNumber,
+        };
+        if (!this.log.claimNotice) {
+          if (await this.log.claimLiveNotice(unit.id, order.id)) await this.deliver(order, unit, 'live', [], await this.liveSends(order, live), now);
+          continue;
         }
+        const claim = await this.log.claimNotice(unit.id, order.id, 'live', now);
+        if (claim) await this.deliver(order, unit, 'live', claim.sentChannels, await this.liveSends(order, live), now);
       }
     } catch (error) {
       this.logger.error(`device_live_notice_failed:${order.orderNumber}:${errorMessage(error)}`);
@@ -259,24 +279,28 @@ export class NotifyCustomerDeviceLiveUseCase {
     return !check || check.status === 'passed' || check.status === 'skipped';
   }
 
-  private async send(order: StoredInstallationOrder, unit: LiveUnit): Promise<void> {
+  private async liveSends(order: StoredInstallationOrder, unit: LiveUnit): Promise<{ channel: string; send: () => Promise<unknown> }[]> {
     const email = await this.customerEmail(order);
-    for (const message of deviceLiveMessages(unit, email, order.siteContactPhone || null, this.config.app.tenantAppUrl)) {
-      await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_live', ...message });
-    }
-    await this.bus.publish(`tm.${order.tenantId}.${DEVICE_LIVE_EVENT}`, {
-      id: randomUUID(),
-      type: DEVICE_LIVE_EVENT,
-      version: 1,
-      occurred_at: new Date().toISOString(),
-      tenant_id: order.tenantId,
-      data: {
-        vehicle_id: unit.fleetVehicleId,
-        vehicle_name: unit.vehicleName,
-        plate: unit.plate,
-        imei_last4: unit.device.imei.slice(-4),
-        connected_at: unit.connectedAt.toISOString(),
-      },
-    }).catch((error: unknown) => this.logger.warn(`device_live_event_failed:${order.orderNumber}:${errorMessage(error)}`));
+    const messages = deviceLiveMessages(unit, email, order.siteContactPhone || null, this.config.app.tenantAppUrl).map((message) => ({
+      channel: message.channel,
+      send: () => this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_live', ...message }),
+    }));
+    return [...messages, {
+      channel: 'in_app',
+      send: () => this.bus.publish(`tm.${order.tenantId}.${DEVICE_LIVE_EVENT}`, {
+        id: randomUUID(),
+        type: DEVICE_LIVE_EVENT,
+        version: 1,
+        occurred_at: new Date().toISOString(),
+        tenant_id: order.tenantId,
+        data: {
+          vehicle_id: unit.fleetVehicleId,
+          vehicle_name: unit.vehicleName,
+          plate: unit.plate,
+          imei_last4: unit.device.imei.slice(-4),
+          connected_at: unit.connectedAt.toISOString(),
+        },
+      }),
+    }];
   }
 }

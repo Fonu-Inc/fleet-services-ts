@@ -4,7 +4,7 @@ import {
   INSTALLATION_ORDER_REPOSITORY, type InstallationOrderRepository, type StoredInstallationOrder,
 } from '@auth/installation/domain/installation-order.repository';
 import { JOB_DEVICE_LOOKUP, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
-import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
+import { DEVICE_COMMAND_LOG, type DeviceCommandLog, type UnitFacts } from '@auth/installation/domain/ports/device-command-log.port';
 import { SYSTEM_TICKER, autoTicks } from '@auth/installation/domain/installation-checklist';
 import { carrierBlocked } from '@auth/installation/domain/tracker-connection';
 import { TrackerConnectionsService } from './tracker-connections.service';
@@ -21,22 +21,31 @@ export class ChecklistAutoTicker {
     @Optional() @Inject(TrackerConnectionsService) private readonly connections?: TrackerConnectionsService,
   ) {}
 
-  /** The latest power reading per fleet device may be passed in from fresher telemetry than the stored checks. */
-  async sync(order: StoredInstallationOrder, power: Map<string, boolean | null> = new Map(), now: Date = new Date()): Promise<void> {
+  /**
+   * `latest` holds fresh readings per fleet device. Each is stored for its unit, and every unit is judged on its own
+   * newest stored reading, so one unit's reading never stands in for another's.
+   */
+  async sync(order: StoredInstallationOrder, latest: Map<string, UnitFacts> = new Map(), now: Date = new Date()): Promise<void> {
     if (order.status !== 'in_progress') return;
     try {
       const units = (await this.orders.findAssignments(order.id)).filter((u) => u.fleetDeviceId);
       if (!units.length) return;
+      for (const u of units) {
+        const fresh = latest.get(u.fleetDeviceId!);
+        if (fresh) await this.log?.saveUnitFacts?.(u.id, order.id, fresh);
+      }
+      const stored = (await this.log?.unitFacts?.(order.id)) ?? new Map<string, UnitFacts>();
       const found = await this.devices.forTenant(order.tenantId, units.map((u) => u.fleetDeviceId!));
       if (!found) return;
       const facts = await Promise.all(units.map(async (u) => {
         const device = found.get(u.fleetDeviceId!);
         const connection = device?.imei ? await this.connections?.get(device.imei) : null;
-        const check = power.has(u.fleetDeviceId!) ? null : await this.log?.check(u.id);
+        const known = stored.get(u.id) ?? latest.get(u.fleetDeviceId!);
+        const check = known ? null : await this.log?.check(u.id);
         return {
           verified: device?.verificationStatus === 'verified',
           blocked: carrierBlocked(connection ?? null),
-          externalPower: power.has(u.fleetDeviceId!) ? power.get(u.fleetDeviceId!)! : check?.telemetry?.externalPower ?? null,
+          externalPower: known ? known.externalPower : check?.telemetry?.externalPower ?? null,
         };
       }));
       const wanted = autoTicks(facts);
@@ -50,9 +59,9 @@ export class ChecklistAutoTicker {
     }
   }
 
-  async forFleetDevice(fleetDeviceId: string, power?: boolean | null): Promise<void> {
+  async forFleetDevice(fleetDeviceId: string): Promise<void> {
     const unit = await this.orders.findAssignmentByFleetDeviceId(fleetDeviceId);
     const order = unit ? await this.orders.findById(unit.orderId) : null;
-    if (order) await this.sync(order, power === undefined ? new Map() : new Map([[fleetDeviceId, power]]));
+    if (order) await this.sync(order);
   }
 }

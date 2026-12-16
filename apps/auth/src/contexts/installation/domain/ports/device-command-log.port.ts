@@ -61,9 +61,16 @@ export type UnitNotice = {
   status: 'sending' | 'sent' | 'failed';
   attempts: number;
   error: string | null;
+  /** Each channel's outcome (email, sms, in_app); a retry sends only those not yet sent. */
+  channels: Record<string, NoticeChannelStatus>;
   sentAt: Date | null;
   updatedAt: Date;
 };
+
+export type NoticeChannelStatus = 'sent' | 'failed';
+export type NoticeOutcome = { sent: boolean; error?: string | null; channels?: Record<string, NoticeChannelStatus> };
+/** The latest live facts of a unit, kept so the checklist is judged on every unit's newest reading. */
+export type UnitFacts = { externalPower: boolean | null; at: Date | null };
 
 /** The SIM numbers units are reached on, the commands sent to them, and each unit's setup check. */
 export interface DeviceCommandLog {
@@ -81,12 +88,21 @@ export interface DeviceCommandLog {
   saveCheck(check: DeviceCheck): Promise<void>;
   /** True the first time only: the customer is told a unit is live once. */
   claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean>;
-  /** True when this call may send: first time, or a failed (or abandoned) earlier try under the attempt limit. */
-  claimNotice?(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<boolean>;
-  settleNotice?(assignmentId: string, kind: UnitNoticeKind, outcome: { sent: boolean; error?: string | null }, now: Date): Promise<void>;
+  /**
+   * Null when this call may not send; otherwise the channels already sent by an earlier try. It may send the first
+   * time, or after a failed (or abandoned) earlier try under the attempt limit.
+   */
+  claimNotice?(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<{ sentChannels: string[] } | null>;
+  settleNotice?(assignmentId: string, kind: UnitNoticeKind, outcome: NoticeOutcome, now: Date): Promise<void>;
   noticesForOrder?(orderId: string): Promise<UnitNotice[]>;
-  /** Completed orders since `since` with a fitted unit whose live notice was never sent and may still be retried. */
+  /**
+   * Completed orders since `since`, oldest completion first, with a unit linked to a vehicle whose live notice was
+   * never sent and may still be retried.
+   */
   ordersMissingLiveNotice?(since: Date, limit: number): Promise<string[]>;
+  /** Keeps the newer of the stored and given facts. */
+  saveUnitFacts?(assignmentId: string, orderId: string, facts: UnitFacts): Promise<void>;
+  unitFacts?(orderId: string): Promise<Map<string, UnitFacts>>;
 }
 
 export const DEVICE_COMMAND_LOG = Symbol('DEVICE_COMMAND_LOG');

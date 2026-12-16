@@ -128,6 +128,13 @@ export function typedIpProblem(commands: { name: string; command: string }[]): s
   return found ? `Command "${found.name}" contains a typed IP address. Use {server_address} instead.` : null;
 }
 
+/** Why a command list is refused when the model has no SMS password: a command uses {password}. Null otherwise. */
+export function passwordProblem(commands: { command: string }[], hasSmsPassword: boolean): string | null {
+  if (hasSmsPassword) return null;
+  const found = commands.map((c) => /\{(password|sms_password)\}/i.exec(c.command)).find(Boolean);
+  return found ? `This command uses {${found[1]!.toLowerCase()}} but the model has no SMS password` : null;
+}
+
 /** Saved commands as read back: a row from before purposes gets the inferred one. */
 export function withPurposes(value: unknown): PartnerModelCommand[] {
   const list = Array.isArray(value) ? (value as Array<{ name: string; command: string; purpose?: unknown; description?: string }>) : [];

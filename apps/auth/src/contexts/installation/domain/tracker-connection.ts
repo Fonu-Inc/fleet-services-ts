@@ -18,6 +18,8 @@ export type TrackerConnection = {
   carrierBlockReason: string | null;
   carrierBlockClearedBy: string | null;
   carrierBlockClearedAt: Date | null;
+  /** The reason of the block staff cleared; the same evidence does not block again, new evidence does. */
+  carrierBlockClearedReason: string | null;
   apnProbeSentAt: Date | null;
   apnReported: string | null;
 };
@@ -31,7 +33,7 @@ export function emptyConnection(imei: string): TrackerConnection {
   return {
     imei, port: null, at: null, onPermanentPort: null, movedAt: null, moveAttempts: 0, lastMoveAt: null, moveError: null,
     moveAlertedAt: null, carrier: null, carrierDetail: null, carrierCheckedAt: null, carrierBlockedAt: null,
-    carrierBlockReason: null, carrierBlockClearedBy: null, carrierBlockClearedAt: null, apnProbeSentAt: null, apnReported: null,
+    carrierBlockReason: null, carrierBlockClearedBy: null, carrierBlockClearedAt: null, carrierBlockClearedReason: null, apnProbeSentAt: null, apnReported: null,
   };
 }
 
@@ -52,10 +54,13 @@ export function carrierBlocked(c: TrackerConnection | null): boolean {
   return !!c?.carrierBlockedAt;
 }
 
-/** Staff cleared a block: the tracker is not blocked again on the same evidence. */
-export function blockCleared(c: TrackerConnection | null): boolean {
-  return !!c?.carrierBlockClearedAt && !c.carrierBlockedAt;
+/** Staff cleared a block for this same reason, so it does not block again. */
+export function blockCleared(c: TrackerConnection | null, reason: string): boolean {
+  return !!c?.carrierBlockClearedAt && !c.carrierBlockedAt && c.carrierBlockClearedReason === reason;
 }
+
+/** Fields reset when a tracker that was moved turns up on an enrolment port again (re-fitted or reset). */
+export const MOVE_RESET = { movedAt: null, moveAttempts: 0, lastMoveAt: null, moveAlertedAt: null, moveError: null } as const;
 
 export function connectionView(c: TrackerConnection | null) {
   return {
@@ -67,7 +72,7 @@ export function connectionView(c: TrackerConnection | null) {
     carrier: c ? {
       carrier: c.carrier, detail: c.carrierDetail, checkedAt: c.carrierCheckedAt?.toISOString() ?? null,
       blocked: !!c.carrierBlockedAt, blockedAt: c.carrierBlockedAt?.toISOString() ?? null, reason: c.carrierBlockReason,
-      clearedBy: c.carrierBlockClearedBy, clearedAt: c.carrierBlockClearedAt?.toISOString() ?? null,
+      clearedBy: c.carrierBlockClearedBy, clearedAt: c.carrierBlockClearedAt?.toISOString() ?? null, clearedReason: c.carrierBlockClearedReason,
       apnProbeSentAt: c.apnProbeSentAt?.toISOString() ?? null, apnReported: c.apnReported,
     } : null,
   };

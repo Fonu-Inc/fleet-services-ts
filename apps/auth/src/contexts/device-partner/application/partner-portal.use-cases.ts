@@ -30,7 +30,7 @@ import { AccessResolver } from '../../../access-resolver';
 import { FleetFactsService } from '../../../fleet-facts.service';
 import { ActivityLogService } from '../../../activity-log.service';
 import {
-  DevicePartnerNotFoundError, DevicePartnerStateError, PARTNER_MODEL_FEATURES, typedIpProblem,
+  DevicePartnerNotFoundError, DevicePartnerStateError, PARTNER_MODEL_FEATURES, passwordProblem, typedIpProblem,
   type DevicePartnerProfile, type StoredDevicePartner, type PartnerModelFeature, type PartnerModelStatus, type StoredPartnerModel, type StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type PartnerDeviceStatus, type PartnerUnitState } from '../infrastructure/device-partner.repository';
@@ -296,9 +296,11 @@ export class PartnerPortalUseCases {
       throw new DevicePartnerStateError('You have already added this manufacturer and model');
     }
     const now = new Date();
+    const smsPasswordEnc = this.smsPassword(input, null);
+    this.passwordCheck(details.commands, smsPasswordEnc);
     const model: StoredPartnerModel = {
       id: randomUUID(), partnerId: caller.partner.id, catalogId: null, ...details, photoKeys: [], status: 'waiting',
-      version: 1, smsPasswordEnc: this.smsPassword(input, null), pendingRevision: null, revisionRejectionReason: null,
+      version: 1, smsPasswordEnc, pendingRevision: null, revisionRejectionReason: null,
       rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: now, updatedAt: now,
     };
     await this.repo.saveModel(model);
@@ -326,8 +328,10 @@ export class PartnerPortalUseCases {
     }
     const clash = await this.repo.modelByPair(caller.partner.id, details.manufacturer, details.model);
     if (clash && clash.id !== model.id) throw new DevicePartnerStateError('You have already added this manufacturer and model');
+    const smsPasswordEnc = this.smsPassword(input, model.smsPasswordEnc);
+    this.passwordCheck(details.commands, smsPasswordEnc);
     const next: StoredPartnerModel = {
-      ...model, ...details, smsPasswordEnc: this.smsPassword(input, model.smsPasswordEnc), updatedAt: new Date(),
+      ...model, ...details, smsPasswordEnc, updatedAt: new Date(),
       status: 'waiting', rejectionReason: null, reviewedBy: null, reviewedAt: null,
     };
     await this.repo.saveModel(next);
@@ -616,6 +620,7 @@ export class PartnerPortalUseCases {
   private async revise(model: StoredPartnerModel, details: ReturnType<PartnerPortalUseCases['modelDetails']>, input: PartnerModelInput) {
     const base = model.pendingRevision ?? model;
     const smsPasswordEnc = this.smsPassword(input, base.smsPasswordEnc);
+    this.passwordCheck(details.commands, smsPasswordEnc);
     const sameAsLive = details.wiringNotes === model.wiringNotes && sameCommands(details.commands, model.commands)
       && JSON.stringify(details.setupSequence) === JSON.stringify(model.setupSequence)
       && (input.smsPassword === undefined ? smsPasswordEnc === model.smsPasswordEnc : false);
@@ -628,6 +633,11 @@ export class PartnerPortalUseCases {
     };
     await this.repo.saveModel(next);
     return next;
+  }
+
+  private passwordCheck(commands: StoredPartnerModel['commands'], smsPasswordEnc: string | null) {
+    const problem = passwordProblem(commands, !!smsPasswordEnc);
+    if (problem) fail('commands', problem);
   }
 
   /** The stored SMS password after this input: kept when left out, removed when blank, else encrypted. */

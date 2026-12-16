@@ -47,7 +47,7 @@ export class AdminDeviceCommandsUseCases {
           check: toCheckView(checks.find((c) => c.assignmentId === a.id) ?? null),
           // Customer notices for the unit; a failed one shows its error and is retried by the sweep.
           notices: notices.filter((n) => n.assignmentId === a.id).map((n) => ({
-            kind: n.kind, status: n.status, attempts: n.attempts, error: n.error,
+            kind: n.kind, status: n.status, attempts: n.attempts, error: n.error, channels: n.channels,
             sentAt: n.sentAt?.toISOString() ?? null, updatedAt: n.updatedAt.toISOString(),
           })),
         };

@@ -39,10 +39,10 @@ const latest = (t: DeviceTelemetry | null) => t?.reports[t.reports.length - 1] ?
 
 /** The network of the latest report that carries a serving cell; unknown while none does. */
 export function carrierOf(telemetry: DeviceTelemetry | null, rules: Pick<CarrierRules, 'allowedMcc' | 'allowedMncs'>): { carrier: Carrier; detail: string | null } {
-  const report = [...(telemetry?.reports ?? [])].reverse().find((r) => r.cells.length > 0);
-  const cell = report?.cells[0];
+  const real = (c: { mcc: number; mnc: number }) => Number(c.mcc) > 0 && Number(c.mnc) > 0;
+  const cell = [...(telemetry?.reports ?? [])].reverse().map((r) => r.cells.find(real)).find(Boolean);
   if (!cell) return { carrier: 'unknown', detail: null };
-  const mtn = String(cell.mcc) === rules.allowedMcc && rules.allowedMncs.some((mnc) => Number(mnc) === cell.mnc);
+  const mtn = Number(cell.mcc) === Number(rules.allowedMcc.trim()) && rules.allowedMncs.some((mnc) => Number(mnc.trim()) === Number(cell.mnc));
   return { carrier: mtn ? 'mtn' : 'other', detail: `MCC ${cell.mcc} MNC ${cell.mnc}` };
 }
 

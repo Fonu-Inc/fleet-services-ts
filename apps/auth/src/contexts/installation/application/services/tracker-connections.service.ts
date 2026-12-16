@@ -21,10 +21,12 @@ import { InstallationJobNotFoundError } from '@auth/installation/domain/installa
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
 import { InstallerNotifier } from './installer-notifier.service';
-import { TrackerPortsService, HELD_PORT_WINDOW_MS } from './tracker-ports.service';
+import { TrackerPortsService } from './tracker-ports.service';
 
 const IMEI = /^\d{14,17}$/;
 const TELEMETRY_WINDOW_MS = 3 * 3_600_000;
+/** Un-moved trackers seen (or sent a move) within this long are re-sent their move and alerted on. */
+const MOVE_SWEEP_WINDOW_MS = 7 * 24 * 3_600_000;
 
 export class TrackerConnectionInputError extends Error {
   constructor(message: string) {
@@ -96,7 +98,7 @@ export class TrackerConnectionsService {
     if (!poolPort) return this.moveFailed(current.imei, attempt, 'The tracker port settings are missing');
     const password = (await this.guides?.smsPassword?.(template.partnerId, template).catch(() => null)) ?? null;
     const setup = this.config.trackerSetup;
-    const values = resolveSetupValues(setup.ranges, setup.apn, undefined);
+    const values = resolveSetupValues(setup.ranges, setup.apn, template.overrides);
     let text: string;
     try {
       text = fillCommand(template.serverSetup, {
@@ -129,7 +131,7 @@ export class TrackerConnectionsService {
 
   /** Re-sends due moves, raises the "not moved" alert, and reads APN probe replies. */
   async sweep(now: Date = new Date()): Promise<void> {
-    const since = new Date(now.getTime() - HELD_PORT_WINDOW_MS);
+    const since = new Date(now.getTime() - MOVE_SWEEP_WINDOW_MS);
     for (const c of await this.store.unmoved(since, 200)) {
       if (moveDue(c, now)) await this.moveIfDue(c, now).catch((e: unknown) => this.logger.warn(`tracker_move_failed:${c.imei.slice(-4)}:${errorMessage(e)}`));
       else if (moveAlertDue(c, now)) await this.alertNotMoved(c, now);
@@ -159,7 +161,10 @@ export class TrackerConnectionsService {
   async clearBlock(imei: string, staffId: string, now: Date = new Date()) {
     const c = await this.store.get(imei.trim());
     if (!c?.carrierBlockedAt) throw new InstallationJobNotFoundError('This tracker is not blocked');
-    await this.store.patch(c.imei, { carrierBlockedAt: null, carrierBlockReason: null, carrierBlockClearedBy: staffId, carrierBlockClearedAt: now });
+    await this.store.patch(c.imei, {
+      carrierBlockedAt: null, carrierBlockReason: null, carrierBlockClearedBy: staffId, carrierBlockClearedAt: now,
+      carrierBlockClearedReason: c.carrierBlockReason,
+    });
     return this.adminView(c.imei);
   }
 
@@ -194,7 +199,7 @@ export class TrackerConnectionsService {
   private async probeApn(imei: string, now: Date) {
     const template = await this.store.serverSetupFor(imei).catch(() => null);
     if (!template?.settingsRead || /\{[a-z0-9_]+\}/i.test(template.settingsRead)) return;
-    await this.store.patch(imei, { apnProbeSentAt: now });
+    if (!(await this.store.claimApnProbe(imei, now))) return;
     void this.link.send(imei, template.settingsRead).catch((e: unknown) => this.logger.warn(`tracker_apn_probe_failed:${imei.slice(-4)}:${errorMessage(e)}`));
   }
 
@@ -210,11 +215,12 @@ export class TrackerConnectionsService {
   private async block(imei: string, current: TrackerConnection | null, reason: string, now: Date): Promise<boolean> {
     if (carrierBlocked(current)) return true;
     const mode = this.config.trackerSetup.carrierCheck;
-    if (mode !== 'enforce' || blockCleared(current)) {
-      this.logger.warn(`tracker_carrier_not_mtn:${JSON.stringify({ imei: imei.slice(-4), mode, cleared: blockCleared(current), reason })}`);
+    const text = reason.slice(0, 500);
+    if (mode !== 'enforce' || blockCleared(current, text)) {
+      this.logger.warn(`tracker_carrier_not_mtn:${JSON.stringify({ imei: imei.slice(-4), mode, cleared: blockCleared(current, text), reason })}`);
       return false;
     }
-    await this.store.patch(imei, { carrierBlockedAt: now, carrierBlockReason: reason.slice(0, 500) });
+    if (!(await this.store.claimBlock(imei, text, now))) return carrierBlocked(await this.store.get(imei));
     this.logger.warn(`tracker_carrier_blocked:${JSON.stringify({ imei: imei.slice(-4), reason })}`);
     await this.notifyBlocked(imei, now).catch((e: unknown) => this.logger.error(`tracker_block_notice_failed:${imei.slice(-4)}:${errorMessage(e)}`));
     return true;

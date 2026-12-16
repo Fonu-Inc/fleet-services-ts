@@ -24,8 +24,6 @@ import {
 export const TRACKER_PORT_ROTATION_LOCK_ID = 8_246_113_070_121;
 const TICK_MS = 5 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 45 * 1000;
-/** A tracker not heard from on an old enrolment port for this long no longer keeps the port open. */
-export const HELD_PORT_WINDOW_MS = 7 * 24 * 3_600_000;
 
 /** Rotates the enrolment port and answers which ports trackers and installers use. */
 @Injectable()
@@ -65,12 +63,12 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
   }
 
   /** Old enrolment ports un-moved trackers still report on. */
-  async unmovedPorts(now: Date = new Date()): Promise<number[]> {
-    return (await this.store.unmovedPorts?.(new Date(now.getTime() - HELD_PORT_WINDOW_MS))) ?? [];
+  async unmovedPorts(): Promise<number[]> {
+    return (await this.store.unmovedPorts?.()) ?? [];
   }
 
   private async rotateFrom(current: TrackerPortSettings, now: Date): Promise<TrackerPortSettings> {
-    const next = rotate(current, now, Math.random, await this.unmovedPorts(now));
+    const next = rotate(current, now, Math.random, await this.unmovedPorts());
     if (!(await this.store.saveRotation(next, current.rotatedAt))) return (await this.store.settings()) ?? current;
     this.logger.log(`tracker_port_rotated:${JSON.stringify({ previous: next.previousEnrolmentPort, current: next.enrolmentPort })}`);
     return next;
@@ -86,7 +84,7 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
   async view(now: Date = new Date()) {
     const s = await this.rotateIfDue(now);
     if (!s) return null;
-    const unmoved = await this.unmovedPorts(now);
+    const unmoved = await this.unmovedPorts();
     return {
       proxyEnabled: this.config.trackerProxy.enabled,
       range: { start: s.rangeStart, end: s.rangeEnd },
@@ -110,7 +108,7 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
     const s = await this.rotateIfDue(now);
     if (!s) return null;
     const enrolling = enrollingPorts(s, now);
-    const held = heldPorts(s, now, await this.unmovedPorts(now));
+    const held = heldPorts(s, now, await this.unmovedPorts());
     return {
       enrolmentPort: s.enrolmentPort,
       enrolling,

@@ -226,7 +226,7 @@ export class InstallerDeviceCommandsUseCases {
     const carrier = imei && telemetry?.configured ? await this.connections?.evaluateCarrier(imei, telemetry, now) : null;
     const connection = imei ? await this.connections?.get(imei) : null;
     const facts = telemetryFacts(telemetry, expected, now);
-    if (ctx.unit.fleetDeviceId && telemetry?.configured) await this.ticker?.sync(ctx.order, new Map([[ctx.unit.fleetDeviceId, facts.externalPower]]), now);
+    if (ctx.unit.fleetDeviceId && telemetry?.configured) await this.ticker?.sync(ctx.order, new Map([[ctx.unit.fleetDeviceId, { externalPower: facts.externalPower, at: facts.lastReportAt }]]), now);
     return {
       connected: facts.reporting,
       onPermanentPort: connection?.at ? connection.onPermanentPort === true : null,

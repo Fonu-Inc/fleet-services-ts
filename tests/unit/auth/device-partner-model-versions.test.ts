@@ -50,6 +50,15 @@ describe('approved model edits', () => {
     await expect(uc.updateModel('t', 'm1', { commands: [{ name: 'X', command: 'X#', purpose: 'teleport' }] })).rejects.toThrow();
   });
 
+  it('refuse a {password} command while the model has no SMS password', async () => {
+    const { uc, current } = portal(live());
+    const commands = [{ name: 'Timer', command: 'TIMER,{password},{interval_moving}#', purpose: 'reporting_interval' }];
+    await expect(uc.updateModel('t', 'm1', { commands })).rejects.toThrow('This command uses {password} but the model has no SMS password');
+    await expect(uc.updateModel('t', 'm1', { commands: [{ name: 'X', command: 'HBT,{SMS_PASSWORD}#' }] })).rejects.toThrow('uses {sms_password}');
+    await uc.updateModel('t', 'm1', { commands, smsPassword: '123456' });
+    expect(current().pendingRevision?.commands[0]?.command).toBe('TIMER,{password},{interval_moving}#');
+  });
+
   it('refuse identity changes', async () => {
     const { uc } = portal(live());
     await expect(uc.updateModel('t', 'm1', { model: 'FMB130' })).rejects.toThrow('only takes changes');
@@ -87,6 +96,11 @@ describe('admin review of a new version', () => {
     const { uc, current } = admin(withRevision([REQUIRED[0]]));
     await expect(uc.approveModel('t', 'm1')).rejects.toThrow('Add commands for: reporting interval, heartbeat');
     expect(current().version).toBe(1);
+  });
+
+  it('refuses a version whose commands use {password} with no SMS password set', async () => {
+    const { uc } = admin(withRevision([...REQUIRED, { name: 'Reset', command: 'RESET,{password}#', purpose: 'restart' }]));
+    await expect(uc.approveModel('t', 'm1')).rejects.toThrow('This command uses {password} but the model has no SMS password');
   });
 
   it('rejecting keeps the live version approved', async () => {

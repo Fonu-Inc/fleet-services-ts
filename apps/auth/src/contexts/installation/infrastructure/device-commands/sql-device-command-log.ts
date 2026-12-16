@@ -7,6 +7,8 @@ import type {
   DeviceCommandSend,
   DeviceCommandStatus,
   DeviceCommandVia,
+  NoticeOutcome,
+  UnitFacts,
   UnitNotice,
   UnitNoticeKind,
 } from '@auth/installation/domain/ports/device-command-log.port';
@@ -68,6 +70,7 @@ const toNotice = (r: Row): UnitNotice => ({
   status: r.status as UnitNotice['status'],
   attempts: Number(r.attempts ?? 0),
   error: (r.error as string | null) ?? null,
+  channels: json(r.channels, {}),
   sentAt: dateOrNull(r.sent_at),
   updatedAt: new Date(r.updated_at as string),
 });
@@ -186,11 +189,11 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
   }
 
   async claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean> {
-    return this.claimNotice(assignmentId, orderId, 'live', new Date());
+    return !!(await this.claimNotice(assignmentId, orderId, 'live', new Date()));
   }
 
-  async claimNotice(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<boolean> {
-    if (!this.enabled) return false;
+  async claimNotice(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<{ sentChannels: string[] } | null> {
+    if (!this.enabled) return null;
     const rows = await (await this.conn()).execute<Row[]>(
       `insert into installation_unit_notices (assignment_id, kind, order_id, status, attempts, updated_at)
        values (?, ?, ?, 'sending', 1, ?)
@@ -199,18 +202,42 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
        where installation_unit_notices.attempts < ?
          and (installation_unit_notices.status = 'failed'
            or (installation_unit_notices.status = 'sending' and installation_unit_notices.updated_at < ?))
-       returning assignment_id`,
+       returning channels`,
       [assignmentId, kind, orderId, now, MAX_NOTICE_ATTEMPTS, new Date(now.getTime() - STALE_NOTICE_MS)],
     );
-    return rows.length > 0;
+    if (!rows[0]) return null;
+    const channels = json<Record<string, string>>(rows[0].channels, {});
+    return { sentChannels: Object.keys(channels).filter((c) => channels[c] === 'sent') };
   }
 
-  async settleNotice(assignmentId: string, kind: UnitNoticeKind, outcome: { sent: boolean; error?: string | null }, now: Date): Promise<void> {
+  async settleNotice(assignmentId: string, kind: UnitNoticeKind, outcome: NoticeOutcome, now: Date): Promise<void> {
     if (!this.enabled) return;
     await (await this.conn()).execute(
-      `update installation_unit_notices set status = ?, error = ?, sent_at = ?, updated_at = ? where assignment_id = ? and kind = ?`,
-      [outcome.sent ? 'sent' : 'failed', outcome.sent ? null : (outcome.error ?? 'unknown error').slice(0, 500), outcome.sent ? now : null, now, assignmentId, kind],
+      `update installation_unit_notices set status = ?, error = ?, sent_at = ?, updated_at = ?,
+         channels = coalesce(channels, '{}'::jsonb) || ?::jsonb
+       where assignment_id = ? and kind = ?`,
+      [
+        outcome.sent ? 'sent' : 'failed', outcome.sent ? null : (outcome.error ?? 'unknown error').slice(0, 500), outcome.sent ? now : null, now,
+        JSON.stringify(outcome.channels ?? {}), assignmentId, kind,
+      ],
     );
+  }
+
+  async saveUnitFacts(assignmentId: string, orderId: string, facts: UnitFacts): Promise<void> {
+    if (!this.enabled) return;
+    await (await this.conn()).execute(
+      `insert into installation_unit_facts (assignment_id, order_id, external_power, at, updated_at) values (?, ?, ?, ?, now())
+       on conflict (assignment_id) do update set external_power = excluded.external_power, at = excluded.at, updated_at = now()
+       where installation_unit_facts.at is null or excluded.at is null or installation_unit_facts.at <= excluded.at`,
+      [assignmentId, orderId, facts.externalPower, facts.at],
+    );
+  }
+
+  async unitFacts(orderId: string): Promise<Map<string, UnitFacts>> {
+    if (!this.enabled) return new Map();
+    const rows = await (await this.conn()).execute<Row[]>(
+      `select assignment_id, external_power, at from installation_unit_facts where order_id = ?`, [orderId]);
+    return new Map(rows.map((r) => [String(r.assignment_id), { externalPower: (r.external_power as boolean | null) ?? null, at: dateOrNull(r.at) }]));
   }
 
   async noticesForOrder(orderId: string): Promise<UnitNotice[]> {
@@ -223,11 +250,14 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
   async ordersMissingLiveNotice(since: Date, limit: number): Promise<string[]> {
     if (!this.enabled) return [];
     const rows = await (await this.conn()).execute<Row[]>(
-      `select distinct o.id from installation_orders o
+      `select o.id from installation_orders o
          join installation_device_assignments a on a.order_id = o.id and a.fleet_device_id is not null
+         join fleet_devices d on d.id::text = a.fleet_device_id::text and d.vehicle_id is not null
          left join installation_unit_notices n on n.assignment_id = a.id and n.kind = 'live'
         where o.status = 'completed' and o.completed_at >= ?
           and (n.assignment_id is null or (n.status = 'failed' and n.attempts < ?))
+        group by o.id, o.completed_at
+        order by o.completed_at asc
         limit ?`,
       [since, MAX_NOTICE_ATTEMPTS, limit],
     );

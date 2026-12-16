@@ -47,6 +47,7 @@ export class Migration20261231234000 extends Migration {
       carrier_block_reason text null,
       carrier_block_cleared_by varchar(64) null,
       carrier_block_cleared_at timestamptz null,
+      carrier_block_cleared_reason text null,
       apn_probe_sent_at timestamptz null,
       apn_reported varchar(100) null,
       updated_at timestamptz not null default now())`);
@@ -61,6 +62,7 @@ export class Migration20261231234000 extends Migration {
       status varchar(16) not null,
       attempts integer not null default 0,
       error text null,
+      channels jsonb not null default '{}'::jsonb,
       sent_at timestamptz null,
       updated_at timestamptz not null default now(),
       primary key (assignment_id, kind))`);
@@ -68,9 +70,18 @@ export class Migration20261231234000 extends Migration {
     this.addSql(`insert into installation_unit_notices (assignment_id, kind, order_id, status, attempts, sent_at, updated_at)
       select assignment_id, 'live', order_id, 'sent', 1, notified_at, notified_at from installation_live_notices
       on conflict do nothing`);
+
+    this.addSql(`create table if not exists installation_unit_facts (
+      assignment_id varchar(64) primary key,
+      order_id varchar(64) not null,
+      external_power boolean null,
+      at timestamptz null,
+      updated_at timestamptz not null default now())`);
+    this.addSql(`create index if not exists installation_unit_facts_order_idx on installation_unit_facts (order_id)`);
   }
 
   override async down(): Promise<void> {
+    this.addSql('drop table if exists installation_unit_facts');
     this.addSql('drop table if exists installation_unit_notices');
     this.addSql('alter table installation_device_checks drop column if exists telemetry');
     this.addSql('drop table if exists tracker_connections');
