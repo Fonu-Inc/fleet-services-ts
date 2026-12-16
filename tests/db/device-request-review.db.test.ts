@@ -21,6 +21,8 @@ import { BILLING_SETTING_KEYS } from '@auth/onboarding/domain/billing-settings.r
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { MikroPaymentHistoryRepository } from '@auth/onboarding/infrastructure/persistence/mikro-payment-history.repository';
 import { FirstPaymentReader } from '../../apps/auth/src/first-payment.reader';
+import { IngestLicenceReader } from '../../apps/auth/src/ingest-licence.reader';
+import { LicencePurchaseService } from '@auth/device-stock/application/services/licence-purchase.service';
 
 // Keep this test independent of unrelated fleet migrations that require PostGIS.
 vi.mock('../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm', async (importOriginal) => ({
@@ -44,6 +46,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let legacyService: ReturnType<typeof deviceStockServices>;
   let facts: MikroRenewalFactsReader;
   let legacyPricing: DeviceSetupRequestPricingService;
+  let licences: (demo: boolean) => LicencePurchaseService;
   let settingsRef: unknown;
   const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
   const initiateCharge = vi.fn(async ({ reference }: { reference: string }) => ({ reference, authorizationUrl: 'https://payments.example.test/' + reference }));
@@ -108,6 +111,11 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
       new DeviceSetupPricingRepository(),
     );
     legacyService = createService(demoGateway, legacyPricing);
+    licences = (demo) => new LicencePurchaseService(settings as never, legacyPricing, new DeviceSetupPricingRepository(),
+      {findByCode:async (code:string)=>code==='m2m_standard'
+        ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
+      {next:async()=>{const sequence=++invoiceSequence;return {number:`TEST-${sequence}`,prefix:'TEST',year:2026,sequence};}} as never,
+      {name:'paystack',demo} as never);
   });
 
   afterAll(async () => {
@@ -305,6 +313,40 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     expect(payments.total).toBe(1);
     expect(payments.items[0]!.payment).toMatchObject({amountKobo:offer!.amountKobo,status:'paid'});
     expect(await run(`select provider from onboarding_payments where application_id=?`,[sourceId])).toEqual([{provider:'demo'}]);
+  });
+
+  it('lets an unlicensed owner operator with a fitted device pay the licence on its own through the stub', async () => {
+    const tenantId = 'test-' + randomUUID();
+    const sourceId = randomUUID();
+    await run(`insert into system_tenant_onboardings
+      (id,tenant_id,invited_email,organization_type,bootstrap_role,status,company,subscription,device_provisioning,sim_assignment,features,created_by_user_id,m2m_plan_code)
+      values(?,?,'solo@example.test','owner_operator','OWNER_OPERATOR','pending_activation','{}','{}','{}','{}','{}','staff','m2m_standard')`,[sourceId,tenantId]);
+    const today = lagosDate(new Date());
+    await run(`insert into tenant_licence_periods (tenant_id,application_id,plan_code,device_count,period_start,period_end,origin)
+      values(?,?,'m2m_standard',1,?::date,?::date,'backfill')`,[tenantId,sourceId,today,addDaysToDate(today,365)]);
+    const fitted = await unit(await model('Fitted-'+randomUUID().slice(0,8),'device'));
+    await run(`update fleet_devices set tenant_id=? where id=?`,[tenantId,fitted]);
+    const actor = { userId:'u', name:'Solo', email:'solo@example.test', role:'OWNER_OPERATOR', tenantId };
+    const ingest = new IngestLicenceReader(settingsRef as never);
+    expect((await ingest.read(today)).unlicensedTenants).toContain(tenantId);
+
+    await expect(licences(false).pay(actor as never, 7700000)).rejects.toThrow(/not available yet/);
+    const quote = await licences(true).quote(tenantId);
+    expect(quote).toEqual({planCode:'m2m_standard',planName:'M2M Standard',amountKobo:7700000,amountNgn:77000,deviceCount:1,validityDays:365,payable:true});
+    await expect(licences(true).pay(actor as never, 7600000)).rejects.toThrow(/price changed/);
+
+    const paid = await licences(true).pay(actor as never, 7700000);
+    expect(paid).toMatchObject({paid:true,periodStart:today,periodEnd:addDaysToDate(today,365)});
+    expect(await run(`select status,origin,paid_at is not null as paid from tenant_licence_periods where tenant_id=? order by status`,[tenantId]))
+      .toEqual([{status:'active',origin:'purchase',paid:true}]);
+    expect(await new FirstPaymentReader(settingsRef as never).awaitingFirstPayment(tenantId)).toBe(false);
+    expect((await ingest.read(today)).unlicensedTenants).not.toContain(tenantId);
+    const history = await new MikroPaymentHistoryRepository(settingsRef as never).listForTenant({tenantId,page:1,limit:10});
+    expect(history.total).toBe(1);
+    expect(history.items[0]!.payment).toMatchObject({amountKobo:7700000,status:'paid'});
+    expect(await run(`select provider from onboarding_payments where tenant_id=?`,[tenantId])).toEqual([{provider:'demo'}]);
+    expect(await licences(true).quote(tenantId)).toBeNull();
+    await expect(licences(true).pay(actor as never, 7700000)).rejects.toThrow(/already has a licence/);
   });
 
   it('auto-pays just the held offer once in demo mode without a gateway', async () => {

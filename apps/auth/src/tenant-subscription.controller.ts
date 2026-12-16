@@ -6,6 +6,8 @@ import type { BillingActor } from '@auth/onboarding/domain/ports/billing-audit.p
 import { BillingActorResolver } from './billing-actor';
 import { bearerToken, mapBillingErrors } from './billing-controller.support';
 import { SubscriptionLifecycleService } from './subscription-lifecycle.service';
+import { success } from '@auth/onboarding/application/use-cases/billing/billing-views';
+import { LicencePurchaseService } from '@auth/device-stock/application/services/licence-purchase.service';
 
 @ApiTags('Tenant Billing')
 @ApiBearerAuth()
@@ -16,7 +18,20 @@ export class TenantSubscriptionController {
   constructor(
     @Inject(BillingActorResolver) private readonly actors: BillingActorResolver,
     @Inject(SubscriptionLifecycleService) private readonly lifecycle: SubscriptionLifecycleService,
+    @Inject(LicencePurchaseService) private readonly licences: LicencePurchaseService,
   ) {}
+
+  @Get('licence-purchase')
+  @ApiOperation({ summary: 'The licence a never-licensed account can buy on its own, or null' })
+  licenceQuote(@Headers('authorization') authorization?: string) {
+    return this.run(authorization, async (actor) => success(await this.licences.quote(actor.tenantId)));
+  }
+
+  @Post('licence-purchase')
+  @ApiOperation({ summary: 'Pay the reviewed licence price; activates the account' })
+  payLicence(@Body('amountKobo') amountKobo: unknown, @Headers('authorization') authorization?: string) {
+    return this.run(authorization, async (actor) => success(await this.licences.pay(actor, amountKobo), 'Licence paid'));
+  }
 
   @Get('auto-renew')
   @ApiOperation({ summary: 'Whether the subscription renews from the wallet when the renewal invoice falls due' })

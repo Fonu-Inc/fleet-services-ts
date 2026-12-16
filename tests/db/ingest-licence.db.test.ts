@@ -41,6 +41,8 @@ describe.skipIf(!dbEnabled)("ingest licence snapshot on real postgres", () => {
 
   beforeAll(async () => {
     orm = await getOrm();
+    const [table] = await orm.em.getConnection().execute<{ present: boolean }[]>("select to_regclass('fleet_devices') is not null as present");
+    if (table?.present) return;
     const fleet = await MikroORM.init({ ...getConfig(), entities: [DeviceRecordSchema] });
     await fleet.schema.updateSchema({ safe: true });
     await fleet.close();

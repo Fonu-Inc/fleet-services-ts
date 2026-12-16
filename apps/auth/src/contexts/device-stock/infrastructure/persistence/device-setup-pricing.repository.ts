@@ -15,7 +15,7 @@ export type StockPurchaseInvoice = {
 export type StockPurchaseInvoiceLine = { kind: string; planCode: string | null; name: string; quantity: number; unitKobo: number; validityDays: number | null };
 export type StockPurchasePaymentRow = {
   applicationId: string; tenantId: string; reference: string; provider: string; amountKobo: number; email: string;
-  planCode: string; quantity: number; invoiceId: string; customerName: string; paidAt: Date; method: string;
+  planCode: string; quantity: number; invoiceId: string; customerName: string; paidAt: Date; method: string; note?: string;
 };
 
 /** Licence period, invoice and payment rows behind tenant stock purchases; every method runs in the caller's transaction. */
@@ -72,9 +72,31 @@ export class DeviceSetupPricingRepository {
   async insertPaidPayment(tx: EntityManager, id: string, p: StockPurchasePaymentRow) {
     await tx.execute(`insert into onboarding_payments (id, application_id, tenant_id, reference, provider, amount_kobo,
         billing_email, plan_code, device_count, invoice_id, customer_name, note, status, paid_at, method)
-      values (?,?,?,?,?,?,?,?,?,?,?,'Device request payment','paid',?,?)`,
+      values (?,?,?,?,?,?,?,?,?,?,?,?,'paid',?,?)`,
     [id, p.applicationId, p.tenantId, p.reference, p.provider, p.amountKobo, p.email, p.planCode,
-      p.quantity, p.invoiceId, p.customerName, p.paidAt, p.method]);
+      p.quantity, p.invoiceId, p.customerName, p.note ?? 'Device request payment', p.paidAt, p.method]);
+  }
+
+  /** Serialises licence purchases per tenant for the rest of the transaction. */
+  async lockLicencePurchase(tx: EntityManager, tenantId: string) {
+    await tx.execute(`select pg_advisory_xact_lock(hashtext('licence_purchase:' || ?))`, [tenantId]);
+  }
+
+  async customerContact(tx: EntityManager, tenantId: string) {
+    const [row] = await tx.execute<{ name: string | null; email: string | null }[]>(`select
+      coalesce((select nullif(organization_name, '') from onboarding_applications where tenant_id=? order by created_at desc limit 1),
+               (select nullif(company->>'companyName', '') from system_tenant_onboardings where tenant_id=? order by created_at desc limit 1)) as name,
+      coalesce((select coalesce(billing_email, business_email) from onboarding_applications where tenant_id=? order by created_at desc limit 1),
+               (select invited_email from system_tenant_onboardings where tenant_id=? order by created_at desc limit 1)) as email`,
+    [tenantId, tenantId, tenantId, tenantId]);
+    return { name: row?.name ?? null, email: row?.email ?? null };
+  }
+
+  async fleetDeviceCount(tx: EntityManager, tenantId: string) {
+    const [fleet] = await tx.execute<{ present: boolean }[]>("select to_regclass('fleet_devices') is not null as present");
+    if (!fleet?.present) return 0;
+    const [row] = await tx.execute<{ n: number }[]>('select count(*)::int as n from fleet_devices where tenant_id=?', [tenantId]);
+    return Number(row?.n ?? 0);
   }
 
   /** Row-locked so concurrent paid batches add their units one at a time. */

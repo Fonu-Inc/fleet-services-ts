@@ -96,7 +96,7 @@ export class DeviceSetupRequestPricingService {
     if (!(charges.totalKobo > 0)) throw new DeviceSetupRequestUnpricedError('the prices come to nothing');
     return charges;
   }
-  private async firstPurchaseSource(tx: EntityManager, tenantId: string, confirmedPlanCode?: string) {
+  async firstPurchaseSource(tx: EntityManager, tenantId: string, confirmedPlanCode?: string) {
     if (await this.records.firstPurchaseBlocked(tx, tenantId)) return null;
 
     const application = await this.records.fleetReadyApplication(tx, tenantId);
