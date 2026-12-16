@@ -22,7 +22,7 @@ type Row = Record<string, unknown>;
 
 const COLUMNS = `id, tenant_id, application_id, plan_code, device_count,
   to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
-  status, renewal_invoice_id, origin, created_at, updated_at`;
+  status, renewal_invoice_id, origin, paid_at, created_at, updated_at`;
 
 const asDate = (value: unknown) => new Date(value as string | number | Date);
 
@@ -38,6 +38,7 @@ function toPeriod(r: Row): StoredLicencePeriod {
     status: String(r.status) as LicencePeriodStatus,
     renewalInvoiceId: r.renewal_invoice_id == null ? null : String(r.renewal_invoice_id),
     origin: String(r.origin) as LicencePeriodOrigin,
+    paidAt: r.paid_at == null ? null : asDate(r.paid_at),
     createdAt: asDate(r.created_at),
     updatedAt: asDate(r.updated_at),
   };
@@ -111,12 +112,12 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
   async insertSeeded(period: NewLicencePeriod): Promise<boolean> {
     const rows = await this.run(
       `insert into tenant_licence_periods
-         (tenant_id, application_id, plan_code, device_count, period_start, period_end, origin)
-       values (?, ?, ?, ?, ?::date, ?::date, ?)
+         (tenant_id, application_id, plan_code, device_count, period_start, period_end, origin, paid_at)
+       values (?, ?, ?, ?, ?::date, ?::date, ?, ?)
        on conflict do nothing returning id`,
       [
         period.tenantId, period.applicationId, period.planCode, period.deviceCount,
-        period.periodStart, period.periodEnd, period.origin,
+        period.periodStart, period.periodEnd, period.origin, period.paidAt ?? null,
       ],
     );
     return rows.length === 1;
@@ -276,11 +277,12 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     );
     await query(
       `insert into tenant_licence_periods
-         (tenant_id, application_id, plan_code, device_count, period_start, period_end, origin)
-       values (?, ?, ?, ?, ?::date, ?::date, 'renewal') returning id`,
+         (tenant_id, application_id, plan_code, device_count, period_start, period_end, origin, paid_at)
+       values (?, ?, ?, ?, ?::date, ?::date, 'renewal',
+         (select coalesce(paid_at, now()) from onboarding_payments where id = ?)) returning id`,
       [
         current.tenantId, current.applicationId, String(line.plan_code ?? current.planCode),
-        current.deviceCount, next.periodStart, next.periodEnd,
+        current.deviceCount, next.periodStart, next.periodEnd, input.paymentId,
       ],
     );
     return { outcome: 'renewed', newPeriodEnd: next.periodEnd };

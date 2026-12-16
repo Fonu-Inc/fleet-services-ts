@@ -1,8 +1,13 @@
 import { addDaysToDate } from './invoice-dates';
 import { computeTiming, daysBetween, type StageTiming } from './enforcement-stage';
 
-export const REMINDER_OFFSETS = [14, 7, 3, 1] as const;
+/** Days left on the plan for window days 1, 3 and 7 of the last week. */
+export const REMINDER_OFFSETS = [7, 5, 1] as const;
+/** The last reminder carries the renewal invoice. */
+export const FINAL_REMINDER_OFFSET = 1;
 export const SMS_REMINDER_OFFSETS: readonly number[] = [7, 1];
+/** Days after expiry on which an unpaid notice goes out; suspension follows the day after the grace ends. */
+export const GRACE_NOTICE_DAYS: readonly number[] = [3, 6];
 /** Days after period end the tenant has to pay before being demoted. */
 export const LICENCE_GRACE_DAYS = 7;
 /** Days a tenant has to accept a price increase before being demoted. */
@@ -17,7 +22,7 @@ export type SubscriptionNoticeKind =
   | 'price_increase'
   | 'price_demoted';
 
-/** The reminder bucket for today, catching up a missed day; null outside the 14-day window or after the end. */
+/** The reminder bucket for today, catching up a missed day; null outside the 7-day window or on and after the end. */
 export function reminderOffset(periodEnd: string, today: string): number | null {
   const daysLeft = daysBetween(today, periodEnd);
   if (daysLeft < 1 || daysLeft > REMINDER_OFFSETS[0]) return null;
@@ -30,6 +35,13 @@ export function autoRenewDue(dueDate: string, today: string): boolean {
 
 export function expiryTiming(dueDate: string, today: string): StageTiming {
   return computeTiming(dueDate, LICENCE_GRACE_DAYS, today);
+}
+
+/** The grace day (3 or 6) an unpaid notice is due today, else null. */
+export function graceNoticeDay(dueDate: string, today: string): number | null {
+  const timing = expiryTiming(dueDate, today);
+  if (timing.stage !== 'in_grace') return null;
+  return GRACE_NOTICE_DAYS.includes(timing.daysOverdue) ? timing.daysOverdue : null;
 }
 
 export function priceAcceptDeadline(today: string): string {

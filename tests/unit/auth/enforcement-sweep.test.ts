@@ -53,7 +53,7 @@ describe("sweep switch and kill switch", () => {
     const h = await buildEnforcement();
     await h.addTenant("a", { dueDate: "2026-10-01" });
     await walk(h, ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05"]);
-    expect(await h.userStatus("a-u0")).toBe("disabled");
+    expect(await h.userStatus("a-u0")).toBe("enabled");
 
     await h.settings.update({ paused: true }, "t");
     h.pay("a");
@@ -103,7 +103,7 @@ describe("grace boundaries", () => {
     await h.runDay("2026-10-05");
     const row = await h.suspensions.findOne("a");
     expect(row).toMatchObject({ cause: "non_payment", reason: REASON, unpaidSince: "2026-10-01", graceDays: 3, suspendedBy: "system" });
-    expect(await h.userStatus("a-u0")).toBe("disabled");
+    expect(await h.userStatus("a-u0")).toBe("enabled");
     expect(h.kinds().at(-1)).toBe("suspended");
   });
 
@@ -294,7 +294,7 @@ describe("audit", () => {
     for (let i = 0; i < MAX_SUSPEND_ATTEMPTS + 2; i += 1) await h.runDay("2026-10-02", 10 + (i % 8));
 
     expect(h.actions().filter((a) => a === "system.tenant.suspension_incomplete")).toHaveLength(1);
-    expect(await h.userStatus("a-u0")).toBe("disabled");
+    expect(await h.userStatus("a-u0")).toBe("enabled");
   });
 });
 

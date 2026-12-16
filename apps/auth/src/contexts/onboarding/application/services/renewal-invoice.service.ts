@@ -165,6 +165,7 @@ export class RenewalInvoiceService {
       applicationId: seed.applicationId,
       planCode: seed.planCode,
       deviceCount: seed.quantity,
+      paidAt: seed.paidAt,
       ...dates,
     };
     if (!(await this.periods.insertSeeded(period))) return false;

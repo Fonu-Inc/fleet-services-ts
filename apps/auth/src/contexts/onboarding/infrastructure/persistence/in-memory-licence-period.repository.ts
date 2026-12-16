@@ -87,6 +87,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
     const stored: StoredLicencePeriod = {
       status: 'active',
       ...period,
+      paidAt: period.paidAt ?? null,
       id: randomUUID(),
       renewalInvoiceId: null,
       createdAt: now,
@@ -196,6 +197,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
       planCode: line.planCode ?? current.planCode,
       deviceCount: current.deviceCount,
       origin: 'renewal',
+      paidAt: new Date(),
       ...next,
     });
     return { outcome: 'renewed', newPeriodEnd: next.periodEnd };

@@ -181,6 +181,7 @@ export class GetTenantLicenceUseCase {
       deviceCount: period.deviceCount,
       periodStart: period.periodStart,
       periodEnd: period.periodEnd,
+      paidAt: period.paidAt?.toISOString() ?? null,
       daysLeft: Math.max(0, daysBetween(lagosDate(now), period.periodEnd)),
       status: period.status,
       renewalInvoiceId: period.renewalInvoiceId,

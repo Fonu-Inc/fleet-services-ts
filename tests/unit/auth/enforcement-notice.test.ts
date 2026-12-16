@@ -60,7 +60,7 @@ describe("notice emails", () => {
     }
     const suspended = (await render({ kind: "suspended" })).body;
     expect(suspended).toMatch(/SIMs are marked as paused in FleetPro/);
-    expect(suspended).toMatch(/users/);
+    expect(suspended).toMatch(/team can still sign in/);
     expect(suspended).toMatch(/tracking links/);
   });
 

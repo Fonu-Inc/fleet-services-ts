@@ -77,7 +77,11 @@ function assertInputs(graceDays: number, today: string): void {
   if (!DATE_PATTERN.test(today)) throw new Error('today must be YYYY-MM-DD');
 }
 
-function perTenantCte(): string {
+// The subscription life cycle owns unpaid renewal invoices: its own reminders, grace and suspension.
+const LIFECYCLE_RENEWAL = `(i.status = 'issued' and i.amount_paid_kobo = 0 and i.quotation_id is null
+  and exists (select 1 from billing_invoice_lines l where l.invoice_id = i.id and l.kind = 'plan' and l.is_renewal))`;
+
+function perTenantCte(skipLifecycleRenewals = false): string {
   return `
   owed as (
     select coalesce(i.tenant_id, a.tenant_id) as tenant_id, i.due_date, 'invoice'::text as source,
@@ -85,6 +89,7 @@ function perTenantCte(): string {
     from billing_invoices i
     left join onboarding_applications a on a.id = i.application_id
     where i.status in ('issued','partially_paid','overdue') and i.total_kobo > i.amount_paid_kobo
+      ${skipLifecycleRenewals ? `and not ${LIFECYCLE_RENEWAL}` : ''}
     union all
     select r.tenant_id, r.due_date, r.source::text, r.reference, r.amount_kobo
     from billing_arrears r where r.resolved_at is null
@@ -154,9 +159,9 @@ function rowsCte(graceDays: number, today: string): string {
   )`;
 }
 
-function withStaged(graceDays: number, today: string, withStuckRestores: boolean): string {
+function withStaged(graceDays: number, today: string, withStuckRestores: boolean, skipLifecycleRenewals = false): string {
   assertInputs(graceDays, today);
-  return `with ${perTenantCte().trim()}${scopeCte(withStuckRestores)}${rowsCte(graceDays, today)}`;
+  return `with ${perTenantCte(skipLifecycleRenewals).trim()}${scopeCte(withStuckRestores)}${rowsCte(graceDays, today)}`;
 }
 
 function iso(value: unknown): string | null {
@@ -220,7 +225,7 @@ export class MikroEnforcementQueriesRepository implements EnforcementQueriesRepo
 
   async candidates(graceDays: number, today: string): Promise<EnforcementStagedRow[]> {
     const rows = await this.run(
-      `${withStaged(graceDays, today, false)} select * from staged order by due_date, tenant_id`,
+      `${withStaged(graceDays, today, false, true)} select * from staged order by due_date, tenant_id`,
     );
     return rows.map(toRow);
   }

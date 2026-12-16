@@ -37,7 +37,7 @@ describe("auto restore on payment", () => {
     await h.restore.onPaymentSettled("a", "invoice_paid");
 
     expect(await h.suspensions.findOne("a")).not.toBeNull();
-    expect(await h.userStatus("a-u0")).toBe("disabled");
+    expect(await h.userStatus("a-u0")).toBe("enabled");
     expect(h.kinds("a")).not.toContain("restored");
   });
 

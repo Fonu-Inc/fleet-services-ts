@@ -18,3 +18,9 @@ export function addDaysToDate(date: string, days: number): string {
   const shifted = new Date(Date.UTC(year, month - 1, day) + days * DAY_MS);
   return shifted.toISOString().slice(0, 10);
 }
+
+/** Lagos has no daylight saving, so its midnight is always 23:00 UTC. */
+export function msUntilNextLagosMidnight(now: Date): number {
+  const next = Date.parse(`${addDaysToDate(lagosDate(now), 1)}T00:00:00+01:00`);
+  return next - now.getTime();
+}

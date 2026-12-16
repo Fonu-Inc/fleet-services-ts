@@ -83,8 +83,11 @@ const autoSuspend = (t: Awaited<ReturnType<typeof build>>) =>
     cause: "non_payment", reason: REASON, actor: SYSTEM_ENFORCEMENT_ACTOR, unpaidSince: "2026-10-01", graceDays: 3,
   });
 
+const manualSuspend = (t: Awaited<ReturnType<typeof build>>) =>
+  t.service.suspend(TENANT, { cause: "manual", reason: "Fraud review", actor: STAFF });
+
 describe("TenantSuspensionService suspend", () => {
-  it("holds users, devices, SIMs, vehicles and share links and stamps the reason", async () => {
+  it("holds devices, SIMs, vehicles and share links but keeps unpaid users signed in to pay", async () => {
     const t = await build();
     await t.addUser("u1");
     await t.addUser("u2");
@@ -94,10 +97,10 @@ describe("TenantSuspensionService suspend", () => {
     const result = await autoSuspend(t);
 
     expect(result).toMatchObject({ status: "complete", cause: "non_payment" });
-    expect(result.counts).toEqual({ users: 2, devices: 3, sims: 2, vehicles: 2, shareLinks: 1 });
-    expect(await t.statusOf("u1")).toBe("disabled");
-    expect(t.deleteAllForUser).toHaveBeenCalledTimes(2);
-    expect(t.changed).toHaveBeenCalledTimes(2);
+    expect(result.counts).toEqual({ users: 0, devices: 3, sims: 2, vehicles: 2, shareLinks: 1 });
+    expect(await t.statusOf("u1")).toBe("enabled");
+    expect(t.deleteAllForUser).not.toHaveBeenCalled();
+    expect(t.changed).not.toHaveBeenCalled();
     expect(await t.simStatus("s1")).toBe("suspended");
     expect((await t.sims.findById("s1"))?.suspensionReason).toBe(REASON);
     const row = await t.suspensions.findOne(TENANT);
@@ -113,7 +116,19 @@ describe("TenantSuspensionService suspend", () => {
 
     expect(t.types()).toEqual(["tenant.suspended", "tenant.assets.suspended"]);
     expect(t.published[0].data).toMatchObject({ cause: "non_payment", reason: REASON, unpaid_since: "2026-10-01", status: "suspended" });
-    expect(t.published[1].data).toMatchObject({ complete: true, counts: { users: 1, devices: 3, sims: 0, vehicles: 2, share_links: 1 } });
+    expect(t.published[1].data).toMatchObject({ complete: true, counts: { users: 0, devices: 3, sims: 0, vehicles: 2, share_links: 1 } });
+  });
+
+  it("signs users out and blocks them on a manual suspension", async () => {
+    const t = await build();
+    await t.addUser("u1");
+    await t.addUser("u2");
+
+    const result = await manualSuspend(t);
+
+    expect(result.counts.users).toBe(2);
+    expect(await t.statusOf("u1")).toBe("disabled");
+    expect(t.deleteAllForUser).toHaveBeenCalledTimes(2);
   });
 
   it("emits sim.changed suspended for SIMs that have a device only", async () => {
@@ -134,7 +149,7 @@ describe("TenantSuspensionService suspend", () => {
     await t.sims.save(sim("gone", { status: "deactivated" }));
     await t.sims.save(sim("held", { status: "suspended" }));
 
-    const result = await autoSuspend(t);
+    const result = await manualSuspend(t);
 
     expect(result.counts.users).toBe(1);
     expect(result.counts.sims).toBe(1);
@@ -182,7 +197,7 @@ describe("TenantSuspensionService partial failure", () => {
     await t.sims.save(sim("s1"));
     t.fleetState.failSuspend = true;
 
-    const result = await autoSuspend(t);
+    const result = await manualSuspend(t);
 
     expect(result).toMatchObject({ status: "partial", failedStep: "fleet", error: "fleet down" });
     expect(await t.statusOf("u1")).toBe("disabled");
@@ -203,7 +218,7 @@ describe("TenantSuspensionService partial failure", () => {
     await t.sims.save(sim("s1"));
     vi.spyOn(t.store, "holdUsers").mockRejectedValueOnce(new Error("db blip"));
 
-    const result = await autoSuspend(t);
+    const result = await manualSuspend(t);
 
     expect(result).toMatchObject({ status: "partial", failedStep: "users" });
     expect(t.fleet.suspendTenantAssets).toHaveBeenCalled();
@@ -216,7 +231,7 @@ describe("TenantSuspensionService partial failure", () => {
     await t.addUser("u1");
     await t.sims.save(sim("s1"));
     vi.spyOn(t.store, "holdUsers").mockRejectedValueOnce(new Error("db blip"));
-    await autoSuspend(t);
+    await manualSuspend(t);
 
     const resumed = await t.service.resume(TENANT);
 
@@ -384,7 +399,7 @@ describe("TenantSuspensionService reconcile, locking and preview", () => {
   it("holds users and SIMs created after the suspension", async () => {
     const t = await build();
     await t.addUser("u1");
-    await autoSuspend(t);
+    await manualSuspend(t);
     await t.addUser("late");
     await t.sims.save(sim("late-sim"));
 
@@ -393,7 +408,7 @@ describe("TenantSuspensionService reconcile, locking and preview", () => {
     expect(result.status).toBe("complete");
     expect(await t.statusOf("late")).toBe("disabled");
     expect(await t.simStatus("late-sim")).toBe("suspended");
-    const restored = await t.service.restore(TENANT, { cause: "non_payment", actor: SYSTEM_ENFORCEMENT_ACTOR });
+    const restored = await t.service.restore(TENANT, { cause: "manual", actor: STAFF });
     expect(restored.restored).toBe(true);
     expect(await t.statusOf("late")).toBe("enabled");
   });

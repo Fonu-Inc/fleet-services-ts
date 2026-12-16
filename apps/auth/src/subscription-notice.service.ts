@@ -16,6 +16,7 @@ import { INVOICE_REPOSITORY, type InvoiceRepository, type InvoiceWithLines } fro
 import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/pdf-invoice.renderer';
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import {
+  FINAL_REMINDER_OFFSET,
   SMS_REMINDER_OFFSETS,
   type SubscriptionNoticeKind,
 } from '@auth/onboarding/domain/subscription-lifecycle';
@@ -81,21 +82,35 @@ export class SubscriptionNoticeService {
     @Optional() @Inject(INVOICE_REPOSITORY) private readonly invoices?: InvoiceRepository,
   ) {}
 
-  async reminder(input: { tenantId: string; periodEnd: string; offset: number; daysLeft: number; autoRenew: boolean }) {
+  async reminder(input: {
+    tenantId: string;
+    periodEnd: string;
+    offset: number;
+    daysLeft: number;
+    autoRenew: boolean;
+    /** Attached as a PDF on the final reminder. */
+    invoice?: InvoiceWithLines | null;
+  }) {
     const left = days(input.daysLeft);
+    const final = input.offset === FINAL_REMINDER_OFFSET;
+    const invoiceLine = final && input.invoice
+      ? [`Renewal invoice ${escapeHtml(input.invoice.number)} is attached.`]
+      : [];
     const outcome = await this.deliver({
       tenantId: input.tenantId,
       kind: 'renew_reminder',
       dedupKey: `renew_reminder:${input.tenantId}:${input.periodEnd}:${input.offset}`,
-      subject: `Your FleetPro subscription ends in ${left}`,
-      headline: 'Your subscription is ending soon',
+      subject: final ? `Final reminder: your FleetPro subscription ends in ${left}` : `Your FleetPro subscription ends in ${left}`,
+      headline: final ? 'Final reminder: your subscription is ending' : 'Your subscription is ending soon',
       paragraphs: [
         `Your subscription ends on ${input.periodEnd} (${left} from today).`,
         input.autoRenew
           ? 'Auto-renew is on: on the end date we pay the renewal invoice from your wallet. Top up your wallet before then if the balance is low.'
           : 'Auto-renew is off. Pay the renewal invoice from Billing in the app before the end date to keep your devices tracking.',
+        ...invoiceLine,
       ],
       action: 'Open billing',
+      attachments: final && input.invoice ? await this.invoicePdf(input.invoice, input.periodEnd) : undefined,
     });
     if (SMS_REMINDER_OFFSETS.includes(input.offset)) {
       await this.smsOnce(
@@ -142,20 +157,18 @@ export class SubscriptionNoticeService {
         ['Devices', String(receipt.deviceCount)],
         ['Period', `${receipt.periodStart} to ${receipt.periodEnd}`],
       ],
-      attachments: await this.invoicePdf(receipt),
+      attachments: receipt.invoice ? await this.invoicePdf(receipt.invoice, receipt.renewedPeriodEnd ?? null) : undefined,
     });
   }
 
-  /** A PDF that fails to render must not stop the receipt. */
-  private async invoicePdf(receipt: LicenceReceipt): Promise<MailAttachment[] | undefined> {
-    const invoice = receipt.invoice;
-    if (!invoice) return undefined;
+  /** A PDF that fails to render must not stop the mail. */
+  private async invoicePdf(invoice: InvoiceWithLines, periodEnd: string | null): Promise<MailAttachment[] | undefined> {
     return orFallback(async () => {
       return [
         await invoicePdfAttachment({
           invoice,
           today: lagosDate(new Date()),
-          periodEnd: receipt.renewedPeriodEnd ?? null,
+          periodEnd,
         }),
       ];
     }, undefined, (error) => {
@@ -220,7 +233,7 @@ export class SubscriptionNoticeService {
       headline: 'Your account is paused',
       paragraphs: [
         `The new renewal price of ${escapeHtml(planName)} (${ngn(change.newPerDeviceNgn)}) was not accepted by ${change.deadline}, so your account is paused.`,
-        'Your users cannot sign in and your devices, vehicles and tracking links are on hold. Accept the new price from Billing to restore everything automatically.',
+        'Your devices stop reporting and your vehicles and tracking links are on hold. Sign in and accept the new price from Billing to restore everything automatically.',
       ],
       action: 'Review and accept',
     });

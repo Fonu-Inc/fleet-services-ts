@@ -257,6 +257,8 @@ export class TenantSuspensionService {
   }
 
   private async suspendUsers(stored: StoredTenantSuspension, holdCause: HoldCause): Promise<StepOutcome> {
+    // Unpaid tenants keep signing in so they can see the paused state and pay.
+    if (stored.cause === 'non_payment') return { counts: { users: 0 } };
     if (stored.cause === 'manual') await this.store.retagUsers(stored.tenantId, 'non_payment', 'tenant_manual');
     const ids = await this.store.holdUsers(stored.tenantId, holdCause);
     await Promise.all(ids.map((id) => this.sessions.deleteAllForUser(id)));

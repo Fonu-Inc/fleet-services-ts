@@ -4,7 +4,7 @@ import type { NoticeKind } from '@auth/onboarding/domain/enforcement-stage';
 export type NoticeCopy = { subject: string; headline: string; paragraphs: string[]; showItems: boolean };
 
 const PAUSE_SCOPE =
-  'sign-in for your team, devices and vehicles on the map, SIMs and public tracking links';
+  'tracking from your devices, vehicles on the map, SIMs and public tracking links';
 
 export const NOTICE_COPY: Record<NoticeKind, NoticeCopy> = {
   due_today: {
@@ -40,7 +40,7 @@ export const NOTICE_COPY: Record<NoticeKind, NoticeCopy> = {
     headline: 'Your account is paused',
     paragraphs: [
       'Hello {{customerName}}, your account is paused because {{amountOwedNgn}}, due on {{dueDate}}, was not paid.',
-      'Your users cannot sign in, your devices, vehicles and public tracking links are on hold, and your SIMs are marked as paused in FleetPro.',
+      'Your devices stop reporting, your vehicles and public tracking links are on hold, and your SIMs are marked as paused in FleetPro. Your team can still sign in, but every screen stays paused until you pay.',
       'Pay to restore everything automatically. No action is needed from you after payment.',
     ],
     showItems: true,
@@ -60,7 +60,7 @@ export const NOTICE_COPY: Record<NoticeKind, NoticeCopy> = {
     headline: 'Your account is fully restored',
     paragraphs: [
       'Hello {{customerName}}, thank you for your payment.',
-      'Your users can sign in again, and your devices, vehicles, SIMs and public tracking links are back to normal.',
+      'Your devices, vehicles, SIMs and public tracking links are back to normal.',
     ],
     showItems: false,
   },

@@ -28,10 +28,13 @@ import {
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import { RenewalInsufficientBalanceError } from '@auth/onboarding/domain/renewal-errors';
 import {
+  FINAL_REMINDER_OFFSET,
+  GRACE_NOTICE_DAYS,
   LICENCE_GRACE_DAYS,
   PRICE_DEMOTION_REASON,
   autoRenewDue,
   expiryTiming,
+  graceNoticeDay,
   priceAcceptDeadline,
   priceAcceptOverdue,
   priceChangeAction,
@@ -133,15 +136,16 @@ export class SubscriptionLifecycleService {
       if (!tenantId) continue;
       const timing = expiryTiming(invoice.dueDate, today);
       try {
-        if (timing.stage === 'in_grace') {
+        const noticeDay = graceNoticeDay(invoice.dueDate, today);
+        if (noticeDay !== null) {
           const outcome = await this.notices.sendScheduled({
             tenantId,
-            kind: timing.graceDaysLeft === 1 ? 'final' : 'grace_daily',
+            kind: noticeDay === GRACE_NOTICE_DAYS[GRACE_NOTICE_DAYS.length - 1] ? 'final' : 'grace_daily',
             unpaidSince: invoice.dueDate,
             graceEndsOn: timing.graceEndsOn,
             graceDays: LICENCE_GRACE_DAYS,
             owedKobo: outstandingKobo(invoice),
-            daysLeft: timing.graceDaysLeft,
+            daysLeft: (timing.graceDaysLeft ?? 0) + 1,
             today,
           });
           if (outcome === 'sent') sent += 1;
@@ -165,12 +169,16 @@ export class SubscriptionLifecycleService {
         if (!period || offset === null) continue;
         const facts = await this.facts.facts(tenantId, period.applicationId);
         if (!facts || facts.terminated) continue;
+        const invoice = offset === FINAL_REMINDER_OFFSET && period.renewalInvoiceId
+          ? await this.invoices.findById(period.renewalInvoiceId)
+          : null;
         const outcome = await this.mail.reminder({
           tenantId,
           periodEnd: period.periodEnd,
           offset,
           daysLeft: daysBetween(today, period.periodEnd),
           autoRenew: await this.lifecycle.autoRenew(tenantId),
+          invoice,
         });
         if (outcome === 'sent') sent += 1;
       } catch (error) {

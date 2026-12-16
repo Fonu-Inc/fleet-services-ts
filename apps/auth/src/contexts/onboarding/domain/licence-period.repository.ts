@@ -19,14 +19,16 @@ export type StoredLicencePeriod = {
   status: LicencePeriodStatus;
   renewalInvoiceId: string | null;
   origin: LicencePeriodOrigin;
+  /** When the payment behind this period was received; null when unknown. */
+  paidAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
 export type NewLicencePeriod = Omit<
   StoredLicencePeriod,
-  'id' | 'status' | 'renewalInvoiceId' | 'createdAt' | 'updatedAt'
->;
+  'id' | 'status' | 'renewalInvoiceId' | 'paidAt' | 'createdAt' | 'updatedAt'
+> & { paidAt?: Date | null };
 
 export type PurchaseSeed = {
   tenantId: string;

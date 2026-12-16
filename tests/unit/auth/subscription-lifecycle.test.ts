@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   autoRenewDue,
   expiryTiming,
+  graceNoticeDay,
   priceAcceptDeadline,
   priceAcceptOverdue,
   priceChangeAction,
@@ -10,23 +11,29 @@ import {
 } from "@auth/onboarding/domain/subscription-lifecycle";
 
 describe("renewal reminders", () => {
-  it("lands on the 14, 7, 3 and 1 day buckets", () => {
-    expect(reminderOffset("2026-12-31", "2026-12-17")).toBe(14);
+  it("lands on days 1, 3 and 7 of the last week: 7, 5 and 1 days left", () => {
     expect(reminderOffset("2026-12-31", "2026-12-24")).toBe(7);
-    expect(reminderOffset("2026-12-31", "2026-12-28")).toBe(3);
+    expect(reminderOffset("2026-12-31", "2026-12-26")).toBe(5);
     expect(reminderOffset("2026-12-31", "2026-12-30")).toBe(1);
   });
 
   it("catches up a missed day with the nearest bucket", () => {
-    expect(reminderOffset("2026-12-31", "2026-12-20")).toBe(14);
-    expect(reminderOffset("2026-12-31", "2026-12-26")).toBe(7);
-    expect(reminderOffset("2026-12-31", "2026-12-29")).toBe(3);
+    expect(reminderOffset("2026-12-31", "2026-12-25")).toBe(7);
+    expect(reminderOffset("2026-12-31", "2026-12-28")).toBe(5);
   });
 
-  it("sends nothing outside the window or on the end day", () => {
-    expect(reminderOffset("2026-12-31", "2026-12-16")).toBeNull();
+  it("sends nothing before the last week or on the end day", () => {
+    expect(reminderOffset("2026-12-31", "2026-12-23")).toBeNull();
     expect(reminderOffset("2026-12-31", "2026-12-31")).toBeNull();
     expect(reminderOffset("2026-12-31", "2027-01-02")).toBeNull();
+  });
+});
+
+describe("unpaid notices in grace", () => {
+  it("go out on grace days 3 and 6 only", () => {
+    const days = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"]
+      .map((today) => graceNoticeDay("2026-12-31", today));
+    expect(days).toEqual([null, null, 3, null, null, 6, null, null]);
   });
 });
 

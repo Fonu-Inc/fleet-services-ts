@@ -77,6 +77,8 @@ export class TenantLicenceSchema {
   @ApiProperty() deviceCount!: number;
   @ApiProperty({ example: '2026-01-01' }) periodStart!: string;
   @ApiProperty({ example: '2026-12-31', description: 'Last valid day.' }) periodEnd!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'When the payment behind this period was received.' })
+  paidAt!: string | null;
   @ApiProperty() daysLeft!: number;
   @ApiProperty({ enum: ['active', 'renewed', 'ended'] }) status!: string;
   @ApiProperty({ type: String, nullable: true }) renewalInvoiceId!: string | null;

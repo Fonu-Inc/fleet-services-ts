@@ -37,7 +37,7 @@ export class SuspensionsController {
           reason: row.reason,
           since: row.suspendedAt.toISOString(),
         })),
-        // Owner operators' GPS is never held at ingest, whatever their suspension.
+        // Owner operators' device holds are ignored at ingest; a suspended tenant is still refused.
         // shortcut: one unpaged list, page it once owner operators reach ~100k.
         ownerOperatorTenants,
       },
