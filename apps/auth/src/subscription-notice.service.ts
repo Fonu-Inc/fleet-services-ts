@@ -10,6 +10,7 @@ import {
 import {
   ONBOARDING_PAYMENT_REPOSITORY,
   type OnboardingPaymentRepository,
+  type StoredOnboardingPayment,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { INVOICE_REPOSITORY, type InvoiceRepository, type InvoiceWithLines } from '@auth/onboarding/domain/invoice.repository';
@@ -65,6 +66,8 @@ export type LicenceReceipt = {
 const naira = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
 const ngn = (value: number) => naira.format(value);
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+const latestPaid = (payments: StoredOnboardingPayment[]) =>
+  payments.filter((p) => p.status === 'paid').sort((a, b) => (b.paidAt?.getTime() ?? 0) - (a.paidAt?.getTime() ?? 0))[0] ?? null;
 const days = (count: number) => (count === 1 ? '1 day' : `${count} days`);
 
 @Injectable()
@@ -186,12 +189,15 @@ export class SubscriptionNoticeService {
     periodEnd: string;
   }): Promise<void> {
     await orFallback(async () => {
-      const [payment, plan] = await Promise.all([
-        this.payments.findPaidForApplication(period.applicationId),
+      const [planInvoice, plan] = await Promise.all([
+        this.invoices?.findLatestPaidPlanInvoice(period.tenantId) ?? null,
         this.plans.findByCode(period.planCode),
       ]);
+      // The application can hold other paid payments, such as devices, that carry no licence invoice.
+      const payment = (planInvoice && latestPaid(await this.payments.findByInvoiceId(planInvoice.id)))
+        ?? await this.payments.findPaidForApplication(period.applicationId);
       if (!payment) return;
-      const invoice = payment.invoiceId ? await this.invoices?.findById(payment.invoiceId) : null;
+      const invoice = planInvoice ?? (payment.invoiceId ? await this.invoices?.findById(payment.invoiceId) : null);
       await this.licenceReceipt({
         tenantId: period.tenantId,
         renewal: false,

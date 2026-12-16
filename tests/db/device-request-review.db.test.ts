@@ -47,6 +47,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let facts: MikroRenewalFactsReader;
   let legacyPricing: DeviceSetupRequestPricingService;
   let licences: (demo: boolean) => LicencePurchaseService;
+  const licenceActivated = vi.fn(async () => undefined);
   let settingsRef: unknown;
   const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
   const initiateCharge = vi.fn(async ({ reference }: { reference: string }) => ({ reference, authorizationUrl: 'https://payments.example.test/' + reference }));
@@ -115,7 +116,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
       {findByCode:async (code:string)=>code==='m2m_standard'
         ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
       {next:async()=>{const sequence=++invoiceSequence;return {number:`TEST-${sequence}`,prefix:'TEST',year:2026,sequence};}} as never,
-      {name:'paystack',demo} as never);
+      {name:'paystack',demo} as never, {licenceActivated} as never);
   });
 
   afterAll(async () => {
@@ -337,6 +338,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
 
     const paid = await licences(true).pay(actor as never, 7700000);
     expect(paid).toMatchObject({paid:true,periodStart:today,periodEnd:addDaysToDate(today,365)});
+    expect(licenceActivated).toHaveBeenCalledWith(expect.objectContaining({tenantId,planCode:'m2m_standard',periodStart:today,periodEnd:addDaysToDate(today,365)}));
     expect(await run(`select status,origin,paid_at is not null as paid from tenant_licence_periods where tenant_id=? order by status`,[tenantId]))
       .toEqual([{status:'active',origin:'purchase',paid:true}]);
     expect(await new FirstPaymentReader(settingsRef as never).awaitingFirstPayment(tenantId)).toBe(false);

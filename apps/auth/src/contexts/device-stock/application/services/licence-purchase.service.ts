@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -16,6 +16,7 @@ import {
 import { INVOICE_NUMBER_ALLOCATOR, type InvoiceNumberAllocator } from '@auth/onboarding/domain/ports/invoice-number.port';
 import { PAYMENT_GATEWAY, type PaymentGateway } from '../../../payments';
 import { DeviceSetupPricingRepository } from '../../infrastructure/persistence/device-setup-pricing.repository';
+import { SubscriptionNoticeService } from '../../../../subscription-notice.service';
 import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
 
 export type LicenceQuote = {
@@ -39,6 +40,7 @@ export class LicencePurchaseService {
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Inject(INVOICE_NUMBER_ALLOCATOR) private readonly numbers: InvoiceNumberAllocator,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
+    @Optional() @Inject(SubscriptionNoticeService) private readonly receipts?: SubscriptionNoticeService,
   ) {}
 
   /** Null when the tenant already holds a paid licence or has nothing to buy one against. */
@@ -52,7 +54,7 @@ export class LicencePurchaseService {
     if (!this.gateway.demo) throw new ServiceUnavailableException('Card payment for a licence on its own is not available yet');
     if (this.config.persistence.backend === 'in-memory') throw new BillingNotFoundError('No licence to buy');
     const em = (await getAuthOrm(this.config.db)).em.fork();
-    return em.transactional(async (tx) => {
+    const paid = await em.transactional(async (tx) => {
       await this.records.lockLicencePurchase(tx, actor.tenantId);
       const quote = await this.price(tx, actor.tenantId);
       if (!quote) throw new BillingConflictError('This account already has a licence');
@@ -82,8 +84,16 @@ export class LicencePurchaseService {
         tenantId: actor.tenantId, applicationId: source.id, planCode: quote.planCode, quantity: quote.deviceCount,
         start: today, end: periodEnd, paidAt: now,
       });
-      return { paid: true, invoiceId, periodStart: today, periodEnd };
+      return {
+        result: { paid: true, invoiceId, periodStart: today, periodEnd },
+        period: {
+          tenantId: actor.tenantId, applicationId: source.id, planCode: quote.planCode, deviceCount: quote.deviceCount,
+          periodStart: today, periodEnd,
+        },
+      };
     });
+    await this.receipts?.licenceActivated(paid.period);
+    return paid.result;
   }
 
   private async price(em: EntityManager, tenantId: string): Promise<LicenceQuote | null> {
