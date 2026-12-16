@@ -17,6 +17,14 @@ export type TraccarDeviceState = {
 
 export type TraccarCommandOutcome = { configured: boolean; sent: boolean; reason: string | null };
 
+/** Traccar answers a refused command with plain text (or a stack trace), whose first line says why. */
+export function refusalReason(status: number, body: unknown): string {
+  const detail = typeof body === "string" ? body.split("\n")[0]!.trim().slice(0, 200) : "";
+  if (/failed to send command/i.test(detail)) return "The device isn't connected to the tracking server right now";
+  if (/operation restricted/i.test(detail)) return "The tracking server doesn't allow this account to send commands";
+  return `The tracking server refused the command (${status}${detail ? `: ${detail}` : ""})`;
+}
+
 const OFFLINE: Omit<TraccarDeviceState, "configured" | "known"> = { online: false, lastUpdate: null, gpsFix: null, replies: [] };
 
 /**
@@ -70,7 +78,8 @@ export class TraccarCommandGateway {
       { headers: this.headers(), validateStatus: () => true, timeout: REQUEST_TIMEOUT_MS },
     );
     if (res.status === 200) return { configured: true, sent: true, reason: null };
-    return { configured: true, sent: false, reason: res.status === 202 ? "The device is offline" : `The tracking server refused the command (${res.status})` };
+    if (res.status === 202) return { configured: true, sent: false, reason: "The device is offline" };
+    return { configured: true, sent: false, reason: refusalReason(res.status, res.data) };
   }
 
   private headers() {
