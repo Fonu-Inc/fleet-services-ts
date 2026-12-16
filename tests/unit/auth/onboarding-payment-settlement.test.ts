@@ -3,6 +3,7 @@ import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infras
 import { InMemoryOnboardingPaymentRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-payment.repository";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
 import { InMemoryM2mLicensePlanRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-m2m-license-plan.repository";
+import { seedAdminPrices } from "../../support/admin-pricing";
 import { buildQuotationKit } from "./quotation-test-kit";
 import { buildInvoiceKit } from "./invoice-test-kit";
 import { GetOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/get-onboarding-application.use-case";
@@ -120,6 +121,7 @@ describe("Onboarding payment settlement", () => {
     } as unknown as PaymentGateway;
     let ids = 0;
     const settings = new InMemoryBillingSettingsRepository();
+    await seedAdminPrices(settings);
     const quotationKit = buildQuotationKit(plans, settings, payments);
     pay = new CreateApplicationPaymentUseCase(
       applications,

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { describe, afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { seedAdminPricing } from '../../support/admin-pricing';
 
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7'), Buffer.alloc(128)]);
 const PNG = Buffer.concat([
@@ -161,6 +162,7 @@ describe('Onboarding applications HTTP contract', () => {
     };
 
     await app.init();
+    await seedAdminPricing(app);
   });
 
   afterAll(async () => {

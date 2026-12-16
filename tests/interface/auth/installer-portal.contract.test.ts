@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { seedAdminPricing } from '../../support/admin-pricing';
 
 // Its own app, so refusals and failed logins elsewhere never trip the IP
 // block these sign-ins go through.
@@ -35,6 +36,7 @@ describe('Installer portal over HTTP (auth)', () => {
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('auth');
     await app.init();
+    await seedAdminPricing(app);
 
     const staff = await http().post('/auth/system/login').send({ email: 'superadmin@truckmoov.com', password: 'SuperAdmin123!' });
     staffToken = staff.body.data?.accessToken ?? staff.body.accessToken;

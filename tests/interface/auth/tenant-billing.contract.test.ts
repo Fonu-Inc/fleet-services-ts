@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { seedAdminPricing } from '../../support/admin-pricing';
 
 const TOTAL_NGN = 75_000;
 const TOTAL_KOBO = TOTAL_NGN * 100;
@@ -57,6 +58,7 @@ describe('Tenant billing HTTP contract', () => {
     app.setGlobalPrefix('auth');
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
     await app.init();
+    await seedAdminPricing(app);
 
     const users = moduleRef.get(USER_REPOSITORY);
     const hasher = moduleRef.get(PASSWORD_HASHER);

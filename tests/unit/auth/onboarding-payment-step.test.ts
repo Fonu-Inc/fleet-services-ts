@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import { InMemoryOnboardingPaymentRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-payment.repository";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
+import { PriceNotConfiguredError } from "@auth/onboarding/application/use-cases/support/installation-fees";
+import { seedAdminPrices } from "../../support/admin-pricing";
 import { InMemoryM2mLicensePlanRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-m2m-license-plan.repository";
 import { GetOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/get-onboarding-application.use-case";
 import {
@@ -85,7 +87,7 @@ describe("Payment step", () => {
   let getView: GetOnboardingApplicationUseCase;
   let status: GetOnboardingApplicationStatusUseCase;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     applications = new InMemoryOnboardingApplicationRepository();
     payments = new InMemoryOnboardingPaymentRepository();
     emails = [];
@@ -122,6 +124,7 @@ describe("Payment step", () => {
     );
     plans = new InMemoryM2mLicensePlanRepository();
     settings = new InMemoryBillingSettingsRepository();
+    await seedAdminPrices(settings);
     order = new GetApplicationOrderUseCase(
       applications,
       plans,
@@ -284,12 +287,11 @@ describe("Payment step", () => {
     expect(owner.data.order.totalNgn).toBe(25_000 + 18_000);
   });
 
-  it("keeps the 15,000 installation price when nothing has been set", async () => {
+  it("refuses to price the order when the admin hasn't set an installation price", async () => {
     await seed();
+    const unpriced = new GetApplicationOrderUseCase(applications, plans, payments, new GetOnboardingApplicationUseCase(applications), new InMemoryBillingSettingsRepository());
 
-    const result = await order.execute("app-1", TOKEN);
-
-    expect(result.data.order.installationNgn).toBe(30_000);
+    await expect(unpriced.execute("app-1", TOKEN)).rejects.toBeInstanceOf(PriceNotConfiguredError);
   });
 
   it("freezes a paid order against later price changes", async () => {
