@@ -25,6 +25,8 @@ export interface DeviceCatalogPort {
   findModel(manufacturer: string, model: string): Promise<DeviceCatalogModel | null>;
   /** `fresh` skips any cached copy, for a caller that may have just created a model. */
   findAll(options?: { fresh?: boolean }): Promise<DeviceCatalogModel[]>;
+  /** Tracker proxy ports installers must never see; empty while the proxy is off. */
+  maskPorts?(): Promise<number[]>;
 }
 
 export const DEVICE_CATALOG_PORT = Symbol("DEVICE_CATALOG_PORT");

@@ -16,6 +16,7 @@ import {
 } from '@auth/device-catalog/domain/device-model-catalog.repository';
 import { toSystemDeviceModelResponse } from '@auth/device-catalog/application/support/system-device-model.presenter';
 import { Portals } from '@shared/access';
+import { TrackerPortsService } from './contexts/installation/application/services/tracker-ports.service';
 
 /**
  * Read-only device catalogue for other services.
@@ -38,6 +39,7 @@ export class InternalDeviceCatalogController extends BaseAuthController {
     @Inject(InternalCallerService) private readonly callers: InternalCallerService,
     @Inject(DEVICE_MODEL_CATALOG_REPOSITORY)
     private readonly catalog: DeviceModelCatalogRepository,
+    @Inject(TrackerPortsService) private readonly ports: TrackerPortsService,
   ) {
     super(activityLogService);
   }
@@ -60,7 +62,7 @@ export class InternalDeviceCatalogController extends BaseAuthController {
       return {
         status: true,
         message: 'success',
-        data: { models: found ? [toSystemDeviceModelResponse(found)] : [] },
+        data: { models: found ? [toSystemDeviceModelResponse(found)] : [], trackerPorts: await this.trackerPorts() },
       };
     }
 
@@ -68,7 +70,12 @@ export class InternalDeviceCatalogController extends BaseAuthController {
     return {
       status: true,
       message: 'success',
-      data: { models: models.map(toSystemDeviceModelResponse) },
+      data: { models: models.map(toSystemDeviceModelResponse), trackerPorts: await this.trackerPorts() },
     };
+  }
+
+  /** Proxy ports fleet must hide from installers along with each model's own port; empty while the proxy is off. */
+  private async trackerPorts(): Promise<number[]> {
+    return (await this.ports.proxyPorts())?.maskPorts ?? [];
   }
 }

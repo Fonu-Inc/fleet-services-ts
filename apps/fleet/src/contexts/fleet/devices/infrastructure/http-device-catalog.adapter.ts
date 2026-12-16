@@ -33,6 +33,7 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
   private readonly logger = new Logger(HttpDeviceCatalogAdapter.name);
   private cache: { models: DeviceCatalogModel[]; expiresAt: number } | null = null;
   private loading: Promise<DeviceCatalogModel[] | null> | null = null;
+  private trackerPorts: number[] = [];
 
   private readonly caller: ServiceCaller;
 
@@ -80,12 +81,17 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
     return models;
   }
 
+  async maskPorts(): Promise<number[]> {
+    await this.findAll();
+    return this.trackerPorts;
+  }
+
   private async fetchAll(): Promise<DeviceCatalogModel[] | null> {
     const headers = this.caller.headers("auth", { tenantId: this.config.fleet.defaultTenant, legacyRole: "OWNER_OPERATOR" });
     if (!headers) return null;
 
     return orFallback(async () => {
-      const response = await axios.get<{ data?: { models?: CatalogModelResponse[] } }>(
+      const response = await axios.get<{ data?: { models?: CatalogModelResponse[]; trackerPorts?: number[] } }>(
         `${this.config.auth.serviceUrl}/auth/internal/device-catalog/models`,
         {
           headers,
@@ -95,6 +101,7 @@ export class HttpDeviceCatalogAdapter implements DeviceCatalogPort {
       );
 
       if (response.status !== 200) return null;
+      this.trackerPorts = (response.data?.data?.trackerPorts ?? []).filter((p) => Number.isInteger(p) && p > 0);
       return (response.data?.data?.models ?? [])
         .map((entry) => this.toModel(entry))
         .filter((entry): entry is DeviceCatalogModel => entry !== null);

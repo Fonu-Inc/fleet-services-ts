@@ -296,6 +296,10 @@ import {
   DeviceCheckUseCases,
   InstallerDeviceCommandsUseCases,
   AdminDeviceCommandsUseCases,
+  AdminTrackerPortsUseCases,
+  TrackerPortsService,
+  TRACKER_PORT_STORE,
+  SqlTrackerPortStore,
   ManageInstallationOrdersUseCases,
   ManageInstallersUseCases,
   MikroInstallationJobReader,
@@ -345,6 +349,8 @@ import { InternalTenantContactController } from './internal-tenant-contact.contr
 import { InternalOnboardingGateController } from './internal-onboarding-gate.controller';
 import { OnboardingGate, OnboardingSettledGuard } from './onboarding-gate';
 import { SystemInstallationOrdersController } from './system-installation-orders.controller';
+import { SystemTrackerPortsController } from './system-tracker-ports.controller';
+import { InternalTrackerPortsController } from './internal-tracker-ports.controller';
 import { INSTALLER_ACCOUNTS } from './contexts/auth/session';
 import { ActivityLogService } from './activity-log.service';
 import { SystemAiController } from './system-ai.controller';
@@ -1043,6 +1049,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     PartnerSupportController,
     InstallerKycController,
     SystemInstallationOrdersController,
+    SystemTrackerPortsController,
+    InternalTrackerPortsController,
     OnboardingApplicationsController,
     OnboardingApplicationVehiclesController,
     OnboardingApplicationDevicesController,
@@ -2306,6 +2314,9 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DeviceCheckUseCases,
     InstallerDeviceCommandsUseCases,
     AdminDeviceCommandsUseCases,
+    AdminTrackerPortsUseCases,
+    TrackerPortsService,
+    { provide: TRACKER_PORT_STORE, useClass: SqlTrackerPortStore },
     { provide: INSTALLER_PHOTO_STORAGE, useClass: ObjectStorageInstallerPhotos },
     { provide: INSTALLATION_EVIDENCE_STORAGE, useClass: ObjectStorageInstallationEvidence },
     { provide: INSTALLER_TICKET_FILES, useClass: ObjectStorageInstallerTicketFiles },

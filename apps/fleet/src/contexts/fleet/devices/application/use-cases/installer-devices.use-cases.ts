@@ -72,10 +72,11 @@ export class InstallerDevicesUseCases {
 
   async verification(scope: InstallerScopeEntry[], now = new Date()) {
     const found = await this.monitor.forDevices(scope, now);
+    const proxyPorts = (await this.catalog.maskPorts?.()) ?? [];
     const byKey = new Map(found.map((hit) => [scopeKey(hit.device.tenantId, hit.device.id), hit]));
     const items = scope.flatMap((entry) => {
       const hit = byKey.get(scopeKey(entry.tenantId, entry.deviceId));
-      return hit ? [toItem(entry, hit.device, hit.row, this.endpoint(hit.device.port))] : [];
+      return hit ? [toItem(entry, hit.device, hit.row, this.endpoint(hit.device.port, proxyPorts))] : [];
     });
     const summary = summariseDevices(found.map(({ device }) => device), now);
 
@@ -96,6 +97,7 @@ export class InstallerDevicesUseCases {
     const result = await this.diagnostics.execute(deviceId, entry.tenantId);
     const { device } = result;
     const setup = await this.expectedSetup(device.manufacturer, device.model);
+    const proxyPorts = (await this.catalog.maskPorts?.()) ?? [];
     return {
       device: {
         id: device.id,
@@ -109,13 +111,13 @@ export class InstallerDevicesUseCases {
       statusLabel: DEVICE_LIFECYCLE_LABELS[device.lifecycleStatus],
       lastSeenAt: device.lastSeen,
       configuredAt: device.configuredAt,
-      errors: result.failures.map((e) => toError(e, this.endpoint(setup.port))),
+      errors: result.failures.map((e) => toError(e, this.endpoint(setup.port, proxyPorts))),
       expectedSetup: { protocol: setup.protocol, serverAddressSet: setup.serverAddressSet, portSet: setup.port !== null },
     };
   }
 
-  private endpoint(port: number | null): ServerEndpoint {
-    return { host: this.config.fleet.telemetryIngestHost || null, port };
+  private endpoint(port: number | null, proxyPorts: number[]): ServerEndpoint {
+    return { host: this.config.fleet.telemetryIngestHost || null, port, ports: proxyPorts };
   }
 
   /** What the device should report with: whether this deployment has a host, and the protocol and port its model uses. */

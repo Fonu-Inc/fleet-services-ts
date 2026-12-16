@@ -5,6 +5,7 @@ import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/do
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { AppConfigService } from '@shared/config';
 import { commandSetupView, withInputs } from './installer-device-commands.use-cases';
+import { TrackerPortsService } from '../services/tracker-ports.service';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -146,6 +147,7 @@ export class InstallerJobsUseCases {
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly commandLog?: DeviceCommandLog,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(DEVICE_LINK) private readonly link?: DeviceLink,
+    @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
   ) {}
 
   /**
@@ -268,11 +270,12 @@ export class InstallerJobsUseCases {
     const serverAddress = this.config?.fleet.telemetryIngestHost ?? '';
     const loadGuides = this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? Promise.resolve([]);
     const log = this.commandLog;
+    const proxy = (await this.ports?.proxyPorts()) ?? null;
     const [guides, commandSetup] = await Promise.all([
       loadGuides,
-      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, this.link, found, serverAddress)) : null,
+      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, this.link, found, serverAddress, proxy)) : null,
     ]);
-    const deviceGuides = withInputs(guides, serverAddress);
+    const deviceGuides = withInputs(guides, serverAddress, proxy);
     return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
   }
 

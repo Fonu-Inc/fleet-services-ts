@@ -84,6 +84,15 @@ export class AppConfigService {
     };
   }
 
+  get trackerProxy() {
+    return {
+      // Installers get a rotating enrolment port and the device check moves trackers to a pool port.
+      enabled: this.config.get<string>("TRACKER_PROXY_ENABLED", "false") === "true",
+      // Traccar's own GT06 port; a catalogue model on it (or on none) goes through the proxy.
+      directPort: Number(this.config.get("TRACKER_PROXY_DIRECT_PORT", 5023)),
+    };
+  }
+
   get traccar() {
     return {
       baseUrl: this.config.get<string>("TRACCAR_BASE_URL", ""),

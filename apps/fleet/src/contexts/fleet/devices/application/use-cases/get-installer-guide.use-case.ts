@@ -40,25 +40,27 @@ export class GetInstallerGuideUseCase {
   async execute(manufacturer: string, model: string): Promise<InstallerGuide> {
     const entry = await this.catalog.findModel(manufacturer, model);
     if (!entry) throw new DeviceModelNotInCatalogError(manufacturer, model);
-    return this.toGuide(entry);
+    return this.toGuide(entry, (await this.catalog.maskPorts?.()) ?? []);
   }
 
   async listAll(): Promise<InstallerGuide[]> {
     const models = await this.catalog.findAll();
-    return models.map((entry) => this.toGuide(entry));
+    const ports = (await this.catalog.maskPorts?.()) ?? [];
+    return models.map((entry) => this.toGuide(entry, ports));
   }
 
-  private toGuide(entry: DeviceCatalogModel): InstallerGuide {
+  private toGuide(entry: DeviceCatalogModel, proxyPorts: number[]): InstallerGuide {
     const host = this.config.fleet.telemetryIngestHost || null;
+    const proxied = proxyPorts.length > 0 && (entry.defaultPort === null || proxyPorts.includes(entry.defaultPort));
     const port = protocolNeedsPort(entry.protocol) ? entry.defaultPort : null;
-    const mask = (text: string) => maskEndpoint(text, { host, port: entry.defaultPort });
+    const mask = (text: string) => maskEndpoint(text, { host, port: entry.defaultPort, ports: proxyPorts });
     return {
       manufacturer: entry.manufacturer,
       model: entry.model,
       configuration: {
         serverAddressSet: Boolean(host),
         protocol: entry.protocol,
-        portSet: port !== null,
+        portSet: port !== null || (proxied && protocolNeedsPort(entry.protocol)),
         smsCommands: entry.smsCommands.map(mask),
         instructions: entry.configurationInstructions && mask(entry.configurationInstructions),
       },

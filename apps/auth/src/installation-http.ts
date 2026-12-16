@@ -22,6 +22,7 @@ import {
 } from './contexts/installation/domain/installation-job.errors';
 import { InvalidInstallerPhotoError } from './contexts/installation/domain/installer-photo';
 import { DeviceCommandError } from './contexts/installation/domain/device-command';
+import { TrackerPortSettingsError } from './contexts/installation/domain/tracker-ports';
 import { DeviceCommandSendFailedError } from './contexts/installation/application/use-cases/installer-device-commands.use-cases';
 import { InstallerNotFoundError, InstallerStateError } from './contexts/installation/domain/installer';
 import { InvalidEvidenceError } from './contexts/installation/domain/installation-evidence';
@@ -60,6 +61,7 @@ export const installationRules: readonly ErrorRule[] = [
   on(InvalidInstallerPhotoError, (e) => new BadRequestException(e.message)),
   on(DeviceCommandError, (e) => new BadRequestException(e.message)),
   on(DeviceCommandSendFailedError, (e) => new BadGatewayException(e.message)),
+  on(TrackerPortSettingsError, (e) => new ConflictException(e.message)),
   on(InvalidEvidenceError, (e) => new BadRequestException(e.message)),
   on(InvalidInstallationDateError, (e) => new BadRequestException(e.message)),
   on(InvalidRejectionReasonError, (e) => new BadRequestException(e.message)),

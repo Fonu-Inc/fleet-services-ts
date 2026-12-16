@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { TOKEN_SERVICE } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
@@ -15,6 +15,8 @@ import { DEVICE_COMMAND_LOG, type DeviceCommandLog, type DeviceCommandSend } fro
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { QUEUED_NOTE, chooseTransport, matchReply, replyWindowMs, smsUri } from '@auth/installation/domain/device-check';
 import { maskEndpoint, revealsEndpoint, type ServerEndpoint } from '@shared/devices';
+import { installerPort, type ProxyPorts } from '@auth/installation/domain/tracker-ports';
+import { TrackerPortsService } from '../services/tracker-ports.service';
 import { DeviceCheckUseCases, toInstallerCheckView } from './device-check.use-cases';
 import { InstallationJobConflictError } from '@auth/installation/domain/installation-job.errors';
 import {
@@ -109,6 +111,7 @@ export async function commandSetupView(
   link: DeviceLink | undefined,
   guides: JobDeviceGuide[],
   serverAddress: string | null,
+  proxy: ProxyPorts | null = null,
 ) {
   const [sends, checks] = await Promise.all([log.forOrder(order.id), log.checksForOrder(order.id)]);
   const imeiOf = (assignmentId: string) => {
@@ -121,7 +124,7 @@ export async function commandSetupView(
     const manufacturer = device?.manufacturer ?? a.expectedManufacturer ?? null;
     const model = device?.model ?? a.expectedModel ?? null;
     const guide = guides.find((g) => sameModel(g, manufacturer, model));
-    const endpoint = { host: serverAddress || null, port: guide?.serverPort ?? null };
+    const endpoint = { host: serverAddress || null, port: guide?.serverPort ?? null, ports: proxy?.maskPorts };
     return {
       index: a.deviceIndex,
       manufacturer,
@@ -138,14 +141,16 @@ export async function commandSetupView(
 /**
  * Each saved command with the values the installer must type, because the system has none for them.
  * The server port is left out, and a literal address or port in the partner's text goes back to its placeholder.
+ * With the proxy on, the port filled in is the current enrolment port.
  */
-export function withInputs(guides: JobDeviceGuide[], serverAddress: string) {
+export function withInputs(guides: JobDeviceGuide[], serverAddress: string, proxy: ProxyPorts | null = null) {
   return guides.map(({ serverPort, ...guide }) => {
-    const endpoint = { host: serverAddress || null, port: serverPort };
+    const endpoint = { host: serverAddress || null, port: serverPort, ports: proxy?.maskPorts };
     const mask = (text: string) => maskEndpoint(text, endpoint);
+    const port = installerPort(serverPort, proxy);
     const system: SystemValues = {
       server_address: serverAddress || null,
-      server_port: serverPort ? String(serverPort) : null,
+      server_port: port ? String(port) : null,
       imei: 'known',
       password: guide.smsPasswordSet ? 'known' : null,
     };
@@ -175,6 +180,7 @@ export class InstallerDeviceCommandsUseCases {
     @Inject(DEVICE_LINK) private readonly link: DeviceLink,
     @Inject(DeviceCheckUseCases) private readonly checks: DeviceCheckUseCases,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
   ) {}
 
   private async jobUnit(accessToken: string, jobId: string, unitIndex: unknown) {
@@ -200,14 +206,16 @@ export class InstallerDeviceCommandsUseCases {
     const { installer, ctx } = await this.jobUnit(accessToken, jobId, input.unit);
     const { order, unit, device, guide, partnerId } = ctx;
     if (!guide) throw new DeviceCommandError('No commands are saved for this device model');
-    const endpoint = { host: this.config.fleet.telemetryIngestHost || null, port: guide.serverPort };
+    const proxy = (await this.ports?.proxyPorts()) ?? null;
+    const endpoint = { host: this.config.fleet.telemetryIngestHost || null, port: guide.serverPort, ports: proxy?.maskPorts };
+    const port = installerPort(guide.serverPort, proxy);
     const template = savedCommand(guide.commands, input.command, endpoint);
     const model = { manufacturer: guide.manufacturer, model: guide.model };
     const password = (await this.guides.smsPassword?.(partnerId, model)) ?? null;
     const values = input.values && typeof input.values === 'object' ? (input.values as Record<string, unknown>) : {};
     const text = fillCommand(template, {
       server_address: this.config.fleet.telemetryIngestHost || null,
-      server_port: guide.serverPort ? String(guide.serverPort) : null,
+      server_port: port ? String(port) : null,
       imei: device?.imei ?? null,
       password,
     }, values);

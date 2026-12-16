@@ -29,6 +29,8 @@ import {
   type GprsSettings,
   type SettingMismatch,
 } from '@auth/installation/domain/device-check';
+import { usesProxy } from '@auth/installation/domain/tracker-ports';
+import { TrackerPortsService } from '../services/tracker-ports.service';
 import { NotifyDeviceVerificationUseCase } from './notify-device-verification.use-case';
 import { NotifyCustomerDeviceLiveUseCase } from './notify-customer-device-live.use-case';
 
@@ -82,7 +84,7 @@ export function toInstallerCheckView(check: DeviceCheck | null) {
     serverMatches: matches(check.expected?.host, 'server host'),
     portMatches: matches(check.expected?.port, 'server port'),
     apnMatches: matches(check.expected?.apn, 'apn'),
-    mismatches: check.mismatches.map(mismatchMessage),
+    mismatches: check.mismatches.map((m) => mismatchMessage(m, check.expected)),
     corrected: check.corrected,
     startedAt: check.startedAt.toISOString(),
     finishedAt: check.finishedAt?.toISOString() ?? null,
@@ -104,6 +106,7 @@ export class DeviceCheckUseCases {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
     @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
+    @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
   ) {}
 
   async unitContext(order: StoredInstallationOrder, unit: StoredDeviceAssignment, installerPartnerId: string | null = null): Promise<UnitContext> {
@@ -116,12 +119,18 @@ export class DeviceCheckUseCases {
     return { order, unit, device, guide, partnerId };
   }
 
-  expected(guide: JobDeviceGuide | null): ExpectedSettings {
-    return {
+  /** With the proxy on, a proxied model is expected on its pool port, and its enrolment port is accepted until the check moves it. */
+  async expected(ctx: UnitContext): Promise<ExpectedSettings> {
+    const { guide } = ctx;
+    const base: ExpectedSettings = {
       host: this.config.fleet.telemetryIngestHost || null,
       port: guide?.serverPort ?? null,
       apn: guide ? expectedApn(guide.commands) : null,
     };
+    const proxy = (await this.ports?.proxyPorts()) ?? null;
+    if (!guide || !ctx.unit.fleetDeviceId || !this.ports || !usesProxy(guide.serverPort, proxy)) return base;
+    const pool = await this.ports.poolPortFor(ctx.unit.fleetDeviceId, ctx.device?.imei ?? null);
+    return pool ? { ...base, port: pool, enrollingPorts: proxy.enrolling } : base;
   }
 
   /** Starts a check for the fleet device's unit on its open job, without waiting for it. */
@@ -199,7 +208,7 @@ export class DeviceCheckUseCases {
       return;
     }
     check.online = state.online;
-    const expected = this.expected(ctx.guide);
+    const expected = await this.expected(ctx);
     check.expected = expected;
     const expectedKnown = Boolean(expected.host || expected.port || expected.apn);
 
@@ -227,6 +236,7 @@ export class DeviceCheckUseCases {
       mismatches: check.mismatches,
       expectedKnown,
       gpsFix: check.gpsFix,
+      expected,
     });
     check.status = verdict.status;
     check.reason = verdict.reason;

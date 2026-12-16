@@ -94,6 +94,10 @@ export { FleetDeviceLink } from "./infrastructure/device-commands/fleet-device.l
 export { DeviceCheckUseCases } from "./application/use-cases/device-check.use-cases";
 export { InstallerDeviceCommandsUseCases } from "./application/use-cases/installer-device-commands.use-cases";
 export { AdminDeviceCommandsUseCases } from "./application/use-cases/admin-device-commands.use-cases";
+export { AdminTrackerPortsUseCases } from "./application/use-cases/admin-tracker-ports.use-cases";
+export { TrackerPortsService } from "./application/services/tracker-ports.service";
+export { TRACKER_PORT_STORE } from "./domain/ports/tracker-port-store.port";
+export { SqlTrackerPortStore } from "./infrastructure/tracker-ports/sql-tracker-port.store";
 export {
   INSTALLER_PHOTO_STORAGE,
   type InstallerPhotoStorage,

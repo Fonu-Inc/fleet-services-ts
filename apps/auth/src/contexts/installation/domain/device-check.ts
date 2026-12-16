@@ -8,7 +8,8 @@ export type GprsSettings = {
   port: number | null;
 };
 
-export type ExpectedSettings = { host: string | null; port: number | null; apn: string | null };
+/** enrollingPorts: enrolment ports a tracker may still be on before the check moves it to `port`. */
+export type ExpectedSettings = { host: string | null; port: number | null; apn: string | null; enrollingPorts?: number[] };
 
 export type SettingMismatch = { field: 'gprs' | 'server host' | 'server port' | 'apn'; actual: string | null; expected: string };
 
@@ -66,9 +67,16 @@ const MISMATCH_MESSAGES: Record<SettingMismatch['field'], string> = {
   apn: "APN doesn't match",
 };
 
+export const STILL_ENROLLING = 'The device is still moving to its permanent server port. Run the check again in a few minutes';
+
+/** The tracker is still on an enrolment port: expected before the check corrects it, not a wrong setting. */
+export function stillEnrolling(mismatch: SettingMismatch, expected?: ExpectedSettings | null): boolean {
+  return mismatch.field === 'server port' && mismatch.actual !== null && !!expected?.enrollingPorts?.includes(Number(mismatch.actual));
+}
+
 /** What an installer is told about a mismatch: never the values, which would show the server. */
-export function mismatchMessage(mismatch: SettingMismatch): string {
-  return MISMATCH_MESSAGES[mismatch.field];
+export function mismatchMessage(mismatch: SettingMismatch, expected?: ExpectedSettings | null): string {
+  return stillEnrolling(mismatch, expected) ? STILL_ENROLLING : MISMATCH_MESSAGES[mismatch.field];
 }
 
 /** The APN a partner's saved APN command sets, when it is literal rather than a placeholder. */
@@ -101,6 +109,7 @@ export type CheckFacts = {
   mismatches: SettingMismatch[];
   expectedKnown: boolean;
   gpsFix: boolean;
+  expected?: ExpectedSettings | null;
 };
 
 /** Passed only when the device is online, its read-back matches what we expect (when we know it), and it has a fix. */
@@ -108,7 +117,8 @@ export function judge(facts: CheckFacts): { status: 'passed' | 'failed'; reason:
   if (!facts.online) return { status: 'failed', reason: 'The device is not connected to the tracking server' };
   if (facts.expectedKnown && !facts.readBack) return { status: 'failed', reason: 'The device did not answer the settings check' };
   if (facts.mismatches.length) {
-    return { status: 'failed', reason: mismatchMessage(facts.mismatches[0]!) };
+    const first = facts.mismatches.find((m) => !stillEnrolling(m, facts.expected)) ?? facts.mismatches[0]!;
+    return { status: 'failed', reason: mismatchMessage(first, facts.expected) };
   }
   if (!facts.gpsFix) return { status: 'failed', reason: 'No GPS fix yet. Make sure the unit can see the sky, then run the check again' };
   return { status: 'passed', reason: null };
