@@ -92,6 +92,22 @@ export function localClock(now: Date, timeZone: string): { day: string; hour: nu
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
+/** The instant a wall-clock hour on a local day falls at, in that zone. */
+export function localHourToUtc(day: string, hour: number, timeZone: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+  const asLocal = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+  return new Date(guess - (asLocal - guess));
+}
+
+export function shiftDay(day: string, days: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
 function ago(lastSeen: string | null, now: Date): string {
   if (!lastSeen) return "No report yet";
   const minutes = Math.max(0, Math.round((now.getTime() - Date.parse(lastSeen)) / 60_000));

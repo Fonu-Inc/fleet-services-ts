@@ -18,13 +18,20 @@ import {
   DIGEST_SEND_HOUR,
   issueTitle,
   localClock,
+  localHourToUtc,
+  shiftDay,
   type DeviceInsightsDigest,
   type DigestTracker,
 } from "./device-insights.domain";
 import { NotificationPreferencesReader } from "./notification-preferences.reader";
 
 export const DEVICE_INSIGHTS_LOCK_ID = 8_246_113_070_131;
-const CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const CHECK_INTERVAL_MS = 60 * 1000;
+const RETRY_AFTER_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A send missed by a restart or an outage still goes out this many days later. */
+const LATE_SEND_DAYS = 2;
+const DUE_PER_SWEEP = 200;
 const POWER_LOOKUPS_IN_PARALLEL = 5;
 /** People who see the whole account; auth already leaves out anyone without tenant access. */
 const DIGEST_ROLES = ["OWNER_OPERATOR", "ENTERPRISE_ADMIN", "FLEET_ADMIN", "OPERATIONS_MANAGER"];
@@ -46,9 +53,8 @@ type DigestRow = { id: string; summary: DeviceInsightsDigest | string; published
 /**
  * Once a day, at 20:00 in the tenant's time zone, a summary of its trackers and vehicles.
  *
- * One row per tenant and day is the claim: whichever replica inserts it builds
- * the digest, and the push and email are stamped on the row so a retry within
- * the day resends neither.
+ * Each send is a stored job due at 20:00 local, so a restart or outage delays it instead of
+ * skipping it. The digest row carries push and email stamps, so a retried job resends neither.
  */
 @Injectable()
 export class DeviceInsightsDigestService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -86,28 +92,66 @@ export class DeviceInsightsDigestService implements OnApplicationBootstrap, OnAp
   }
 
   private async sweep(now: Date): Promise<number> {
-    const tenants = await (await this.connection()).execute<Array<{ tenant_id: string }>>(
-      `select distinct tenant_id from fleet_devices
-       where vehicle_id is not null and lifecycle_status not in ('suspended', 'decommissioned')`,
+    await this.schedule(now);
+    return this.runDue(now);
+  }
+
+  /** Stores yesterday's, today's and tomorrow's send for every tenant with a fitted tracker. */
+  private async schedule(now: Date): Promise<void> {
+    const connection = await this.connection();
+    const tenants = await connection.execute<Array<{ tenant_id: string }>>(
+      `select distinct d.tenant_id from fleet_devices d
+       where d.vehicle_id is not null and d.lifecycle_status not in ('suspended', 'decommissioned')
+         and not exists (select 1 from fleet_device_insight_jobs j where j.tenant_id = d.tenant_id and j.run_at > ?)`,
+      [new Date(now.getTime() + DAY_MS)],
+    );
+    for (const { tenant_id: tenantId } of tenants) {
+      const settings = await this.context.read(tenantId, []);
+      if (!settings) continue;
+      const timeZone = digestTimeZone(settings.timezone);
+      const today = localClock(now, timeZone).day;
+      for (const day of [shiftDay(today, -1), today, shiftDay(today, 1)]) {
+        await connection.execute(
+          `insert into fleet_device_insight_jobs (tenant_id, day, time_zone, run_at) values (?, ?, ?, ?)
+           on conflict (tenant_id, day) do nothing`,
+          [tenantId, day, timeZone, localHourToUtc(day, DIGEST_SEND_HOUR, timeZone)],
+        );
+      }
+    }
+  }
+
+  private async runDue(now: Date): Promise<number> {
+    const connection = await this.connection();
+    const due = await connection.execute<Array<{ tenant_id: string; day: string | Date; time_zone: string; attempts: number }>>(
+      `select tenant_id, day, time_zone, attempts from fleet_device_insight_jobs
+       where status = 'pending' and run_at <= ? and day >= ?::date
+       order by run_at limit ${DUE_PER_SWEEP}`,
+      [now, shiftDay(now.toISOString().slice(0, 10), -LATE_SEND_DAYS)],
     );
     let delivered = 0;
-    for (const { tenant_id: tenantId } of tenants) {
+    for (const job of due) {
+      const day = typeof job.day === "string" ? job.day.slice(0, 10) : localClock(job.day, "UTC").day;
       try {
-        if (await this.forTenant(tenantId, now)) delivered++;
+        if (await this.sendDay(job.tenant_id, day, job.time_zone, now)) delivered++;
+        await connection.execute(
+          `update fleet_device_insight_jobs set status = 'done', done_at = now(), attempts = attempts + 1, last_error = null
+           where tenant_id = ? and day = ?`,
+          [job.tenant_id, day],
+        );
       } catch (error) {
-        this.logger.warn(`device_insights_digest_failed:${tenantId}:${errorMessage(error)}`);
+        this.logger.warn(`device_insights_digest_failed:${job.tenant_id}:${day}:${errorMessage(error)}`);
+        await connection.execute(
+          `update fleet_device_insight_jobs set attempts = attempts + 1, last_error = ?, run_at = ?
+           where tenant_id = ? and day = ?`,
+          [errorMessage(error).slice(0, 500), new Date(now.getTime() + RETRY_AFTER_MS), job.tenant_id, day],
+        );
       }
     }
     return delivered;
   }
 
-  private async forTenant(tenantId: string, now: Date): Promise<boolean> {
-    const settings = await this.context.read(tenantId, []);
-    if (!settings) return false;
-    const timeZone = digestTimeZone(settings.timezone);
-    const { day, hour } = localClock(now, timeZone);
-    if (hour < DIGEST_SEND_HOUR) return false;
-
+  /** Builds, pushes and emails one tenant's digest for a local day; the digest row's stamps stop a resend. */
+  private async sendDay(tenantId: string, day: string, timeZone: string, now: Date): Promise<boolean> {
     const connection = await this.connection();
     let [row] = await connection.execute<DigestRow[]>(
       `select id, summary, published_at, emailed_at from fleet_device_insight_digests where tenant_id = ? and day = ?`,
@@ -178,7 +222,7 @@ export class DeviceInsightsDigestService implements OnApplicationBootstrap, OnAp
     }
 
     const vehicleIds = [...new Set(trackers.map((t) => t.vehicleId))];
-    const activity = (await this.driving.read(tenantId, vehicleIds, 1, timeZone)).filter((a) => a.date.slice(0, 10) === day);
+    const activity = (await this.driving.read(tenantId, vehicleIds, LATE_SEND_DAYS + 1, timeZone)).filter((a) => a.date.slice(0, 10) === day);
     return buildDigest(day, timeZone, trackers, activity, now);
   }
 
