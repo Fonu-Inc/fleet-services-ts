@@ -90,6 +90,37 @@ export class AppConfigService {
       enabled: this.config.get<string>("TRACKER_PROXY_ENABLED", "false") === "true",
       // Traccar's own GT06 port; a catalogue model on it (or on none) goes through the proxy.
       directPort: Number(this.config.get("TRACKER_PROXY_DIRECT_PORT", 5023)),
+      // Shared secret the host proxy sends with each connection report.
+      token: this.config.get<string>("TRACKER_PROXY_TOKEN", ""),
+    };
+  }
+
+  /** Values the platform fills into tracker setup commands, and the checks that keep trackers on TruckMoov MTN SIMs. */
+  get trackerSetup() {
+    const list = (key: string, fallback: string) =>
+      this.config.get<string>(key, fallback).split(",").map((v) => v.trim()).filter(Boolean);
+    const mode = this.config.get<string>("TRACKER_CARRIER_CHECK", "log");
+    const range = (prefix: string, recommended: number, min: number, max: number) => ({
+      recommended: Number(this.config.get(`${prefix}_RECOMMENDED`, recommended)),
+      min: Number(this.config.get(`${prefix}_MIN`, min)),
+      max: Number(this.config.get(`${prefix}_MAX`, max)),
+    });
+    const ranges = {
+      interval_moving: { ...range("TRACKER_INTERVAL_MOVING", 30, 10, 60), unit: "seconds" as const },
+      interval_parked: { ...range("TRACKER_INTERVAL_PARKED", 300, 60, 3600), unit: "seconds" as const },
+      heartbeat_minutes: { ...range("TRACKER_HEARTBEAT", 3, 1, 10), unit: "minutes" as const },
+    };
+    return {
+      ranges,
+      intervalMovingSeconds: ranges.interval_moving.recommended,
+      intervalParkedSeconds: ranges.interval_parked.recommended,
+      heartbeatMinutes: ranges.heartbeat_minutes.recommended,
+      apn: this.config.get<string>("TRACKER_APN", "web.gprs.mtnnigeria.net"),
+      allowedApns: list("TRACKER_ALLOWED_APNS", "web.gprs.mtnnigeria.net"),
+      allowedMcc: this.config.get<string>("TRACKER_ALLOWED_MCC", "621"),
+      allowedMncs: list("TRACKER_ALLOWED_MNC", "30"),
+      iccidPrefix: this.config.get<string>("TRACKER_ICCID_PREFIX", "8923401"),
+      carrierCheck: (mode === "off" || mode === "enforce" ? mode : "log") as "off" | "log" | "enforce",
     };
   }
 

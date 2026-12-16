@@ -1,3 +1,5 @@
+import type { PlatformValue } from '@auth/installation/domain/platform-values';
+import { missingRequiredPurposes } from '@shared/devices';
 import type { StoredDevicePartner, StoredPartnerModel } from '../domain/device-partner';
 import type { KycStatus } from '../domain/kyc';
 
@@ -14,7 +16,7 @@ export function toPartnerView(p: StoredDevicePartner, kycStatus: KycStatus) {
   };
 }
 
-export function toModelView(m: StoredPartnerModel, available?: number) {
+export function toModelView(m: StoredPartnerModel, available?: number, platform: PlatformValue[] = []) {
   return {
     id: m.id,
     brand: m.brand,
@@ -25,6 +27,10 @@ export function toModelView(m: StoredPartnerModel, available?: number) {
     photos: m.photoKeys.length,
     wiringNotes: m.wiringNotes,
     commands: m.commands,
+    // Approved models from before purposes keep working; admin sees what a revision must add.
+    missingRequiredPurposes: missingRequiredPurposes(m.commands),
+    // What the platform fills into {interval_moving}, {interval_parked}, {heartbeat_minutes} and {apn}.
+    platformValues: platform,
     setupSequence: m.setupSequence,
     sampleImei: m.sampleImei,
     version: m.version,
@@ -34,6 +40,7 @@ export function toModelView(m: StoredPartnerModel, available?: number) {
       version: m.pendingRevision.version,
       wiringNotes: m.pendingRevision.wiringNotes,
       commands: m.pendingRevision.commands,
+      missingRequiredPurposes: missingRequiredPurposes(m.pendingRevision.commands),
       setupSequence: m.pendingRevision.setupSequence,
       smsPasswordSet: m.pendingRevision.smsPasswordEnc !== null,
       submittedAt: m.pendingRevision.submittedAt,

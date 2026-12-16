@@ -1,3 +1,4 @@
+import { COMMAND_PURPOSES } from '@shared/devices';
 import {
   Body, Controller, Delete, Get, Headers, Inject, Param, ParseIntPipe, Patch, Post, Query, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
@@ -178,7 +179,10 @@ export class PartnerPortalController {
 
   @Get('models')
   @OnResource('installer.models')
-  @ApiOperation({ summary: "The partner's device models with units available" })
+  @ApiOperation({
+    summary: "The partner's device models with units available",
+    description: 'data.items[] carry commands [{name, command, purpose}], missingRequiredPurposes and platformValues [{key, label, unit, value, recommended, min, max, overridden}]; data.platformDefaults lists the recommended values for a new model.',
+  })
   @ApiQuery({ name: 'status', required: false, enum: PARTNER_MODEL_STATUSES })
   async models(@Query('status') status?: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.listModels(bearer(authorization), oneOf('status', status, PARTNER_MODEL_STATUSES))));
@@ -186,7 +190,10 @@ export class PartnerPortalController {
 
   @Post('models')
   @OnResource('installer.models')
-  @ApiOperation({ summary: 'Add a model for approval: brand, manufacturer, model, deviceType, features, wiringNotes, commands, setupSequence' })
+  @ApiOperation({
+    summary: 'Add a model for approval: brand, manufacturer, model, deviceType, features, wiringNotes, commands, setupSequence',
+    description: `commands[] are {name, command, purpose}. purpose is one of ${COMMAND_PURPOSES.join(', ')}; left out, it is inferred from the command. Admin approves only once server_setup, reporting_interval and heartbeat each have a command. Placeholders the platform fills: {server_address}, {server_port}, {imei}, {password} (only when an SMS password is set), {interval_moving}, {interval_parked}, {heartbeat_minutes}, {apn}.`,
+  })
   async createModel(@Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.createModel(bearer(authorization), body ?? {})), 'Model sent for approval');
   }
@@ -200,7 +207,7 @@ export class PartnerPortalController {
 
   @Patch('models/:id')
   @OnResource('installer.models')
-  @ApiOperation({ summary: 'Edit a model. Approved models only take wiringNotes, commands and setupSequence.' })
+  @ApiOperation({ summary: 'Edit a model. Approved models only take wiringNotes, commands ({name, command, purpose}) and setupSequence.' })
   async updateModel(@Param('id') id: string, @Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.updateModel(bearer(authorization), id, body ?? {})), 'Model updated');
   }

@@ -39,6 +39,17 @@ describe('approved model edits', () => {
     expect(current().pendingRevision).toBeNull();
   });
 
+  it('take a purpose per command, inferring it when left out and refusing an unknown one', async () => {
+    const { uc, current } = portal(live());
+    const view = await uc.updateModel('t', 'm1', { commands: [
+      { name: 'Point at server', command: 'SERVER,1,{server_address},{server_port},0#' },
+      { name: 'Every 30s', command: 'TIMER,{interval_moving},{interval_parked}#', purpose: 'reporting_interval' },
+    ] });
+    expect(current().pendingRevision?.commands.map((c) => c.purpose)).toEqual(['server_setup', 'reporting_interval']);
+    expect(view.pendingRevision?.missingRequiredPurposes).toEqual(['heartbeat']);
+    await expect(uc.updateModel('t', 'm1', { commands: [{ name: 'X', command: 'X#', purpose: 'teleport' }] })).rejects.toThrow();
+  });
+
   it('refuse identity changes', async () => {
     const { uc } = portal(live());
     await expect(uc.updateModel('t', 'm1', { model: 'FMB130' })).rejects.toThrow('only takes changes');
@@ -55,15 +66,27 @@ function admin(model: StoredPartnerModel) {
   return { uc, current: () => model };
 }
 
-const withRevision = () => ({ ...live(), pendingRevision: {
-  version: 2, wiringNotes: 'Red to ACC', commands: [], setupSequence: [], smsPasswordEnc: 'enc:x', submittedAt: new Date().toISOString(),
-} });
+const REQUIRED = [
+  { name: 'Server', command: 'SERVER,1,{server_address},{server_port},0#', purpose: 'server_setup' },
+  { name: 'Timer', command: 'TIMER,{interval_moving},{interval_parked}#', purpose: 'reporting_interval' },
+  { name: 'Heartbeat', command: 'HBT,{heartbeat_minutes}#', purpose: 'heartbeat' },
+];
+
+const withRevision = (commands: unknown[] = REQUIRED) => ({ ...live(), pendingRevision: {
+  version: 2, wiringNotes: 'Red to ACC', commands, setupSequence: [], smsPasswordEnc: null, submittedAt: new Date().toISOString(),
+} } as unknown as StoredPartnerModel);
 
 describe('admin review of a new version', () => {
   it('approving makes it live', async () => {
     const { uc, current } = admin(withRevision());
     await uc.approveModel('t', 'm1');
-    expect(current()).toMatchObject({ version: 2, wiringNotes: 'Red to ACC', smsPasswordEnc: 'enc:x', pendingRevision: null, status: 'approved', reviewedBy: 'a2' });
+    expect(current()).toMatchObject({ version: 2, wiringNotes: 'Red to ACC', smsPasswordEnc: null, pendingRevision: null, status: 'approved', reviewedBy: 'a2' });
+  });
+
+  it('refuses a version missing a required command purpose, and never asks for an SMS password', async () => {
+    const { uc, current } = admin(withRevision([REQUIRED[0]]));
+    await expect(uc.approveModel('t', 'm1')).rejects.toThrow('Add commands for: reporting interval, heartbeat');
+    expect(current().version).toBe(1);
   });
 
   it('rejecting keeps the live version approved', async () => {

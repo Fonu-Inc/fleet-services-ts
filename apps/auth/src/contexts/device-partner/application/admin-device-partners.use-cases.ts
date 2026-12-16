@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
+import { missingPurposesMessage, missingRequiredPurposes } from '@shared/devices';
 import { Role } from '@shared/rbac';
 import {
   AUTH_NOTIFIER, EmailTakenError, ID_GENERATOR, INVITE_REPOSITORY, SESSION_STORE, TOKEN_SERVICE, USER_REPOSITORY,
@@ -33,6 +34,7 @@ import { isKycFailed, type KycSubject } from '../domain/kyc';
 import { OwnerOperatorIdChecksAdmin } from '@auth/onboarding/application/owner-operator-id-checks.admin';
 import { KycService } from './kyc.service';
 import { toModelView, toPartnerView } from './partner-views';
+import { ModelSetupValuesService } from '@auth/installation/application/services/model-setup-values.service';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
 import { InviteGate } from '../../../invite-gate';
 
@@ -78,7 +80,14 @@ export class AdminDevicePartnersUseCases {
     @Inject(DeviceStockWaitlistRepository) private readonly stock: DeviceStockWaitlistRepository,
     @Optional() @Inject(OwnerOperatorIdChecksAdmin) private readonly ownerOperators?: OwnerOperatorIdChecksAdmin,
     @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
+    @Optional() @Inject(ModelSetupValuesService) private readonly setupValues?: ModelSetupValuesService,
   ) {}
+
+  private async platformOf(models: { catalogId: string | null }[]) {
+    if (!this.setupValues) return () => [];
+    return this.setupValues.forCatalogIds(models.map((m) => m.catalogId));
+  }
+
 
   async list(token: string, query: DevicePartnerListFilter & { page?: number; limit?: number }) {
     await this.staff(token, 'admin.device_partners.read');
@@ -329,7 +338,8 @@ export class AdminDevicePartnersUseCases {
   async models(token: string, status?: PartnerModelStatus) {
     await this.staff(token, 'admin.device_partners.read');
     const models = await this.repo.models({ status });
-    return { items: models.map((m) => ({ ...toModelView(m), partner: { id: m.partnerId, companyName: m.companyName } })) };
+    const platform = await this.platformOf(models);
+    return { items: models.map((m) => ({ ...toModelView(m, undefined, platform(m.catalogId)), partner: { id: m.partnerId, companyName: m.companyName } })) };
   }
 
   /** One model with short-lived links to its photos, for the review dialog. */
@@ -338,7 +348,28 @@ export class AdminDevicePartnersUseCases {
     const model = await this.foundModel(id);
     const partner = await this.found(model.partnerId);
     const photoUrls = await Promise.all(model.photoKeys.map((key) => this.storage.createPresignedDownloadUrl({ key, expiresIn: 300 })));
-    return { ...toModelView(model), partner: { id: partner.id, companyName: partner.companyName }, photoUrls };
+    return { ...toModelView(model, undefined, (await this.platformOf([model]))(model.catalogId)), partner: { id: partner.id, companyName: partner.companyName }, photoUrls };
+  }
+
+  /**
+   * Sets a model's own intervals, heartbeat or APN; null resets a key to the recommended value. The id is a partner model
+   * (its catalogue entry is changed) or a catalogue model.
+   */
+  async setPlatformValues(token: string, id: string, input: Record<string, unknown>) {
+    const staff = await this.staff(token, 'admin.device_partners.manage');
+    if (!this.setupValues) throw new DevicePartnerStateError('Platform values are not available here');
+    const partnerModel = await this.repo.model(id);
+    if (partnerModel && !partnerModel.catalogId) throw new DevicePartnerStateError('Approve the model first; its platform values live on the catalogue model');
+    const catalogId = partnerModel?.catalogId ?? id;
+    const updated = await this.setupValues.update(catalogId, input ?? {});
+    await this.activity.record({
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.device_model.platform_values_updated', entityType: 'device_model',
+      entityId: catalogId, summary: 'Platform values updated', actorId: staff.id, actorRole: staff.role, actorEmail: staff.email,
+      metadata: { values: Object.fromEntries(updated.platformValues.map((v) => [v.key, v.overridden ? v.value : null])) },
+    });
+    if (!partnerModel) return updated;
+    const partner = await this.found(partnerModel.partnerId);
+    return { ...toModelView(partnerModel, undefined, updated.platformValues), partner: { id: partner.id, companyName: partner.companyName } };
   }
 
   /** Approving links the model to the platform catalog, adding the catalog entry if this is its first supplier. */
@@ -347,6 +378,8 @@ export class AdminDevicePartnersUseCases {
     const model = await this.foundModel(id);
     const problem = typedIpProblem(model.pendingRevision?.commands ?? model.commands);
     if (problem) throw new DevicePartnerStateError(problem);
+    const missing = missingRequiredPurposes(model.pendingRevision?.commands ?? model.commands);
+    if (missing.length) throw new DevicePartnerStateError(missingPurposesMessage(missing));
     if (model.pendingRevision) {
       const { submittedAt: _submitted, ...revision } = model.pendingRevision;
       const next: StoredPartnerModel = {
@@ -355,7 +388,7 @@ export class AdminDevicePartnersUseCases {
       };
       await this.repo.saveModel(next);
       await this.auditModel(staff, 'approved', next);
-      return toModelView(next);
+      return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
     }
     if (model.status === 'approved') throw new DevicePartnerStateError('This model is already approved');
     let catalog = await this.catalog.findByManufacturerAndModel(model.manufacturer, model.model);
@@ -378,7 +411,7 @@ export class AdminDevicePartnersUseCases {
     // Stock sent while the model waited goes in with it.
     const waiting = (await this.repo.restocks({ partnerId: next.partnerId, status: 'pending' })).filter((r) => r.partnerModelId === next.id);
     if (waiting.length) await this.importRestocks(waiting, staff.id);
-    return toModelView(next);
+    return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
   async rejectModel(token: string, id: string, reason: unknown) {
@@ -391,7 +424,7 @@ export class AdminDevicePartnersUseCases {
       const next: StoredPartnerModel = { ...model, pendingRevision: null, revisionRejectionReason: reasonOf(reason), updatedAt: new Date() };
       await this.repo.saveModel(next);
       await this.auditModel(staff, 'rejected', next);
-      return toModelView(next);
+      return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
     }
     if (model.status === 'rejected') throw new DevicePartnerStateError('This model is already rejected');
     const next: StoredPartnerModel = {
@@ -399,7 +432,7 @@ export class AdminDevicePartnersUseCases {
     };
     await this.repo.saveModel(next);
     await this.auditModel(staff, 'rejected', next);
-    return toModelView(next);
+    return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
   async restocks(token: string, status?: RestockStatus) {

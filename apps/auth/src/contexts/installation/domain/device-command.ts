@@ -15,7 +15,23 @@ export type SystemValues = {
   server_port: string | null;
   imei: string | null;
   password: string | null;
+  interval_moving?: string | null;
+  interval_parked?: string | null;
+  heartbeat_minutes?: string | null;
+  apn?: string | null;
 };
+
+/** Platform values for a model: config defaults with the catalogue's per-model overrides. */
+export type SetupValues = { intervalMovingSeconds: number; intervalParkedSeconds: number; heartbeatMinutes: number; apn: string | null };
+
+export function setupSystemValues(values: SetupValues | null | undefined): Pick<SystemValues, 'interval_moving' | 'interval_parked' | 'heartbeat_minutes' | 'apn'> {
+  return {
+    interval_moving: values ? String(values.intervalMovingSeconds) : null,
+    interval_parked: values ? String(values.intervalParkedSeconds) : null,
+    heartbeat_minutes: values ? String(values.heartbeatMinutes) : null,
+    apn: values?.apn || null,
+  };
+}
 
 const PLACEHOLDER = /\{([a-z0-9_]+)\}/gi;
 const INPUT_VALUE = /^[\w.,:+\-@/]{1,64}$/;
@@ -28,6 +44,10 @@ const SYSTEM_ALIASES: Record<string, keyof SystemValues> = {
   imei: 'imei',
   password: 'password',
   sms_password: 'password',
+  interval_moving: 'interval_moving',
+  interval_parked: 'interval_parked',
+  heartbeat_minutes: 'heartbeat_minutes',
+  apn: 'apn',
 };
 
 export const SEND_COMMAND_STATUSES = ['en_route', 'in_progress'] as const;
@@ -51,7 +71,7 @@ export function fillCommand(template: string, system: SystemValues, values: Reco
   return template.replace(PLACEHOLDER, (_, raw: string) => {
     const name = raw.toLowerCase();
     const known = SYSTEM_ALIASES[name];
-    const systemValue = known ? system[known] : null;
+    const systemValue = known ? system[known] ?? null : null;
     if (systemValue) return systemValue;
     const value = typeof given[name] === 'string' ? (given[name] as string).trim() : '';
     if (!value) throw new DeviceCommandError(`Enter a value for ${name.replace(/_/g, ' ')}`);

@@ -59,3 +59,16 @@ export { isLuhnValid } from "./imei";
 export { VEHICLE_PAPER_TYPES, vehiclePapersPendingSql, type VehiclePaperType } from "./vehicle-papers";
 
 export { hasTypedIpv4, maskEndpoint, revealsEndpoint, type ServerEndpoint } from "./server-endpoint";
+
+export {
+  COMMAND_PURPOSES,
+  INSTALLER_SETUP_ORDER,
+  REQUIRED_COMMAND_PURPOSES,
+  inferPurpose,
+  isCommandPurpose,
+  missingPurposesMessage,
+  missingRequiredPurposes,
+  purposeLabel,
+  purposeOf,
+  type CommandPurpose,
+} from "./command-purpose";

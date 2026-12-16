@@ -1,4 +1,4 @@
-import { hasTypedIpv4 } from '@shared/devices';
+import { hasTypedIpv4, purposeOf, type CommandPurpose } from '@shared/devices';
 
 export const DEVICE_PARTNER_STATUSES = ['invited', 'active', 'suspended', 'terminated'] as const;
 export type DevicePartnerStatus = (typeof DEVICE_PARTNER_STATUSES)[number];
@@ -40,6 +40,9 @@ export type StoredDevicePartner = {
   updatedAt: Date;
 };
 
+/** A saved command; purpose says which setup step or action it is. */
+export type PartnerModelCommand = { name: string; command: string; purpose: CommandPurpose; description?: string };
+
 export const PARTNER_MODEL_STATUSES = ['waiting', 'approved', 'rejected'] as const;
 export type PartnerModelStatus = (typeof PARTNER_MODEL_STATUSES)[number];
 
@@ -52,7 +55,7 @@ export type PartnerModelFeature = (typeof PARTNER_MODEL_FEATURES)[number];
 export type PartnerModelRevision = {
   version: number;
   wiringNotes: string | null;
-  commands: { name: string; command: string; description?: string }[];
+  commands: PartnerModelCommand[];
   setupSequence: string[];
   smsPasswordEnc: string | null;
   submittedAt: string;
@@ -69,7 +72,7 @@ export type StoredPartnerModel = {
   features: PartnerModelFeature[];
   photoKeys: string[];
   wiringNotes: string | null;
-  commands: { name: string; command: string; description?: string }[];
+  commands: PartnerModelCommand[];
   setupSequence: string[];
   /** A unit of this model, so admin can check it on the platform before approving. */
   sampleImei: string | null;
@@ -123,4 +126,10 @@ export class DevicePartnerStateError extends Error {
 export function typedIpProblem(commands: { name: string; command: string }[]): string | null {
   const found = commands.find((c) => hasTypedIpv4(c.command));
   return found ? `Command "${found.name}" contains a typed IP address. Use {server_address} instead.` : null;
+}
+
+/** Saved commands as read back: a row from before purposes gets the inferred one. */
+export function withPurposes(value: unknown): PartnerModelCommand[] {
+  const list = Array.isArray(value) ? (value as Array<{ name: string; command: string; purpose?: unknown; description?: string }>) : [];
+  return list.map((c) => ({ ...c, purpose: purposeOf(c) }));
 }

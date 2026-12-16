@@ -10,7 +10,7 @@ import type {
   StoredPartnerModel,
   StoredRestock,
 } from '../domain/device-partner';
-import { DevicePartnerStateError } from '../domain/device-partner';
+import { DevicePartnerStateError, withPurposes } from '../domain/device-partner';
 import type { WaitingDeviceRequest } from '../domain/device-request-notice';
 import { ORGANISATION_NAME } from '../../../mikro-device-setup-request.repository';
 import type { KycDocument, KycStatus, KycSubject, KycVerdict, StoredKyc } from '../domain/kyc';
@@ -35,8 +35,8 @@ const toPartner = (r: Row): StoredDevicePartner => ({
 const toModel = (r: Row): StoredPartnerModel => ({
   id: r.id, partnerId: r.partner_id, catalogId: r.catalog_id, brand: r.brand, manufacturer: r.manufacturer, model: r.model,
   deviceType: r.device_type, features: r.features ?? [], photoKeys: r.photo_keys ?? [], wiringNotes: r.wiring_notes,
-  commands: r.commands ?? [], setupSequence: r.setup_sequence ?? [], sampleImei: r.sample_imei ?? null, version: r.version ?? 1, smsPasswordEnc: r.sms_password_enc ?? null,
-  pendingRevision: r.pending_revision ?? null, revisionRejectionReason: r.revision_rejection_reason ?? null,
+  commands: withPurposes(r.commands), setupSequence: r.setup_sequence ?? [], sampleImei: r.sample_imei ?? null, version: r.version ?? 1, smsPasswordEnc: r.sms_password_enc ?? null,
+  pendingRevision: r.pending_revision ? { ...r.pending_revision, commands: withPurposes(r.pending_revision.commands) } : null, revisionRejectionReason: r.revision_rejection_reason ?? null,
   status: r.status, rejectionReason: r.rejection_reason,
   reviewedBy: r.reviewed_by, reviewedAt: date(r.reviewed_at), createdAt: new Date(r.created_at), updatedAt: new Date(r.updated_at),
 });

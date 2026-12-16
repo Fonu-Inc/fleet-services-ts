@@ -4,7 +4,7 @@ import { AdminJobChangesUseCases } from '@auth/installation/application/use-case
 import type { PermissionKey } from '@shared/access';
 import { AppConfigService } from '@shared/config';
 import { SecretCipherService } from '@shared/crypto';
-import { isLuhnValid } from '@shared/devices';
+import { COMMAND_PURPOSES, inferPurpose, isCommandPurpose, isLuhnValid, type CommandPurpose } from '@shared/devices';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { ObjectStorageService } from '@shared/object-storage';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
@@ -38,11 +38,17 @@ import { AdminDevicePartnersUseCases } from './admin-device-partners.use-cases';
 import { KycService } from './kyc.service';
 import { requirePartner, type PartnerCaller } from './partner-caller';
 import { toModelView, toPartnerView } from './partner-views';
+import { ModelSetupValuesService } from '@auth/installation/application/services/model-setup-values.service';
 
 const MAX_RESTOCK_ROWS = 5000;
 const MAX_MODEL_PHOTOS = 6;
 const URL_TTL_SECONDS = 300;
 const BRANDING_KEYS = ['primaryColor', 'secondaryColor', 'accentColor'] as const;
+
+const sameCommands = (a: StoredPartnerModel['commands'], b: StoredPartnerModel['commands']) => {
+  const canon = (list: StoredPartnerModel['commands']) => JSON.stringify(list.map((c) => [c.name, c.command, c.purpose, c.description ?? null]));
+  return canon(a) === canon(b);
+};
 
 const fail = (field: string, message: string): never => {
   throw new OnboardingValidationError(field, message);
@@ -107,7 +113,14 @@ export class PartnerPortalUseCases {
     @Inject(FleetFactsService) private readonly fleet: FleetFactsService,
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
     @Optional() @Inject(AdminJobChangesUseCases) private readonly jobs?: AdminJobChangesUseCases,
+    @Optional() @Inject(ModelSetupValuesService) private readonly setupValues?: ModelSetupValuesService,
   ) {}
+
+  private async platformOf(models: { catalogId: string | null }[]) {
+    if (!this.setupValues) return () => [];
+    return this.setupValues.forCatalogIds(models.map((m) => m.catalogId));
+  }
+
 
   async getStarted(token: string) {
     const { partner } = await this.caller(token, 'installer.profile.read', true);
@@ -261,14 +274,18 @@ export class PartnerPortalUseCases {
     const { partner } = await this.caller(token, 'installer.models.read');
     const [models, stock] = await Promise.all([this.repo.models({ partnerId: partner.id, status }), this.repo.stockByModel(partner.id)]);
     const free = new Map(stock.map((s) => [s.model_id, s.available]));
-    return { items: models.map((m) => toModelView(m, free.get(m.id) ?? 0)) };
+    const platform = await this.platformOf(models);
+    return {
+      items: models.map((m) => toModelView(m, free.get(m.id) ?? 0, platform(m.catalogId))),
+      platformDefaults: this.setupValues?.values() ?? [],
+    };
   }
 
   async getModel(token: string, id: string) {
     const { partner } = await this.caller(token, 'installer.models.read');
     const model = await this.ownModel(partner.id, id);
     const photoUrls = await Promise.all(model.photoKeys.map((key) => this.storage.createPresignedDownloadUrl({ key, expiresIn: URL_TTL_SECONDS })));
-    return { ...toModelView(model), photoUrls };
+    return { ...toModelView(model, undefined, (await this.platformOf([model]))(model.catalogId)), photoUrls };
   }
 
   /** New models wait for Platform Admin approval; stock can only be added for approved ones. */
@@ -286,7 +303,7 @@ export class PartnerPortalUseCases {
     };
     await this.repo.saveModel(model);
     await this.audit(caller, 'installer.device_partner.model_added', `Device model added: ${model.manufacturer} ${model.model}`, 'device_partner_model', model.id);
-    return toModelView(model);
+    return toModelView(model, undefined, (await this.platformOf([model]))(model.catalogId));
   }
 
   /**
@@ -303,7 +320,10 @@ export class PartnerPortalUseCases {
       || details.brand !== model.brand || details.deviceType !== model.deviceType || details.features.join() !== model.features.join())) {
       throw new DevicePartnerStateError('An approved model only takes changes to its wiring notes, commands, setup steps and SMS password');
     }
-    if (model.status === 'approved') return toModelView(await this.revise(model, details, input));
+    if (model.status === 'approved') {
+      const revised = await this.revise(model, details, input);
+      return toModelView(revised, undefined, (await this.platformOf([revised]))(revised.catalogId));
+    }
     const clash = await this.repo.modelByPair(caller.partner.id, details.manufacturer, details.model);
     if (clash && clash.id !== model.id) throw new DevicePartnerStateError('You have already added this manufacturer and model');
     const next: StoredPartnerModel = {
@@ -311,7 +331,7 @@ export class PartnerPortalUseCases {
       status: 'waiting', rejectionReason: null, reviewedBy: null, reviewedAt: null,
     };
     await this.repo.saveModel(next);
-    return toModelView(next);
+    return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
   async uploadModelPhoto(token: string, id: string, file?: UploadedDocumentFile) {
@@ -325,7 +345,7 @@ export class PartnerPortalUseCases {
     await this.storage.putObject({ key, body: image.buffer, contentType: image.mimeType, visibility: 'private' });
     const next = { ...model, photoKeys: [...model.photoKeys, key], updatedAt: new Date() };
     await this.repo.saveModel(next);
-    return toModelView(next);
+    return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
   async removeModelPhoto(token: string, id: string, index: number) {
@@ -336,7 +356,7 @@ export class PartnerPortalUseCases {
     const next = { ...model, photoKeys: model.photoKeys.filter((_, i) => i !== index), updatedAt: new Date() };
     await this.repo.saveModel(next);
     await this.storage.deleteObject(key, 'private').catch(() => this.logger.warn(`partner_model_photo_orphaned:${key}`));
-    return toModelView(next);
+    return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
   async stock(token: string) {
@@ -596,7 +616,7 @@ export class PartnerPortalUseCases {
   private async revise(model: StoredPartnerModel, details: ReturnType<PartnerPortalUseCases['modelDetails']>, input: PartnerModelInput) {
     const base = model.pendingRevision ?? model;
     const smsPasswordEnc = this.smsPassword(input, base.smsPasswordEnc);
-    const sameAsLive = details.wiringNotes === model.wiringNotes && JSON.stringify(details.commands) === JSON.stringify(model.commands)
+    const sameAsLive = details.wiringNotes === model.wiringNotes && sameCommands(details.commands, model.commands)
       && JSON.stringify(details.setupSequence) === JSON.stringify(model.setupSequence)
       && (input.smsPassword === undefined ? smsPasswordEnc === model.smsPasswordEnc : false);
     const next: StoredPartnerModel = {
@@ -651,10 +671,18 @@ export class PartnerPortalUseCases {
     const commands = value.map((c: Record<string, unknown>) => ({
       name: text('commands.name', c?.name, 1, 80),
       command: text('commands.command', c?.command, 1, 500),
+      purpose: this.purpose(c?.purpose, c?.command),
       ...(c?.description ? { description: text('commands.description', c.description, 1, 500) } : {}),
     }));
     const problem = typedIpProblem(commands);
     return problem ? fail('commands', problem) : commands;
+  }
+
+  /** Left out, it is inferred from the command text, so older clients keep working. */
+  private purpose(value: unknown, command: unknown): CommandPurpose {
+    if (value === undefined || value === null || value === '') return inferPurpose(typeof command === 'string' ? command : '');
+    if (!isCommandPurpose(value)) return fail('commands.purpose', `commands.purpose must be one of: ${COMMAND_PURPOSES.join(', ')}`);
+    return value;
   }
 
   private steps(value: unknown): string[] {
