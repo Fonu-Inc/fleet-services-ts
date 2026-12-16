@@ -292,7 +292,7 @@ export class ViolationsService {
       const started = await this.repo.startStreak(fix.tenantId, rule.id, fix.vehicleId, fix.at);
       if (fix.at.getTime() - started.getTime() >= (rule.trigger.minDurationSeconds ?? 0) * 1000) {
         const raised = await this.raise(rule, subject, `${Math.round(fix.speedKph!)} km/h`, fix, `streak:${fix.vehicleId}:${started.toISOString()}`);
-        if (raised && behaviourDriverId) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
+        if (raised) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
       }
     }
     await this.repo.endStreaks(fix.tenantId, fix.vehicleId, ended);
@@ -309,26 +309,14 @@ export class ViolationsService {
       }
     }
 
-    if (behaviourDriverId && deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
+    if (deviceReportsOverspeed(fix.alarm)) await this.recordBehavior(fix, behaviourDriverId, "overspeeding");
 
     const alarmed = harshTypesFromAlarm(fix.alarm);
     await this.measureHarsh(fix, rules, subject, behaviourDriverId, alarmed);
 
     for (const type of alarmed) {
-      let sourceKey = `alarm:${fix.vehicleId}:${fix.at.toISOString()}:${type}`;
-      if (behaviourDriverId) {
-        const recorded = await this.behavior.recordEvent(fix.tenantId, {
-          driverId: behaviourDriverId,
-          vehicleId: fix.vehicleId,
-          type,
-          severity: "medium",
-          speedKph: fix.speedKph,
-          latitude: fix.latitude,
-          longitude: fix.longitude,
-          occurredAt: fix.at.toISOString(),
-        });
-        sourceKey = `event:${recorded.id}`;
-      }
+      const recorded = await this.recordBehavior(fix, behaviourDriverId, type);
+      const sourceKey = recorded ? `event:${recorded.id}` : `alarm:${fix.vehicleId}:${fix.at.toISOString()}:${type}`;
       await this.onHarshEvent({ tenantId: fix.tenantId, type, vehicleId: fix.vehicleId, driverId, latitude: fix.latitude, longitude: fix.longitude, at: fix.at, sourceKey });
     }
   }
@@ -356,12 +344,14 @@ export class ViolationsService {
         if (!ruleIsLive(rule, fix.at) || !ruleApplies(rule, subject)) continue;
         raised = (await this.raise(rule, subject, `${g.toFixed(2)} g`, fix, `measured:${fix.vehicleId}:${fix.at.toISOString()}:${type}`)) || raised;
       }
-      if (raised && behaviourDriverId) await this.recordBehavior(fix, behaviourDriverId, type);
+      if (raised) await this.recordBehavior(fix, behaviourDriverId, type);
     }
   }
 
-  private async recordBehavior(fix: Fix, driverId: string, type: "overspeeding" | HarshType) {
-    await this.behavior.recordEvent(fix.tenantId, {
+  /** Recorded for the vehicle even with no known driver, so vehicle insights count it. */
+  private async recordBehavior(fix: Fix, driverId: string | null, type: "overspeeding" | HarshType) {
+    if (!fix.vehicleId) return null;
+    return this.behavior.recordEvent(fix.tenantId, {
       driverId,
       vehicleId: fix.vehicleId,
       type,

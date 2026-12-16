@@ -1,6 +1,7 @@
 import { ACTIVE_JOB_STATUSES } from "../../dispatch/domain/active-job-statuses";
 import type { DispatchJob } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
 import type { AnalyticsRange } from "./analytics-range";
+import type { DailyDriving } from "../infrastructure/http-daily-driving.reader";
 
 export type VehicleUtilizationInput = { id: string; plateNumber: string; make: string | null; model: string; status: string; type: string | null };
 
@@ -16,8 +17,11 @@ export type VehicleUtilizationRow = {
   revenue: number;
   activeDays: number;
   utilizationPercent: number;
-  /** End of the latest job occupancy up to the end of the window; null when none. */
+  /** End of the latest job occupancy or driving day up to the end of the window; null when none. */
   lastActiveAt: string | null;
+  distanceKm: number;
+  drivingMinutes: number;
+  idleMinutes: number;
 };
 
 export type UtilizationDay = { date: string; activeVehicles: number };
@@ -60,6 +64,7 @@ export function buildUtilizationRows(
   jobs: DispatchJob[],
   range: AnalyticsRange,
   now: number = Date.now(),
+  driving: DailyDriving[] = [],
 ): { rows: VehicleUtilizationRow[]; daily: UtilizationDay[] } {
   const jobsByVehicle = new Map<string, DispatchJob[]>();
   for (const job of jobs) {
@@ -68,6 +73,14 @@ export function buildUtilizationRows(
   }
 
   const rangeEnd = Date.parse(range.to);
+  const firstDay = Math.floor(Date.parse(range.from) / DAY_MS);
+  const lastDay = Math.floor(rangeEnd / DAY_MS);
+  const drivingByVehicle = new Map<string, Array<DailyDriving & { day: number }>>();
+  for (const d of driving) {
+    const day = Math.floor(Date.parse(`${d.date}T00:00:00.000Z`) / DAY_MS);
+    if (Number.isNaN(day) || day < firstDay || day > lastDay) continue;
+    drivingByVehicle.set(d.vehicleId, [...(drivingByVehicle.get(d.vehicleId) ?? []), { ...d, day }]);
+  }
   const activeByDay = new Map<string, number>();
   const rows = vehicles.map((vehicle) => {
     const vehicleJobs = jobsByVehicle.get(vehicle.id) ?? [];
@@ -82,6 +95,13 @@ export function buildUtilizationRows(
       if (!window) continue;
       touching++;
       addDays(days, window);
+    }
+    const drove = drivingByVehicle.get(vehicle.id) ?? [];
+    for (const d of drove) {
+      if (d.trips <= 0 && d.distanceKm <= 0) continue;
+      days.add(String(d.day));
+      // Lagos is UTC+1: the driving day ends at 23:00 UTC.
+      lastActive = Math.max(lastActive ?? 0, Math.min((d.day + 1) * DAY_MS - 3_600_000 - 1, rangeEnd, now));
     }
     for (const day of days) activeByDay.set(day, (activeByDay.get(day) ?? 0) + 1);
     const delivered = vehicleJobs.filter((job) => job.status === "delivered" && inRange(job.updatedAt, range));
@@ -99,10 +119,12 @@ export function buildUtilizationRows(
       activeDays,
       utilizationPercent: round1((activeDays / range.days) * 100),
       lastActiveAt: lastActive === null ? null : new Date(lastActive).toISOString(),
+      distanceKm: round1(drove.reduce((sum, d) => sum + d.distanceKm, 0)),
+      drivingMinutes: Math.round(drove.reduce((sum, d) => sum + d.drivingMinutes, 0)),
+      idleMinutes: Math.round(drove.reduce((sum, d) => sum + d.idleMinutes, 0)),
     };
   });
 
-  const firstDay = Math.floor(Date.parse(range.from) / DAY_MS);
   const daily = Array.from({ length: range.days }, (_, i) => ({
     date: new Date((firstDay + i) * DAY_MS).toISOString().slice(0, 10),
     activeVehicles: activeByDay.get(String(firstDay + i)) ?? 0,
@@ -115,7 +137,7 @@ export function summarizeUtilization(rows: VehicleUtilizationRow[]) {
   return {
     fleetSize: rows.length,
     avgUtilizationPercent: round1(average),
-    idleVehicles: rows.filter((row) => row.totalJobs === 0).length,
+    idleVehicles: rows.filter((row) => row.activeDays === 0).length,
     fleetRevenue: rows.reduce((sum, row) => sum + row.revenue, 0),
     highCount: rows.filter((row) => row.utilizationPercent > 70).length,
     mediumCount: rows.filter((row) => row.utilizationPercent >= 30 && row.utilizationPercent <= 70).length,

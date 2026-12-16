@@ -3,7 +3,7 @@ import { EntitySchema } from "@mikro-orm/core";
 export class DriverBehaviorEventRecord {
   id!: string;
   tenantId!: string;
-  driverId!: string;
+  driverId!: string | null;
   vehicleId!: string | null;
   type!: string;
   severity!: string;
@@ -20,7 +20,7 @@ export const DriverBehaviorEventRecordSchema = new EntitySchema<DriverBehaviorEv
   properties: {
     id: { type: "string", primary: true },
     tenantId: { fieldName: "tenant_id", type: "string", length: 64, index: true },
-    driverId: { fieldName: "driver_id", type: "string", length: 64, index: true },
+    driverId: { fieldName: "driver_id", type: "string", length: 64, index: true, nullable: true },
     vehicleId: { fieldName: "vehicle_id", type: "string", length: 64, nullable: true },
     type: { type: "string", length: 32 },
     severity: { type: "string", length: 16 },

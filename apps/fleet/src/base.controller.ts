@@ -55,6 +55,15 @@ export abstract class BaseFleetController {
   }
 
   /**
+   * Who owns a vehicle the caller adds: an owner operator owns their own, even in their own organisation.
+   * Anyone else adding to an owner-operator organisation leaves it to the use case, which uses that organisation's owner.
+   */
+  protected vehicleOwnerFromRequest(req: FleetRequestContext): string | undefined {
+    if (req.user?.service || req.user?.role !== Role.OWNER_OPERATOR) return undefined;
+    return req.user.userId ?? this.ownerOperatorIdFromRequest(req);
+  }
+
+  /**
    * The ids of the vehicles an owner operator owns, or null for every other
    * role. Vehicle ids scope anything hung off a vehicle: positions, geofence
    * alerts, devices.

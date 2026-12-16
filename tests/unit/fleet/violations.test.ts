@@ -146,6 +146,12 @@ describe("Violation engine", () => {
     expect(repo.violations).toMatchObject([{ type: "harsh_braking", vehicleId: "v2", driverId: null }]);
   });
 
+  it("records behaviour events for a vehicle with no driver and no owner", async () => {
+    await service.onFix({ tenantId: "t1", vehicleId: "v3", speedKph: 60, latitude: 6.5, longitude: 3.4, at: lagos("2026-11-23T10:00:00"), alarm: "hardBraking,overspeed" });
+
+    expect(behaviour).toMatchObject([{ driverId: null, vehicleId: "v3", type: "overspeeding" }, { driverId: null, vehicleId: "v3", type: "harsh_braking" }]);
+  });
+
   it("raises a harsh-braking violation from measured g-force past the rule's threshold", async () => {
     await service.createRule("t1", { entity: "vehicles", name: "Brake", type: "harsh_braking", trigger: { thresholdG: 0.4 }, scope: "all_vehicles", severity: "high" });
 

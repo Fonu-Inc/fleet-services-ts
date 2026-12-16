@@ -72,15 +72,18 @@ export class UtilizationVehicleSchema {
   @ApiProperty() activeJobs!: number;
   @ApiProperty({ description: "Jobs that occupied the vehicle at some point in the window" }) totalJobs!: number;
   @ApiProperty() revenue!: number;
-  @ApiProperty({ description: "Days in the window with a job on the vehicle" }) activeDays!: number;
+  @ApiProperty({ description: "Days in the window the vehicle drove or had a job on it" }) activeDays!: number;
   @ApiProperty() utilizationPercent!: number;
-  @ApiProperty({ nullable: true, type: String, description: "End of the latest job on the vehicle up to the end of the window" })
+  @ApiProperty({ nullable: true, type: String, description: "End of the latest job or driving day on the vehicle up to the end of the window" })
   lastActiveAt!: string | null;
+  @ApiProperty({ description: "Distance driven in the window, from recorded positions" }) distanceKm!: number;
+  @ApiProperty({ description: "Minutes driving in the window" }) drivingMinutes!: number;
+  @ApiProperty({ description: "Minutes idling in the window" }) idleMinutes!: number;
 }
 
 export class UtilizationDaySchema {
   @ApiProperty({ example: "2026-05-01" }) date!: string;
-  @ApiProperty({ description: "Vehicles with a job on them that day" }) activeVehicles!: number;
+  @ApiProperty({ description: "Vehicles that drove or had a job on them that day" }) activeVehicles!: number;
 }
 
 export class UtilizationSchema {

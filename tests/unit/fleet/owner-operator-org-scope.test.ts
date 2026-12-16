@@ -6,6 +6,8 @@ import { AuthContextMiddleware } from "../../../apps/fleet/src/auth-context.midd
 import { ComplianceController } from "../../../apps/fleet/src/compliance.controller";
 import { FuelController } from "../../../apps/fleet/src/fuel.controller";
 import { VehiclesController } from "../../../apps/fleet/src/vehicles.controller";
+import { CreateVehicleUseCase } from "../../../apps/fleet/src/contexts/fleet/vehicles/application/use-cases/create-vehicle.use-case";
+import { InMemoryVehicleRepository } from "../../../apps/fleet/src/contexts/fleet/vehicles/infrastructure/repositories/in-memory-vehicle.repository";
 import { VehicleRecordController } from "../../../apps/fleet/src/vehicle-record.controller";
 import { resolveOverviewScope } from "../../../apps/fleet/src/contexts/fleet/reports/domain/overview-scope";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
@@ -103,7 +105,7 @@ describe("the owner of an owner-operator organisation runs the whole fleet", () 
     expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it("creates vehicles with no owner, since the whole organisation owns them", async () => {
+  it("creates vehicles owned by the owner operator, so their driving and insights follow them", async () => {
     const create = vi.fn(async () => ({ id: "v9", plateNumber: "A", registrationNumber: "A", model: "M", status: "active" }));
     const controller = Object.assign(Object.create(VehiclesController.prototype), {
       createVehicleUseCase: { execute: create },
@@ -112,7 +114,7 @@ describe("the owner of an owner-operator organisation runs the whole fleet", () 
 
     await controller.createVehicle({ model: "M", registrationNumber: "A" } as never, asOwnerOperator("owner_operator"));
 
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ownerOperatorId: undefined }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ownerOperatorId: "op-1" }));
   });
 
   it("reads compliance documents across the whole organisation", async () => {
@@ -233,5 +235,19 @@ describe("fleet learns the organisation type from auth", () => {
     const user = await userFor(undefined);
 
     expect(user.organizationType).toBeUndefined();
+  });
+});
+
+describe("vehicles added to an owner-operator organisation", () => {
+  const runtime = { generateId: () => `veh-${Math.random()}`, getDefaultTenantId: () => "t1" } as never;
+  const quota = { assertRoomFor: async () => {} } as never;
+
+  it("belong to the organisation's owner operator when nobody names an owner, as an installation handover does", async () => {
+    const owners = { ownerOperatorOf: vi.fn(async (tenantId: string) => (tenantId === "t1" ? "op-1" : null)) };
+    const create = new CreateVehicleUseCase(new InMemoryVehicleRepository(), runtime, quota, owners);
+
+    expect((await create.execute({ plateNumber: "A-1", model: "M", tenantId: "t1" })).ownerOperatorId).toBe("op-1");
+    expect((await create.execute({ plateNumber: "A-2", model: "M", tenantId: "t1", ownerOperatorId: "op-2" })).ownerOperatorId).toBe("op-2");
+    expect((await create.execute({ plateNumber: "A-3", model: "M", tenantId: "t2" })).ownerOperatorId).toBeNull();
   });
 });

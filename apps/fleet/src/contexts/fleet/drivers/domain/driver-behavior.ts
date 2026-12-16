@@ -14,7 +14,8 @@ export type BehaviorSeverity = (typeof BEHAVIOR_SEVERITIES)[number];
 export type StoredBehaviorEvent = {
   id: string;
   tenantId: string;
-  driverId: string;
+  /** Null when the vehicle had no known driver; the event still counts for the vehicle. */
+  driverId: string | null;
   vehicleId: string | null;
   type: BehaviorEventType;
   severity: BehaviorSeverity;
@@ -124,7 +125,7 @@ export function scoreDrivers(
 ): Map<string, BehaviorScores> {
   const byDriver = new Map<string, StoredBehaviorEvent[]>();
   for (const id of driverIds) byDriver.set(id, []);
-  for (const event of events) byDriver.get(event.driverId)?.push(event);
+  for (const event of events) if (event.driverId) byDriver.get(event.driverId)?.push(event);
 
   const scores = new Map<string, BehaviorScores>();
   for (const [id, own] of byDriver) scores.set(id, scoreBehaviorEvents(own));

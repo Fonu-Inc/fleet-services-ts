@@ -1,4 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
+import { TENANT_OWNER_OPERATOR_READER, type TenantOwnerOperatorReader } from "../../domain/ports/vehicle-quota-reader.port";
 import type { FleetAssetStatus } from "@fleet/shared/domain/fleet-status";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
 import { QuotaService } from "../../../../../quota.service";
@@ -48,6 +49,8 @@ export class BulkImportVehiclesUseCase {
     private readonly runtime: FleetRuntime,
     @Inject(QuotaService)
     private readonly quotaService: QuotaService,
+    @Optional() @Inject(TENANT_OWNER_OPERATOR_READER)
+    private readonly owners?: TenantOwnerOperatorReader,
   ) {}
 
   async execute(command: BulkImportVehiclesCommand) {
@@ -57,6 +60,7 @@ export class BulkImportVehiclesUseCase {
     const createdIds: string[] = [];
     const tenantId = (command.tenantId ?? this.runtime.getDefaultTenantId()).trim();
     const rows = await this.matchExisting(command.items, tenantId);
+    const ownerOperatorId = command.ownerOperatorId ?? (await this.owners?.ownerOperatorOf(tenantId)) ?? null;
 
     // Whole file refused, as with devices: a partial import leaves a spreadsheet to reconcile.
     const activations = rows.filter(
@@ -111,7 +115,7 @@ export class BulkImportVehiclesUseCase {
         tenantId,
         status: item.status ?? "active",
         assignedDriverId: null,
-        ownerOperatorId: command.ownerOperatorId ?? null,
+        ownerOperatorId,
         gpsDevice: null,
       });
       await this.vehicleRepository.save(createdVehicle);

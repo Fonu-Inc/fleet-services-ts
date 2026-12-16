@@ -53,7 +53,7 @@ export class DriverBehaviorUseCase {
       (driver) => ownedDriverIds === null || ownedDriverIds.has(driver.id),
     );
     const scopedEvents = events.filter(
-      (event) => ownedDriverIds === null || ownedDriverIds.has(event.driverId),
+      (event) => ownedDriverIds === null || (event.driverId !== null && ownedDriverIds.has(event.driverId)),
     );
 
     const ranking = rankDrivers(
@@ -99,7 +99,7 @@ export class DriverBehaviorUseCase {
         drivers
           .filter((driver) => ownedDriverIds === null || ownedDriverIds.has(driver.id))
           .map((driver) => ({ id: driver.id, name: driver.name })),
-        events.filter((event) => ownedDriverIds === null || ownedDriverIds.has(event.driverId)),
+        events.filter((event) => ownedDriverIds === null || (event.driverId !== null && ownedDriverIds.has(event.driverId))),
       ),
     };
   }
@@ -117,7 +117,7 @@ export class DriverBehaviorUseCase {
       limit: filters.limit ?? 100,
     });
     const events = found.filter(
-      (event) => ownedDriverIds === null || ownedDriverIds.has(event.driverId),
+      (event) => ownedDriverIds === null || (event.driverId !== null && ownedDriverIds.has(event.driverId)),
     );
 
     return {
@@ -224,7 +224,7 @@ export class DriverBehaviorUseCase {
   async recordEvent(
     tenantId: string,
     input: {
-      driverId: string;
+      driverId: string | null;
       vehicleId?: string | null;
       type: string;
       severity: string;
@@ -273,7 +273,7 @@ export class DriverBehaviorUseCase {
     ownedDriverIds: Set<string> | null = null,
   ): Promise<StoredBehaviorEvent> {
     const event = await this.events.findById(tenantId, eventId);
-    if (!event || (ownedDriverIds !== null && !ownedDriverIds.has(event.driverId))) {
+    if (!event || (ownedDriverIds !== null && (event.driverId === null || !ownedDriverIds.has(event.driverId)))) {
       throw new NotFoundException("Behaviour event not found");
     }
     await this.events.delete(tenantId, eventId);

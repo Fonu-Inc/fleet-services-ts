@@ -350,7 +350,7 @@ export class VehiclesController extends VehiclesControllerBase {
       this.createVehicleUseCase.execute({
         ...payload,
         tenantId: this.tenantIdFromRequest(req),
-        ownerOperatorId: this.ownerOperatorIdFromRequest(req),
+        ownerOperatorId: this.vehicleOwnerFromRequest(req),
         papersRequired: true,
       }),
     );
@@ -486,7 +486,7 @@ export class VehiclesController extends VehiclesControllerBase {
     await this.assertImportTouchesOnlyOwnVehicles(parsed.rows, tenantId, ownerOperatorId);
 
     const result = await this.runFleetUseCase(() => this.bulkImportVehiclesUseCase.execute({
-      ownerOperatorId,
+      ownerOperatorId: this.vehicleOwnerFromRequest(req),
       items: parsed.rows.map((row) => ({
         registrationNumber: row.registrationNumber,
         plateNumber: row.plateNumber ?? undefined,

@@ -57,6 +57,22 @@ describe("utilization", () => {
     expect(daily.map((d) => d.activeVehicles)).toEqual([0, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
     expect(daily[1].date).toBe("2026-05-02");
   });
+
+  it("counts days a vehicle drove without any job", () => {
+    const day = (date: string, trips: number, distanceKm: number) => ({ vehicleId: "v2", date, distanceKm, drivingMinutes: 30, idleMinutes: 5, trips, nightTrips: 0 });
+    const { rows, daily } = buildUtilizationRows(
+      vehicles,
+      [],
+      range,
+      NOW.getTime(),
+      [day("2026-04-30", 2, 10), day("2026-05-03", 1, 12.5), day("2026-05-05", 0, 0), day("2026-05-06", 0, 3)],
+    );
+    expect(rows[1]).toMatchObject({ activeDays: 2, utilizationPercent: 20, totalJobs: 0, distanceKm: 15.5, drivingMinutes: 90, idleMinutes: 15 });
+    expect(rows[1].lastActiveAt).toBe("2026-05-06T22:59:59.999Z");
+    expect(rows[0]).toMatchObject({ activeDays: 0, distanceKm: 0 });
+    expect(summarizeUtilization(rows).idleVehicles).toBe(1);
+    expect(daily.map((d) => d.activeVehicles)).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 0, 0]);
+  });
 });
 
 describe("fuel report", () => {

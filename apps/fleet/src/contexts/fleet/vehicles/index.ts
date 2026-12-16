@@ -3,9 +3,10 @@ export { VehicleNotFoundError } from "./domain/errors/vehicle-not-found.error";
 export { InMemoryVehicleRepository } from "./infrastructure/repositories/in-memory-vehicle.repository";
 export { MikroVehicleRepository } from "./infrastructure/repositories/mikro-vehicle.repository";
 export { CreateVehicleUseCase, VehicleQuotaExceededError } from "./application/use-cases/create-vehicle.use-case";
-export { VEHICLE_QUOTA_READER } from "./domain/ports/vehicle-quota-reader.port";
+export { TENANT_OWNER_OPERATOR_READER, VEHICLE_QUOTA_READER } from "./domain/ports/vehicle-quota-reader.port";
 export type { VehicleQuotaReader } from "./domain/ports/vehicle-quota-reader.port";
 export {
+  MikroTenantOwnerOperatorReader,
   MikroVehicleQuotaReader,
   UnlimitedVehicleQuotaReader,
 } from "./infrastructure/repositories/mikro-vehicle-quota-reader";

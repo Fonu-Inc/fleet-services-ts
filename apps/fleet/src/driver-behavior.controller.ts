@@ -192,8 +192,8 @@ export class DriverBehaviorController extends DriversControllerBase {
 
   private auditBehaviorEventDeleted(req: FleetRequestContext, event: StoredBehaviorEvent): Promise<void> {
     return this.recordActivity(req, {
-      entityType: "driver",
-      entityId: event.driverId,
+      entityType: event.driverId ? "driver" : "vehicle",
+      entityId: event.driverId ?? event.vehicleId ?? event.id,
       action: "driver.behavior_event.deleted",
       summary: "Behaviour event deleted",
       metadata: {

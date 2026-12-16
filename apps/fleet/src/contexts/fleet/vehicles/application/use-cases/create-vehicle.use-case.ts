@@ -1,4 +1,5 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
+import { TENANT_OWNER_OPERATOR_READER, type TenantOwnerOperatorReader } from "../../domain/ports/vehicle-quota-reader.port";
 import { FleetRuleError } from "../../../shared/domain/errors/fleet-rule.error";
 import type { FleetAssetStatus } from "@fleet/shared/domain/fleet-status";
 import { FLEET_RUNTIME, type FleetRuntime } from "@fleet/shared/domain/ports/fleet-runtime.port";
@@ -49,6 +50,8 @@ export class CreateVehicleUseCase {
     private readonly runtime: FleetRuntime,
     @Inject(QuotaService)
     private readonly quotaService: QuotaService,
+    @Optional() @Inject(TENANT_OWNER_OPERATOR_READER)
+    private readonly owners?: TenantOwnerOperatorReader,
   ) {}
 
   async execute(command: CreateVehicleCommand) {
@@ -89,7 +92,7 @@ export class CreateVehicleUseCase {
       tenantId,
       status,
       assignedDriverId: null,
-      ownerOperatorId: command.ownerOperatorId ?? null,
+      ownerOperatorId: command.ownerOperatorId ?? (await this.owners?.ownerOperatorOf(tenantId)) ?? null,
       gpsDevice: null,
     });
 

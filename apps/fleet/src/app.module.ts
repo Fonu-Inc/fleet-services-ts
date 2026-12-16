@@ -89,7 +89,9 @@ import {
     ListGpsDevicesUseCase,
     ListVehiclesUseCase,
   MikroVehicleRepository,
+  MikroTenantOwnerOperatorReader,
   MikroVehicleQuotaReader,
+  TENANT_OWNER_OPERATOR_READER,
   UnlimitedVehicleQuotaReader,
   VEHICLE_QUOTA_READER,
   RegisterVehicleGpsDeviceUseCase,
@@ -792,6 +794,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
       ) => config.persistence.backend === "in-memory" ? inMemoryRepository : mikroRepository,
     },
     CreateVehicleUseCase,
+    { provide: TENANT_OWNER_OPERATOR_READER, useClass: MikroTenantOwnerOperatorReader },
     MikroVehicleQuotaReader,
     UnlimitedVehicleQuotaReader,
     {
