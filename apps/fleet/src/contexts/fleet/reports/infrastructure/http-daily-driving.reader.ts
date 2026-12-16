@@ -55,7 +55,8 @@ export class HttpDailyDrivingReader {
     return orFallback(async () => {
       const res = await axios.get<{ data?: Row[] | null }>(`${baseUrl}/tracking/insights/daily`, {
         headers,
-        params: { vehicle_ids: vehicleIds.join(","), days },
+        // Reports are cut on Lagos days; the tracking service defaults to UTC.
+        params: { vehicle_ids: vehicleIds.join(","), days, tz: "Africa/Lagos" },
         timeout: 15_000,
         validateStatus: () => true,
       });

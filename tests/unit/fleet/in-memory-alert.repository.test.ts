@@ -34,6 +34,14 @@ describe("InMemoryAlertRepository", () => {
     expect(await repo.findAll("t1", { status: "open" })).toHaveLength(1);
   });
 
+  it("findAll keeps alerts triggered in [from, to)", async () => {
+    await repo.save(makeAlert("early", "t1", { triggeredAt: new Date("2026-12-01T09:00:00Z") }));
+    await repo.save(makeAlert("inside", "t1", { triggeredAt: new Date("2026-12-02T09:00:00Z") }));
+    await repo.save(makeAlert("at-end", "t1", { triggeredAt: new Date("2026-12-03T00:00:00Z") }));
+    const found = await repo.findAll("t1", { from: new Date("2026-12-02T00:00:00Z"), to: new Date("2026-12-03T00:00:00Z") });
+    expect(found.map((a) => a.id)).toEqual(["inside"]);
+  });
+
   it("save overwrites existing alert", async () => {
     const a = makeAlert("a1");
     await repo.save(a);

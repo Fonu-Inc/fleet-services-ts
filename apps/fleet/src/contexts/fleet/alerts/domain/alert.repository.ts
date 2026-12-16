@@ -7,6 +7,10 @@ export type AlertFilters = {
   vehicleId?: string;
   vehicleIdIn?: string[];
   jobId?: string;
+  /** Triggered at or after. */
+  from?: Date;
+  /** Triggered before. */
+  to?: Date;
   limit?: number;
 };
 

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Param,
   Inject,
   Get,
@@ -38,6 +39,13 @@ const alertRules = [on(AlertNotFoundError, (error) => new NotFoundException(erro
 
 const MAX_ALERTS = 200;
 
+function alertTimeParam(name: string, value?: string): Date | undefined {
+  if (!value) return undefined;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) throw new BadRequestException(`${name} must be an ISO time`);
+  return at;
+}
+
 @ApiTags("Alerts")
 @Portals("tenant")
 @OnResource("tenant.alerts")
@@ -76,6 +84,8 @@ export class AlertsController extends BaseFleetController {
   @ApiQuery({ name: "type", required: false, type: String })
   @ApiQuery({ name: "vehicleId", required: false, type: String })
   @ApiQuery({ name: "limit", required: false, type: Number, description: "Newest first; default and maximum 200" })
+  @ApiQuery({ name: "from", required: false, type: String, description: "Triggered at or after this ISO time" })
+  @ApiQuery({ name: "to", required: false, type: String, description: "Triggered before this ISO time" })
   @ApiOkResponse({ type: AlertListResponse })
   async listAlerts(
     @Req() req: FleetRequestContext,
@@ -83,6 +93,8 @@ export class AlertsController extends BaseFleetController {
     @Query("type") type?: string,
     @Query("vehicleId") vehicleId?: string,
     @Query("limit") limit?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
   ): Promise<AlertListResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
@@ -91,6 +103,8 @@ export class AlertsController extends BaseFleetController {
       type,
       vehicleId: owned ? undefined : vehicleId,
       vehicleIdIn: owned ? (vehicleId ? [...owned].filter((id) => id === vehicleId) : [...owned]) : undefined,
+      from: alertTimeParam("from", from),
+      to: alertTimeParam("to", to),
       limit: Math.min(Math.max(Math.floor(Number(limit)) || MAX_ALERTS, 1), MAX_ALERTS),
     });
     const data = alerts.map((alert) => this.serializeAlert(alert));

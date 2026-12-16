@@ -21,7 +21,7 @@ import {
 } from "../domain/live-status";
 import { ACTIVE_JOB_STATUSES, ACTIVE_JOBS_FILTER, activeJobByVehicle } from "../domain/active-jobs";
 import { applyVehicleSearch } from "../domain/vehicle-search";
-import { jobDestination, jobEta } from "../domain/job-eta";
+import { jobDestination } from "../domain/job-destination";
 
 export type LiveTrackingScope = {
   tenantId: string;
@@ -50,13 +50,15 @@ export class LiveTrackingUseCase {
   ) {}
 
   async execute(scope: LiveTrackingScope) {
-    const [vehicles, drivers, positions, jobs, jobsMap] = await Promise.all([
+    const [vehicles, drivers, positions, jobs] = await Promise.all([
       this.vehicles.findAll({ tenantId: scope.tenantId }),
       this.drivers.findAll({ tenantId: scope.tenantId }),
       this.positions.listLatestPositions(scope.tenantId).catch(() => [] as VehiclePosition[]),
       this.dispatchJobs.listJobs(scope.tenantId, ACTIVE_JOBS_FILTER).catch(() => [] as DispatchJob[]),
-      this.dispatchJobs.listActiveJobsMap(scope.tenantId).catch((): DispatchActiveJobsMap => EMPTY_ACTIVE_JOBS_MAP),
     ]);
+    const jobsMap = jobs.length
+      ? await this.dispatchJobs.listActiveJobsMap(scope.tenantId).catch((): DispatchActiveJobsMap => EMPTY_ACTIVE_JOBS_MAP)
+      : EMPTY_ACTIVE_JOBS_MAP;
     const routeByJob = new Map(jobsMap.jobs.map((job) => [job.jobId, job]));
 
     const visible = (vehicles as unknown as Array<Record<string, unknown>>).filter(
@@ -91,9 +93,6 @@ export class LiveTrackingUseCase {
       );
       const route = job ? routeByJob.get(job.id) : undefined;
       const destination = job && route ? jobDestination({ status: job.status, waypoints: route.waypoints }) : null;
-      const eta = destination && position && status !== "offline"
-        ? jobEta({ latitude: position.latitude, longitude: position.longitude, speedKph: position.speedKph }, destination, now)
-        : null;
 
       return {
         vehicleId: id,
@@ -123,7 +122,6 @@ export class LiveTrackingUseCase {
               dropoffAddress: job.dropoffAddress,
               deadline: job.deadline,
               destination,
-              eta: eta ? { at: eta.at, minutes: eta.minutes, distanceKm: eta.distanceKm } : null,
             }
           : null,
         fuelLevel: position?.fuelLevel ?? null,

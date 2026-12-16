@@ -37,6 +37,9 @@ function toWhere(tenantId: string, filters?: AlertFilters) {
     ...(filters?.vehicleId ? { vehicleId: filters.vehicleId } : {}),
     ...(filters?.vehicleIdIn ? { vehicleId: { $in: filters.vehicleIdIn } } : {}),
     ...(filters?.jobId ? { jobId: filters.jobId } : {}),
+    ...(filters?.from || filters?.to
+      ? { triggeredAt: { ...(filters.from ? { $gte: filters.from } : {}), ...(filters.to ? { $lt: filters.to } : {}) } }
+      : {}),
   };
 }
 

@@ -28,6 +28,8 @@ export class InMemoryAlertRepository implements AlertRepository {
         if (filters?.vehicleId && a.vehicleId !== filters.vehicleId) return false;
         if (filters?.vehicleIdIn && !filters.vehicleIdIn.includes(a.vehicleId ?? "")) return false;
         if (filters?.jobId && a.jobId !== filters.jobId) return false;
+        if (filters?.from && a.triggeredAt < filters.from) return false;
+        if (filters?.to && a.triggeredAt >= filters.to) return false;
         return true;
       })
       .sort((a, b) => b.triggeredAt.getTime() - a.triggeredAt.getTime())
