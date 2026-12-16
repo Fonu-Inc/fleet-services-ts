@@ -30,7 +30,7 @@ import { AccessResolver } from '../../../access-resolver';
 import { FleetFactsService } from '../../../fleet-facts.service';
 import { ActivityLogService } from '../../../activity-log.service';
 import {
-  DevicePartnerNotFoundError, DevicePartnerStateError, PARTNER_MODEL_FEATURES,
+  DevicePartnerNotFoundError, DevicePartnerStateError, PARTNER_MODEL_FEATURES, typedIpProblem,
   type DevicePartnerProfile, type StoredDevicePartner, type PartnerModelFeature, type PartnerModelStatus, type StoredPartnerModel, type StoredRestock,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type PartnerDeviceStatus, type PartnerUnitState } from '../infrastructure/device-partner.repository';
@@ -648,11 +648,13 @@ export class PartnerPortalUseCases {
   private commands(value: unknown): StoredPartnerModel['commands'] {
     if (value == null) return [];
     if (!Array.isArray(value) || value.length > 50) return fail('commands', 'commands must be a list of up to 50');
-    return value.map((c: Record<string, unknown>) => ({
+    const commands = value.map((c: Record<string, unknown>) => ({
       name: text('commands.name', c?.name, 1, 80),
       command: text('commands.command', c?.command, 1, 500),
       ...(c?.description ? { description: text('commands.description', c.description, 1, 500) } : {}),
     }));
+    const problem = typedIpProblem(commands);
+    return problem ? fail('commands', problem) : commands;
   }
 
   private steps(value: unknown): string[] {

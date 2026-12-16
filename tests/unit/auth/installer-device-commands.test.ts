@@ -17,8 +17,8 @@ import {
   redact,
   savedCommand,
 } from "@auth/installation/domain/device-command";
-import { DeviceCommandSendFailedError, settleReplies, withInputs } from "@auth/installation/application/use-cases/installer-device-commands.use-cases";
-import { DeviceCheckUseCases } from "@auth/installation/application/use-cases/device-check.use-cases";
+import { DeviceCommandSendFailedError, settleReplies, toSendView, withInputs } from "@auth/installation/application/use-cases/installer-device-commands.use-cases";
+import { DeviceCheckUseCases, toInstallerCheckView } from "@auth/installation/application/use-cases/device-check.use-cases";
 import {
   chooseTransport,
   compareSettings,
@@ -75,8 +75,32 @@ describe("filling a device command", () => {
   });
 
   it("tells the installer which values to type per command", () => {
-    const guide = { manufacturer: "CNCOTE", model: "TK003", serverPort: null, smsPasswordSet: true, commands: [{ name: "Server", command: SERVER, description: null }] };
+    const guide = { manufacturer: "CNCOTE", model: "TK003", serverPort: null, smsPasswordSet: true, setupSequence: [], wiringNotes: null, installGuide: null, commands: [{ name: "Server", command: SERVER, description: null }] };
     expect(withInputs([guide] as never, "track.fleetpro.ng")[0]!.commands[0]!.inputs).toEqual(["server_port"]);
+  });
+
+  it("never gives the installer the server port or a typed server address", () => {
+    const guide = {
+      manufacturer: "CNCOTE", model: "TK003", serverPort: 5023, smsPasswordSet: false, setupSequence: ["SERVER,0,track.fleetpro.ng,5023,0#"],
+      wiringNotes: null, installGuide: "Point it at track.fleetpro.ng", commands: [{ name: "Server", command: "SERVER,0,track.fleetpro.ng,5023,0#", description: null }],
+    };
+    const [shown] = withInputs([guide] as never, "track.fleetpro.ng");
+    expect(shown).not.toHaveProperty("serverPort");
+    expect(shown!.commands[0]!.command).toBe(SERVER);
+    expect(shown!.setupSequence).toEqual([SERVER]);
+    expect(shown!.installGuide).toBe("Point it at {server_address}");
+    expect(savedCommand(guide.commands, SERVER, { host: "track.fleetpro.ng", port: 5023 })).toBe(SERVER);
+  });
+
+  it("shows a send by its saved name and hides replies that show the server", () => {
+    const endpoint = { host: "track.fleetpro.ng", port: 5023 };
+    const base = { id: "s", orderId: "job-1", assignmentId: "unit-1", via: "gprs" as const, status: "replied" as const, replyAt: null, error: null, sentBy: null, sentAt: NOW };
+    const commands = [{ name: "Point at server", command: SERVER }];
+    expect(toSendView({ ...base, command: "SERVER,0,track.fleetpro.ng,5023,0#", reply: "OK" }, endpoint, commands))
+      .toMatchObject({ command: "Point at server", reply: "OK", replyHidden: false });
+    expect(toSendView({ ...base, command: "SERVER,0,track.fleetpro.ng,5023,0#", reply: null }, endpoint))
+      .toMatchObject({ command: "Server settings" });
+    expect(toSendView({ ...base, command: "GPRSSET#", reply: SAMPLE }, endpoint)).toMatchObject({ command: "GPRSSET#", reply: "Reply received", replyHidden: true });
   });
 });
 
@@ -278,8 +302,20 @@ describe("judging a unit", () => {
     expect(judge({ ...ok, online: false }).reason).toBe("The device is not connected to the tracking server");
     expect(judge({ ...ok, readBack: null }).reason).toBe("The device did not answer the settings check");
     expect(judge({ ...ok, mismatches: [{ field: "server port", actual: "5013", expected: "5023" }] }).reason)
-      .toBe("Wrong server port: device has 5013, expected 5023");
+      .toBe("Server port doesn't match");
     expect(judge({ ...ok, gpsFix: false }).status).toBe("failed");
+  });
+
+  it("tells the installer what matches without the values", () => {
+    const check = {
+      assignmentId: "unit-1", orderId: "job-1", status: "failed" as const, reason: "Wrong server port: device has 5013, expected 5023",
+      online: true, gpsFix: true, readBack: { ...parseGprsSettings(SAMPLE), port: 5013 }, expected: { host: "ippublic", port: 5023, apn: null },
+      mismatches: [{ field: "server port" as const, actual: "5013", expected: "5023" }], corrected: false,
+      gprssetReply: SAMPLE, paramReply: null, startedAt: NOW, finishedAt: NOW,
+    };
+    const view = toInstallerCheckView(check)!;
+    expect(view).toMatchObject({ reason: "Server port doesn't match", serverMatches: true, portMatches: false, apnMatches: null, mismatches: ["Server port doesn't match"] });
+    expect(JSON.stringify(view)).not.toMatch(/5013|5023|ippublic/);
   });
 
   it("falls back to telemetry and GPS when nothing is expected", () => {

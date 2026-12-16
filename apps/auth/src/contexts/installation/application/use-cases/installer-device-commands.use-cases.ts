@@ -14,7 +14,8 @@ import { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from '@a
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog, type DeviceCommandSend } from '@auth/installation/domain/ports/device-command-log.port';
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { QUEUED_NOTE, chooseTransport, matchReply, replyWindowMs, smsUri } from '@auth/installation/domain/device-check';
-import { DeviceCheckUseCases, toCheckView } from './device-check.use-cases';
+import { maskEndpoint, revealsEndpoint, type ServerEndpoint } from '@shared/devices';
+import { DeviceCheckUseCases, toInstallerCheckView } from './device-check.use-cases';
 import { InstallationJobConflictError } from '@auth/installation/domain/installation-job.errors';
 import {
   DeviceCommandError,
@@ -26,10 +27,15 @@ import {
   inputsFor,
   redact,
   savedCommand,
+  savedCommandName,
   type SystemValues,
 } from '@auth/installation/domain/device-command';
 import { installerJob } from './support/current-installer';
 import type { DeviceIndex } from './support/installation-job.views';
+
+const SERVER_SETTINGS = 'Server settings';
+const REPLY_RECEIVED = 'Reply received';
+const HIDDEN_ERROR = 'The tracking server reported an error';
 
 export class DeviceCommandSendFailedError extends Error {
   constructor(detail: string) {
@@ -47,12 +53,28 @@ function canSend(order: StoredInstallationOrder): boolean {
   return (SEND_COMMAND_STATUSES as readonly string[]).includes(order.status);
 }
 
-export function toSendView(send: DeviceCommandSend) {
+/** A send as the installer sees it: the saved command's name or a safe label, and no reply or error that shows the server. */
+export function toSendView(send: DeviceCommandSend, endpoint: ServerEndpoint, commands: { name: string; command: string }[] = []) {
+  const name = savedCommandName(send.command, commands);
+  const label = name && !revealsEndpoint(name, endpoint) ? name : revealsEndpoint(send.command, endpoint) ? SERVER_SETTINGS : name ?? send.command;
+  const replyHidden = revealsEndpoint(send.reply, endpoint);
   return {
-    id: send.id, command: send.command, via: send.via, status: send.status, reply: send.reply,
-    replyAt: send.replyAt?.toISOString() ?? null, error: send.error, sentAt: send.sentAt.toISOString(),
+    id: send.id, command: label, via: send.via, status: send.status, reply: replyHidden ? REPLY_RECEIVED : send.reply, replyHidden,
+    replyAt: send.replyAt?.toISOString() ?? null, error: revealsEndpoint(send.error, endpoint) ? HIDDEN_ERROR : send.error,
+    sentAt: send.sentAt.toISOString(),
   };
 }
+
+/** Fonu staff's view of a send: the text as sent (password still masked) and the raw reply. */
+export function toAdminSendView(send: DeviceCommandSend) {
+  return {
+    id: send.id, command: send.command, via: send.via, status: send.status, reply: send.reply,
+    replyAt: send.replyAt?.toISOString() ?? null, error: send.error, sentBy: send.sentBy, sentAt: send.sentAt.toISOString(),
+  };
+}
+
+const sameModel = (guide: JobDeviceGuide, manufacturer: string | null, model: string | null) =>
+  `${guide.manufacturer}|${guide.model}`.toLowerCase() === `${manufacturer ?? ''}|${model ?? ''}`.toLowerCase();
 
 /** Settles GPRS commands still waiting: the reply Traccar stored for each, or no reply once the window has closed. */
 export async function settleReplies(log: DeviceCommandLog, link: DeviceLink, sends: DeviceCommandSend[], imeiOf: (assignmentId: string) => string | null, now = new Date()) {
@@ -84,7 +106,9 @@ export async function commandSetupView(
   order: StoredInstallationOrder,
   assignments: StoredDeviceAssignment[],
   devices: DeviceIndex,
-  link?: DeviceLink,
+  link: DeviceLink | undefined,
+  guides: JobDeviceGuide[],
+  serverAddress: string | null,
 ) {
   const [sends, checks] = await Promise.all([log.forOrder(order.id), log.checksForOrder(order.id)]);
   const imeiOf = (assignmentId: string) => {
@@ -94,29 +118,47 @@ export async function commandSetupView(
   if (link) await settleReplies(log, link, sends, imeiOf);
   const units = await Promise.all(assignments.map(async (a) => {
     const device = a.fleetDeviceId ? devices.get(a.fleetDeviceId) : undefined;
+    const manufacturer = device?.manufacturer ?? a.expectedManufacturer ?? null;
+    const model = device?.model ?? a.expectedModel ?? null;
+    const guide = guides.find((g) => sameModel(g, manufacturer, model));
+    const endpoint = { host: serverAddress || null, port: guide?.serverPort ?? null };
     return {
       index: a.deviceIndex,
-      manufacturer: device?.manufacturer ?? a.expectedManufacturer ?? null,
-      model: device?.model ?? a.expectedModel ?? null,
+      manufacturer,
+      model,
       imei: device?.imei ?? null,
       simNumber: await log.simNumber(a.id, device?.imei ?? null),
-      sends: sends.filter((s) => s.assignmentId === a.id).slice(0, 20).map(toSendView),
-      check: toCheckView(checks.find((c) => c.assignmentId === a.id) ?? null),
+      sends: sends.filter((s) => s.assignmentId === a.id).slice(0, 20).map((s) => toSendView(s, endpoint, guide?.commands)),
+      check: toInstallerCheckView(checks.find((c) => c.assignmentId === a.id) ?? null),
     };
   }));
   return { canSend: canSend(order), reason: canSend(order) ? null : NOT_SENDABLE, units };
 }
 
-/** Each saved command with the values the installer must type, because the system has none for them. */
+/**
+ * Each saved command with the values the installer must type, because the system has none for them.
+ * The server port is left out, and a literal address or port in the partner's text goes back to its placeholder.
+ */
 export function withInputs(guides: JobDeviceGuide[], serverAddress: string) {
-  return guides.map((guide) => {
+  return guides.map(({ serverPort, ...guide }) => {
+    const endpoint = { host: serverAddress || null, port: serverPort };
+    const mask = (text: string) => maskEndpoint(text, endpoint);
     const system: SystemValues = {
       server_address: serverAddress || null,
-      server_port: guide.serverPort ? String(guide.serverPort) : null,
+      server_port: serverPort ? String(serverPort) : null,
       imei: 'known',
       password: guide.smsPasswordSet ? 'known' : null,
     };
-    return { ...guide, commands: guide.commands.map((c) => ({ ...c, inputs: inputsFor(c.command, system) })) };
+    return {
+      ...guide,
+      wiringNotes: guide.wiringNotes && mask(guide.wiringNotes),
+      installGuide: guide.installGuide && mask(guide.installGuide),
+      setupSequence: guide.setupSequence.map(mask),
+      commands: guide.commands.map((c) => {
+        const command = mask(c.command);
+        return { name: mask(c.name), command, description: c.description && mask(c.description), inputs: inputsFor(command, system) };
+      }),
+    };
   });
 }
 
@@ -158,7 +200,8 @@ export class InstallerDeviceCommandsUseCases {
     const { installer, ctx } = await this.jobUnit(accessToken, jobId, input.unit);
     const { order, unit, device, guide, partnerId } = ctx;
     if (!guide) throw new DeviceCommandError('No commands are saved for this device model');
-    const template = savedCommand(guide.commands, input.command);
+    const endpoint = { host: this.config.fleet.telemetryIngestHost || null, port: guide.serverPort };
+    const template = savedCommand(guide.commands, input.command, endpoint);
     const model = { manufacturer: guide.manufacturer, model: guide.model };
     const password = (await this.guides.smsPassword?.(partnerId, model)) ?? null;
     const values = input.values && typeof input.values === 'object' ? (input.values as Record<string, unknown>) : {};
@@ -189,7 +232,7 @@ export class InstallerDeviceCommandsUseCases {
       const outcome = await this.link.send(imei!, text);
       if (!outcome.sent) {
         await this.log.record({ ...send, status: 'failed', error: outcome.reason });
-        throw new DeviceCommandSendFailedError(outcome.reason ?? 'unknown error');
+        throw new DeviceCommandSendFailedError(revealsEndpoint(outcome.reason, endpoint) ? 'the tracking server reported an error' : outcome.reason ?? 'unknown error');
       }
       await this.log.record(outcome.queued ? { ...send, error: QUEUED_NOTE } : send);
       return { via, smsLink: null };

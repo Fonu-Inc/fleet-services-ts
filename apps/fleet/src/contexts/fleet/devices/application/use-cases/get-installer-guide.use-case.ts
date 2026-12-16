@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { protocolNeedsPort } from "@shared/devices";
+import { maskEndpoint, protocolNeedsPort } from "@shared/devices";
 import { DeviceModelNotInCatalogError } from "../../domain/errors/device-installation.errors";
 import {
   DEVICE_CATALOG_PORT,
@@ -11,11 +11,11 @@ import {
 export type InstallerGuide = {
   manufacturer: string;
   model: string;
-  /** What the installer programs into the device. */
+  /** What the installer programs into the device. The address and port themselves are never shown; the device commands fill them in. */
   configuration: {
-    serverAddress: string;
+    serverAddressSet: boolean;
     protocol: string;
-    port: number | null;
+    portSet: boolean;
     smsCommands: string[];
     instructions: string | null;
   };
@@ -26,10 +26,9 @@ export type InstallerGuide = {
 /**
  * Fitting instructions for one model.
  *
- * The server address is not catalogue data: it belongs to this deployment, not
- * to the tracker. The catalogue supplies everything that varies by model and
- * this joins the two, so an installer reads one set of settings rather than
- * combining them by hand.
+ * The server address and port stay hidden from installers: the guide only says
+ * whether each is set, and any literal value in the catalogue text is shown as
+ * its placeholder.
  */
 @Injectable()
 export class GetInstallerGuideUseCase {
@@ -50,15 +49,18 @@ export class GetInstallerGuideUseCase {
   }
 
   private toGuide(entry: DeviceCatalogModel): InstallerGuide {
+    const host = this.config.fleet.telemetryIngestHost || null;
+    const port = protocolNeedsPort(entry.protocol) ? entry.defaultPort : null;
+    const mask = (text: string) => maskEndpoint(text, { host, port: entry.defaultPort });
     return {
       manufacturer: entry.manufacturer,
       model: entry.model,
       configuration: {
-        serverAddress: this.config.fleet.telemetryIngestHost,
+        serverAddressSet: Boolean(host),
         protocol: entry.protocol,
-        port: protocolNeedsPort(entry.protocol) ? entry.defaultPort : null,
-        smsCommands: entry.smsCommands,
-        instructions: entry.configurationInstructions,
+        portSet: port !== null,
+        smsCommands: entry.smsCommands.map(mask),
+        instructions: entry.configurationInstructions && mask(entry.configurationInstructions),
       },
       wiringNotes: entry.wiringNotes,
       diagramUrls: entry.diagramUrls,

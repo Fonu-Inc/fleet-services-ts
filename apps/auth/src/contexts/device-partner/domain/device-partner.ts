@@ -1,3 +1,5 @@
+import { hasTypedIpv4 } from '@shared/devices';
+
 export const DEVICE_PARTNER_STATUSES = ['invited', 'active', 'suspended', 'terminated'] as const;
 export type DevicePartnerStatus = (typeof DEVICE_PARTNER_STATUSES)[number];
 
@@ -115,4 +117,10 @@ export class DevicePartnerStateError extends Error {
     super(message);
     this.name = 'DevicePartnerStateError';
   }
+}
+
+/** Why a saved command list is refused: a typed IP address, where {server_address} belongs. Null when none has one. */
+export function typedIpProblem(commands: { name: string; command: string }[]): string | null {
+  const found = commands.find((c) => hasTypedIpv4(c.command));
+  return found ? `Command "${found.name}" contains a typed IP address. Use {server_address} instead.` : null;
 }

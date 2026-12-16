@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
-import { DEVICE_LIFECYCLE_LABELS, protocolNeedsPort } from "@shared/devices";
+import { DEVICE_LIFECYCLE_LABELS, protocolNeedsPort, revealsEndpoint, type ServerEndpoint } from "@shared/devices";
 import type { Device } from "../../domain/entities/device.entity";
 import { DeviceNotFoundError } from "../../domain/errors/device-not-found.error";
 import {
@@ -29,11 +29,14 @@ const FAILURE_MESSAGES: Record<string, string> = VERIFICATION_FAILURE_MESSAGES;
 
 type FailureLike = { reason: string; detail: string | null };
 
-function toError(failure: FailureLike) {
-  return { code: failure.reason, message: failure.detail ?? FAILURE_MESSAGES[failure.reason] ?? failure.reason };
+/** A failure as the installer sees it: a detail that would show the server address or port gives way to the named cause. */
+function toError(failure: FailureLike, endpoint: ServerEndpoint) {
+  const fallback = FAILURE_MESSAGES[failure.reason] ?? "Verification failed";
+  const detail = failure.reason === "wrong_port" || revealsEndpoint(failure.detail, endpoint) ? null : failure.detail;
+  return { code: failure.reason, message: detail ?? fallback };
 }
 
-function toItem(entry: InstallerScopeEntry, device: Device, row: VerificationMonitorRow) {
+function toItem(entry: InstallerScopeEntry, device: Device, row: VerificationMonitorRow, endpoint: ServerEndpoint) {
   const status: VerificationState = device.verificationStatus ?? "not_started";
   return {
     deviceId: device.id,
@@ -48,8 +51,8 @@ function toItem(entry: InstallerScopeEntry, device: Device, row: VerificationMon
     secondsSinceConfigured: row.secondsSinceConfigured,
     lastSeenAt: row.lastSeen,
     verificationDeadline: row.verificationDeadline,
-    verificationError: device.verificationError,
-    errors: row.errors.map(toError),
+    verificationError: revealsEndpoint(device.verificationError, endpoint) ? "verification failed" : device.verificationError,
+    errors: row.errors.map((e) => toError(e, endpoint)),
   };
 }
 
@@ -72,7 +75,7 @@ export class InstallerDevicesUseCases {
     const byKey = new Map(found.map((hit) => [scopeKey(hit.device.tenantId, hit.device.id), hit]));
     const items = scope.flatMap((entry) => {
       const hit = byKey.get(scopeKey(entry.tenantId, entry.deviceId));
-      return hit ? [toItem(entry, hit.device, hit.row)] : [];
+      return hit ? [toItem(entry, hit.device, hit.row, this.endpoint(hit.device.port))] : [];
     });
     const summary = summariseDevices(found.map(({ device }) => device), now);
 
@@ -92,6 +95,7 @@ export class InstallerDevicesUseCases {
 
     const result = await this.diagnostics.execute(deviceId, entry.tenantId);
     const { device } = result;
+    const setup = await this.expectedSetup(device.manufacturer, device.model);
     return {
       device: {
         id: device.id,
@@ -105,16 +109,20 @@ export class InstallerDevicesUseCases {
       statusLabel: DEVICE_LIFECYCLE_LABELS[device.lifecycleStatus],
       lastSeenAt: device.lastSeen,
       configuredAt: device.configuredAt,
-      errors: result.failures.map(toError),
-      expectedEndpoint: await this.expectedEndpoint(device.manufacturer, device.model),
+      errors: result.failures.map((e) => toError(e, this.endpoint(setup.port))),
+      expectedSetup: { protocol: setup.protocol, serverAddressSet: setup.serverAddressSet, portSet: setup.port !== null },
     };
   }
 
-  /** Where the device should report: this deployment's host, and the protocol and port its model uses. */
-  private async expectedEndpoint(manufacturer: string, model: string) {
+  private endpoint(port: number | null): ServerEndpoint {
+    return { host: this.config.fleet.telemetryIngestHost || null, port };
+  }
+
+  /** What the device should report with: whether this deployment has a host, and the protocol and port its model uses. */
+  private async expectedSetup(manufacturer: string, model: string) {
     const entry = await this.catalog.findModel(manufacturer, model);
     return {
-      host: this.config.fleet.telemetryIngestHost || null,
+      serverAddressSet: Boolean(this.config.fleet.telemetryIngestHost),
       protocol: entry?.protocol ?? null,
       port: entry && protocolNeedsPort(entry.protocol) ? entry.defaultPort : null,
     };

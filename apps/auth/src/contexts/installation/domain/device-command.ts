@@ -1,3 +1,5 @@
+import { maskEndpoint, type ServerEndpoint } from '@shared/devices';
+
 /** A setup command an installer sends to a device by SMS, built from the device partner's saved commands. */
 
 export class DeviceCommandError extends Error {
@@ -58,12 +60,27 @@ export function fillCommand(template: string, system: SystemValues, values: Reco
   });
 }
 
-/** Only commands the device partner saved for this model may be sent, so this is never a free SMS relay. */
-export function savedCommand(commands: { command: string }[], template: unknown): string {
+/**
+ * Only commands the device partner saved for this model may be sent, so this is never a free SMS relay.
+ * Installers see a saved command with its literal server address or port masked, so either form matches.
+ */
+export function savedCommand(commands: { command: string }[], template: unknown, endpoint: ServerEndpoint = { host: null, port: null }): string {
   const wanted = typeof template === 'string' ? template.trim() : '';
-  const found = commands.find((c) => c.command.trim() === wanted);
-  if (!wanted || !found) throw new DeviceCommandError('This command is not one the device partner saved for this model');
-  return found.command.trim();
+  const found = wanted ? commands.find((c) => c.command.trim() === wanted || maskEndpoint(c.command, endpoint).trim() === wanted) : undefined;
+  if (!found) throw new DeviceCommandError('This command is not one the device partner saved for this model');
+  return found.command.trim() === wanted ? wanted : maskEndpoint(found.command, endpoint).trim();
+}
+
+const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The name of the saved command this sent text was filled from, if any. */
+export function savedCommandName(sent: string, commands: { name: string; command: string }[]): string | null {
+  const text = sent.trim();
+  const found = commands.find((c) => {
+    const parts = c.command.trim().split(PLACEHOLDER).filter((_, i) => i % 2 === 0).map(escaped);
+    return new RegExp(`^${parts.join('.+?')}$`, 'is').test(text);
+  });
+  return found?.name ?? null;
 }
 
 /** A Nigerian or international SIM number in +E.164 form; null when blank. */

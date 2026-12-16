@@ -21,11 +21,13 @@ import {
   hasRecentFix,
   judge,
   matchReply,
+  mismatchMessage,
   parseGprsSettings,
   replyWindowMs,
   serverCommand,
   type ExpectedSettings,
   type GprsSettings,
+  type SettingMismatch,
 } from '@auth/installation/domain/device-check';
 import { NotifyDeviceVerificationUseCase } from './notify-device-verification.use-case';
 import { NotifyCustomerDeviceLiveUseCase } from './notify-customer-device-live.use-case';
@@ -43,6 +45,7 @@ export type UnitContext = {
 const sameModel = (guide: JobDeviceGuide, manufacturer: string, model: string) =>
   `${guide.manufacturer}|${guide.model}`.toLowerCase() === `${manufacturer}|${model}`.toLowerCase();
 
+/** Fonu staff's view: what the device read back and what was expected, values and raw replies included. */
 export function toCheckView(check: DeviceCheck | null) {
   if (!check) return null;
   return {
@@ -56,6 +59,31 @@ export function toCheckView(check: DeviceCheck | null) {
     corrected: check.corrected,
     gprssetReply: check.gprssetReply,
     paramReply: check.paramReply,
+    startedAt: check.startedAt.toISOString(),
+    finishedAt: check.finishedAt?.toISOString() ?? null,
+  };
+}
+
+/** The installer's view: whether each setting matches, never the server address, port or raw replies. */
+export function toInstallerCheckView(check: DeviceCheck | null) {
+  if (!check) return null;
+  const answered = check.readBack !== null;
+  const matches = (expected: unknown, field: SettingMismatch['field']) =>
+    !expected || !answered ? null : !check.mismatches.some((m) => m.field === field);
+  const reason = check.reason?.startsWith('Wrong ') && check.mismatches[0] ? mismatchMessage(check.mismatches[0]) : check.reason;
+  return {
+    status: check.status,
+    reason,
+    online: check.online,
+    gpsFix: check.gpsFix,
+    answered,
+    gprsOn: check.readBack?.gprsOn ?? null,
+    expectedKnown: Boolean(check.expected?.host || check.expected?.port || check.expected?.apn),
+    serverMatches: matches(check.expected?.host, 'server host'),
+    portMatches: matches(check.expected?.port, 'server port'),
+    apnMatches: matches(check.expected?.apn, 'apn'),
+    mismatches: check.mismatches.map(mismatchMessage),
+    corrected: check.corrected,
     startedAt: check.startedAt.toISOString(),
     finishedAt: check.finishedAt?.toISOString() ?? null,
   };

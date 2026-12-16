@@ -13,7 +13,7 @@ export type InstallationQueueRow = {
   model: string;
   imei: string;
   protocol: string | null;
-  port: number | null;
+  portSet: boolean;
   lifecycleStatus: string;
   verificationStatus: string | null;
   lastSeen: string | null;
@@ -94,7 +94,7 @@ export function toQueueRow(device: Device): InstallationQueueRow {
     model: device.model,
     imei: device.imei,
     protocol: device.protocol,
-    port: device.port,
+    portSet: device.port !== null,
     lifecycleStatus: device.lifecycleStatus,
     verificationStatus: device.verificationStatus,
     lastSeen: device.lastSeen,

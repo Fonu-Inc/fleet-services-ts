@@ -265,11 +265,14 @@ export class InstallerJobsUseCases {
       const device = a.fleetDeviceId ? devices?.get(a.fleetDeviceId) : undefined;
       return { manufacturer: device?.manufacturer ?? a.expectedManufacturer ?? '', model: device?.model ?? a.expectedModel ?? '' };
     });
+    const serverAddress = this.config?.fleet.telemetryIngestHost ?? '';
+    const loadGuides = this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? Promise.resolve([]);
+    const log = this.commandLog;
     const [guides, commandSetup] = await Promise.all([
-      this.guides?.forModels(row?.partner?.id ?? installer.partnerId ?? null, models) ?? [],
-      this.commandLog ? commandSetupView(this.commandLog, order, assignments, devices, this.link) : null,
+      loadGuides,
+      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, this.link, found, serverAddress)) : null,
     ]);
-    const deviceGuides = withInputs(guides, this.config?.fleet.telemetryIngestHost ?? '');
+    const deviceGuides = withInputs(guides, serverAddress);
     return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
   }
 

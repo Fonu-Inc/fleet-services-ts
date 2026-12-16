@@ -93,6 +93,7 @@ export { SqlDeviceCommandLog } from "./infrastructure/device-commands/sql-device
 export { FleetDeviceLink } from "./infrastructure/device-commands/fleet-device.link";
 export { DeviceCheckUseCases } from "./application/use-cases/device-check.use-cases";
 export { InstallerDeviceCommandsUseCases } from "./application/use-cases/installer-device-commands.use-cases";
+export { AdminDeviceCommandsUseCases } from "./application/use-cases/admin-device-commands.use-cases";
 export {
   INSTALLER_PHOTO_STORAGE,
   type InstallerPhotoStorage,

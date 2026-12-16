@@ -156,7 +156,7 @@ describe("installer verification tab", () => {
 });
 
 describe("installer troubleshooting tab", () => {
-  it("shows the expected endpoint from the catalogue mapping", async () => {
+  it("says whether the endpoint is set, never its address or port", async () => {
     const kit = harness();
     await kit.devices.save(device("a1", "tenant-a", { lastSeen: "2026-09-24T09:00:00.000Z" }));
     const { controller, req } = controllerWith(kit.useCases, [entry("a1", "tenant-a")]);
@@ -169,7 +169,7 @@ describe("installer troubleshooting tab", () => {
       statusLabel: "Configured",
       lastSeenAt: "2026-09-24T09:00:00.000Z",
       errors: [],
-      expectedEndpoint: { host: "ingest.truckmoov.io", protocol: "TCP", port: 5027 },
+      expectedSetup: { protocol: "TCP", serverAddressSet: true, portSet: true },
     });
   });
 
@@ -179,8 +179,8 @@ describe("installer troubleshooting tab", () => {
     await kit.devices.save(device("s1", "tenant-a", { manufacturer: "Coban", model: "TK303G" }));
     const scope = [entry("u1", "tenant-a"), entry("s1", "tenant-a")];
 
-    expect((await kit.useCases.diagnose(scope, "u1")).expectedEndpoint).toEqual({ host: null, protocol: null, port: null });
-    expect((await kit.useCases.diagnose(scope, "s1")).expectedEndpoint).toEqual({ host: null, protocol: "SDK", port: null });
+    expect((await kit.useCases.diagnose(scope, "u1")).expectedSetup).toEqual({ serverAddressSet: false, protocol: null, portSet: false });
+    expect((await kit.useCases.diagnose(scope, "s1")).expectedSetup).toEqual({ serverAddressSet: false, protocol: "SDK", portSet: false });
   });
 
   it("answers a device outside the scope exactly like a missing one", async () => {

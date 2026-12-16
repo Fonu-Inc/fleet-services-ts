@@ -418,14 +418,14 @@ describe("Device installation", () => {
     expect(rows.find((entry) => entry.id === "dev-9")?.secondsSinceConfigured).toBeNull();
   });
 
-  it("joins the ingest address to the catalogue instructions", async () => {
+  it("never shows the ingest address or port in the guide", async () => {
     const kit = harness();
     const guide = await kit.guides.execute("Teltonika", "FMB920");
 
-    expect(guide.configuration.serverAddress).toBe("tracker.truckmoov.io");
+    expect(guide.configuration.serverAddressSet).toBe(true);
     expect(guide.configuration.protocol).toBe("TCP");
-    expect(guide.configuration.port).toBe(5001);
-    expect(guide.configuration.smsCommands).toEqual(["setparam 2004:tracker.truckmoov.io"]);
+    expect(guide.configuration.portSet).toBe(true);
+    expect(guide.configuration.smsCommands).toEqual(["setparam 2004:{server_address}"]);
     expect(guide.wiringNotes).toContain("chassis ground");
     expect(guide.diagramUrls).toHaveLength(1);
   });
@@ -468,7 +468,7 @@ describe("Device installation", () => {
 
     const diagnostics = await kit.diagnostics.execute("dev-1", TENANT);
 
-    expect(diagnostics.configuredWith).toEqual({ protocol: "TCP", port: 5001 });
+    expect(diagnostics.configuredWith).toEqual({ protocol: "TCP", portSet: true });
     expect(diagnostics.reportedWith).toEqual({ protocol: "teltonika" });
   });
 

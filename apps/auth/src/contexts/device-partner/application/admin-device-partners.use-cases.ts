@@ -25,7 +25,7 @@ import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure
 import { AccessResolver } from '../../../access-resolver';
 import { ActivityLogService } from '../../../activity-log.service';
 import {
-  DevicePartnerNotFoundError, DevicePartnerStateError,
+  DevicePartnerNotFoundError, DevicePartnerStateError, typedIpProblem,
   type DevicePartnerStatus, type PartnerModelStatus, type RestockStatus, type StoredDevicePartner, type StoredPartnerModel,
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type DevicePartnerListFilter, type KycSubmissionFilter } from '../infrastructure/device-partner.repository';
@@ -345,6 +345,8 @@ export class AdminDevicePartnersUseCases {
   async approveModel(token: string, id: string) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const model = await this.foundModel(id);
+    const problem = typedIpProblem(model.pendingRevision?.commands ?? model.commands);
+    if (problem) throw new DevicePartnerStateError(problem);
     if (model.pendingRevision) {
       const { submittedAt: _submitted, ...revision } = model.pendingRevision;
       const next: StoredPartnerModel = {
@@ -382,6 +384,8 @@ export class AdminDevicePartnersUseCases {
   async rejectModel(token: string, id: string, reason: unknown) {
     const staff = await this.staff(token, 'admin.device_partners.manage');
     const model = await this.foundModel(id);
+    const problem = typedIpProblem(model.pendingRevision?.commands ?? model.commands);
+    if (problem) throw new DevicePartnerStateError(problem);
     if (model.pendingRevision) {
       // The live version stays approved; only the proposed one is turned down.
       const next: StoredPartnerModel = { ...model, pendingRevision: null, revisionRejectionReason: reasonOf(reason), updatedAt: new Date() };

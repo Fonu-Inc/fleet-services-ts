@@ -57,7 +57,7 @@ export class GetDeviceDiagnosticsUseCase {
       },
       configuredWith: {
         protocol: device.protocol,
-        port: device.port,
+        portSet: device.port !== null,
       },
       reportedWith: {
         protocol: device.reportedProtocol,

@@ -19,6 +19,7 @@ import { INSTALLATION_ORDER_STATUSES } from './contexts/installation/domain/inst
 import type { JobSort } from './contexts/installation/domain/installation-job.reader';
 import { ManageInstallationOrdersUseCases } from './contexts/installation/application/use-cases/manage-installation-orders.use-cases';
 import { AdminJobChangesUseCases } from './contexts/installation/application/use-cases/admin-job-changes.use-cases';
+import { AdminDeviceCommandsUseCases } from './contexts/installation/application/use-cases/admin-device-commands.use-cases';
 import {
   AssignInstallationOrderDto,
   BindUnitDeviceDto,
@@ -80,6 +81,7 @@ export class SystemInstallationOrdersController {
   constructor(
     @Inject(ManageInstallationOrdersUseCases) private readonly orders: ManageInstallationOrdersUseCases,
     @Inject(AdminJobChangesUseCases) private readonly changes: AdminJobChangesUseCases,
+    @Inject(AdminDeviceCommandsUseCases) private readonly commands: AdminDeviceCommandsUseCases,
   ) {}
 
   @Get()
@@ -166,6 +168,17 @@ export class SystemInstallationOrdersController {
   @StaffErrors(JOB_NOT_FOUND)
   async detail(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.orders.detail(bearer(authorization), id)));
+  }
+
+  @Get(':id/device-commands')
+  @Requires('admin.installations.read')
+  @ApiOperation({
+    summary: "Every command sent to each unit and its latest device check, in full: the text as sent (SMS password masked), raw replies, and the server settings expected and read back",
+  })
+  @ApiOkResponse({ description: 'data.units[]: index, manufacturer, model, imei, sends[] (newest first) and check (null before the first)' })
+  @StaffErrors(JOB_NOT_FOUND)
+  async deviceCommands(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.commands.forOrder(bearer(authorization), id)));
   }
 
   @Put(':id/units/:deviceIndex')

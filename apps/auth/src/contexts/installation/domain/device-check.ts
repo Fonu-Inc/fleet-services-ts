@@ -59,6 +59,18 @@ export function compareSettings(actual: GprsSettings, expected: ExpectedSettings
   return out;
 }
 
+const MISMATCH_MESSAGES: Record<SettingMismatch['field'], string> = {
+  gprs: 'GPRS is off on the device',
+  'server host': "Server address doesn't match",
+  'server port': "Server port doesn't match",
+  apn: "APN doesn't match",
+};
+
+/** What an installer is told about a mismatch: never the values, which would show the server. */
+export function mismatchMessage(mismatch: SettingMismatch): string {
+  return MISMATCH_MESSAGES[mismatch.field];
+}
+
 /** The APN a partner's saved APN command sets, when it is literal rather than a placeholder. */
 export function expectedApn(commands: { command: string }[]): string | null {
   for (const { command } of commands) {
@@ -96,8 +108,7 @@ export function judge(facts: CheckFacts): { status: 'passed' | 'failed'; reason:
   if (!facts.online) return { status: 'failed', reason: 'The device is not connected to the tracking server' };
   if (facts.expectedKnown && !facts.readBack) return { status: 'failed', reason: 'The device did not answer the settings check' };
   if (facts.mismatches.length) {
-    const first = facts.mismatches[0]!;
-    return { status: 'failed', reason: `Wrong ${first.field}: device has ${first.actual ?? 'nothing'}, expected ${first.expected}` };
+    return { status: 'failed', reason: mismatchMessage(facts.mismatches[0]!) };
   }
   if (!facts.gpsFix) return { status: 'failed', reason: 'No GPS fix yet. Make sure the unit can see the sky, then run the check again' };
   return { status: 'passed', reason: null };
