@@ -405,10 +405,19 @@ describe("tenant views", () => {
     const { invoice } = await issued(h);
     expect((await h.tenantViews.licence.execute(TENANT, h.clock.now)).data).toEqual({
       planCode: "m2m_standard", planName: "Standard", deviceCount: 5, periodStart: "2025-10-09",
-      periodEnd: "2026-10-08", paidAt: null, daysLeft: 7, status: "active", renewalInvoiceId: invoice.id,
+      periodEnd: "2026-10-08", paidAt: expect.any(String), daysLeft: 7, status: "active", renewalInvoiceId: invoice.id,
       pricePerDeviceNgn: null, renewalPricePerDeviceNgn: 6_000, totalPaidNgn: null, validityDays: 365, invoiceNumber: null,
       devicesInUse: null, vehiclesInUse: null, simsInUse: null,
     });
+  });
+
+  it("does not count a period without a payment as a licence", async () => {
+    const h = await buildRenewals();
+    h.at("2026-10-01");
+    h.addPeriod({ paidAt: null });
+    expect((await h.tenantViews.licence.execute(TENANT, h.clock.now)).data).toBeNull();
+    await h.sweep();
+    expect(await h.openInvoices()).toHaveLength(0);
   });
 
   it("reports what the tenant has in use now", async () => {

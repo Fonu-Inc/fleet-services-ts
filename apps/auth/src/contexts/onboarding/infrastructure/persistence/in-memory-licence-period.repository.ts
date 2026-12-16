@@ -82,12 +82,13 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
     return true;
   }
 
-  add(period: NewLicencePeriod & { status?: StoredLicencePeriod['status'] }): StoredLicencePeriod {
+  /** Tests' periods count as paid unless they pass paidAt: null. */
+  add(period: Omit<NewLicencePeriod, 'paidAt'> & { paidAt?: Date | null; status?: StoredLicencePeriod['status'] }): StoredLicencePeriod {
     const now = new Date();
     const stored: StoredLicencePeriod = {
       status: 'active',
       ...period,
-      paidAt: period.paidAt ?? null,
+      paidAt: period.paidAt === undefined ? now : period.paidAt,
       id: randomUUID(),
       renewalInvoiceId: null,
       createdAt: now,
@@ -100,7 +101,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
   async listDue(cutoff: string): Promise<StoredLicencePeriod[]> {
     const periods = this.all();
     return periods
-      .filter((period) => period.status !== 'renewed' && period.renewalInvoiceId === null && period.periodEnd <= cutoff &&
+      .filter((period) => period.status !== 'renewed' && period.renewalInvoiceId === null && period.paidAt !== null && period.periodEnd <= cutoff &&
         !periods.some((newer) => newer.tenantId === period.tenantId && newer.periodEnd > period.periodEnd))
       .sort((a, b) => a.periodEnd.localeCompare(b.periodEnd) || a.tenantId.localeCompare(b.tenantId));
   }
@@ -112,7 +113,7 @@ export class InMemoryLicencePeriodRepository implements LicencePeriodRepository 
   }
 
   async findActiveByTenant(tenantId: string, today?: string): Promise<StoredLicencePeriod | null> {
-    return this.all().find((period) => period.tenantId === tenantId && period.status === 'active' && (!today || period.periodEnd >= today)) ?? null;
+    return this.all().find((period) => period.tenantId === tenantId && period.status === 'active' && period.paidAt !== null && (!today || period.periodEnd >= today)) ?? null;
   }
 
   async expireBefore(today: string): Promise<void> {

@@ -7,6 +7,7 @@ import {
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { TENANT_SUSPENSION_REPOSITORY, type TenantSuspensionRepository } from './tenant-suspension.repository';
+import { FirstPaymentReader } from './first-payment.reader';
 
 export type TenantStatus = {
   tenantId: string;
@@ -15,6 +16,8 @@ export type TenantStatus = {
   paused: boolean;
   pausedSince: string | null;
   unpaidSince: string | null;
+  /** Admin-onboarded and never paid: every screen waits for the first device request payment. */
+  awaitingFirstPayment: boolean;
 };
 
 /**
@@ -32,15 +35,20 @@ export class GetTenantStatusUseCase {
     @Optional()
     @Inject(TENANT_SUSPENSION_REPOSITORY)
     private readonly suspensions?: TenantSuspensionRepository,
+    @Optional()
+    @Inject(FirstPaymentReader)
+    private readonly firstPayment?: FirstPaymentReader,
   ) {}
 
   async execute(accessToken: string): Promise<TenantStatus> {
     const actor = this.tokenService.resolveAccessToken(accessToken);
     if (!actor) throw new InvalidAccessTokenError();
 
-    const [storedUser, suspension] = await Promise.all([
+    const customer = !!actor.tenantId && actor.tenantId !== 'system';
+    const [storedUser, suspension, awaitingFirstPayment] = await Promise.all([
       this.userRepository.findById(actor.id),
       actor.tenantId ? this.suspensions?.findOne(actor.tenantId) : null,
+      customer ? this.firstPayment?.awaitingFirstPayment(actor.tenantId) : false,
     ]);
     const paused = suspension?.cause === 'non_payment';
 
@@ -53,6 +61,7 @@ export class GetTenantStatusUseCase {
       paused,
       pausedSince: paused && suspension ? suspension.suspendedAt.toISOString() : null,
       unpaidSince: paused && suspension ? suspension.unpaidSince : null,
+      awaitingFirstPayment: !paused && awaitingFirstPayment === true,
     };
   }
 }

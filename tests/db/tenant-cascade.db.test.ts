@@ -190,8 +190,8 @@ describe.skipIf(!dbEnabled)("tenant cascade flags on real postgres", () => {
       unpaidSince: "2026-10-01", graceDays: 3,
     });
 
-    expect(suspended).toMatchObject({ status: "complete", counts: { users: 1, sims: 1, devices: 1, vehicles: 1, shareLinks: 0 } });
-    expect((await userRow(user)).account_status).toBe("disabled");
+    expect(suspended).toMatchObject({ status: "complete", counts: { users: 0, sims: 1, devices: 1, vehicles: 1, shareLinks: 0 } });
+    expect((await userRow(user)).account_status).toBe("enabled");
     expect((await simRow(sim)).status).toBe("suspended");
     const row = (await query(`select cause, cascade_status, unpaid_since::text as unpaid_since, grace_days from tenant_suspensions where tenant_id = ?`, [t]))[0];
     expect(row).toMatchObject({ cause: "non_payment", cascade_status: "complete", unpaid_since: "2026-10-01", grace_days: 3 });

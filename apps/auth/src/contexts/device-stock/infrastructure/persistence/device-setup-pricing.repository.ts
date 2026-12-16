@@ -21,10 +21,10 @@ export type StockPurchasePaymentRow = {
 /** Licence period, invoice and payment rows behind tenant stock purchases; every method runs in the caller's transaction. */
 @Injectable()
 export class DeviceSetupPricingRepository {
-  /** True once the tenant has had a licence period or was terminated. */
+  /** True once the tenant has had a paid licence period or was terminated. */
   async firstPurchaseBlocked(tx: EntityManager, tenantId: string) {
     const [blocked] = await tx.execute<{ blocked: boolean }[]>(`select
-      exists(select 1 from tenant_licence_periods where tenant_id=?) or
+      exists(select 1 from tenant_licence_periods where tenant_id=? and paid_at is not null) or
       exists(select 1 from tenant_terminations where tenant_id=?) as blocked`, [tenantId, tenantId]);
     return !!blocked?.blocked;
   }
@@ -39,7 +39,8 @@ export class DeviceSetupPricingRepository {
   async legacyOnboarding(tx: EntityManager, tenantId: string): Promise<FirstPurchaseSource | undefined> {
     const [legacy] = await tx.execute<FirstPurchaseSource[]>(`select id, m2m_plan_code as plan_code,
       organization_type as customer_type, 'annual' as billing_cycle from system_tenant_onboardings
-      where tenant_id=? and status='managed' and organization_type in ('enterprise','owner_operator')
+      where tenant_id=? and status in ('managed','pending_activation') and organization_type in ('enterprise','owner_operator')
+        and not exists (select 1 from onboarding_applications a where a.tenant_id = system_tenant_onboardings.tenant_id)
       order by created_at desc, id desc limit 1`, [tenantId]);
     return legacy;
   }
@@ -79,7 +80,7 @@ export class DeviceSetupPricingRepository {
   /** Row-locked so concurrent paid batches add their units one at a time. */
   async lockActivePeriod(tx: EntityManager, tenantId: string, start: string) {
     const [active] = await tx.execute<{ id: string }[]>(`select id from tenant_licence_periods
-      where tenant_id=? and status='active' and period_end>=?::date for update`, [tenantId, start]);
+      where tenant_id=? and status='active' and paid_at is not null and period_end>=?::date for update`, [tenantId, start]);
     return active;
   }
 
@@ -89,9 +90,15 @@ export class DeviceSetupPricingRepository {
   }
 
   async insertPeriod(tx: EntityManager, p: { tenantId: string; applicationId: string; planCode: string; quantity: number; start: string; end: string; paidAt: Date }) {
+    await tx.execute(`update tenant_licence_periods set status='ended', updated_at=now()
+      where tenant_id=? and status='active' and paid_at is null`, [p.tenantId]);
     await tx.execute(`insert into tenant_licence_periods
       (tenant_id, application_id, plan_code, device_count, period_start, period_end, paid_at)
-      values (?,?,?,?,?::date,?::date,?) on conflict do nothing`,
+      values (?,?,?,?,?::date,?::date,?)
+      on conflict (tenant_id, period_end) do update set status='active', application_id=excluded.application_id,
+        plan_code=excluded.plan_code, device_count=excluded.device_count, period_start=excluded.period_start,
+        origin='purchase', paid_at=excluded.paid_at, updated_at=now()
+      where tenant_licence_periods.paid_at is null`,
     [p.tenantId, p.applicationId, p.planCode, p.quantity, p.start, p.end, p.paidAt]);
   }
 }

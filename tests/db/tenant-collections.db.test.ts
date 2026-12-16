@@ -115,7 +115,7 @@ describe.skipIf(!dbEnabled)("tenant collections on real postgres", () => {
     const ended = await application("e");
     await periods.insertSeeded({
       tenantId: active.tenantId, applicationId: active.applicationId, planCode: "plan_active", deviceCount: 1,
-      periodStart: "2026-01-01", periodEnd: "2026-12-31", origin: "purchase",
+      periodStart: "2026-01-01", periodEnd: "2026-12-31", origin: "purchase", paidAt: new Date("2026-01-01T09:00:00Z"),
     });
     await query(
       `insert into tenant_licence_periods (tenant_id, application_id, plan_code, device_count, period_start, period_end, status)

@@ -17,6 +17,10 @@ import { dbEnabled, getConfig } from './helper';
 import { fleetSync, sqlAuthDeviceStock, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 import { DeviceSetupPricingRepository } from '@auth/device-stock/infrastructure/persistence/device-setup-pricing.repository';
 import { deviceStockServices } from './device-stock-services.fake';
+import { BILLING_SETTING_KEYS } from '@auth/onboarding/domain/billing-settings.repository';
+import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
+import { MikroPaymentHistoryRepository } from '@auth/onboarding/infrastructure/persistence/mikro-payment-history.repository';
+import { FirstPaymentReader } from '../../apps/auth/src/first-payment.reader';
 
 // Keep this test independent of unrelated fleet migrations that require PostGIS.
 vi.mock('../../apps/fleet/src/contexts/fleet/shared/infrastructure/persistence/fleet-orm', async (importOriginal) => ({
@@ -40,6 +44,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
   let legacyService: ReturnType<typeof deviceStockServices>;
   let facts: MikroRenewalFactsReader;
   let legacyPricing: DeviceSetupRequestPricingService;
+  let settingsRef: unknown;
   const disabledGatewayCall = vi.fn(async () => { throw new Error("No payment gateway is configured"); });
   const initiateCharge = vi.fn(async ({ reference }: { reference: string }) => ({ reference, authorizationUrl: 'https://payments.example.test/' + reference }));
   const verifyCharge = vi.fn(async (_reference: string): Promise<{ paid: boolean; amountKobo?: number; currency?: string }> => ({ paid: false }));
@@ -72,6 +77,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     await fleet.schema.createSchema();
     vi.mocked(getFleetOrm).mockResolvedValue(fleet);
     const settings = { db, persistence: { backend:'mikro-orm' }, auth: { jwtSecret:key }, app: { tenantAppUrl:'https://example.test' } };
+    settingsRef = settings;
     const authRun = (sql: string, params?: unknown[]) => auth.em.getConnection().execute(sql, params ?? []);
     repo = new DeviceStockWaitlistRepository(settings as never, sqlFleetStock(authRun), sqlFleetSetupRequests(authRun),
       fleetSync(settings, sqlFleetStock(authRun), sqlFleetSetupRequests(authRun)));
@@ -94,7 +100,10 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
       new MikroLicencePeriodRepository(settings as never), facts,
       {findByCode:async (code:string)=>code==='m2m_standard'
         ? {code,name:'M2M Standard',validityDays:365,perDeviceYear1Ngn:77000,isActive:true} : null} as never,
-      {getAll:async()=>({})} as never,
+      {getAll:async()=>({
+        [BILLING_SETTING_KEYS.installationFeeEnterprise]:{value:5000},
+        [BILLING_SETTING_KEYS.installationFeeOwnerOperator]:{value:3000},
+      })} as never,
       {next:async()=>{const sequence=++invoiceSequence;return {number:`TEST-${sequence}`,prefix:'TEST',year:2026,sequence};}} as never,
       new DeviceSetupPricingRepository(),
     );
@@ -262,6 +271,39 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     await expect(legacyService.approvals.approveSetupStock((await requests.findById(next.id))!,'staff',null,'m2m_standard'))
       .rejects.toThrow(/no active licence plan/);
     expect(await repo.managed(next.id)).toBe(false);
+  });
+
+  it('ignores an unpaid licence period and activates an admin-onboarded owner operator on its first paid request', async () => {
+    const device = await model('Unpaid-'+randomUUID().slice(0,8),'device',[],'asset');
+    await unit(device);
+    const cmd = command(device.id,1);
+    const sourceId = randomUUID();
+    await run(`insert into system_tenant_onboardings
+      (id,tenant_id,invited_email,organization_type,bootstrap_role,status,company,subscription,device_provisioning,sim_assignment,features,created_by_user_id,m2m_plan_code)
+      values(?,?,?,'owner_operator','OWNER_OPERATOR','pending_activation','{"companyName":"Solo Haulage"}',
+      '{"planCode":"professional","billingCycle":"monthly"}','{}','{}','{}','staff','m2m_standard')`,[sourceId,cmd.tenantId,cmd.requestingEmail]);
+    const today = lagosDate(new Date());
+    await run(`insert into tenant_licence_periods (tenant_id,application_id,plan_code,device_count,period_start,period_end,origin)
+      values(?,?,'m2m_standard',1,?::date,?::date,'backfill')`,[cmd.tenantId,sourceId,today,addDaysToDate(today,365)]);
+    const periods = new MikroLicencePeriodRepository(settingsRef as never);
+    const reader = new FirstPaymentReader(settingsRef as never);
+    expect(await periods.findActiveByTenant(cmd.tenantId,today)).toBeNull();
+    expect(await reader.awaitingFirstPayment(cmd.tenantId)).toBe(true);
+
+    const reviewed = await submit.review(device.id,cmd.quantity,cmd.useCase,[]);
+    const { id } = await submit.execute({...cmd,stockFingerprint:reviewed.fingerprint});
+    await legacyService.approvals.approveSetupStock((await requests.findById(id))!,'staff',null);
+    const [offer] = (await legacyService.offers.customer(id,token(id))).offers;
+    expect(offer!.amountKobo).toBe(7700000+300000);
+    await legacyService.offers.checkout(id,offer!.id,token(id),offer!.amountKobo);
+
+    expect(await run(`select status,origin,paid_at is not null as paid from tenant_licence_periods where tenant_id=? order by paid_at nulls first`,
+      [cmd.tenantId])).toEqual([{status:'active',origin:'purchase',paid:true}]);
+    expect(await periods.findActiveByTenant(cmd.tenantId,today)).toMatchObject({applicationId:sourceId,paidAt:expect.any(Date)});
+    expect(await reader.awaitingFirstPayment(cmd.tenantId)).toBe(false);
+    const payments = await new MikroPaymentHistoryRepository(settingsRef as never).listForTenant({tenantId:cmd.tenantId,page:1,limit:10});
+    expect(payments.total).toBe(1);
+    expect(payments.items[0]!.payment).toMatchObject({amountKobo:offer!.amountKobo,status:'paid'});
   });
 
   it('auto-pays just the held offer once in demo mode without a gateway', async () => {

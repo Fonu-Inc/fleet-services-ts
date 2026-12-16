@@ -115,19 +115,24 @@ describe("midnight run", () => {
 });
 
 describe("tenant status", () => {
-  function status(suspension: Record<string, unknown> | null) {
+  function status(suspension: Record<string, unknown> | null, awaitingFirstPayment = false) {
     return new GetTenantStatusUseCase(
       { resolveAccessToken: () => ({ id: "u1", tenantId: TENANT }) } as never,
       { findById: async () => ({ id: "u1", accountStatus: "enabled" }) } as never,
       { findOne: async () => suspension } as never,
+      { awaitingFirstPayment: async () => awaitingFirstPayment } as never,
     );
   }
 
   it("reports an unpaid tenant as paused and inactive while its users stay signed in", async () => {
     const since = new Date("2027-01-07T23:00:05Z");
     expect(await status({ cause: "non_payment", suspendedAt: since, unpaidSince: "2026-12-31" }).execute("token")).toEqual({
-      tenantId: TENANT, active: false, paused: true, pausedSince: since.toISOString(), unpaidSince: "2026-12-31",
+      tenantId: TENANT, active: false, paused: true, pausedSince: since.toISOString(), unpaidSince: "2026-12-31", awaitingFirstPayment: false,
     });
+  });
+
+  it("flags a never-paid admin-onboarded tenant without locking it out", async () => {
+    expect(await status(null, true).execute("token")).toMatchObject({ active: true, paused: false, awaitingFirstPayment: true });
   });
 
   it("does not call a manual suspension paused", async () => {

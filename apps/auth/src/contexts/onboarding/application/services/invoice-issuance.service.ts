@@ -135,7 +135,7 @@ export class InvoiceIssuanceService {
         periodStart,
         periodEnd,
       };
-      if (await this.periods.insertSeeded({ ...period, origin: 'purchase' })) await this.receipts?.licenceActivated(period);
+      if (await this.periods.insertSeeded({ ...period, origin: 'purchase', paidAt: seed.paidAt })) await this.receipts?.licenceActivated(period);
     }
   }
 

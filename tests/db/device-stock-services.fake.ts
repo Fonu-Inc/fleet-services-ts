@@ -22,7 +22,9 @@ type Deps = {
 /** Wires the device-stock services by name; an omitted collaborator is an empty stub, an omitted optional one is absent. */
 export function deviceStockServices(repo: DeviceStockWaitlistRepository, d: Deps) {
   const stub = (value: unknown) => (value ?? {}) as never;
-  d = { ...d, pricing: { coveredBySubscription: async () => false, ...(d.pricing as object | undefined) } };
+  const pricing = d.pricing as object | undefined;
+  // Spreading a service instance drops its prototype methods, so only plain stubs get the default.
+  if (!pricing || !('coveredBySubscription' in pricing)) d = { ...d, pricing: { coveredBySubscription: async () => false, ...pricing } };
   const checkouts = new DeviceStockCheckoutRepository();
   const assignments = new DeviceStockAssignmentRepository(repo, d.fleet);
   const links = new DeviceStockOfferLinks(stub(d.config));

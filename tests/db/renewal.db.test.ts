@@ -114,6 +114,7 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       await periods.insertSeeded({
         tenantId, applicationId, planCode: opts.plan ?? planCode, deviceCount: opts.devices ?? 5,
         periodStart: addDaysToDate(opts.periodEnd, -365), periodEnd: opts.periodEnd, origin: "purchase",
+        paidAt: new Date(`${addDaysToDate(opts.periodEnd, -365)}T09:00:00Z`),
       });
     }
     return { tenantId, applicationId };
@@ -409,14 +410,17 @@ describe.skipIf(!dbEnabled)("renewal invoicing on real postgres", () => {
       const t = await tenant("plan", { periodEnd: "2026-10-12" });
       await service.run(NOW);
       const [invoice] = await renewalInvoices(t.tenantId);
-      const stage = async (today: string) =>
-        (await queries.candidates(3, today)).find((row) => row.tenantId === t.tenantId)?.stage;
+      const listed = async (today: string) =>
+        (await queries.page({ graceDays: 3, today, stage: "all", page: 1, pageSize: 100 })).rows.find((row) => row.tenantId === t.tenantId);
+      const stage = async (today: string) => (await listed(today))?.stage;
 
       expect(await stage("2026-10-12")).toBe("current");
       expect(await stage("2026-10-13")).toBe("in_grace");
       expect(await stage("2026-10-15")).toBe("in_grace");
       expect(await stage("2026-10-16")).toBe("past_grace");
-      const row = (await queries.candidates(3, "2026-10-13")).find((r) => r.tenantId === t.tenantId)!;
+      // The subscription lifecycle sends the notices and pauses for renewals, so the arrears sweep skips them.
+      expect((await queries.candidates(3, "2026-10-16")).some((r) => r.tenantId === t.tenantId)).toBe(false);
+      const row = (await listed("2026-10-13"))!;
       expect(row).toMatchObject({ dueDate: "2026-10-12", graceEndsOn: "2026-10-15", owedKobo: Number(invoice.total_kobo) });
       expect(computeTiming("2026-10-12", 3, "2026-10-16").stage).toBe("past_grace");
 

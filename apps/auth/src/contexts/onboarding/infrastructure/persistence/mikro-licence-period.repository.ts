@@ -117,7 +117,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
        on conflict do nothing returning id`,
       [
         period.tenantId, period.applicationId, period.planCode, period.deviceCount,
-        period.periodStart, period.periodEnd, period.origin, period.paidAt ?? null,
+        period.periodStart, period.periodEnd, period.origin, period.paidAt,
       ],
     );
     return rows.length === 1;
@@ -127,6 +127,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
     const rows = await this.run(
       `select ${COLUMNS} from tenant_licence_periods p
         where status in ('active', 'ended') and renewal_invoice_id is null and period_end <= ?::date
+          and paid_at is not null
           and not exists (select 1 from tenant_licence_periods newer
             where newer.tenant_id = p.tenant_id and newer.period_end > p.period_end)
           and not exists (select 1 from tenant_terminations t where t.tenant_id = p.tenant_id)
@@ -148,7 +149,7 @@ export class MikroLicencePeriodRepository implements LicencePeriodRepository {
   async findActiveByTenant(tenantId: string, today?: string): Promise<StoredLicencePeriod | null> {
     const rows = await this.run(
       `select ${COLUMNS} from tenant_licence_periods where tenant_id = ? and status = 'active'
-        ${today ? 'and period_end >= ?::date' : ''} limit 1`,
+        and paid_at is not null ${today ? 'and period_end >= ?::date' : ''} limit 1`,
       today ? [tenantId, today] : [tenantId],
     );
     return rows[0] ? toPeriod(rows[0]) : null;

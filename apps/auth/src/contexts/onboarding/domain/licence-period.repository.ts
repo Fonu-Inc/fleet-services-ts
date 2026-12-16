@@ -27,8 +27,8 @@ export type StoredLicencePeriod = {
 
 export type NewLicencePeriod = Omit<
   StoredLicencePeriod,
-  'id' | 'status' | 'renewalInvoiceId' | 'paidAt' | 'createdAt' | 'updatedAt'
-> & { paidAt?: Date | null };
+  'id' | 'status' | 'renewalInvoiceId' | 'createdAt' | 'updatedAt'
+>;
 
 export type PurchaseSeed = {
   tenantId: string;

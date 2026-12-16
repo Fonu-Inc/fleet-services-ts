@@ -495,6 +495,7 @@ import { ExportSystemDeviceInventoryUseCase } from './export-system-device-inven
 import { ExportSystemTenantsUseCase } from './export-system-tenants.use-case';
 import { GetActivityLogUseCase } from './get-activity-log.use-case';
 import { GetTenantStatusUseCase } from './get-tenant-status.use-case';
+import { FirstPaymentReader } from './first-payment.reader';
 import {
   PAYMENT_GATEWAY,
   PAYMENT_GATEWAYS,
@@ -1647,6 +1648,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ForgotPasswordUseCase,
     ResendVerificationUseCase,
     GetTenantStatusUseCase,
+    FirstPaymentReader,
     PaystackGateway,
     PaymentGatewayRegistry,
     // Bound once, here. Every use case that takes money depends on the port, so

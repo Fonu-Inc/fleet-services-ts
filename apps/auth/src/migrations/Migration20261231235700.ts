@@ -15,6 +15,11 @@ export class Migration20261231235700 extends Migration {
       where t.paid_at is null and t.origin in ('purchase', 'backfill')`);
 
     this.addSql(`update tenant_licence_periods t set paid_at = (
+        select max(p.paid_at) from onboarding_payments p
+         where p.status = 'paid' and p.application_id = t.application_id)
+      where t.paid_at is null and t.origin in ('purchase', 'backfill')`);
+
+    this.addSql(`update tenant_licence_periods t set paid_at = (
         select max(p.paid_at)
           from onboarding_payments p
          where p.status = 'paid' and p.invoice_id = (
