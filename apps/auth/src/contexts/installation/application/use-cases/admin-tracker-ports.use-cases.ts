@@ -1,9 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { USER_REPOSITORY, TOKEN_SERVICE } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { InstallationJobNotFoundError } from '@auth/installation/domain/installation-job.errors';
 import { AccessResolver } from '../../../../access-resolver';
+import { ActivityLogService } from '../../../../activity-log.service';
 import { TrackerPortsService } from '../services/tracker-ports.service';
 import { TrackerConnectionsService } from '../services/tracker-connections.service';
 import { requireStaff } from './support/platform-staff';
@@ -17,6 +19,7 @@ export class AdminTrackerPortsUseCases {
     @Inject(TOKEN_SERVICE) private readonly tokens: TokenService,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(AccessResolver) private readonly access: AccessResolver,
+    @Optional() @Inject(ActivityLogService) private readonly activity?: ActivityLogService,
   ) {}
 
   private staff(accessToken: string, permission: 'admin.installations.read' | 'admin.installations.manage') {
@@ -51,6 +54,23 @@ export class AdminTrackerPortsUseCases {
   async clearCarrierBlock(accessToken: string, imei: string) {
     const staff = await this.staff(accessToken, 'admin.installations.manage');
     return this.connections.clearBlock(imei, staff.id);
+  }
+
+  /** Sends a read-only command (settings or location) to the tracker over data, so staff can watch its reply. */
+  async query(accessToken: string, imei: string, purpose: unknown) {
+    const staff = await this.staff(accessToken, 'admin.installations.manage');
+    const { fleetDeviceId, ...result } = await this.connections.query(imei.trim(), purpose);
+    await this.activity?.record({
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.device.query_sent', entityType: 'fleet_device', entityId: fleetDeviceId,
+      summary: `Sent ${String(purpose)} command to tracker ending ${imei.trim().slice(-4)}`, actorId: staff.id, actorRole: staff.role,
+      actorEmail: staff.email, metadata: { purpose, command: result.command, sent: result.sent, queued: result.queued, reason: result.reason },
+    });
+    return result;
+  }
+
+  async replies(accessToken: string, imei: string, since: unknown) {
+    await this.staff(accessToken, 'admin.installations.read');
+    return this.connections.replies(imei.trim(), since);
   }
 
   private async withUsage<T extends object>(view: T | null) {

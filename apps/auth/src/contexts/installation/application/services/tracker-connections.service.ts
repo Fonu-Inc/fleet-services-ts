@@ -9,7 +9,7 @@ import { INSTALLATION_ORDER_REPOSITORY, type InstallationOrderRepository } from 
 import {
   ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
-import { fillCommand } from '@auth/installation/domain/device-command';
+import { DeviceCommandError, fillCommand } from '@auth/installation/domain/device-command';
 import { resolveSetupValues } from '@auth/installation/domain/platform-values';
 import {
   APN_PROBE_WINDOW_MS, MAX_MOVE_ATTEMPTS, blockCleared, emptyConnection, carrierBlocked, connectionView, moveAlertDue, moveDue, type TrackerConnection,
@@ -17,7 +17,7 @@ import {
 import {
   CARRIER_BLOCK_MESSAGE, REPORTS_JUDGED, apnAllowed, apnInReply, carrierOf, foreignIccid, type Carrier, type DeviceTelemetry,
 } from '@auth/installation/domain/device-telemetry';
-import { InstallationJobNotFoundError } from '@auth/installation/domain/installation-job.errors';
+import { InstallationJobConflictError, InstallationJobNotFoundError } from '@auth/installation/domain/installation-job.errors';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { TenantNotificationPublisher } from '../../../../tenant-notification.publisher';
 import { InstallerNotifier } from './installer-notifier.service';
@@ -34,6 +34,10 @@ export class TrackerConnectionInputError extends Error {
     this.name = 'TrackerConnectionInputError';
   }
 }
+
+/** The only commands staff may send over data from Platform Admin: they read the tracker and change nothing. */
+export const QUERY_PURPOSES = ['settings_read', 'location'] as const;
+export type QueryPurpose = (typeof QUERY_PURPOSES)[number];
 
 export type CarrierState = { carrier: Carrier | null; blocked: boolean };
 
@@ -166,6 +170,34 @@ export class TrackerConnectionsService {
       carrierBlockClearedReason: c.carrierBlockReason,
     });
     return this.adminView(c.imei);
+  }
+
+  /** Sends the model's read-only command of this purpose over data. */
+  async query(imei: string, purpose: unknown, now: Date = new Date()) {
+    if (!QUERY_PURPOSES.includes(purpose as QueryPurpose)) {
+      throw new DeviceCommandError(`purpose must be one of: ${QUERY_PURPOSES.join(', ')}`);
+    }
+    const found = await this.store.commandFor(imei, purpose as QueryPurpose);
+    if (!found) throw new InstallationJobNotFoundError('No fleet device has this IMEI');
+    const command = found.command?.trim() ?? '';
+    if (!command) throw new InstallationJobConflictError(`The ${found.manufacturer} ${found.model} model has no ${String(purpose).replace('_', ' ')} command`);
+    if (/\{[a-z0-9_]+\}/i.test(command)) throw new InstallationJobConflictError('This command needs values filled in, so it cannot be sent from here');
+    const outcome = await this.link.send(imei, command);
+    return { sent: outcome.sent, queued: outcome.queued ?? false, reason: outcome.reason, command, sentAt: now.toISOString(), fleetDeviceId: found.fleetDeviceId };
+  }
+
+  /** Replies and session state the tracking server holds for the tracker since `since`. */
+  async replies(imei: string, since: unknown) {
+    const from = typeof since === 'string' && since ? new Date(since) : null;
+    if (from && Number.isNaN(from.getTime())) throw new DeviceCommandError('since must be an ISO date');
+    const state = await this.link.state(imei, from);
+    if (!state) return { reachable: false, replies: [], online: false, gpsFix: null };
+    return {
+      reachable: true,
+      replies: state.replies.map((r) => ({ text: r.text, at: r.at.toISOString() })),
+      online: state.online,
+      gpsFix: state.gpsFix ? { valid: state.gpsFix.valid, fixTime: state.gpsFix.fixTime?.toISOString() ?? null } : null,
+    };
   }
 
   /** The tracker's recent reports; null when the tracking server could not be asked. */

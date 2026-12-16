@@ -3,6 +3,8 @@ import { TrackerPortsService } from "@auth/installation/application/services/tra
 import { TrackerConnectionsService } from "@auth/installation/application/services/tracker-connections.service";
 import { SqlTrackerConnectionStore } from "@auth/installation/infrastructure/tracker-connections/sql-tracker-connection.store";
 import { activePorts, heldPorts, installerPort, rotate, rotationDue, type TrackerPortSettings } from "@auth/installation/domain/tracker-ports";
+import { InstallationJobConflictError, InstallationJobNotFoundError } from "@auth/installation/domain/installation-job.errors";
+import { AdminTrackerPortsUseCases } from "@auth/installation/application/use-cases/admin-tracker-ports.use-cases";
 import { proxyTokenMatches } from "../../../apps/auth/src/internal-tracker-ports.controller";
 
 const NOW = new Date("2026-12-16T12:00:00Z");
@@ -252,5 +254,88 @@ describe("the carrier check", () => {
     const mtn = connections();
     await Promise.all([1, 2, 3].map(() => mtn.service.evaluateCarrier("358657106990000", cellReport(621, 30), NOW)));
     expect(mtn.link.send.mock.calls.filter(([, c]) => c === "PARAM#")).toHaveLength(1);
+  });
+});
+
+describe("staff querying a tracker over data", () => {
+  const model = (command: string | null) => ({
+    fleetDeviceId: "dev-1", manufacturer: "CNCOTE", model: "TK003", partnerId: "partner-1", command,
+    overrides: { intervalMovingSeconds: null, intervalParkedSeconds: null, heartbeatMinutes: null, apn: null },
+  });
+
+  it("sends exactly the model's settings or location command", async () => {
+    const h = connections();
+    const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model("PARAM#"));
+    const result = await h.service.query(IMEI, "settings_read", NOW);
+    expect(lookup).toHaveBeenCalledWith(IMEI, "settings_read");
+    expect(h.link.send).toHaveBeenCalledWith(IMEI, "PARAM#");
+    expect(result).toMatchObject({ sent: true, queued: false, reason: null, command: "PARAM#", sentAt: NOW.toISOString() });
+
+    lookup.mockResolvedValue(model("WHERE#"));
+    await h.service.query(IMEI, "location", NOW);
+    expect(h.link.send).toHaveBeenLastCalledWith(IMEI, "WHERE#");
+  });
+
+  it("never sends any other purpose", async () => {
+    const h = connections();
+    const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model("SERVER,1,1.2.3.4,5023,0#"));
+    for (const purpose of ["server_setup", "engine_cut", "engine_restore", "restart", "apn", undefined, "SETTINGS_READ"]) {
+      await expect(h.service.query(IMEI, purpose, NOW)).rejects.toThrow("purpose must be one of: settings_read, location");
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    expect(h.link.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 409 when the model has no such command or it has placeholders, and 404 for an unknown tracker", async () => {
+    const h = connections();
+    const lookup = vi.spyOn(h.store, "commandFor").mockResolvedValue(model(null));
+    await expect(h.service.query(IMEI, "location", NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
+    lookup.mockResolvedValue(model("PARAM,{password}#"));
+    await expect(h.service.query(IMEI, "settings_read", NOW)).rejects.toThrow("needs values filled in");
+    lookup.mockResolvedValue(null);
+    await expect(h.service.query(IMEI, "location", NOW)).rejects.toBeInstanceOf(InstallationJobNotFoundError);
+    expect(h.link.send).not.toHaveBeenCalled();
+  });
+
+  it("returns the tracker's replies since a time", async () => {
+    const h = connections();
+    h.link.state.mockResolvedValue({
+      configured: true, online: true, gpsFix: { valid: true, fixTime: NOW } as never, replies: [{ text: "APN:web.gprs.mtnnigeria.net", at: MIN(1) }],
+    });
+    expect(await h.service.replies(IMEI, NOW.toISOString())).toEqual({
+      reachable: true, online: true, gpsFix: { valid: true, fixTime: NOW.toISOString() },
+      replies: [{ text: "APN:web.gprs.mtnnigeria.net", at: MIN(1).toISOString() }],
+    });
+    expect(h.link.state).toHaveBeenLastCalledWith(IMEI, NOW);
+    await expect(h.service.replies(IMEI, "yesterday")).rejects.toThrow("since must be an ISO date");
+    h.link.state.mockResolvedValue(null as never);
+    expect(await h.service.replies(IMEI, undefined)).toEqual({ reachable: false, replies: [], online: false, gpsFix: null });
+  });
+});
+
+describe("the admin query endpoint", () => {
+  function admin(permissions: string[]) {
+    const connections = {
+      query: vi.fn(async () => ({ sent: true, queued: false, reason: null, command: "WHERE#", sentAt: NOW.toISOString(), fleetDeviceId: "dev-1" })),
+      replies: vi.fn(async () => ({ reachable: true, replies: [], online: true, gpsFix: null })),
+    };
+    const tokens = { resolveAccessToken: () => ({ id: "staff-1", email: "ops@fleetpro.ng", role: "PLATFORM_ADMIN" }) };
+    const access = { resolve: vi.fn(async () => ({ active: true, portal: "admin", permissions })) };
+    const activity = { record: vi.fn(async (_entry: Record<string, unknown>) => undefined) };
+    const uc = new AdminTrackerPortsUseCases({} as never, connections as never, tokens as never, {} as never, access as never, activity as never);
+    return { uc, connections, activity };
+  }
+
+  it("needs manage, records the send, and never returns the fleet device id", async () => {
+    const h = admin(["admin.installations.manage"]);
+    expect(await h.uc.query("t", ` ${IMEI} `, "location")).toEqual({ sent: true, queued: false, reason: null, command: "WHERE#", sentAt: NOW.toISOString() });
+    expect(h.connections.query).toHaveBeenCalledWith(IMEI, "location");
+    expect(h.activity.record.mock.calls[0]![0]).toMatchObject({ action: "system.device.query_sent", entityId: "dev-1", actorId: "staff-1" });
+
+    const reader = admin(["admin.installations.read"]);
+    await expect(reader.uc.query("t", IMEI, "location")).rejects.toThrow();
+    expect(reader.connections.query).not.toHaveBeenCalled();
+    await reader.uc.replies("t", IMEI, NOW.toISOString());
+    expect(reader.connections.replies).toHaveBeenCalledWith(IMEI, NOW.toISOString());
   });
 });

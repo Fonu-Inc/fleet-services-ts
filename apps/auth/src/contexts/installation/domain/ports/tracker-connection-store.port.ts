@@ -1,3 +1,4 @@
+import type { CommandPurpose } from '@shared/devices';
 import type { ModelSetupOverrides } from '@auth/installation/domain/platform-values';
 import type { TrackerConnection } from '@auth/installation/domain/tracker-connection';
 
@@ -13,6 +14,9 @@ export type ServerSetupTemplate = {
   /** The catalogue model's setup values, so a move sends what the installer sent. */
   overrides: ModelSetupOverrides;
 };
+
+/** One command of a purpose from the tracker's model; command is null when the model has none. */
+export type ModelCommand = Omit<ServerSetupTemplate, 'serverSetup' | 'settingsRead'> & { command: string | null };
 
 export interface TrackerConnectionStore {
   get(imei: string): Promise<TrackerConnection | null>;
@@ -32,6 +36,8 @@ export interface TrackerConnectionStore {
   /** Trackers probed for their APN since `since` that have not reported one. */
   awaitingApn(since: Date, limit: number): Promise<TrackerConnection[]>;
   serverSetupFor(imei: string): Promise<ServerSetupTemplate | null>;
+  /** Null when no fleet device has this IMEI. */
+  commandFor(imei: string, purpose: CommandPurpose): Promise<ModelCommand | null>;
 }
 
 export const TRACKER_CONNECTION_STORE = Symbol('TRACKER_CONNECTION_STORE');

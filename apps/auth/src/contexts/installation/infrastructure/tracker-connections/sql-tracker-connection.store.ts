@@ -1,10 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { inferPurpose, purposeOf } from '@shared/devices';
+import { inferPurpose, purposeOf, type CommandPurpose } from '@shared/devices';
 import { overridesOf } from '@auth/installation/infrastructure/device-guides/sql-model-setup-values.store';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { MOVE_RESET, emptyConnection, type TrackerConnection } from '@auth/installation/domain/tracker-connection';
-import type { ServerSetupTemplate, TrackerConnectionStore } from '@auth/installation/domain/ports/tracker-connection-store.port';
+import type { ModelCommand, ServerSetupTemplate, TrackerConnectionStore } from '@auth/installation/domain/ports/tracker-connection-store.port';
 
 type Row = Record<string, unknown>;
 
@@ -187,12 +187,29 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
   }
 
   async serverSetupFor(imei: string): Promise<ServerSetupTemplate | null> {
+    const found = await this.modelCommands(imei);
+    if (!found) return null;
+    return {
+      ...found.template,
+      serverSetup: commandFor(found.commands, ['server_setup']),
+      settingsRead: commandFor(found.commands, ['settings_read']),
+    };
+  }
+
+  async commandFor(imei: string, purpose: CommandPurpose): Promise<ModelCommand | null> {
+    const found = await this.modelCommands(imei);
+    return found ? { ...found.template, command: commandFor(found.commands, [purpose]) } : null;
+  }
+
+  /** The tracker's fleet device and its model's commands: the routed partner's approved model, else the catalogue's. */
+  private async modelCommands(imei: string) {
     if (!this.enabled) return null;
     const conn = await this.conn();
     const [device] = await conn.execute<Row[]>(`select id, manufacturer, model from fleet_devices where imei = ? limit 1`, [imei]);
     if (!device) return null;
     const manufacturer = String(device.manufacturer ?? '');
     const model = String(device.model ?? '');
+    const pair = `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`;
     const [partner] = await conn.execute<Row[]>(
       `select m.partner_id, m.commands, c.interval_moving_seconds, c.interval_parked_seconds, c.heartbeat_minutes, c.apn
          from device_partner_models m
@@ -204,21 +221,21 @@ export class SqlTrackerConnectionStore implements TrackerConnectionStore {
             or lower(btrim(c.manufacturer)) || '|' || lower(btrim(c.model)) = ?)
         order by (r.id is not null) desc, m.updated_at desc
         limit 1`,
-      [imei, `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`, `${manufacturer.trim().toLowerCase()}|${model.trim().toLowerCase()}`],
+      [imei, pair, pair],
     );
     const [catalog] = partner ? [] : await conn.execute<Row[]>(
       `select sms_commands, interval_moving_seconds, interval_parked_seconds, heartbeat_minutes, apn from system_device_models where lower(btrim(manufacturer)) = ? and lower(btrim(model)) = ? limit 1`,
       [manufacturer.trim().toLowerCase(), model.trim().toLowerCase()],
     );
-    const commands = json(partner?.commands ?? catalog?.sms_commands);
     return {
-      fleetDeviceId: String(device.id),
-      manufacturer,
-      model,
-      partnerId: partner?.partner_id ? String(partner.partner_id) : null,
-      serverSetup: commandFor(commands, ['server_setup']),
-      settingsRead: commandFor(commands, ['settings_read']),
-      overrides: overridesOf(partner ?? catalog),
+      commands: json(partner?.commands ?? catalog?.sms_commands),
+      template: {
+        fleetDeviceId: String(device.id),
+        manufacturer,
+        model,
+        partnerId: partner?.partner_id ? String(partner.partner_id) : null,
+        overrides: overridesOf(partner ?? catalog),
+      },
     };
   }
 }
