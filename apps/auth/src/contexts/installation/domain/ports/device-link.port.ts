@@ -8,7 +8,8 @@ export type DeviceLinkState = {
   replies: DeviceReply[];
 };
 
-export type DeviceLinkSend = { sent: boolean; reason: string | null };
+/** Queued: the tracker had no live session, so the server holds the command until its next report. */
+export type DeviceLinkSend = { sent: boolean; queued?: boolean; reason: string | null };
 
 /** The tracker's live GPRS session on the tracking server: its state, and commands sent over it. */
 export interface DeviceLink {

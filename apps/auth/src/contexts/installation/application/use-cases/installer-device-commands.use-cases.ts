@@ -13,7 +13,7 @@ import { INSTALLER_REPOSITORY, type InstallerRepository } from '@auth/installati
 import { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog, type DeviceCommandSend } from '@auth/installation/domain/ports/device-command-log.port';
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
-import { REPLY_WINDOW_MS, chooseTransport, matchReply, smsUri } from '@auth/installation/domain/device-check';
+import { QUEUED_NOTE, chooseTransport, matchReply, replyWindowMs, smsUri } from '@auth/installation/domain/device-check';
 import { DeviceCheckUseCases, toCheckView } from './device-check.use-cases';
 import { InstallationJobConflictError } from '@auth/installation/domain/installation-job.errors';
 import {
@@ -65,12 +65,12 @@ export async function settleReplies(log: DeviceCommandLog, link: DeviceLink, sen
     const since = new Date(Math.min(...unitSends.map((s) => s.sentAt.getTime())));
     const replies = (await link.state(imei, since))?.replies ?? [];
     for (const send of unitSends.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime())) {
-      const reply = matchReply(send.sentAt, replies);
+      const reply = matchReply(send.sentAt, replies, replyWindowMs(send));
       if (reply) {
         replies.splice(replies.indexOf(reply), 1);
         Object.assign(send, { status: 'replied', reply: reply.text, replyAt: reply.at });
         await log.settle(send.id, 'replied', reply.text, reply.at);
-      } else if (now.getTime() - send.sentAt.getTime() > REPLY_WINDOW_MS) {
+      } else if (now.getTime() - send.sentAt.getTime() > replyWindowMs(send)) {
         send.status = 'no_reply';
         await log.settle(send.id, 'no_reply', null, null);
       }
@@ -184,14 +184,14 @@ export class InstallerDeviceCommandsUseCases {
     };
 
     if (via === 'gprs') {
-      const waiting = recent.find((s) => s.via === 'gprs' && s.status === 'awaiting_reply' && now.getTime() - s.sentAt.getTime() < REPLY_WINDOW_MS);
+      const waiting = recent.find((s) => s.via === 'gprs' && s.status === 'awaiting_reply' && now.getTime() - s.sentAt.getTime() < replyWindowMs(s));
       if (waiting) throw new InstallationJobConflictError('Wait for the device to answer the last command');
       const outcome = await this.link.send(imei!, text);
       if (!outcome.sent) {
         await this.log.record({ ...send, status: 'failed', error: outcome.reason });
         throw new DeviceCommandSendFailedError(outcome.reason ?? 'unknown error');
       }
-      await this.log.record(send);
+      await this.log.record(outcome.queued ? { ...send, error: QUEUED_NOTE } : send);
       return { via, smsLink: null };
     }
 

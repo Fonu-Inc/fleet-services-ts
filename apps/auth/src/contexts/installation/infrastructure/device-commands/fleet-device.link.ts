@@ -30,6 +30,6 @@ export class FleetDeviceLink implements DeviceLink {
   async send(imei: string, command: string): Promise<DeviceLinkSend> {
     const data = await this.fleet.traccarCommand(imei, command);
     if (!data) return { sent: false, reason: 'The tracking server could not be reached' };
-    return { sent: data.sent === true, reason: typeof data.reason === 'string' ? data.reason : null };
+    return { sent: data.sent === true, queued: data.queued === true, reason: typeof data.reason === 'string' ? data.reason : null };
   }
 }

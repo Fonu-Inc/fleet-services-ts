@@ -15,13 +15,14 @@ import { DEVICE_COMMAND_LOG, type DeviceCheck, type DeviceCommandLog, type Devic
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { TERMINAL_JOB_STATUSES } from '@auth/installation/domain/installation-order';
 import {
-  REPLY_WINDOW_MS,
+  QUEUED_NOTE,
   compareSettings,
   expectedApn,
   hasRecentFix,
   judge,
   matchReply,
   parseGprsSettings,
+  replyWindowMs,
   serverCommand,
   type ExpectedSettings,
   type GprsSettings,
@@ -225,11 +226,13 @@ export class DeviceCheckUseCases {
       await this.log.record({ ...send, status: 'failed', error: outcome.reason });
       return null;
     }
+    if (outcome.queued) send.error = QUEUED_NOTE;
     await this.log.record(send);
-    const deadline = sentAt.getTime() + REPLY_WINDOW_MS;
+    const windowMs = replyWindowMs(send);
+    const deadline = sentAt.getTime() + windowMs;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      const reply = matchReply(sentAt, (await this.link.state(imei, sentAt))?.replies ?? []);
+      const reply = matchReply(sentAt, (await this.link.state(imei, sentAt))?.replies ?? [], windowMs);
       if (reply) {
         await this.log.settle(send.id, 'replied', reply.text, reply.at);
         return reply.text;

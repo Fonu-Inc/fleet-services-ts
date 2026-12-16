@@ -27,6 +27,7 @@ import {
   judge,
   matchReply,
   parseGprsSettings,
+  QUEUED_NOTE,
   serverCommand,
   smsUri,
 } from "@auth/installation/domain/device-check";
@@ -136,7 +137,7 @@ async function harness(orderOverrides: Partial<StoredInstallationOrder> = {}) {
   };
   const link = {
     state: vi.fn(async () => ({ configured: true, online: false, gpsFix: null, replies: [] as { text: string; at: Date }[] })),
-    send: vi.fn(async () => ({ sent: true, reason: null as string | null })),
+    send: vi.fn(async () => ({ sent: true, queued: false, reason: null as string | null })),
   };
   const config = { fleet: { telemetryIngestHost: "track.fleetpro.ng" } };
   const checks = new DeviceCheckUseCases(orders, reader as never, lookup as never, guides as never, log, link, config as never, { execute: vi.fn() } as never);
@@ -200,6 +201,16 @@ describe("sending a setup command", () => {
     await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW)).rejects.toThrow(DeviceCommandSendFailedError);
     expect(h.sent).toMatchObject([{ via: "gprs", status: "failed", error: "The device is offline" }]);
   });
+
+  it("waits longer for a command the tracking server queued until the device next reports", async () => {
+    h.link.state.mockResolvedValue({ configured: true, online: true, gpsFix: null, replies: [] });
+    h.link.send.mockResolvedValueOnce({ sent: true, queued: true, reason: null });
+    await h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, NOW);
+
+    expect(h.sent).toMatchObject([{ via: "gprs", status: "awaiting_reply", error: QUEUED_NOTE }]);
+    await expect(h.commands.send("user-victor", "job-1", { unit: 1, command: SERVER }, new Date(NOW.getTime() + 2 * 60_000)))
+      .rejects.toThrow("Wait for the device to answer the last command");
+  });
 });
 
 const SAMPLE = "GPRS,ON;Currently use APN:internet,,;APN Auto set:OFF;SERVER,0,ippublic,5023;URL,http://maps.google.com/maps?q=N6.5,E3.3";
@@ -245,6 +256,17 @@ describe("matching replies to commands", () => {
     await settleReplies(log as never, link, sends, () => "358657106993442", at(30));
     expect(log.settle).toHaveBeenCalledWith("a", "replied", SAMPLE, at(3));
     expect(log.settle).toHaveBeenCalledWith("b", "no_reply", null, null);
+  });
+
+  it("matches a queued command's reply that came with the device's next report", async () => {
+    const send: DeviceCommandSend = {
+      id: "q", orderId: "job-1", assignmentId: "unit-1", via: "gprs", status: "awaiting_reply", reply: null, replyAt: null,
+      error: QUEUED_NOTE, sentBy: null, command: "GPRSSET#", sentAt,
+    };
+    const log = { settle: vi.fn(async () => undefined) };
+    const link = { state: vi.fn(async () => ({ configured: true, online: true, gpsFix: null, replies: [{ text: SAMPLE, at: at(170) }] })), send: vi.fn() };
+    await settleReplies(log as never, link, [send], () => "358657106993442", at(180));
+    expect(log.settle).toHaveBeenCalledWith("q", "replied", SAMPLE, at(170));
   });
 });
 

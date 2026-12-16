@@ -15,14 +15,16 @@ export type TraccarDeviceState = {
   replies: TraccarCommandReply[];
 };
 
-export type TraccarCommandOutcome = { configured: boolean; sent: boolean; reason: string | null };
+export type TraccarCommandOutcome = { configured: boolean; sent: boolean; queued?: boolean; reason: string | null };
 
-/** Traccar answers a refused command with plain text (or a stack trace), whose first line says why. */
+/** Traccar answers a refused command with plain text (or a stack trace), whose first line says why; it is kept in the reason. */
 export function refusalReason(status: number, body: unknown): string {
-  const detail = typeof body === "string" ? body.split("\n")[0]!.trim().slice(0, 200) : "";
-  if (/failed to send command/i.test(detail)) return "The device isn't connected to the tracking server right now";
-  if (/operation restricted/i.test(detail)) return "The tracking server doesn't allow this account to send commands";
-  return `The tracking server refused the command (${status}${detail ? `: ${detail}` : ""})`;
+  const text = typeof body === "string" ? body : body == null ? "" : JSON.stringify(body);
+  const detail = text.split("\n")[0]!.trim().slice(0, 300);
+  const said = detail ? `: ${detail}` : "";
+  if (/failed to send command/i.test(detail)) return `The device isn't connected to the tracking server right now (${status}${said})`;
+  if (/operation restricted/i.test(detail)) return `The tracking server doesn't allow this account to send commands (${status}${said})`;
+  return `The tracking server refused the command (${status}${said})`;
 }
 
 const OFFLINE: Omit<TraccarDeviceState, "configured" | "known"> = { online: false, lastUpdate: null, gpsFix: null, replies: [] };
@@ -74,11 +76,12 @@ export class TraccarCommandGateway {
     if (!device) return { configured: true, sent: false, reason: "The device is not registered on the tracking server" };
     const res = await axios.post(
       `${this.baseUrl}/api/commands/send`,
-      { deviceId: device.id, type: "custom", attributes: { data, noQueue: true } },
+      { deviceId: device.id, type: "custom", attributes: { data }, textChannel: false },
       { headers: this.headers(), validateStatus: () => true, timeout: REQUEST_TIMEOUT_MS },
     );
     if (res.status === 200) return { configured: true, sent: true, reason: null };
-    if (res.status === 202) return { configured: true, sent: false, reason: "The device is offline" };
+    // No live session: Traccar queues it and writes it on the device's next report.
+    if (res.status === 202) return { configured: true, sent: true, queued: true, reason: null };
     return { configured: true, sent: false, reason: refusalReason(res.status, res.data) };
   }
 

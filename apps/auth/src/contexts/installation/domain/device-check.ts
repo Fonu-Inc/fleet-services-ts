@@ -16,6 +16,14 @@ export type DeviceCheckStatus = 'running' | 'passed' | 'failed' | 'skipped';
 
 /** A reply this long after the command, or later, belongs to something else. */
 export const REPLY_WINDOW_MS = 60_000;
+/** A queued command reaches the tracker with its next report, which GT06 units send every few minutes. */
+export const QUEUED_REPLY_WINDOW_MS = 5 * 60_000;
+/** Stored on a GPRS send the tracking server queued, so its reply gets the longer window. */
+export const QUEUED_NOTE = 'Queued on the tracking server until the device next reports';
+
+export function replyWindowMs(send: { error: string | null }): number {
+  return send.error === QUEUED_NOTE ? QUEUED_REPLY_WINDOW_MS : REPLY_WINDOW_MS;
+}
 /** A fix older than this does not show the unit can see the sky where it is fitted. */
 export const GPS_FIX_MAX_AGE_MS = 15 * 60_000;
 
@@ -66,9 +74,9 @@ export function serverCommand(host: string, port: number): string {
 }
 
 /** The first reply that arrived after the command was sent and inside the reply window. */
-export function matchReply<T extends { at: Date }>(sentAt: Date, replies: T[]): T | null {
+export function matchReply<T extends { at: Date }>(sentAt: Date, replies: T[], windowMs = REPLY_WINDOW_MS): T | null {
   const start = sentAt.getTime() - 2_000;
-  return replies.find((r) => r.at.getTime() >= start && r.at.getTime() <= sentAt.getTime() + REPLY_WINDOW_MS) ?? null;
+  return replies.find((r) => r.at.getTime() >= start && r.at.getTime() <= sentAt.getTime() + windowMs) ?? null;
 }
 
 export function hasRecentFix(fix: { valid: boolean; fixTime: Date | null } | null, now: Date): boolean {
