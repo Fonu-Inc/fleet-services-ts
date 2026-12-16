@@ -304,6 +304,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     const payments = await new MikroPaymentHistoryRepository(settingsRef as never).listForTenant({tenantId:cmd.tenantId,page:1,limit:10});
     expect(payments.total).toBe(1);
     expect(payments.items[0]!.payment).toMatchObject({amountKobo:offer!.amountKobo,status:'paid'});
+    expect(await run(`select provider from onboarding_payments where application_id=?`,[sourceId])).toEqual([{provider:'demo'}]);
   });
 
   it('auto-pays just the held offer once in demo mode without a gateway', async () => {

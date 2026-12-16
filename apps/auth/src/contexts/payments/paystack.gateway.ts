@@ -67,6 +67,8 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async initiateCharge(request: ChargeRequest): Promise<ChargeInitiated> {
+    // Demo mode is the payment stub: nothing ever reaches Paystack.
+    if (this.demo) return { reference: request.reference, authorizationUrl: null, provider: 'demo' };
     if (!this.isConfigured()) {
       // Not an error: a deployment without keys still lets the rest of the flow
       // be exercised, and the caller decides how to present it.
@@ -98,6 +100,7 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async refund(reference: string, amountKobo?: number): Promise<RefundResult> {
+    if (this.demo) throw new PaymentGatewayError(this.name, 'Refunds are off while payments run in demo mode');
     this.assertConfigured();
     const { data } = await this.reach(
       () =>
@@ -120,6 +123,7 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async getRefundStatus(reference: string): Promise<RefundLookup> {
+    if (this.demo) return { status: 'unknown', providerRefundId: null };
     this.assertConfigured();
     const response = await this.reach(() =>
       axios.get<PaystackRefundLookupResponse | undefined>(`${this.baseUrl()}/refund/${encodeURIComponent(reference)}`, this.getOptions()),
@@ -128,6 +132,7 @@ export class PaystackGateway implements PaymentGateway {
   }
 
   async verifyCharge(reference: string): Promise<ChargeVerification> {
+    if (this.demo) return { paid: false, amountKobo: null, currency: null };
     this.assertConfigured();
     const response = await this.reach(() =>
       axios.get<PaystackVerifyResponse | undefined>(

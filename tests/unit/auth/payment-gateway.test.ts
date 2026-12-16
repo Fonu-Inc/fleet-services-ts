@@ -20,6 +20,20 @@ function gateway(secretKey: string | null = SECRET) {
 describe('PaystackGateway', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('never reaches Paystack in demo mode, even with a key', async () => {
+    const demo = new PaystackGateway({
+      payment: { paystackSecretKey: SECRET, paystackBaseUrl: 'https://api.paystack.co/', demoMode: true },
+    } as never);
+
+    expect(await demo.initiateCharge({ reference: 'R-1', amountKobo: 100, customerEmail: 'a@example.com' }))
+      .toEqual({ reference: 'R-1', authorizationUrl: null, provider: 'demo' });
+    expect(await demo.verifyCharge('R-1')).toMatchObject({ paid: false });
+    expect(await demo.getRefundStatus('R-1')).toMatchObject({ status: 'unknown' });
+    await expect(demo.refund('R-1')).rejects.toBeInstanceOf(PaymentGatewayError);
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(mockedGet).not.toHaveBeenCalled();
+  });
+
   it('reports itself unconfigured without a key', () => {
     expect(gateway(null).isConfigured()).toBe(false);
     expect(gateway().isConfigured()).toBe(true);
