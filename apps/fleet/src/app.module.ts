@@ -181,6 +181,9 @@ import { DriverBehaviorController } from "./driver-behavior.controller";
 import { DriverProfileController } from "./driver-profile.controller";
 import { DispatchController } from "./dispatch.controller";
 import { AlertsController } from "./alerts.controller";
+import { DeviceInsightsController } from "./device-insights.controller";
+import { DeviceInsightsDigestService } from "./device-insights-digest.service";
+import { DeviceInsightsContextReader } from "./device-insights-context.reader";
 import { ReportsController } from "./reports.controller";
 import { MailerModule } from "@shared/mailer";
 import { DRIVER_QUOTA_READER } from "./contexts/fleet/drivers/domain/ports/driver-quota-reader.port";
@@ -423,6 +426,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     DriverProfileController,
     DispatchController,
     AlertsController,
+    DeviceInsightsController,
     ReportsController,
     OverviewController,
     AnalyticsController,
@@ -656,6 +660,8 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     { provide: COMPLIANCE_DOCUMENT_REPOSITORY, useExisting: MikroComplianceDocumentRepository },
     ComplianceReminderWindowService,
     ComplianceReminderSweepService,
+    DeviceInsightsContextReader,
+    DeviceInsightsDigestService,
     ComplianceReminderSendService,
     ComplianceDocumentsUseCase,
     HttpDispatchJobsReader,
@@ -1085,6 +1091,7 @@ export class AppModule implements NestModule {
         DriverProfileController,
         DispatchController,
         AlertsController,
+        DeviceInsightsController,
         ReportsController,
         AnalyticsController,
         MaintenanceController,

@@ -37,7 +37,7 @@ export class HttpDailyDrivingReader {
     this.caller = createServiceCaller(config, "fleet");
   }
 
-  async read(tenantId: string, vehicleIds: string[], days: number): Promise<DailyDriving[]> {
+  async read(tenantId: string, vehicleIds: string[], days: number, tz = "Africa/Lagos"): Promise<DailyDriving[]> {
     const headers = this.caller.headers("tracking", { tenantId, legacyRole: "OWNER_OPERATOR" });
     if (!headers || vehicleIds.length === 0) return [];
     const baseUrl = this.config.overview.trackingServiceUrl.replace(/\/+$/, "");
@@ -45,18 +45,18 @@ export class HttpDailyDrivingReader {
     for (let i = 0; i < vehicleIds.length; i += CHUNK) chunks.push(vehicleIds.slice(i, i + CHUNK));
     const out: DailyDriving[] = [];
     for (let i = 0; i < chunks.length; i += PARALLEL) {
-      const rows = await Promise.all(chunks.slice(i, i + PARALLEL).map((ids) => this.readChunk(baseUrl, headers, ids, days)));
+      const rows = await Promise.all(chunks.slice(i, i + PARALLEL).map((ids) => this.readChunk(baseUrl, headers, ids, days, tz)));
       out.push(...rows.flat());
     }
     return out;
   }
 
-  private async readChunk(baseUrl: string, headers: Record<string, string>, vehicleIds: string[], days: number): Promise<DailyDriving[]> {
+  private async readChunk(baseUrl: string, headers: Record<string, string>, vehicleIds: string[], days: number, tz: string): Promise<DailyDriving[]> {
     return orFallback(async () => {
       const res = await axios.get<{ data?: Row[] | null }>(`${baseUrl}/tracking/insights/daily`, {
         headers,
-        // Reports are cut on Lagos days; the tracking service defaults to UTC.
-        params: { vehicle_ids: vehicleIds.join(","), days, tz: "Africa/Lagos" },
+        // Reports are cut on Lagos days unless a caller names a zone; the tracking service defaults to UTC.
+        params: { vehicle_ids: vehicleIds.join(","), days, tz },
         timeout: 15_000,
         validateStatus: () => true,
       });

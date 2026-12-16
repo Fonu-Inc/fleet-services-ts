@@ -118,6 +118,16 @@ export class TraccarCommandGateway {
     };
   }
 
+  /** Whether the latest report says the unit is on vehicle power: `charge` first, then `power` volts; null when it says neither. */
+  async externalPower(imei: string): Promise<boolean | null> {
+    if (!this.configured) return null;
+    const device = await this.device(imei);
+    if (!device) return null;
+    const attributes = (await this.latestPosition(device.id))?.attributes ?? {};
+    if (typeof attributes.charge === "boolean") return attributes.charge;
+    return typeof attributes.power === "number" ? attributes.power > 0 : null;
+  }
+
   async send(imei: string, data: string): Promise<TraccarCommandOutcome> {
     if (!this.configured) return { configured: false, sent: false, reason: "Traccar is not configured" };
     const device = await this.device(imei);
