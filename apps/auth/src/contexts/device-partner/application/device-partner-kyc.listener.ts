@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   KycResultListeners,
   KycVerifications,
@@ -9,6 +9,7 @@ import {
 import { INSTALLER_REPOSITORY, type InstallerRepository } from '@auth/installation/domain/installer.repository';
 import type { KycSubject } from '../domain/kyc';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
+import { KycGate } from '../../../kyc-gate';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
 import { askedFor, kycVerdictOf, kycVerificationRequestOf } from './kyc-verification-request';
 import { withDocumentChecks } from './kyc-document-checks';
@@ -34,9 +35,17 @@ export class DevicePartnerKycListener {
       const listener: KycResultListener = {
         subjectType,
         onFinal: (verification, results) => this.onFinal(subjectType, verification, results),
+        paused: () => this.paused(),
       };
       listeners.register(listener);
     }
+  }
+
+  @Optional() @Inject(KycGate) private readonly kycGate?: KycGate;
+
+  /** Both subject types answer to the one kyc_device_partners flag; anything but `checks` holds the queue. */
+  async paused(): Promise<boolean> {
+    return ((await this.kycGate?.mode('device_partners')) ?? 'checks') !== 'checks';
   }
 
   async onFinal(

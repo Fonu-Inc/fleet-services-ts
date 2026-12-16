@@ -9,6 +9,7 @@ import {
   type KycVerification,
   normalizePlate,
 } from '@auth/kyc';
+import { KycGate } from '../../../../kyc-gate';
 import { decideAutomatically } from '@auth/onboarding/domain/automated-decision';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -42,6 +43,16 @@ import { REVIEWABLE_STATUSES } from '../use-cases/review-onboarding-application.
 @Injectable()
 export class OnboardingKycListener implements KycResultListener {
   readonly subjectType = 'onboarding_application' as const;
+
+  @Optional() @Inject(KycGate) private readonly kycGate?: KycGate;
+
+  /** The applicant type's flag (kyc_owner_operator or kyc_enterprise); anything but `checks` holds the queue. */
+  async paused(verification: KycVerification): Promise<boolean> {
+    if (!this.kycGate) return false;
+    const application = await this.applications.findById(verification.subjectId);
+    if (!application) return false;
+    return (await this.kycGate.mode(application.applicantType)) !== 'checks';
+  }
   private readonly logger = new Logger(OnboardingKycListener.name);
 
   constructor(

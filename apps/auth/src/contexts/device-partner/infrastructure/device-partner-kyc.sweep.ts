@@ -80,8 +80,7 @@ export class DevicePartnerKycSweep implements OnApplicationBootstrap, OnApplicat
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
-    // Checks switched off: nothing is ever started, so nothing is stuck.
-    if (!this.config.kyc.devicePartnerChecksEnabled) return EMPTY_SWEEP;
+    // Flag off: nothing new is started, and the engine holds what is already queued.
     if (this.kycGate && (await this.kycGate.mode('device_partners')) !== 'checks') return EMPTY_SWEEP;
 
     const waiting = await this.repo.kycAwaitingVerification(

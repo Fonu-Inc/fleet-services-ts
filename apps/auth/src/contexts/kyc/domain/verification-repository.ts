@@ -57,6 +57,8 @@ export interface KycVerificationRepository {
     now: Date,
     lease: Date,
   ): Promise<boolean>;
+  /** Gives a claimed, unfinished row back unrun: the attempt the claim counted is returned. */
+  handBack(id: string, nextAttemptAt: Date, now: Date, lease: Date): Promise<boolean>;
   markDelivered(id: string, now: Date, lease: Date): Promise<boolean>;
   resultsFor(verificationId: string): Promise<KycStoredCheckResult[]>;
   /** Replaces the row for the same check and reference, so a retry does not stack. */

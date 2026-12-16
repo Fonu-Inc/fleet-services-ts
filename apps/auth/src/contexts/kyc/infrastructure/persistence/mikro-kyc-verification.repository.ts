@@ -269,6 +269,18 @@ export class MikroKycVerificationRepository implements KycVerificationRepository
     return rows.length === 1;
   }
 
+  async handBack(id: string, nextAttemptAt: Date, now: Date, lease: Date): Promise<boolean> {
+    const connection = await this.connection();
+    const rows = await connection.execute<{ id: string }[]>(
+      `update kyc_verifications set lease_until = null, attempts = greatest(attempts - 1, 0),
+         next_attempt_at = ?, updated_at = ?
+       where id = ? and lease_until = ? and state not in ('passed','failed','needs_review')
+       returning id`,
+      [nextAttemptAt.toISOString(), now.toISOString(), id, lease.toISOString()],
+    );
+    return rows.length === 1;
+  }
+
   async markDelivered(id: string, now: Date, lease: Date): Promise<boolean> {
     const connection = await this.connection();
     const at = now.toISOString();

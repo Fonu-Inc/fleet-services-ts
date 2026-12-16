@@ -269,9 +269,6 @@ export class AppConfigService {
     return {
       providerOrder,
       providerTimeoutMs: this.bounded("KYC_PROVIDER_TIMEOUT_MS", 10_000, 1_000, 60_000),
-      // Test environments only: off accepts device partner and installer KYC unchecked.
-      devicePartnerChecksEnabled:
-        this.config.get<string>("DEVICE_PARTNER_KYC_CHECKS_ENABLED", "true") !== "false",
       whenOff,
       sweep: {
         intervalMs,

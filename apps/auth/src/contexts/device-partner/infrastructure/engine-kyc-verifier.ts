@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { KycGate } from '../../../kyc-gate';
-import { AppConfigService } from '@shared/config';
 import { KycVerifications } from '@auth/kyc';
 import { orFallback } from '@shared/errors';
 import { errorClass, type KycVerdict, type KycVerifier, type StoredKyc } from '../domain/kyc';
@@ -19,14 +18,11 @@ export class EngineKycVerifier implements KycVerifier {
 
   constructor(
     @Inject(KycVerifications) private readonly verifications: KycVerifications,
-    @Inject(AppConfigService) private readonly config: AppConfigService,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   async verify(record: StoredKyc): Promise<KycVerdict> {
-    // Test environments only: accepted unchecked, as before.
-    if (!this.config.kyc.devicePartnerChecksEnabled) return { status: 'verified', reason: null };
-    // The kyc_device_partners flag switched off with KYC_WHEN_OFF=pass.
+    // The kyc_device_partners flag switched off with KYC_WHEN_OFF=pass: accepted unchecked.
     if ((await this.kycGate?.mode('device_partners')) === 'pass') return { status: 'verified', reason: null };
 
     const asked = kycVerificationRequestOf(record);
