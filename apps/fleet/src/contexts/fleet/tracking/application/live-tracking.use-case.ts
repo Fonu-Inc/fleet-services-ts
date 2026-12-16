@@ -2,6 +2,8 @@ import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import {
   DISPATCH_JOBS_READER,
+  EMPTY_ACTIVE_JOBS_MAP,
+  type DispatchActiveJobsMap,
   type DispatchJob,
   type DispatchJobsReader,
 } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
@@ -19,6 +21,7 @@ import {
 } from "../domain/live-status";
 import { ACTIVE_JOB_STATUSES, ACTIVE_JOBS_FILTER, activeJobByVehicle } from "../domain/active-jobs";
 import { applyVehicleSearch } from "../domain/vehicle-search";
+import { jobDestination, jobEta } from "../domain/job-eta";
 
 export type LiveTrackingScope = {
   tenantId: string;
@@ -47,12 +50,14 @@ export class LiveTrackingUseCase {
   ) {}
 
   async execute(scope: LiveTrackingScope) {
-    const [vehicles, drivers, positions, jobs] = await Promise.all([
+    const [vehicles, drivers, positions, jobs, jobsMap] = await Promise.all([
       this.vehicles.findAll({ tenantId: scope.tenantId }),
       this.drivers.findAll({ tenantId: scope.tenantId }),
       this.positions.listLatestPositions(scope.tenantId).catch(() => [] as VehiclePosition[]),
       this.dispatchJobs.listJobs(scope.tenantId, ACTIVE_JOBS_FILTER).catch(() => [] as DispatchJob[]),
+      this.dispatchJobs.listActiveJobsMap(scope.tenantId).catch((): DispatchActiveJobsMap => EMPTY_ACTIVE_JOBS_MAP),
     ]);
+    const routeByJob = new Map(jobsMap.jobs.map((job) => [job.jobId, job]));
 
     const visible = (vehicles as unknown as Array<Record<string, unknown>>).filter(
       (vehicle) => scope.ownedVehicleIds === null || scope.ownedVehicleIds.has(String(vehicle["id"])),
@@ -84,6 +89,11 @@ export class LiveTrackingUseCase {
         offlineAfterMs,
         now,
       );
+      const route = job ? routeByJob.get(job.id) : undefined;
+      const destination = job && route ? jobDestination({ status: job.status, waypoints: route.waypoints }) : null;
+      const eta = destination && position && status !== "offline"
+        ? jobEta({ latitude: position.latitude, longitude: position.longitude, speedKph: position.speedKph }, destination, now)
+        : null;
 
       return {
         vehicleId: id,
@@ -112,6 +122,8 @@ export class LiveTrackingUseCase {
               pickupAddress: job.pickupAddress,
               dropoffAddress: job.dropoffAddress,
               deadline: job.deadline,
+              destination,
+              eta: eta ? { at: eta.at, minutes: eta.minutes, distanceKm: eta.distanceKm } : null,
             }
           : null,
         fuelLevel: position?.fuelLevel ?? null,
