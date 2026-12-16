@@ -197,6 +197,7 @@ import { InMemoryLicencePeriodRepository, InMemoryRenewalFactsReader } from '@au
 import { MikroLicencePeriodRepository } from '@auth/onboarding/infrastructure/persistence/mikro-licence-period.repository';
 import { MikroRenewalFactsReader } from '@auth/onboarding/infrastructure/persistence/mikro-renewal-facts.reader';
 import { SuspensionsController } from './suspensions.controller';
+import { IngestLicenceReader } from './ingest-licence.reader';
 import { TenantSuspensionService } from './tenant-suspension.service';
 import { EnforcementPlanService } from './enforcement-plan.service';
 import { EnforcementAudit } from './enforcement-audit';
@@ -1648,6 +1649,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ForgotPasswordUseCase,
     ResendVerificationUseCase,
     GetTenantStatusUseCase,
+    IngestLicenceReader,
     FirstPaymentReader,
     PaystackGateway,
     PaymentGatewayRegistry,
