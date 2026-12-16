@@ -478,6 +478,19 @@ export class FleetFactsService {
     });
   }
 
+  /** The tracker's recent reports from Traccar, oldest first. Null when fleet could not be asked. */
+  async traccarTelemetry(imei: string, since: Date, limit: number): Promise<Record<string, unknown> | null> {
+    const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
+    if (!headers) return null;
+    return this.orWarn(`fleet_traccar_telemetry_failed:${imei}`, null, async () => {
+      const response = await axios.get<{ data?: Record<string, unknown> }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/traccar/telemetry`,
+        { headers, params: { imei, since: since.toISOString(), limit }, timeout: 15000, validateStatus: () => true },
+      );
+      return response.status === 200 ? response.data?.data ?? null : null;
+    });
+  }
+
   /** Sends a command to the tracker over its GPRS session. Null when fleet could not be asked. */
   async traccarCommand(imei: string, command: string): Promise<Record<string, unknown> | null> {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });

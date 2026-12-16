@@ -1,11 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { InMemoryInstallationOrderRepository } from "@auth/installation";
-import type { StoredInstallationOrder } from "@auth/installation/domain/installation-order.repository";
-import type { DeviceCheck } from "@auth/installation/domain/ports/device-command-log.port";
-import { DeviceCheckUseCases } from "@auth/installation/application/use-cases/device-check.use-cases";
+import { describe, expect, it, vi } from "vitest";
 import { TrackerPortsService } from "@auth/installation/application/services/tracker-ports.service";
-import { STILL_ENROLLING, judge, parseGprsSettings } from "@auth/installation/domain/device-check";
-import { activePorts, installerPort, rotate, rotationDue, type TrackerPortSettings } from "@auth/installation/domain/tracker-ports";
+import { TrackerConnectionsService } from "@auth/installation/application/services/tracker-connections.service";
+import { SqlTrackerConnectionStore } from "@auth/installation/infrastructure/tracker-connections/sql-tracker-connection.store";
+import { activePorts, heldPorts, installerPort, rotate, rotationDue, type TrackerPortSettings } from "@auth/installation/domain/tracker-ports";
+import { proxyTokenMatches } from "../../../apps/auth/src/internal-tracker-ports.controller";
 
 const NOW = new Date("2026-12-16T12:00:00Z");
 const HOURS = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
@@ -59,68 +57,141 @@ describe("rotating the enrolment port", () => {
   });
 });
 
-function order(): StoredInstallationOrder {
-  return {
-    id: "job-1", orderNumber: "FL-1012", reminderSentAt: null, applicationId: null, tenantId: "tenant-1",
-    scheduledDate: NOW, timeSlot: "afternoon", addressLine: "Obafemi Awolowo Way", city: "Ikeja", state: "Lagos",
-    siteContactName: "Ada", siteContactPhone: "+2347014452219", notes: null, installerNotes: null, installerId: "victor",
-    status: "in_progress", preExceptionStatus: null, assignedAt: NOW, acceptedAt: NOW, startedAt: NOW, issueReportedAt: null,
-    completedAt: null, cancelledAt: null, createdAt: NOW, updatedAt: NOW,
+const IMEI = "358657106993442";
+const MIN = (m: number) => new Date(NOW.getTime() + m * 60_000);
+const RANGES = {
+  interval_moving: { recommended: 30, min: 10, max: 60, unit: "seconds" as const },
+  interval_parked: { recommended: 300, min: 60, max: 3600, unit: "seconds" as const },
+  heartbeat_minutes: { recommended: 3, min: 1, max: 10, unit: "minutes" as const },
+};
+
+function connections(mode: "off" | "log" | "enforce" = "enforce") {
+  const config = {
+    persistence: { backend: "in-memory" },
+    fleet: { telemetryIngestHost: "track.fleetpro.ng" },
+    trackerSetup: {
+      ranges: RANGES, apn: "web.gprs.mtnnigeria.net", allowedApns: ["web.gprs.mtnnigeria.net"], allowedMcc: "621", allowedMncs: ["30"],
+      iccidPrefix: "8923401", carrierCheck: mode, intervalMovingSeconds: 30, intervalParkedSeconds: 300, heartbeatMinutes: 3,
+    },
   };
+  const store = new SqlTrackerConnectionStore(config as never);
+  vi.spyOn(store, "serverSetupFor").mockResolvedValue({
+    fleetDeviceId: "dev-1", manufacturer: "CNCOTE", model: "TK003", partnerId: "partner-1",
+    serverSetup: "SERVER,1,{server_address},{server_port},0#", settingsRead: "PARAM#",
+  });
+  const ports = { settings: vi.fn(async () => settings()), poolPortFor: vi.fn(async () => 5102) };
+  const link = {
+    state: vi.fn(async () => ({ configured: true, online: true, gpsFix: null, replies: [] as { text: string; at: Date }[] })),
+    send: vi.fn(async (_imei: string, _command: string) => ({ sent: true, queued: false, reason: null as string | null })),
+  };
+  const alerts = { raise: vi.fn(async (_alert: Record<string, unknown>) => undefined) };
+  const service = new TrackerConnectionsService(config as never, store, ports as never, link, undefined, alerts as never);
+  return { service, store, link, alerts, ports };
 }
 
 describe("moving a tracker from its enrolment port to its pool port", () => {
-  afterEach(() => vi.useRealTimers());
+  it("sends the model's server setup with the pool port when the proxy sees it on an enrolment port", async () => {
+    const h = connections();
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
 
-  it("expects the pool port, corrects the enrolment port over GPRS, and passes once the device reads back the pool port", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const orders = new InMemoryInstallationOrderRepository();
-    await orders.save(order());
-    await orders.replaceAssignments("job-1", [{ id: "unit-1", orderId: "job-1", deviceIndex: 1, vehicleId: "veh-1", fleetDeviceId: "dev-1", createdAt: NOW }]);
-    const unit = (await orders.findAssignments("job-1"))[0]!;
-
-    let devicePort = 5117;
-    let reply: { text: string; at: Date } | null = null;
-    const link = {
-      state: vi.fn(async () => ({ configured: true, online: true, gpsFix: { valid: true, fixTime: new Date() }, replies: reply ? [reply] : [] })),
-      send: vi.fn(async (_imei: string, command: string) => {
-        const server = /^SERVER,\d,[^,]+,(\d+),/.exec(command);
-        if (server) devicePort = Number(server[1]);
-        const text = command === "GPRSSET#" ? `GPRS,ON;Currently use APN:internet,,;SERVER,1,track.fleetpro.ng,${devicePort}` : "OK";
-        reply = { text, at: new Date() };
-        return { sent: true, queued: false, reason: null };
-      }),
-    };
-    let saved: DeviceCheck | null = null;
-    const log = {
-      record: vi.fn(async () => undefined), settle: vi.fn(async () => undefined), startCheck: vi.fn(async () => true),
-      saveCheck: vi.fn(async (c: DeviceCheck) => void (saved = c)),
-    };
-    const guides = { forModels: vi.fn(async () => [{ manufacturer: "CNCOTE", model: "TK003", serverPort: null, smsPasswordSet: false, commands: [] }]) };
-    const lookup = { forTenant: vi.fn(async () => new Map([["dev-1", { id: "dev-1", imei: "358657106993442", manufacturer: "CNCOTE", model: "TK003" }]])) };
-    const ports = {
-      proxyPorts: vi.fn(async () => ({ enrolmentPort: 5117, enrolling: [5117, 5109], maskPorts: [5117, 5109, 5100, 5101, 5102, 5103, 5023], directPort: 5023 })),
-      poolPortFor: vi.fn(async () => 5102),
-    };
-    const checks = new DeviceCheckUseCases(
-      orders, { list: vi.fn(async () => ({ items: [] })) } as never, lookup as never, guides as never, log as never, link,
-      { fleet: { telemetryIngestHost: "track.fleetpro.ng" } } as never, { execute: vi.fn() } as never, undefined, ports as never,
-    );
-
-    const running = checks.run(await checks.unitContext(order(), unit));
-    for (let i = 0; i < 20 && !saved; i++) await vi.advanceTimersByTimeAsync(3_000);
-    await running;
-
-    expect(ports.poolPortFor).toHaveBeenCalledWith("dev-1", "358657106993442");
-    expect(link.send).toHaveBeenCalledWith("358657106993442", "SERVER,1,track.fleetpro.ng,5102,0#");
-    expect(saved).toMatchObject({ status: "passed", corrected: true, mismatches: [], expected: { port: 5102, enrollingPorts: [5117, 5109] } });
+    expect(h.ports.poolPortFor).toHaveBeenCalledWith("dev-1", IMEI);
+    expect(h.link.send).toHaveBeenCalledWith(IMEI, "SERVER,1,track.fleetpro.ng,5102,0#");
+    expect(await h.store.get(IMEI)).toMatchObject({ port: 5117, onPermanentPort: false, moveAttempts: 1, movedAt: null });
+    expect(await h.service.onPermanentPort(IMEI)).toBe(false);
   });
 
-  it("reports a tracker still on an enrolment port as enrolling, not as a wrong port", () => {
-    const expected = { host: "track.fleetpro.ng", port: 5102, apn: null, enrollingPorts: [5117] };
-    const facts = { online: true, readBack: parseGprsSettings("SERVER,1,track.fleetpro.ng,5117"), expectedKnown: true, gpsFix: true, expected };
-    expect(judge({ ...facts, mismatches: [{ field: "server port", actual: "5117", expected: "5102" }] }).reason).toBe(STILL_ENROLLING);
-    expect(judge({ ...facts, mismatches: [{ field: "server port", actual: "5023", expected: "5102" }] }).reason).toBe("Server port doesn't match");
+  it("counts the move done only when a later connection arrives on the pool port", async () => {
+    const h = connections();
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
+    await h.service.record({ imei: IMEI, port: 5102, at: MIN(2).toISOString() }, MIN(2));
+
+    expect(await h.store.get(IMEI)).toMatchObject({ onPermanentPort: true, movedAt: MIN(2) });
+    expect(await h.service.onPermanentPort(IMEI)).toBe(true);
+    expect(await h.service.onPermanentPort("358657106990000")).toBeNull();
+  });
+
+  it("re-sends every 30 minutes, six times in all, then alerts staff once", async () => {
+    const h = connections();
+    await h.service.record({ imei: IMEI, port: 5117, at: NOW.toISOString() }, NOW);
+    await h.service.sweep(MIN(10));
+    expect(h.link.send).toHaveBeenCalledTimes(1);
+    for (let i = 1; i <= 6; i++) {
+      await h.store.patch(IMEI, { at: MIN(30 * i) });
+      await h.service.sweep(MIN(30 * i));
+    }
+    expect(h.link.send.mock.calls.filter(([, c]) => String(c).startsWith("SERVER"))).toHaveLength(6);
+    expect(h.alerts.raise).toHaveBeenCalledTimes(1);
+    expect(h.alerts.raise.mock.calls[0]![0]).toMatchObject({ alertType: "installation_issues", subject: expect.stringContaining("3442") });
+    await h.service.sweep(MIN(400));
+    expect(h.alerts.raise).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an old enrolment port open while an un-moved tracker uses it, and never rotates onto it", () => {
+    const s = settings({ enrolmentPort: 5104, previousEnrolmentPort: null, rangeEnd: 5106 });
+    expect(heldPorts(s, NOW, [5105, 5100, 5999])).toEqual([5105]);
+    expect(activePorts(s, NOW, [5105])).toEqual([5100, 5101, 5102, 5103, 5104, 5105]);
+    expect(rotate(s, NOW, () => 0, [5105]).enrolmentPort).toBe(5106);
+    expect(rotate(settings({ enrolmentPort: 5104, rangeEnd: 5105 }), NOW, () => 0, [5105])).toMatchObject({ enrolmentPort: 5104, rotatedAt: NOW });
+  });
+
+  it("takes connection reports only with the proxy token", () => {
+    expect(proxyTokenMatches("secret-token", "secret-token")).toBe(true);
+    expect(proxyTokenMatches("secret-token", "secret-tokem")).toBe(false);
+    expect(proxyTokenMatches("", "")).toBe(false);
+    expect(proxyTokenMatches("secret-token", undefined)).toBe(false);
+  });
+
+  it("refuses a malformed connection report", async () => {
+    const h = connections();
+    await expect(h.service.record({ imei: "12", port: 5117, at: NOW.toISOString() })).rejects.toThrow("imei");
+    await expect(h.service.record({ imei: IMEI, port: 0, at: NOW.toISOString() })).rejects.toThrow("port");
+    await expect(h.service.record({ imei: IMEI, port: 5117, at: "yesterday" })).rejects.toThrow("at must");
+  });
+});
+
+const cellReport = (mcc: number, mnc: number, iccid: string | null = null) => ({
+  configured: true, known: true, online: true, lastUpdate: NOW,
+  reports: [{ at: NOW, fixTime: NOW, valid: true, ignition: false, externalPower: true, signal: 4, satellites: 8, iccid, cells: [{ mcc, mnc }] }],
+});
+
+describe("the carrier check", () => {
+  it("passes MTN Nigeria and sends the APN probe once", async () => {
+    const h = connections();
+    expect(await h.service.evaluateCarrier(IMEI, cellReport(621, 30), NOW)).toEqual({ carrier: "mtn", blocked: false });
+    await h.service.evaluateCarrier(IMEI, cellReport(621, 30), MIN(5));
+    expect(h.link.send.mock.calls.filter(([, c]) => c === "PARAM#")).toHaveLength(1);
+  });
+
+  it("blocks another network when enforced, and only logs otherwise", async () => {
+    const enforced = connections("enforce");
+    expect(await enforced.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW)).toEqual({ carrier: "other", blocked: true });
+    expect(await enforced.store.get(IMEI)).toMatchObject({ carrier: "other", carrierDetail: "MCC 621 MNC 20", carrierBlockReason: "Network MCC 621 MNC 20" });
+    const logged = connections("log");
+    expect(await logged.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW)).toEqual({ carrier: "other", blocked: false });
+    const off = connections("off");
+    expect(await off.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW)).toEqual({ carrier: null, blocked: false });
+  });
+
+  it("leaves a tracker with no cell data unknown, and blocks a foreign ICCID", async () => {
+    const h = connections();
+    expect(await h.service.evaluateCarrier(IMEI, { ...cellReport(621, 30), reports: [] }, NOW)).toEqual({ carrier: "unknown", blocked: false });
+    const foreign = { ...cellReport(621, 30, "8923420000000000000"), reports: cellReport(621, 30, "8923420000000000000").reports.map((r) => ({ ...r, cells: [] })) };
+    expect((await h.service.evaluateCarrier(IMEI, foreign, NOW)).blocked).toBe(true);
+  });
+
+  it("blocks when the APN probe reply names another APN", async () => {
+    const h = connections();
+    await h.service.evaluateCarrier(IMEI, cellReport(621, 30), NOW);
+    h.link.state.mockResolvedValue({ configured: true, online: true, gpsFix: null, replies: [{ text: "APN:internet.ng,,;SERVER,1", at: MIN(1) }] });
+    await h.service.sweep(MIN(2));
+    expect(await h.store.get(IMEI)).toMatchObject({ apnReported: "internet.ng", carrierBlockReason: "APN internet.ng is not the MTN APN" });
+  });
+
+  it("is not blocked again after staff clear it", async () => {
+    const h = connections();
+    await h.service.evaluateCarrier(IMEI, cellReport(621, 20), NOW);
+    await h.service.clearBlock(IMEI, "staff-1", MIN(1));
+    expect(await h.service.evaluateCarrier(IMEI, cellReport(621, 20), MIN(2))).toEqual({ carrier: "other", blocked: false });
+    expect((await h.service.adminView(IMEI)).carrier).toMatchObject({ blocked: false, clearedBy: "staff-1" });
   });
 });

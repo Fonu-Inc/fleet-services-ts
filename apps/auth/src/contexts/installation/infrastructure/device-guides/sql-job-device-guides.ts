@@ -4,7 +4,11 @@ import { SecretCipherService } from '@shared/crypto';
 import { orFallback } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
+import { inferPurpose, purposeOf } from '@shared/devices';
 import type { JobDeviceGuide, JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
+import type { SetupValues } from '@auth/installation/domain/device-command';
+import { overridesOf } from '@auth/installation/infrastructure/device-guides/sql-model-setup-values.store';
+import { resolveSetupValues } from '@auth/installation/domain/platform-values';
 
 const PHOTO_URL_TTL_SECONDS = 3600;
 /** The partner portal stores the install guide after this mark inside wiring notes. */
@@ -38,7 +42,9 @@ export class SqlJobDeviceGuides implements JobDeviceGuides {
     const keys = wanted.map(key);
     const partner = partnerId
       ? await conn.execute<Row[]>(
-          `select m.*, c.manufacturer as catalog_manufacturer, c.model as catalog_model, c.default_port as catalog_default_port
+          `select m.*, c.manufacturer as catalog_manufacturer, c.model as catalog_model, c.default_port as catalog_default_port,
+                  c.interval_moving_seconds as catalog_interval_moving, c.interval_parked_seconds as catalog_interval_parked,
+                  c.heartbeat_minutes as catalog_heartbeat_minutes, c.apn as catalog_apn
              from device_partner_models m left join system_device_models c on c.id::text = m.catalog_id::text
             where m.partner_id = ? and m.status = 'approved'
               and (lower(btrim(m.manufacturer)) || '|' || lower(btrim(m.model)) in (${keys.map(() => '?').join(',')})
@@ -51,15 +57,28 @@ export class SqlJobDeviceGuides implements JobDeviceGuides {
         where lower(btrim(manufacturer)) || '|' || lower(btrim(model)) in (${keys.map(() => '?').join(',')})`,
       keys,
     );
-    const guides = await Promise.all(wanted.map(async (pair) => {
+    const guides = await Promise.all(wanted.map(async (pair): Promise<JobDeviceGuide | null> => {
       const k = key(pair);
       const own = partner.find((r) => key(r as Pair) === k)
         ?? partner.find((r) => r.catalog_manufacturer && key({ manufacturer: String(r.catalog_manufacturer), model: String(r.catalog_model) }) === k);
       const base = catalog.find((r) => key(r as Pair) === k);
-      if (own) return this.fromPartner(pair, own, portOf(own.catalog_default_port) ?? portOf(base?.default_port));
-      return base ? fromCatalog(pair, base) : null;
+      if (own) {
+        const overrides = own.catalog_manufacturer ? {
+          interval_moving_seconds: own.catalog_interval_moving, interval_parked_seconds: own.catalog_interval_parked,
+          heartbeat_minutes: own.catalog_heartbeat_minutes, apn: own.catalog_apn,
+        } : base;
+        const guide = await this.fromPartner(pair, own, portOf(own.catalog_default_port) ?? portOf(base?.default_port));
+        return { ...guide, setupValues: this.setupValues(overrides) };
+      }
+      return base ? { ...fromCatalog(pair, base), setupValues: this.setupValues(base) } : null;
     }));
     return guides.filter((g): g is JobDeviceGuide => g !== null);
+  }
+
+  /** Config defaults, overridden by whatever the catalogue model sets. */
+  setupValues(row: Row | null | undefined): SetupValues {
+    const d = this.config.trackerSetup;
+    return resolveSetupValues(d.ranges, d.apn, overridesOf(row));
   }
 
   async smsPassword(partnerId: string | null, pair: Pair): Promise<string | null> {
@@ -88,8 +107,8 @@ export class SqlJobDeviceGuides implements JobDeviceGuides {
       features: list<string>(row.features),
       photoUrls: photoUrls.filter((u): u is string => !!u),
       ...splitGuide((row.wiring_notes as string | null) ?? null),
-      commands: list<{ name: string; command: string; description?: string }>(row.commands)
-        .map((c) => ({ name: c.name, command: c.command, description: c.description ?? null })),
+      commands: list<{ name: string; command: string; purpose?: unknown; description?: string }>(row.commands)
+        .map((c) => ({ name: c.name, command: c.command, purpose: purposeOf(c), description: c.description ?? null })),
       setupSequence: list<string>(row.setup_sequence),
       serverPort,
       smsPasswordSet: !!row.sms_password_enc,
@@ -112,7 +131,7 @@ function fromCatalog(pair: Pair, row: Row): JobDeviceGuide {
     photoUrls: list<string>(row.diagram_urls),
     wiringNotes: (row.wiring_notes as string | null) ?? null,
     installGuide: (row.configuration_instructions as string | null) ?? null,
-    commands: list<string>(row.sms_commands).map((command) => ({ name: command, command, description: null })),
+    commands: list<string>(row.sms_commands).map((command) => ({ name: command, command, purpose: inferPurpose(command), description: null })),
     setupSequence: [],
     serverPort: portOf(row.default_port),
     smsPasswordSet: false,

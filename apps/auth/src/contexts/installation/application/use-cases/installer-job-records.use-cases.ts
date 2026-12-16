@@ -12,7 +12,7 @@ import {
   MAX_INSTALLER_NOTES_LENGTH,
   OPEN_JOB_STATUSES,
 } from '@auth/installation/domain/installation-order';
-import { CHECKLIST_ITEMS, checklistItem } from '@auth/installation/domain/installation-checklist';
+import { AUTO_CHECKLIST_MESSAGE, CHECKLIST_ITEMS, checklistItem } from '@auth/installation/domain/installation-checklist';
 import {
   InvalidEvidenceError,
   VEHICLE_NOT_ON_JOB,
@@ -94,6 +94,7 @@ export class InstallerJobRecordsUseCases {
     const { installer, order } = await this.job(accessToken, jobId);
     const item = checklistItem(itemKey);
     if (!item) throw new InstallationJobNotFoundError('Checklist item not found');
+    if (item.auto) throw new InstallationJobConflictError(AUTO_CHECKLIST_MESSAGE);
     if (order.status !== 'in_progress') {
       throw new InstallationJobConflictError('Checklist items can be changed only while the installation is in progress');
     }

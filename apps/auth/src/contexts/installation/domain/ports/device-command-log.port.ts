@@ -35,6 +35,34 @@ export type DeviceCheck = {
   paramReply: string | null;
   startedAt: Date;
   finishedAt: Date | null;
+  /** What the telemetry showed when the check judged it; null on older checks. */
+  telemetry?: CheckTelemetry | null;
+};
+
+export type CheckTelemetry = {
+  lastReportAt: string | null;
+  ignition: boolean | null;
+  externalPower: boolean | null;
+  signal: number | null;
+  satellites: number | null;
+  reports: number;
+  observedIntervalSeconds: number | null;
+  expectedIntervalSeconds: { moving: number; parked: number };
+  carrier: 'mtn' | 'other' | 'unknown' | null;
+  carrierBlocked: boolean;
+};
+
+export type UnitNoticeKind = 'live' | 'communicating';
+
+export type UnitNotice = {
+  assignmentId: string;
+  orderId: string;
+  kind: UnitNoticeKind;
+  status: 'sending' | 'sent' | 'failed';
+  attempts: number;
+  error: string | null;
+  sentAt: Date | null;
+  updatedAt: Date;
 };
 
 /** The SIM numbers units are reached on, the commands sent to them, and each unit's setup check. */
@@ -53,6 +81,12 @@ export interface DeviceCommandLog {
   saveCheck(check: DeviceCheck): Promise<void>;
   /** True the first time only: the customer is told a unit is live once. */
   claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean>;
+  /** True when this call may send: first time, or a failed (or abandoned) earlier try under the attempt limit. */
+  claimNotice?(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<boolean>;
+  settleNotice?(assignmentId: string, kind: UnitNoticeKind, outcome: { sent: boolean; error?: string | null }, now: Date): Promise<void>;
+  noticesForOrder?(orderId: string): Promise<UnitNotice[]>;
+  /** Completed orders since `since` with a fitted unit whose live notice was never sent and may still be retried. */
+  ordersMissingLiveNotice?(since: Date, limit: number): Promise<string[]>;
 }
 
 export const DEVICE_COMMAND_LOG = Symbol('DEVICE_COMMAND_LOG');

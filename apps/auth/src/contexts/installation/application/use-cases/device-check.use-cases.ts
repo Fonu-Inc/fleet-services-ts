@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { errorMessage } from '@shared/errors';
@@ -11,30 +10,20 @@ import {
 import { INSTALLATION_JOB_READER, type InstallationJobReader } from '@auth/installation/domain/installation-job.reader';
 import { JOB_DEVICE_LOOKUP, type JobDevice, type JobDeviceLookup } from '@auth/installation/domain/ports/job-device-lookup.port';
 import { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
-import { DEVICE_COMMAND_LOG, type DeviceCheck, type DeviceCommandLog, type DeviceCommandSend } from '@auth/installation/domain/ports/device-command-log.port';
+import { DEVICE_COMMAND_LOG, type CheckTelemetry, type DeviceCheck, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
 import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { TERMINAL_JOB_STATUSES } from '@auth/installation/domain/installation-order';
+import { mismatchMessage, type SettingMismatch } from '@auth/installation/domain/device-check';
 import {
-  QUEUED_NOTE,
-  compareSettings,
-  expectedApn,
-  hasRecentFix,
-  judge,
-  matchReply,
-  mismatchMessage,
-  parseGprsSettings,
-  replyWindowMs,
-  serverCommand,
-  type ExpectedSettings,
-  type GprsSettings,
-  type SettingMismatch,
-} from '@auth/installation/domain/device-check';
-import { usesProxy } from '@auth/installation/domain/tracker-ports';
-import { TrackerPortsService } from '../services/tracker-ports.service';
+  REPORTS_JUDGED, judgeTelemetry, telemetryFacts, type DeviceTelemetry, type ExpectedIntervals,
+} from '@auth/installation/domain/device-telemetry';
+import { resolveSetupValues } from '@auth/installation/domain/platform-values';
+import { TrackerConnectionsService } from '../services/tracker-connections.service';
+import { ChecklistAutoTicker } from '../services/checklist-auto-ticker.service';
 import { NotifyDeviceVerificationUseCase } from './notify-device-verification.use-case';
 import { NotifyCustomerDeviceLiveUseCase } from './notify-customer-device-live.use-case';
 
-const POLL_MS = 3_000;
+const TELEMETRY_WINDOW_MS = 3 * 3_600_000;
 
 export type UnitContext = {
   order: StoredInstallationOrder;
@@ -61,12 +50,13 @@ export function toCheckView(check: DeviceCheck | null) {
     corrected: check.corrected,
     gprssetReply: check.gprssetReply,
     paramReply: check.paramReply,
+    telemetry: check.telemetry ?? null,
     startedAt: check.startedAt.toISOString(),
     finishedAt: check.finishedAt?.toISOString() ?? null,
   };
 }
 
-/** The installer's view: whether each setting matches, never the server address, port or raw replies. */
+/** The installer's view: the telemetry the check judged; older checks keep their read-back fields. Never the server, port or raw replies. */
 export function toInstallerCheckView(check: DeviceCheck | null) {
   if (!check) return null;
   const answered = check.readBack !== null;
@@ -84,14 +74,23 @@ export function toInstallerCheckView(check: DeviceCheck | null) {
     serverMatches: matches(check.expected?.host, 'server host'),
     portMatches: matches(check.expected?.port, 'server port'),
     apnMatches: matches(check.expected?.apn, 'apn'),
-    mismatches: check.mismatches.map((m) => mismatchMessage(m, check.expected)),
+    mismatches: check.mismatches.map((m) => mismatchMessage(m)),
     corrected: check.corrected,
+    lastReportAt: check.telemetry?.lastReportAt ?? null,
+    externalPower: check.telemetry?.externalPower ?? null,
+    ignition: check.telemetry?.ignition ?? null,
+    signal: check.telemetry?.signal ?? null,
+    satellites: check.telemetry?.satellites ?? null,
+    observedIntervalSeconds: check.telemetry?.observedIntervalSeconds ?? null,
+    expectedIntervalSeconds: check.telemetry?.expectedIntervalSeconds ?? null,
+    carrier: check.telemetry?.carrier ?? null,
+    carrierBlocked: check.telemetry?.carrierBlocked ?? false,
     startedAt: check.startedAt.toISOString(),
     finishedAt: check.finishedAt?.toISOString() ?? null,
   };
 }
 
-/** Reads a fitted tracker's settings back over GPRS, fixes the server and APN once if they are wrong, and judges the unit. */
+/** Judges a fitted tracker from its telemetry: reporting to us, not carrier-blocked, a recent GPS fix and the expected interval. */
 @Injectable()
 export class DeviceCheckUseCases {
   private readonly logger = new Logger(DeviceCheckUseCases.name);
@@ -106,7 +105,8 @@ export class DeviceCheckUseCases {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
     @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
-    @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
+    @Optional() @Inject(TrackerConnectionsService) private readonly connections?: TrackerConnectionsService,
+    @Optional() @Inject(ChecklistAutoTicker) private readonly ticker?: ChecklistAutoTicker,
   ) {}
 
   async unitContext(order: StoredInstallationOrder, unit: StoredDeviceAssignment, installerPartnerId: string | null = null): Promise<UnitContext> {
@@ -119,18 +119,15 @@ export class DeviceCheckUseCases {
     return { order, unit, device, guide, partnerId };
   }
 
-  /** With the proxy on, a proxied model is expected on its pool port, and its enrolment port is accepted until the check moves it. */
-  async expected(ctx: UnitContext): Promise<ExpectedSettings> {
-    const { guide } = ctx;
-    const base: ExpectedSettings = {
-      host: this.config.fleet.telemetryIngestHost || null,
-      port: guide?.serverPort ?? null,
-      apn: guide ? expectedApn(guide.commands) : null,
-    };
-    const proxy = (await this.ports?.proxyPorts()) ?? null;
-    if (!guide || !ctx.unit.fleetDeviceId || !this.ports || !usesProxy(guide.serverPort, proxy)) return base;
-    const pool = await this.ports.poolPortFor(ctx.unit.fleetDeviceId, ctx.device?.imei ?? null);
-    return pool ? { ...base, port: pool, enrollingPorts: proxy.enrolling } : base;
+  /** The intervals the model should report at: the catalogue override, else the platform's recommendation. */
+  expectedIntervals(ctx: Pick<UnitContext, 'guide'>): ExpectedIntervals {
+    const values = ctx.guide?.setupValues ?? resolveSetupValues(this.config.trackerSetup.ranges, this.config.trackerSetup.apn);
+    return { moving: values.intervalMovingSeconds, parked: values.intervalParkedSeconds };
+  }
+
+  async telemetry(imei: string, now: Date = new Date()): Promise<DeviceTelemetry | null> {
+    if (this.connections) return this.connections.telemetry(imei, now);
+    return (await this.link.telemetry?.(imei, new Date(now.getTime() - TELEMETRY_WINDOW_MS), REPORTS_JUDGED).catch(() => null)) ?? null;
   }
 
   /** Starts a check for the fleet device's unit on its open job, without waiting for it. */
@@ -165,7 +162,7 @@ export class DeviceCheckUseCases {
     const check: DeviceCheck = {
       assignmentId: ctx.unit.id, orderId: ctx.order.id, status: 'running', reason: null, online: null, gpsFix: null,
       readBack: null, expected: null, mismatches: [], corrected: false, gprssetReply: null, paramReply: null,
-      startedAt: new Date(), finishedAt: null,
+      startedAt: new Date(), finishedAt: null, telemetry: null,
     };
     try {
       await this.inspect(ctx, check);
@@ -176,6 +173,10 @@ export class DeviceCheckUseCases {
     }
     check.finishedAt = new Date();
     await this.log.saveCheck(check);
+    if (ctx.unit.fleetDeviceId) {
+      const power = check.telemetry ? new Map([[ctx.unit.fleetDeviceId, check.telemetry.externalPower]]) : new Map<string, boolean | null>();
+      await this.ticker?.sync(ctx.order, power);
+    }
     if (check.status === 'passed' || check.status === 'skipped') await this.live?.forUnit(ctx.order, ctx.unit);
     if (check.status === 'failed' && ctx.device) {
       await this.notify.execute({
@@ -196,87 +197,40 @@ export class DeviceCheckUseCases {
       check.reason = 'Bind the device to this unit first';
       return;
     }
-    const state = await this.link.state(imei);
-    if (!state) {
+    const now = new Date();
+    const telemetry = await this.telemetry(imei, now);
+    if (!telemetry) {
       check.status = 'failed';
       check.reason = 'The tracking server could not be reached. Run the check again';
       return;
     }
-    if (!state.configured) {
+    if (!telemetry.configured) {
       check.status = 'skipped';
       check.reason = 'The tracking server is not set up here, so only telemetry is checked';
       return;
     }
-    check.online = state.online;
-    const expected = await this.expected(ctx);
-    check.expected = expected;
-    const expectedKnown = Boolean(expected.host || expected.port || expected.apn);
-
-    if (state.online) {
-      const first = await this.ask(ctx, imei, 'GPRSSET#');
-      check.gprssetReply = first;
-      check.readBack = first ? parseGprsSettings(first) : null;
-      check.mismatches = check.readBack ? compareSettings(check.readBack, expected) : [];
-      if (check.mismatches.length && (await this.correct(ctx, imei, check.readBack!, expected))) {
-        check.corrected = true;
-        const again = await this.ask(ctx, imei, 'GPRSSET#');
-        check.gprssetReply = again ?? check.gprssetReply;
-        check.readBack = again ? parseGprsSettings(again) : check.readBack;
-        check.mismatches = check.readBack ? compareSettings(check.readBack, expected) : check.mismatches;
-      }
-      check.paramReply = await this.ask(ctx, imei, 'PARAM#');
-    }
-
-    const latest = await this.link.state(imei);
-    check.online = latest?.online ?? check.online;
-    check.gpsFix = hasRecentFix(latest?.gpsFix ?? state.gpsFix, new Date());
-    const verdict = judge({
-      online: Boolean(check.online),
-      readBack: check.readBack,
-      mismatches: check.mismatches,
-      expectedKnown,
-      gpsFix: check.gpsFix,
-      expected,
-    });
+    const carrier = (await this.connections?.evaluateCarrier(imei, telemetry, now)) ?? { carrier: null, blocked: false };
+    const facts = telemetryFacts(telemetry, this.expectedIntervals(ctx), now);
+    const verdict = judgeTelemetry(facts, carrier.blocked);
+    check.online = facts.reporting;
+    check.gpsFix = facts.gpsFix;
+    check.telemetry = toCheckTelemetry(facts, carrier);
     check.status = verdict.status;
     check.reason = verdict.reason;
   }
+}
 
-  /** Sends the server and APN commands the read-back showed were wrong. False when there was nothing it could fix. */
-  private async correct(ctx: UnitContext, imei: string, actual: GprsSettings, expected: ExpectedSettings): Promise<boolean> {
-    const fixes: string[] = [];
-    const serverWrong = compareSettings(actual, { ...expected, apn: null }).some((m) => m.field === 'server host' || m.field === 'server port');
-    if (serverWrong && expected.host && expected.port) fixes.push(serverCommand(expected.host, expected.port));
-    if (expected.apn && compareSettings(actual, { host: null, port: null, apn: expected.apn }).length) fixes.push(`APN,${expected.apn}#`);
-    for (const command of fixes) await this.ask(ctx, imei, command);
-    return fixes.length > 0;
-  }
-
-  /** Sends one command over GPRS, records it, and waits for its reply. */
-  private async ask(ctx: UnitContext, imei: string, command: string): Promise<string | null> {
-    const sentAt = new Date();
-    const send: DeviceCommandSend = {
-      id: randomUUID(), orderId: ctx.order.id, assignmentId: ctx.unit.id, command, via: 'gprs', status: 'awaiting_reply',
-      reply: null, replyAt: null, error: null, sentBy: null, sentAt,
-    };
-    const outcome = await this.link.send(imei, command);
-    if (!outcome.sent) {
-      await this.log.record({ ...send, status: 'failed', error: outcome.reason });
-      return null;
-    }
-    if (outcome.queued) send.error = QUEUED_NOTE;
-    await this.log.record(send);
-    const windowMs = replyWindowMs(send);
-    const deadline = sentAt.getTime() + windowMs;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-      const reply = matchReply(sentAt, (await this.link.state(imei, sentAt))?.replies ?? [], windowMs);
-      if (reply) {
-        await this.log.settle(send.id, 'replied', reply.text, reply.at);
-        return reply.text;
-      }
-    }
-    await this.log.settle(send.id, 'no_reply', null, null);
-    return null;
-  }
+function toCheckTelemetry(facts: ReturnType<typeof telemetryFacts>, carrier: { carrier: CheckTelemetry['carrier']; blocked: boolean }): CheckTelemetry {
+  return {
+    lastReportAt: facts.lastReportAt?.toISOString() ?? null,
+    ignition: facts.ignition,
+    externalPower: facts.externalPower,
+    signal: facts.signal,
+    satellites: facts.satellites,
+    reports: facts.reports,
+    observedIntervalSeconds: facts.observedIntervalSeconds,
+    expectedIntervalSeconds: facts.expectedIntervalSeconds,
+    carrier: carrier.carrier,
+    carrierBlocked: carrier.blocked,
+  };
 }

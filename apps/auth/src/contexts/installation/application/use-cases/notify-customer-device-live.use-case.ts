@@ -75,9 +75,26 @@ export function deviceLiveMessages(
   ];
 }
 
+/** Email and SMS when a unit first sends verified data during its job. */
+export function deviceCommunicatingMessages(
+  plate: string,
+  customerEmail: string | null,
+  phone: string | null,
+): Pick<TenantNotification, 'channel' | 'recipient' | 'content' | 'contentType'>[] {
+  const subject = `Your tracker on ${plate} is now communicating with FleetPro`;
+  const body = emailParagraph(`The tracker being fitted to ${escapeHtml(plate)} has sent its first data to FleetPro. The installer is finishing the setup; we will tell you when it is live.`);
+  return [
+    ...(customerEmail
+      ? [{ channel: 'email' as const, recipient: customerEmail, content: `${subject}\n\n${emailLayout({ title: subject, body })}`, contentType: 'html' as const }]
+      : []),
+    ...(phone ? [{ channel: 'sms' as const, recipient: phone, content: `FleetPro: ${subject}.` }] : []),
+  ];
+}
+
 /**
  * Fits a unit's device to the customer's vehicle once it has passed its check, then tells the
  * customer it is live, once per unit. A failed link sends nothing; the completion handover retries it.
+ * Each notice's outcome is stored per unit, so a failed send shows to staff and the sweep tries it again.
  */
 @Injectable()
 export class NotifyCustomerDeviceLiveUseCase {
@@ -106,6 +123,43 @@ export class NotifyCustomerDeviceLiveUseCase {
   async forUnit(order: StoredInstallationOrder, unit: StoredDeviceAssignment, now: Date = new Date()): Promise<void> {
     if (order.status === 'cancelled') return;
     await this.run(order, [unit], true, now);
+  }
+
+  /** Tells the customer once per unit that its tracker sent its first verified data. */
+  async communicating(fleetDeviceId: string, now: Date = new Date()): Promise<boolean> {
+    if (!this.log?.claimNotice) return false;
+    const unit = await this.orders.findAssignmentByFleetDeviceId(fleetDeviceId);
+    const order = unit ? await this.orders.findById(unit.orderId) : null;
+    if (!unit || !order || order.status === 'cancelled' || order.status === 'completed') return false;
+    const vehicles = order.applicationId
+      ? await this.applications.findVehiclesByApplicationId(order.applicationId)
+      : order.stockInstallation?.vehicles ?? [];
+    const plate = vehicles.find((v) => v.id === unit.vehicleId)?.registrationNumber;
+    if (!plate) return false;
+    if (!(await this.log.claimNotice(unit.id, order.id, 'communicating', now))) return false;
+    try {
+      const email = await this.customerEmail(order);
+      for (const message of deviceCommunicatingMessages(plate, email, order.siteContactPhone || null)) {
+        await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_communicating', ...message });
+      }
+      await this.log.settleNotice?.(unit.id, 'communicating', { sent: true }, now);
+      return true;
+    } catch (error) {
+      await this.log.settleNotice?.(unit.id, 'communicating', { sent: false, error: errorMessage(error) }, now).catch(() => undefined);
+      this.logger.error(`device_communicating_notice_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
+      return false;
+    }
+  }
+
+  /** Completed orders whose live notice never went out (or failed): tries them again. */
+  async retryMissing(now: Date = new Date(), days = 14): Promise<number> {
+    if (!this.log?.ordersMissingLiveNotice) return 0;
+    const ids = await this.log.ordersMissingLiveNotice(new Date(now.getTime() - days * 86_400_000), 50);
+    for (const id of ids) {
+      const order = await this.orders.findById(id);
+      if (order) await this.forOrder(order, now);
+    }
+    return ids.length;
   }
 
   /** After the completion handover linked every unit: tells the customer about any not yet told. */
@@ -140,19 +194,34 @@ export class NotifyCustomerDeviceLiveUseCase {
         const vehicle = vehicles.find((candidate) => candidate.id === unit.vehicleId)!;
         if (!device.vehicleId) continue;
         await this.registerSim(order, unit, device, vehicle);
-        if (!(await this.log.claimLiveNotice(unit.id, order.id))) continue;
-        await this.send(order, {
-          vehicleName: vehicleName(vehicle),
-          plate: vehicle.registrationNumber,
-          fleetVehicleId: device.vehicleId,
-          device,
-          connectedAt: device.lastSeen ? new Date(device.lastSeen) : now,
-          orderNumber: order.orderNumber,
-        });
+        const claimed = this.log.claimNotice
+          ? await this.log.claimNotice(unit.id, order.id, 'live', now)
+          : await this.log.claimLiveNotice(unit.id, order.id);
+        if (!claimed) continue;
+        try {
+          await this.send(order, {
+            vehicleName: vehicleName(vehicle),
+            plate: vehicle.registrationNumber,
+            fleetVehicleId: device.vehicleId,
+            device,
+            connectedAt: device.lastSeen ? new Date(device.lastSeen) : now,
+            orderNumber: order.orderNumber,
+          });
+          await this.log.settleNotice?.(unit.id, 'live', { sent: true }, now);
+        } catch (error) {
+          await this.log.settleNotice?.(unit.id, 'live', { sent: false, error: errorMessage(error) }, now).catch(() => undefined);
+          this.logger.error(`device_live_notice_failed:${order.orderNumber}:${unit.id}:${errorMessage(error)}`);
+        }
       }
     } catch (error) {
-      this.logger.warn(`device_live_notice_failed:${order.orderNumber}:${errorMessage(error)}`);
+      this.logger.error(`device_live_notice_failed:${order.orderNumber}:${errorMessage(error)}`);
     }
+  }
+
+  private async customerEmail(order: StoredInstallationOrder): Promise<string | null> {
+    return order.stockInstallation?.customerEmail
+      ?? (order.applicationId ? (await this.applications.findById(order.applicationId))?.businessEmail : null)
+      ?? null;
   }
 
   /** The fitted unit's SIM goes on the customer's SIM list; a failure here never holds back the notice. */
@@ -191,9 +260,7 @@ export class NotifyCustomerDeviceLiveUseCase {
   }
 
   private async send(order: StoredInstallationOrder, unit: LiveUnit): Promise<void> {
-    const email = order.stockInstallation?.customerEmail
-      ?? (order.applicationId ? (await this.applications.findById(order.applicationId))?.businessEmail : null)
-      ?? null;
+    const email = await this.customerEmail(order);
     for (const message of deviceLiveMessages(unit, email, order.siteContactPhone || null, this.config.app.tenantAppUrl)) {
       await this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_live', ...message });
     }

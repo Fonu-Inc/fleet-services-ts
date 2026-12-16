@@ -7,6 +7,8 @@ import type {
   DeviceCommandSend,
   DeviceCommandStatus,
   DeviceCommandVia,
+  UnitNotice,
+  UnitNoticeKind,
 } from '@auth/installation/domain/ports/device-command-log.port';
 
 type Row = Record<string, unknown>;
@@ -52,6 +54,22 @@ const toCheck = (r: Row): DeviceCheck => ({
   paramReply: (r.param_reply as string | null) ?? null,
   startedAt: new Date(r.started_at as string),
   finishedAt: dateOrNull(r.finished_at),
+  telemetry: json(r.telemetry, null),
+});
+
+/** A claim stuck in 'sending' this long (the pod died mid-send) may be taken again. */
+const STALE_NOTICE_MS = 10 * 60_000;
+export const MAX_NOTICE_ATTEMPTS = 5;
+
+const toNotice = (r: Row): UnitNotice => ({
+  assignmentId: String(r.assignment_id),
+  orderId: String(r.order_id),
+  kind: r.kind as UnitNoticeKind,
+  status: r.status as UnitNotice['status'],
+  attempts: Number(r.attempts ?? 0),
+  error: (r.error as string | null) ?? null,
+  sentAt: dateOrNull(r.sent_at),
+  updatedAt: new Date(r.updated_at as string),
 });
 
 @Injectable()
@@ -140,7 +158,7 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
        values (?, ?, 'running', ?)
        on conflict (assignment_id) do update set
          status = 'running', reason = null, online = null, gps_fix = null, read_back = null, expected = null,
-         mismatches = '[]', corrected = false, gprsset_reply = null, param_reply = null,
+         mismatches = '[]', corrected = false, gprsset_reply = null, param_reply = null, telemetry = null,
          started_at = excluded.started_at, finished_at = null
        where installation_device_checks.status <> 'running' or installation_device_checks.started_at < ?
        returning assignment_id`,
@@ -153,7 +171,7 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
     if (!this.enabled) return;
     await (await this.conn()).execute(
       `update installation_device_checks set status = ?, reason = ?, online = ?, gps_fix = ?, read_back = ?, expected = ?,
-         mismatches = ?, corrected = ?, gprsset_reply = ?, param_reply = ?, finished_at = ?
+         mismatches = ?, corrected = ?, gprsset_reply = ?, param_reply = ?, telemetry = ?, finished_at = ?
        where assignment_id = ?`,
       [
         check.status, check.reason, check.online, check.gpsFix,
@@ -161,18 +179,58 @@ export class SqlDeviceCommandLog implements DeviceCommandLog {
         check.expected ? JSON.stringify(check.expected) : null,
         JSON.stringify(check.mismatches), check.corrected,
         check.gprssetReply?.slice(0, 1000) ?? null, check.paramReply?.slice(0, 1000) ?? null,
+        check.telemetry ? JSON.stringify(check.telemetry) : null,
         check.finishedAt, check.assignmentId,
       ],
     );
   }
 
   async claimLiveNotice(assignmentId: string, orderId: string): Promise<boolean> {
+    return this.claimNotice(assignmentId, orderId, 'live', new Date());
+  }
+
+  async claimNotice(assignmentId: string, orderId: string, kind: UnitNoticeKind, now: Date): Promise<boolean> {
     if (!this.enabled) return false;
     const rows = await (await this.conn()).execute<Row[]>(
-      `insert into installation_live_notices (assignment_id, order_id) values (?, ?)
-       on conflict (assignment_id) do nothing returning assignment_id`,
-      [assignmentId, orderId],
+      `insert into installation_unit_notices (assignment_id, kind, order_id, status, attempts, updated_at)
+       values (?, ?, ?, 'sending', 1, ?)
+       on conflict (assignment_id, kind) do update set status = 'sending', attempts = installation_unit_notices.attempts + 1,
+         error = null, updated_at = excluded.updated_at
+       where installation_unit_notices.attempts < ?
+         and (installation_unit_notices.status = 'failed'
+           or (installation_unit_notices.status = 'sending' and installation_unit_notices.updated_at < ?))
+       returning assignment_id`,
+      [assignmentId, kind, orderId, now, MAX_NOTICE_ATTEMPTS, new Date(now.getTime() - STALE_NOTICE_MS)],
     );
     return rows.length > 0;
+  }
+
+  async settleNotice(assignmentId: string, kind: UnitNoticeKind, outcome: { sent: boolean; error?: string | null }, now: Date): Promise<void> {
+    if (!this.enabled) return;
+    await (await this.conn()).execute(
+      `update installation_unit_notices set status = ?, error = ?, sent_at = ?, updated_at = ? where assignment_id = ? and kind = ?`,
+      [outcome.sent ? 'sent' : 'failed', outcome.sent ? null : (outcome.error ?? 'unknown error').slice(0, 500), outcome.sent ? now : null, now, assignmentId, kind],
+    );
+  }
+
+  async noticesForOrder(orderId: string): Promise<UnitNotice[]> {
+    if (!this.enabled) return [];
+    const rows = await (await this.conn()).execute<Row[]>(
+      `select * from installation_unit_notices where order_id = ? order by updated_at desc`, [orderId]);
+    return rows.map(toNotice);
+  }
+
+  async ordersMissingLiveNotice(since: Date, limit: number): Promise<string[]> {
+    if (!this.enabled) return [];
+    const rows = await (await this.conn()).execute<Row[]>(
+      `select distinct o.id from installation_orders o
+         join installation_device_assignments a on a.order_id = o.id and a.fleet_device_id is not null
+         left join installation_unit_notices n on n.assignment_id = a.id and n.kind = 'live'
+        where o.status = 'completed' and o.completed_at >= ?
+          and (n.assignment_id is null or (n.status = 'failed' and n.attempts < ?))
+        limit ?`,
+      [since, MAX_NOTICE_ATTEMPTS, limit],
+    );
+    return rows.map((r) => String(r.id));
   }
 }

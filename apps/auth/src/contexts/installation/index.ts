@@ -97,6 +97,13 @@ export { AdminDeviceCommandsUseCases } from "./application/use-cases/admin-devic
 export { AdminTrackerPortsUseCases } from "./application/use-cases/admin-tracker-ports.use-cases";
 export { TrackerPortsService } from "./application/services/tracker-ports.service";
 export { TRACKER_PORT_STORE } from "./domain/ports/tracker-port-store.port";
+export { TRACKER_CONNECTION_STORE } from "./domain/ports/tracker-connection-store.port";
+export { TrackerConnectionsService } from "./application/services/tracker-connections.service";
+export { ChecklistAutoTicker } from "./application/services/checklist-auto-ticker.service";
+export { ModelSetupValuesService } from "./application/services/model-setup-values.service";
+export { SqlModelSetupValuesStore } from "./infrastructure/device-guides/sql-model-setup-values.store";
+export { SqlTrackerConnectionStore } from "./infrastructure/tracker-connections/sql-tracker-connection.store";
+export { InstallationFollowUpSweep } from "./infrastructure/scheduling/installation-follow-up.sweep";
 export { SqlTrackerPortStore } from "./infrastructure/tracker-ports/sql-tracker-port.store";
 export {
   INSTALLER_PHOTO_STORAGE,

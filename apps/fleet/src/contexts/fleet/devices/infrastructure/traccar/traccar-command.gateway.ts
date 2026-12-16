@@ -15,6 +15,26 @@ export type TraccarDeviceState = {
   replies: TraccarCommandReply[];
 };
 
+/** One report as auth's setup checks read it: times, fix, the attributes they judge, and the serving cell. */
+export type TraccarPositionFact = {
+  fixTime: string | null;
+  deviceTime: string | null;
+  serverTime: string | null;
+  valid: boolean;
+  attributes: Record<string, unknown>;
+  network: Record<string, unknown> | null;
+};
+
+export type TraccarTelemetry = {
+  configured: boolean;
+  known: boolean;
+  online: boolean;
+  lastUpdate: string | null;
+  positions: TraccarPositionFact[];
+};
+
+const FACT_ATTRIBUTES = ["ignition", "power", "charge", "rssi", "sat", "iccid", "result", "motion", "batteryLevel"];
+
 export type TraccarCommandOutcome = { configured: boolean; sent: boolean; queued?: boolean; reason: string | null };
 
 /** Traccar answers a refused command with plain text (or a stack trace), whose first line says why; it is kept in the reason. */
@@ -67,6 +87,34 @@ export class TraccarCommandGateway {
       lastUpdate: typeof device.lastUpdate === "string" ? device.lastUpdate : null,
       gpsFix,
       replies,
+    };
+  }
+
+  /** The device's reports since `since`, oldest first, at most `limit` of the latest. */
+  async telemetry(imei: string, since: Date, limit: number): Promise<TraccarTelemetry> {
+    const none = { online: false, lastUpdate: null, positions: [] };
+    if (!this.configured) return { configured: false, known: false, ...none };
+    const device = await this.device(imei);
+    if (!device) return { configured: true, known: false, ...none };
+    type Position = { fixTime?: string; deviceTime?: string; serverTime?: string; valid?: boolean; attributes?: Record<string, unknown>; network?: unknown };
+    const rows = await this.get<Position[]>("/api/positions", {
+      deviceId: device.id, from: since.toISOString(), to: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const at = (p: Position) => Date.parse(p.serverTime ?? p.deviceTime ?? p.fixTime ?? "") || 0;
+    const positions = (Array.isArray(rows) ? rows : []).sort((a, b) => at(a) - at(b)).slice(-limit).map((p) => ({
+      fixTime: p.fixTime ?? null,
+      deviceTime: p.deviceTime ?? null,
+      serverTime: p.serverTime ?? null,
+      valid: p.valid === true,
+      attributes: Object.fromEntries(FACT_ATTRIBUTES.filter((k) => p.attributes?.[k] !== undefined).map((k) => [k, p.attributes![k]])),
+      network: p.network && typeof p.network === "object" ? (p.network as Record<string, unknown>) : null,
+    }));
+    return {
+      configured: true,
+      known: true,
+      online: device.status === "online",
+      lastUpdate: typeof device.lastUpdate === "string" ? device.lastUpdate : null,
+      positions,
     };
   }
 

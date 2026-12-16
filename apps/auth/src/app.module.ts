@@ -299,6 +299,13 @@ import {
   AdminTrackerPortsUseCases,
   TrackerPortsService,
   TRACKER_PORT_STORE,
+  TRACKER_CONNECTION_STORE,
+  TrackerConnectionsService,
+  ChecklistAutoTicker,
+  ModelSetupValuesService,
+  SqlModelSetupValuesStore,
+  SqlTrackerConnectionStore,
+  InstallationFollowUpSweep,
   SqlTrackerPortStore,
   ManageInstallationOrdersUseCases,
   ManageInstallersUseCases,
@@ -351,6 +358,8 @@ import { OnboardingGate, OnboardingSettledGuard } from './onboarding-gate';
 import { SystemInstallationOrdersController } from './system-installation-orders.controller';
 import { SystemTrackerPortsController } from './system-tracker-ports.controller';
 import { InternalTrackerPortsController } from './internal-tracker-ports.controller';
+import { SystemTrackerConnectionsController } from './system-tracker-connections.controller';
+import { SystemDeviceModelsController } from './system-device-models.controller';
 import { INSTALLER_ACCOUNTS } from './contexts/auth/session';
 import { ActivityLogService } from './activity-log.service';
 import { SystemAiController } from './system-ai.controller';
@@ -1051,6 +1060,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemInstallationOrdersController,
     SystemTrackerPortsController,
     InternalTrackerPortsController,
+    SystemTrackerConnectionsController,
+    SystemDeviceModelsController,
     OnboardingApplicationsController,
     OnboardingApplicationVehiclesController,
     OnboardingApplicationDevicesController,
@@ -2317,6 +2328,12 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     AdminTrackerPortsUseCases,
     TrackerPortsService,
     { provide: TRACKER_PORT_STORE, useClass: SqlTrackerPortStore },
+    { provide: TRACKER_CONNECTION_STORE, useClass: SqlTrackerConnectionStore },
+    TrackerConnectionsService,
+    ChecklistAutoTicker,
+    SqlModelSetupValuesStore,
+    ModelSetupValuesService,
+    InstallationFollowUpSweep,
     { provide: INSTALLER_PHOTO_STORAGE, useClass: ObjectStorageInstallerPhotos },
     { provide: INSTALLATION_EVIDENCE_STORAGE, useClass: ObjectStorageInstallationEvidence },
     { provide: INSTALLER_TICKET_FILES, useClass: ObjectStorageInstallerTicketFiles },

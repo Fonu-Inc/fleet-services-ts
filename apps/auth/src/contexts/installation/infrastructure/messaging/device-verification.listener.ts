@@ -1,4 +1,7 @@
+import { errorMessage } from '@shared/errors';
 import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { TrackerConnectionsService } from '../../application/services/tracker-connections.service';
+import { ChecklistAutoTicker } from '../../application/services/checklist-auto-ticker.service';
 import { EVENT_BUS, type EventBus, type EventEnvelope } from '@shared/eventbus';
 import {
   NotifyDeviceVerificationUseCase,
@@ -45,6 +48,8 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
     @Inject(NotifyDeviceVerificationUseCase) private readonly notify: NotifyDeviceVerificationUseCase,
     @Optional() @Inject(DeviceCheckUseCases) private readonly checks?: DeviceCheckUseCases,
     @Optional() @Inject(NotifyCustomerDeviceLiveUseCase) private readonly live?: NotifyCustomerDeviceLiveUseCase,
+    @Optional() @Inject(TrackerConnectionsService) private readonly connections?: TrackerConnectionsService,
+    @Optional() @Inject(ChecklistAutoTicker) private readonly ticker?: ChecklistAutoTicker,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -64,7 +69,23 @@ export class DeviceVerificationListener implements OnApplicationBootstrap, OnApp
     }
     await this.notify.execute(event);
     if (event.outcome !== 'verified') return;
+    await this.firstData(event.deviceId, event.device?.imei ?? null);
     if (this.checks) this.checks.startForFleetDevice(event.deviceId);
     else await this.live?.forFleetDevice(event.deviceId);
+  }
+
+  /** Checks the carrier, then tells the customer the unit is communicating (once) and ticks the communication items. */
+  private async firstData(deviceId: string, imei: string | null): Promise<void> {
+    try {
+      let blocked = false;
+      if (imei && this.connections) {
+        const telemetry = await this.connections.telemetry(imei);
+        blocked = (await this.connections.evaluateCarrier(imei, telemetry)).blocked;
+      }
+      if (!blocked) await this.live?.communicating(deviceId);
+      await this.ticker?.forFleetDevice(deviceId);
+    } catch (error) {
+      this.logger.warn(`device_first_data_failed:${deviceId}:${errorMessage(error)}`);
+    }
   }
 }

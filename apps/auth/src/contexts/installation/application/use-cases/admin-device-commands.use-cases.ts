@@ -28,10 +28,11 @@ export class AdminDeviceCommandsUseCases {
     await requireStaff({ tokens: this.tokens, access: this.access, users: this.users }, accessToken, 'admin.installations.read');
     const order = await this.orders.findById(orderId);
     if (!order) throw new InstallationJobNotFoundError();
-    const [assignments, sends, checks] = await Promise.all([
+    const [assignments, sends, checks, notices] = await Promise.all([
       this.orders.findAssignments(order.id),
       this.log.forOrder(order.id),
       this.log.checksForOrder(order.id),
+      this.log.noticesForOrder?.(order.id) ?? Promise.resolve([]),
     ]);
     const devices = await devicesForJobs(this.devices, assignments.map((a) => ({ tenantId: order.tenantId, deviceId: a.fleetDeviceId })));
     return {
@@ -44,6 +45,11 @@ export class AdminDeviceCommandsUseCases {
           imei: device?.imei ?? null,
           sends: sends.filter((s) => s.assignmentId === a.id).map(toAdminSendView),
           check: toCheckView(checks.find((c) => c.assignmentId === a.id) ?? null),
+          // Customer notices for the unit; a failed one shows its error and is retried by the sweep.
+          notices: notices.filter((n) => n.assignmentId === a.id).map((n) => ({
+            kind: n.kind, status: n.status, attempts: n.attempts, error: n.error,
+            sentAt: n.sentAt?.toISOString() ?? null, updatedAt: n.updatedAt.toISOString(),
+          })),
         };
       }),
     };

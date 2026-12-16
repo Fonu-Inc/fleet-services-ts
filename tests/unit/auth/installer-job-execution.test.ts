@@ -376,15 +376,12 @@ describe("the checklist", () => {
     );
   });
 
-  it("ticks device communicating only once every job device is verified", async () => {
-    const tick = () => h.records.setChecklistItem("user-ada", "job-1", "confirm_device_communicating", true, NOW);
-    h.fleetDevices.set("dev-1", device("dev-1", "waiting"));
-    await expect(tick()).rejects.toBeInstanceOf(InstallationJobConflictError);
-
+  it("leaves the device communication and power items to the system", async () => {
     h.fleetDevices.set("dev-1", device("dev-1", "verified"));
-    await tick();
-    expect(h.lookup.forTenant).toHaveBeenCalledWith(TENANT, ["dev-1"]);
-    expect((await h.orders.findTicks("job-1")).map((t) => t.itemKey)).toEqual(["confirm_device_communicating"]);
+    for (const key of ["confirm_device_communicating", "verify_device_communication", "verify_device_power"]) {
+      await expect(h.records.setChecklistItem("user-ada", "job-1", key, true, NOW)).rejects.toThrow("ticked automatically");
+    }
+    expect(await h.orders.findTicks("job-1")).toEqual([]);
   });
 
   it("ticks evidence only once a photo is uploaded", async () => {
@@ -419,11 +416,11 @@ describe("the checklist", () => {
     expect((await h.orders.findTicks("job-1")).map((t) => t.itemKey)).toEqual(["capture_installation_evidence"]);
   });
 
-  it("always allows unticking a gated item", async () => {
-    await h.orders.saveTick({ orderId: "job-1", itemKey: "confirm_device_communicating", checkedAt: NOW, checkedBy: "ada" });
+  it("does not let the installer untick a system-ticked item", async () => {
+    await h.orders.saveTick({ orderId: "job-1", itemKey: "confirm_device_communicating", checkedAt: NOW, checkedBy: "system" });
 
-    await h.records.setChecklistItem("user-ada", "job-1", "confirm_device_communicating", false, NOW);
-    expect(await h.orders.findTicks("job-1")).toEqual([]);
+    await expect(h.records.setChecklistItem("user-ada", "job-1", "confirm_device_communicating", false, NOW)).rejects.toBeInstanceOf(InstallationJobConflictError);
+    expect((await h.orders.findTicks("job-1")).map((t) => t.itemKey)).toEqual(["confirm_device_communicating"]);
   });
 });
 

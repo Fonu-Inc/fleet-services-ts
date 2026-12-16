@@ -1,3 +1,6 @@
+import type { CommandPurpose } from '@shared/devices';
+import type { SetupValues } from '@auth/installation/domain/device-command';
+
 /** How to fit and set up one device model, as its device partner (or else the platform catalogue) recorded it. */
 export type JobDeviceGuide = {
   manufacturer: string;
@@ -9,11 +12,13 @@ export type JobDeviceGuide = {
   photoUrls: string[];
   wiringNotes: string | null;
   installGuide: string | null;
-  commands: { name: string; command: string; description: string | null }[];
+  commands: { name: string; command: string; purpose: CommandPurpose; description: string | null }[];
   setupSequence: string[];
   /** The port devices of this model report to; null when the catalogue has none. */
   serverPort: number | null;
   smsPasswordSet: boolean;
+  /** Intervals, heartbeat and APN the platform fills in; absent where no config was read. */
+  setupValues?: SetupValues;
 };
 
 export interface JobDeviceGuides {

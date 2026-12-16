@@ -8,7 +8,15 @@ vi.mock("../../../apps/auth/src/contexts/auth/session/infrastructure/persistence
 }));
 
 const storage = { createPresignedDownloadUrl: vi.fn(async ({ key }: { key: string }) => `https://signed/${key}`) };
-const guides = (backend = "mikro-orm") => new SqlJobDeviceGuides({ db: {}, persistence: { backend } } as never, storage as never, { decrypt: (v: string) => `plain:${v}` } as never);
+const SETUP = {
+  apn: "web.gprs.mtnnigeria.net",
+  ranges: {
+    interval_moving: { recommended: 30, min: 10, max: 60, unit: "seconds" },
+    interval_parked: { recommended: 300, min: 60, max: 3600, unit: "seconds" },
+    heartbeat_minutes: { recommended: 3, min: 1, max: 10, unit: "minutes" },
+  },
+};
+const guides = (backend = "mikro-orm") => new SqlJobDeviceGuides({ db: {}, persistence: { backend }, trackerSetup: SETUP } as never, storage as never, { decrypt: (v: string) => `plain:${v}` } as never);
 
 const partnerRow = {
   manufacturer: "CNCOTE", model: "TK003", brand: "Cncote", device_type: "obd", features: ["sos", "immobiliser"],
@@ -30,8 +38,9 @@ describe("job device guides", () => {
     expect(guide).toEqual({
       manufacturer: "cncote", model: "tk003", source: "partner", brand: "Cncote", deviceType: "obd", features: ["sos", "immobiliser"],
       photoUrls: ["https://signed/p/1.png"], wiringNotes: "Red to 12V", installGuide: "Mount under the dash",
-      commands: [{ name: "Heartbeat", command: "HBT#", description: null }], setupSequence: ["Send command: Heartbeat", "Wait 20 seconds"],
+      commands: [{ name: "Heartbeat", command: "HBT#", purpose: "heartbeat", description: null }], setupSequence: ["Send command: Heartbeat", "Wait 20 seconds"],
       serverPort: null, smsPasswordSet: false,
+      setupValues: { intervalMovingSeconds: 30, intervalParkedSeconds: 300, heartbeatMinutes: 3, apn: "web.gprs.mtnnigeria.net" },
     });
   });
 

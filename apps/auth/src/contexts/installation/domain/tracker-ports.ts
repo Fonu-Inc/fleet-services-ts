@@ -40,17 +40,23 @@ export function inGrace(s: TrackerPortSettings, now: Date): boolean {
   return !!s.rotatedAt && now.getTime() - s.rotatedAt.getTime() < s.graceMinutes * MINUTE_MS;
 }
 
-/** A random port in the range that is neither a pool port nor an enrolment port still in use. */
-export function pickEnrolmentPort(s: TrackerPortSettings, random: () => number = Math.random): number {
-  const taken = new Set([...s.poolPorts, s.enrolmentPort, s.previousEnrolmentPort]);
+/**
+ * A random port in the range that is neither a pool port, an enrolment port still in use, nor one an un-moved
+ * tracker is still on. Null when none is free.
+ */
+export function pickEnrolmentPort(s: TrackerPortSettings, random: () => number = Math.random, held: number[] = []): number | null {
+  const taken = new Set([...s.poolPorts, s.enrolmentPort, s.previousEnrolmentPort, ...held]);
   const free: number[] = [];
   for (let port = s.rangeStart; port <= s.rangeEnd; port++) if (!taken.has(port)) free.push(port);
-  if (!free.length) throw new TrackerPortSettingsError('No free port left in the tracker port range for enrolment');
+  if (!free.length) return null;
   return free[Math.min(free.length - 1, Math.floor(random() * free.length))]!;
 }
 
-export function rotate(s: TrackerPortSettings, now: Date, random: () => number = Math.random): TrackerPortSettings {
-  return { ...s, previousEnrolmentPort: s.enrolmentPort, enrolmentPort: pickEnrolmentPort(s, random), rotatedAt: now };
+/** Moves to a new enrolment port; with none free the current one stays and only the timer restarts. */
+export function rotate(s: TrackerPortSettings, now: Date, random: () => number = Math.random, held: number[] = []): TrackerPortSettings {
+  const next = pickEnrolmentPort(s, random, held);
+  if (next === null) return { ...s, rotatedAt: now };
+  return { ...s, previousEnrolmentPort: s.enrolmentPort, enrolmentPort: next, rotatedAt: now };
 }
 
 export function enrollingPorts(s: TrackerPortSettings, now: Date): number[] {
@@ -59,9 +65,18 @@ export function enrollingPorts(s: TrackerPortSettings, now: Date): number[] {
   return out;
 }
 
-/** The ports the host proxy listens on: the pool plus the enrolment ports still accepted. */
-export function activePorts(s: TrackerPortSettings, now: Date): number[] {
-  return [...new Set([...s.poolPorts, ...enrollingPorts(s, now)])].sort((a, b) => a - b);
+/** Old enrolment ports a tracker that has not moved to its pool port yet still reports on. */
+export function heldPorts(s: TrackerPortSettings, now: Date, unmovedPorts: number[]): number[] {
+  const current = new Set([...s.poolPorts, ...enrollingPorts(s, now)]);
+  return [...new Set(unmovedPorts)].filter((p) => p >= s.rangeStart && p <= s.rangeEnd && !current.has(p)).sort((a, b) => a - b);
+}
+
+/**
+ * The ports the host proxy listens on: the pool, the enrolment ports still accepted, and any retired enrolment
+ * port an un-moved tracker still uses (it closes once no such tracker is left).
+ */
+export function activePorts(s: TrackerPortSettings, now: Date, unmovedPorts: number[] = []): number[] {
+  return [...new Set([...s.poolPorts, ...enrollingPorts(s, now), ...heldPorts(s, now, unmovedPorts)])].sort((a, b) => a - b);
 }
 
 /** True for a model that reports on Traccar's GT06 port, or on none recorded: those go through the proxy. */

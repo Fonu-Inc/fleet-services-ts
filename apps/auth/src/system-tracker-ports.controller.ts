@@ -36,8 +36,8 @@ export class SystemTrackerPortsController {
   @Post('devices/:imei/move')
   @HttpCode(200)
   @Requires('admin.installations.manage')
-  @ApiOperation({ summary: "Assign a tracker its pool port and send it the server setting over GPRS (for trackers fitted before the proxy)" })
-  @ApiOkResponse({ description: 'data: fleetDeviceId, poolPort, command, sent, queued, reason' })
+  @ApiOperation({ summary: "Send a tracker its model's server-setup command with its pool port over data; the move is proven when the proxy next sees it on that port" })
+  @ApiOkResponse({ description: 'data: fleetDeviceId, sent, imei, connection, move, carrier' })
   @ApiErrorResponse(404, '"No fleet device has this IMEI"')
   async move(@Param('imei') imei: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.ports.moveToPool(bearer(authorization), imei)));

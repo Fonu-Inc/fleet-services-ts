@@ -1,0 +1,27 @@
+import type { TrackerConnection } from '@auth/installation/domain/tracker-connection';
+
+/** A model's command to point the tracker at a server, and the partner whose model it is. */
+export type ServerSetupTemplate = {
+  fleetDeviceId: string;
+  manufacturer: string;
+  model: string;
+  partnerId: string | null;
+  serverSetup: string | null;
+  /** A settings_read or apn command, sent once over data to learn the APN. */
+  settingsRead: string | null;
+};
+
+export interface TrackerConnectionStore {
+  get(imei: string): Promise<TrackerConnection | null>;
+  /** Saves the latest connection; marks the tracker moved the first time it is seen on a pool port. */
+  recordConnection(imei: string, port: number, at: Date, onPermanentPort: boolean): Promise<TrackerConnection>;
+  /** Sets the given fields, adding the row when the tracker has none yet. */
+  patch(imei: string, fields: Partial<Omit<TrackerConnection, 'imei'>>): Promise<void>;
+  /** Trackers last seen on an enrolment port and not moved, seen since `since`. */
+  unmoved(since: Date, limit: number): Promise<TrackerConnection[]>;
+  /** Trackers probed for their APN since `since` that have not reported one. */
+  awaitingApn(since: Date, limit: number): Promise<TrackerConnection[]>;
+  serverSetupFor(imei: string): Promise<ServerSetupTemplate | null>;
+}
+
+export const TRACKER_CONNECTION_STORE = Symbol('TRACKER_CONNECTION_STORE');

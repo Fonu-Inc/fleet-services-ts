@@ -54,9 +54,9 @@ export class InstallerJobWorkController {
   @Post('device-commands')
   @ApiOperation({
     summary:
-      "Send one of the device partner's saved setup commands to a unit. Over GPRS when the tracker is online, so its reply is captured; otherwise data.smsLink opens the installer's own Messages app with the SIM number and command filled in",
+      "Prepare one of the device partner's saved setup commands for a unit. It is always sent from the installer's own phone: data.smsLink opens Messages with the SIM number and the filled-in command",
   })
-  @Changed('The job, with the send in commandSetup, plus sentVia ("gprs" or "installer_phone") and smsLink (null over GPRS). message is "Command sent" or "Open your Messages app to send".')
+  @Changed('The job, with the send in commandSetup (status opened_on_phone), plus via and sentVia ("installer_phone") and smsLink. message is "Open your Messages app to send".')
   @InvalidInstallerBody('"This command is not one the device partner saved for this model", "Enter a value for <name>", "Enter the device\'s SIM number", "Bind the device to this unit before sending it commands".')
   @InstallerErrors(JOB_NOT_FOUND)
   @ApiErrorResponse(409, `"${'Set off to the customer or start the installation to send commands to the device'}", "Wait for the device to answer the last command", "Wait a few seconds before sending another command", or "Too many commands sent to this device in the last hour. Try again later"`)
@@ -70,12 +70,12 @@ export class InstallerJobWorkController {
     return mapped(async () => {
       const result = await this.commands.send(token, jobId, body);
       const job = await this.jobs.detail(token, jobId, {});
-      return ok({ ...job, sentVia: result.via, smsLink: result.smsLink }, result.smsLink ? 'Open your Messages app to send' : 'Command sent');
+      return ok({ ...job, via: result.via, sentVia: result.via, smsLink: result.smsLink }, 'Open your Messages app to send');
     });
   }
 
   @Post('units/:unit/device-check')
-  @ApiOperation({ summary: "Run the unit's device check again: reads its settings back over GPRS, fixes the server and APN once if wrong, and checks for a GPS fix" })
+  @ApiOperation({ summary: "Run the unit's device check again, from its telemetry: reporting to FleetPro, not carrier-blocked, a GPS fix in the last 15 minutes, and reporting at least as often as its interval" })
   @Changed('The job; the check runs in the background and shows in commandSetup.units[].check. message is "Device check started".')
   @InstallerErrors(JOB_NOT_FOUND)
   @ApiErrorResponse(409, '"The device check is already running", or the job is not en route or in progress')
@@ -85,6 +85,14 @@ export class InstallerJobWorkController {
     @Headers('authorization') authorization?: string,
   ) {
     return this.changed(authorization, jobId, (token) => this.commands.runCheck(token, jobId, unit), 'Device check started');
+  }
+
+  @Get('units/:unit/live')
+  @ApiOperation({ summary: "What the unit's tracker is doing now, from its telemetry, for the live panel while fitting" })
+  @ApiOkResponse({ description: 'data: connected, onPermanentPort (boolean or null), carrier (mtn, other, unknown or null), carrierBlocked, lastReportAt, gpsFix, externalPower, ignition, signal, satellites, observedIntervalSeconds, expectedIntervalSeconds {moving, parked}. Never ports or addresses.' })
+  @InstallerErrors(JOB_NOT_FOUND)
+  async unitLive(@Param('jobId') jobId: string, @Param('unit') unit: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.commands.live(bearer(authorization), jobId, unit)));
   }
 
   @Post('accept')

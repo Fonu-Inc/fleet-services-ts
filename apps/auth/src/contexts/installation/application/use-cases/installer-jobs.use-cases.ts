@@ -2,7 +2,6 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { TOKEN_SERVICE } from '@auth/session';
 import { JOB_DEVICE_GUIDES, type JobDeviceGuides } from '@auth/installation/domain/ports/job-device-guides.port';
 import { DEVICE_COMMAND_LOG, type DeviceCommandLog } from '@auth/installation/domain/ports/device-command-log.port';
-import { DEVICE_LINK, type DeviceLink } from '@auth/installation/domain/ports/device-link.port';
 import { AppConfigService } from '@shared/config';
 import { commandSetupView, withInputs } from './installer-device-commands.use-cases';
 import { TrackerPortsService } from '../services/tracker-ports.service';
@@ -146,7 +145,6 @@ export class InstallerJobsUseCases {
     @Optional() @Inject(JOB_DEVICE_GUIDES) private readonly guides?: JobDeviceGuides,
     @Optional() @Inject(DEVICE_COMMAND_LOG) private readonly commandLog?: DeviceCommandLog,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
-    @Optional() @Inject(DEVICE_LINK) private readonly link?: DeviceLink,
     @Optional() @Inject(TrackerPortsService) private readonly ports?: TrackerPortsService,
   ) {}
 
@@ -273,7 +271,7 @@ export class InstallerJobsUseCases {
     const proxy = (await this.ports?.proxyPorts()) ?? null;
     const [guides, commandSetup] = await Promise.all([
       loadGuides,
-      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, this.link, found, serverAddress, proxy)) : null,
+      log ? loadGuides.then((found) => commandSetupView(log, order, assignments, devices, found, serverAddress, proxy)) : null,
     ]);
     const deviceGuides = withInputs(guides, serverAddress, proxy);
     return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };

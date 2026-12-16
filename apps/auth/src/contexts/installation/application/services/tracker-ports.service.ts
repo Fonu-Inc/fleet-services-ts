@@ -13,6 +13,7 @@ import { TRACKER_PORT_STORE, type TrackerPortStore } from '@auth/installation/do
 import {
   activePorts,
   enrollingPorts,
+  heldPorts,
   inGrace,
   rotate,
   rotationDue,
@@ -23,6 +24,8 @@ import {
 export const TRACKER_PORT_ROTATION_LOCK_ID = 8_246_113_070_121;
 const TICK_MS = 5 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 45 * 1000;
+/** A tracker not heard from on an old enrolment port for this long no longer keeps the port open. */
+export const HELD_PORT_WINDOW_MS = 7 * 24 * 3_600_000;
 
 /** Rotates the enrolment port and answers which ports trackers and installers use. */
 @Injectable()
@@ -61,8 +64,13 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
     return current ? this.exclusive(() => this.rotateFrom(current, now)) : null;
   }
 
+  /** Old enrolment ports un-moved trackers still report on. */
+  async unmovedPorts(now: Date = new Date()): Promise<number[]> {
+    return (await this.store.unmovedPorts?.(new Date(now.getTime() - HELD_PORT_WINDOW_MS))) ?? [];
+  }
+
   private async rotateFrom(current: TrackerPortSettings, now: Date): Promise<TrackerPortSettings> {
-    const next = rotate(current, now);
+    const next = rotate(current, now, Math.random, await this.unmovedPorts(now));
     if (!(await this.store.saveRotation(next, current.rotatedAt))) return (await this.store.settings()) ?? current;
     this.logger.log(`tracker_port_rotated:${JSON.stringify({ previous: next.previousEnrolmentPort, current: next.enrolmentPort })}`);
     return next;
@@ -78,6 +86,7 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
   async view(now: Date = new Date()) {
     const s = await this.rotateIfDue(now);
     if (!s) return null;
+    const unmoved = await this.unmovedPorts(now);
     return {
       proxyEnabled: this.config.trackerProxy.enabled,
       range: { start: s.rangeStart, end: s.rangeEnd },
@@ -90,7 +99,8 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
       nextRotationAt: s.rotatedAt ? new Date(s.rotatedAt.getTime() + s.rotationIntervalMinutes * 60_000).toISOString() : null,
       rotationIntervalMinutes: s.rotationIntervalMinutes,
       graceMinutes: s.graceMinutes,
-      activePorts: activePorts(s, now),
+      activePorts: activePorts(s, now, unmoved),
+      heldPorts: heldPorts(s, now, unmoved),
     };
   }
 
@@ -100,10 +110,11 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
     const s = await this.rotateIfDue(now);
     if (!s) return null;
     const enrolling = enrollingPorts(s, now);
+    const held = heldPorts(s, now, await this.unmovedPorts(now));
     return {
       enrolmentPort: s.enrolmentPort,
       enrolling,
-      maskPorts: [...new Set([...enrolling, ...(s.previousEnrolmentPort ? [s.previousEnrolmentPort] : []), ...s.poolPorts, this.config.trackerProxy.directPort])],
+      maskPorts: [...new Set([...enrolling, ...held, ...(s.previousEnrolmentPort ? [s.previousEnrolmentPort] : []), ...s.poolPorts, this.config.trackerProxy.directPort])],
       directPort: this.config.trackerProxy.directPort,
     };
   }
@@ -111,6 +122,10 @@ export class TrackerPortsService implements OnApplicationBootstrap, OnApplicatio
   async poolPortFor(fleetDeviceId: string, imei: string | null): Promise<number | null> {
     const s = await this.store.settings();
     return s ? this.store.assignPoolPort(fleetDeviceId, imei, s.poolPorts) : null;
+  }
+
+  async settings(): Promise<TrackerPortSettings | null> {
+    return this.store.settings();
   }
 
   poolUsage() {

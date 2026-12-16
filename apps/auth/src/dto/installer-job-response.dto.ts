@@ -156,6 +156,7 @@ export class ChecklistItemViewSchema {
   @ApiProperty() checked!: boolean;
   @ApiProperty(NULLABLE_DATE_TIME) checkedAt!: string | null;
   @ApiProperty({ required: false, enum: ['device_communicating', 'evidence'] }) gated?: string;
+  @ApiProperty({ description: "Ticked by the platform from the device's data; the installer cannot change it (409)." }) auto!: boolean;
 }
 
 export class ChecklistGroupViewSchema {
@@ -258,6 +259,7 @@ export class OptionItemSchema {
 
 export class ChecklistDefinitionItemSchema extends OptionItemSchema {
   @ApiProperty({ required: false, enum: ['device_communicating', 'evidence'] }) gated?: string;
+  @ApiProperty({ required: false, description: 'Ticked by the platform from the device data' }) auto?: boolean;
 }
 
 export class ChecklistDefinitionGroupSchema extends OptionItemSchema {

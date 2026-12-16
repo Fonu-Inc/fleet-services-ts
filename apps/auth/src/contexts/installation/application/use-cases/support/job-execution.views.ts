@@ -38,6 +38,7 @@ export function toChecklistView(ticks: StoredChecklistTick[]) {
       checked: byKey.has(item.key),
       checkedAt: byKey.get(item.key)?.checkedAt.toISOString() ?? null,
       ...(item.gated ? { gated: item.gated } : {}),
+      auto: item.auto === true,
     })),
   }));
   const completed = CHECKLIST_ITEMS.filter((item) => byKey.has(item.key)).length;

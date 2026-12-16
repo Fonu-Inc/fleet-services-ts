@@ -31,6 +31,15 @@ export class InternalTraccarController {
     return { status: true, message: "success", data: await this.traccar.state(imeiOf(imei), from) };
   }
 
+  /** The tracker's recent reports, for auth's telemetry-only device check and the installer's live panel. */
+  @Get("telemetry")
+  async telemetry(@Query("imei") imei: string, @Query("since") since?: string, @Query("limit") limit?: string) {
+    const from = since ? new Date(since) : new Date(Date.now() - 3 * 60 * 60 * 1000);
+    if (Number.isNaN(from.getTime())) throw new BadRequestException("since must be an ISO date");
+    const count = Math.min(50, Math.max(1, Number(limit) || 10));
+    return { status: true, message: "success", data: await this.traccar.telemetry(imeiOf(imei), from, count) };
+  }
+
   @Post("commands")
   async send(@Body() body: { imei?: unknown; command?: unknown }) {
     const command = typeof body?.command === "string" ? body.command.trim() : "";
