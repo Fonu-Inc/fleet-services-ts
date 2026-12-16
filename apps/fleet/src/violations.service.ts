@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
+import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
@@ -17,6 +18,7 @@ import {
   ruleIsLive,
   thresholdLabel,
   windowDate,
+  type CorneringDetection,
   type HarshType,
   type Kinematics,
   type RuleEntity,
@@ -164,6 +166,7 @@ export class ViolationsService {
     @Inject(DriverBehaviorUseCase) private readonly behavior: DriverBehaviorUseCase,
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Optional() @Inject(ViolationAlertMailer) private readonly mailer?: ViolationAlertMailer,
+    @Optional() @Inject(AppConfigService) private readonly config?: Pick<AppConfigService, "valhallaCorneringEnabled">,
   ) {}
 
   async listRules(tenantId: string, entity?: RuleEntity, owned: Owned = null) {
@@ -338,6 +341,8 @@ export class ViolationsService {
     for (const [type, g] of Object.entries(forces) as Array<[HarshType, number]>) {
       // The device's own alarm already raises this type for this fix.
       if (alarmed.includes(type)) continue;
+      // Speed times turn rate cannot tell a bend from a junction; tracking measures cornering on the road instead.
+      if (type === "harsh_cornering" && this.config?.valhallaCorneringEnabled) continue;
       let raised = false;
       for (const rule of rules) {
         if (rule.type !== type || rule.trigger.thresholdG === undefined || g < rule.trigger.thresholdG) continue;
@@ -361,6 +366,24 @@ export class ViolationsService {
       longitude: fix.longitude,
       occurredAt: fix.at.toISOString(),
     });
+  }
+
+  /**
+   * A harsh turn tracking measured from the matched road. Tracking only sends turns past its own
+   * floor, so it always counts towards the driver score; rules with a g threshold also need that.
+   */
+  async onCorneringDetected(detection: CorneringDetection): Promise<void> {
+    if (!this.config?.valhallaCorneringEnabled) return;
+    const rules = (await this.activeRules(detection.tenantId)).filter((r) => r.type === "harsh_cornering");
+    const driverId = await this.driverOf(detection.tenantId, detection.vehicleId);
+    const subject = { vehicleId: detection.vehicleId, driverId };
+    const sourceKey = `cornering:${detection.vehicleId}:${detection.at.toISOString()}`;
+    for (const rule of rules) {
+      if (rule.trigger.thresholdG !== undefined && detection.lateralG < rule.trigger.thresholdG) continue;
+      if (!ruleIsLive(rule, detection.at) || !ruleApplies(rule, subject)) continue;
+      await this.raise(rule, subject, `${detection.lateralG.toFixed(2)} g`, detection, sourceKey);
+    }
+    await this.recordBehavior(detection, await this.behaviourDriverOf(detection.tenantId, detection.vehicleId), "harsh_cornering");
   }
 
   /** A harsh-driving behaviour event, from a tracker alarm or recorded through the API. */

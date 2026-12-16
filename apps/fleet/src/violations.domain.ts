@@ -303,6 +303,34 @@ export function harshForces(prev: Kinematics, next: Kinematics): Partial<Record<
   return forces;
 }
 
+/** A harsh turn tracking measured on the matched road (`vehicle.cornering.detected`). */
+export type CorneringDetection = {
+  tenantId: string;
+  vehicleId: string;
+  lateralG: number;
+  speedKph: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  at: Date;
+};
+
+export function corneringFromEvent(tenantId: string, data: Record<string, unknown>, occurredAt: string): CorneringDetection | null {
+  const { vehicle_id, lateral_g, speed_kph, lat, lng, fix_time } = data;
+  if (typeof vehicle_id !== "string" || !vehicle_id || typeof lateral_g !== "number" || !Number.isFinite(lateral_g) || lateral_g <= 0) return null;
+  const at = new Date(typeof fix_time === "string" && fix_time ? fix_time : occurredAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const point = typeof lat === "number" && typeof lng === "number";
+  return {
+    tenantId,
+    vehicleId: vehicle_id,
+    lateralG: lateral_g,
+    speedKph: typeof speed_kph === "number" ? speed_kph : null,
+    latitude: point ? lat : null,
+    longitude: point ? lng : null,
+    at,
+  };
+}
+
 /** Traccar's `overspeed` alarm: the tracker's own speed limit, independent of any tenant rule. */
 export function deviceReportsOverspeed(alarm: unknown): boolean {
   return typeof alarm === "string" && alarm.split(",").some((a) => a.trim().toLowerCase() === "overspeed");

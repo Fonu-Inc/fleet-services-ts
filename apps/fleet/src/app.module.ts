@@ -260,6 +260,7 @@ import { InMemoryPlannedRouteRepository } from "./contexts/fleet/tracking/infras
 import { RoadSpeedEvaluatorService } from "./contexts/fleet/tracking/application/road-speed-evaluator.service";
 import { RouteDeviationService } from "./contexts/fleet/tracking/application/route-deviation.service";
 import { RoadMatchListener } from "./road-match.listener";
+import { CorneringListener } from "./cornering.listener";
 import { PlannedRouteListener } from "./planned-route.listener";
 import { LiveTrackingUseCase } from "./contexts/fleet/tracking/application/live-tracking.use-case";
 import { TrackingController } from "./tracking.controller";
@@ -520,6 +521,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     RoadSpeedEvaluatorService,
     RouteDeviationService,
     RoadMatchListener,
+    CorneringListener,
     PlannedRouteListener,
     DeviceTelemetryListener,
     AlertDetectionListener,

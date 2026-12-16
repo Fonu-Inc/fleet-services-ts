@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  corneringFromEvent,
   harshForces,
   harshTypesFromAlarm,
   inWindow,
@@ -208,5 +209,64 @@ describe("Violation engine", () => {
 
     const guest = await service.summary("t1", { entity: "vehicles", to: now, page: 1, limit: 500 }, { vehicles: new Set(["v2"]), drivers: new Set() }, now);
     expect(guest).toMatchObject({ total: 260, subjects: [{ subjectId: "v2" }] });
+  });
+});
+
+describe("Cornering measured by tracking", () => {
+  let repo: InMemoryViolationsRepository;
+  let behaviour: Array<{ type: string; driverId: string | null }>;
+  const make = (valhallaCorneringEnabled: boolean) => {
+    repo = new InMemoryViolationsRepository();
+    behaviour = [];
+    const vehicles = { findById: async (id: string) => ({ id, assignedDriverId: "d1", ownerOperatorId: null }) } as never;
+    const behavior = { recordEvent: async (_t: string, e: { type: string; driverId: string | null }) => (behaviour.push(e), { id: `e${behaviour.length}`, occurredAt: new Date().toISOString() }) } as never;
+    const bus = { publish: async () => undefined } as never;
+    return new ViolationsService(repo, vehicles, behavior, bus, undefined, { valhallaCorneringEnabled });
+  };
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 16, 10, 0, s));
+  const detection = (lateralG: number, s = 0) => ({ tenantId: "t1", vehicleId: "v1", lateralG, speedKph: 40, latitude: 6.5, longitude: 3.4, at: at(s) });
+  const rule = { entity: "vehicles", name: "Cornering", type: "harsh_cornering", scope: "all_vehicles", severity: "high" } as const;
+
+  it("reads a detection event and refuses one without a vehicle or a force", () => {
+    expect(corneringFromEvent("t1", { vehicle_id: "v1", lateral_g: 0.42, speed_kph: 38, lat: 6.5, lng: 3.4, fix_time: "2026-12-16T10:00:05Z" }, "2026-12-16T10:00:07Z"))
+      .toEqual({ tenantId: "t1", vehicleId: "v1", lateralG: 0.42, speedKph: 38, latitude: 6.5, longitude: 3.4, at: new Date("2026-12-16T10:00:05Z") });
+    expect(corneringFromEvent("t1", { lateral_g: 0.42 }, "2026-12-16T10:00:07Z")).toBeNull();
+    expect(corneringFromEvent("t1", { vehicle_id: "v1", lateral_g: "high" }, "2026-12-16T10:00:07Z")).toBeNull();
+  });
+
+  it("raises rules whose threshold the measured force reaches, once per turn", async () => {
+    const service = make(true);
+    await service.createRule("t1", { ...rule, name: "Strict", trigger: { thresholdG: 0.3 } });
+    await service.createRule("t1", { ...rule, name: "Lenient", trigger: { thresholdG: 0.5 } });
+
+    await service.onCorneringDetected(detection(0.42));
+    await service.onCorneringDetected(detection(0.42));
+
+    expect(repo.violations.map((v) => [v.ruleName, v.recordedValue])).toEqual([["Strict", "0.42 g"]]);
+    expect(behaviour[0]).toMatchObject({ type: "harsh_cornering", driverId: "d1" });
+  });
+
+  it("stops the GPS-only cornering estimate but keeps measured braking", async () => {
+    const service = make(true);
+    await service.createRule("t1", { ...rule, trigger: { thresholdG: 0.3 } });
+    await service.createRule("t1", { ...rule, name: "Brake", type: "harsh_braking", trigger: { thresholdG: 0.4 } });
+    const fix = (s: number, speedKph: number, heading: number) => service.onFix({ tenantId: "t1", vehicleId: "v1", speedKph, heading, latitude: 6.5, longitude: 3.4, at: at(s) });
+
+    await fix(0, 60, 0);
+    await fix(1, 35, 40);
+
+    expect(repo.violations.map((v) => v.type)).toEqual(["harsh_braking"]);
+  });
+
+  it("ignores detections and keeps the GPS estimate while the switch is off", async () => {
+    const service = make(false);
+    await service.createRule("t1", { ...rule, trigger: { thresholdG: 0.3 } });
+
+    await service.onCorneringDetected(detection(0.9));
+    expect(repo.violations).toHaveLength(0);
+
+    await service.onFix({ tenantId: "t1", vehicleId: "v1", speedKph: 36, heading: 350, latitude: 6.5, longitude: 3.4, at: at(0) });
+    await service.onFix({ tenantId: "t1", vehicleId: "v1", speedKph: 36, heading: 20, latitude: 6.5, longitude: 3.4, at: at(1) });
+    expect(repo.violations.map((v) => v.type)).toEqual(["harsh_cornering"]);
   });
 });

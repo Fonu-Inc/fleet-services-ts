@@ -173,6 +173,11 @@ export class AppConfigService {
     };
   }
 
+  /** On: harsh cornering comes from tracking's road-matched detections and the GPS-only estimate stops. */
+  get valhallaCorneringEnabled(): boolean {
+    return this.config.get<string>("VALHALLA_CORNERING_ENABLED", "false") === "true";
+  }
+
   get routeDeviation() {
     return {
       bufferMeters: Number(this.config.get("ROUTE_DEVIATION_BUFFER_METERS", 100)),
