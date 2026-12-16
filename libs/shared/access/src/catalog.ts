@@ -10,7 +10,7 @@ const TENANT_RESOURCES = {
   profile_dispatch: "Dispatcher working hours",
   mailbox: "The shared mailbox",
   support: "Support tickets to Fonu",
-  wallet: "The communications wallet and its spending limits",
+  wallet: "The wallet that pays for data bundles and messages, its top-ups and spending limits",
   bundles: "Data bundles for the organisation's SIMs",
   sims: "The organisation's SIM cards",
   onboarding: "Onboarding, KYC documents and the installation booking",
@@ -30,7 +30,7 @@ const TENANT_RESOURCES = {
   invoicing: "Invoices and invoice settings",
   financials: "Financial reports and configuration",
   reports: "Reports and analytics",
-  messaging: "Messages, WhatsApp and campaigns",
+  messaging: "Messaging drivers, the WhatsApp setup, campaigns and the inbox",
 } as const;
 
 const ADMIN_RESOURCES = {
