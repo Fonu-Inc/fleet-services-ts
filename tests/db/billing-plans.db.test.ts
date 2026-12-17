@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dbEnabled, getConfig, getOrm, uniqueId } from "./helper";
 import { MikroM2mLicensePlanRepository } from "../../apps/auth/src/contexts/onboarding/infrastructure/persistence/mikro-m2m-license-plan.repository";
@@ -50,6 +51,7 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
       components: null,
       lastPriceChangedAt: null,
       sortOrder: 9000,
+      ...DEFAULT_PLAN_SETTINGS,
       isActive: true,
       createdAt: now,
       updatedAt: now,
@@ -158,6 +160,7 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
         perDeviceYear1Ngn: 1000,
         perDeviceRenewalNgn: 800,
         lastPriceChangedAt: null,
+        ...DEFAULT_PLAN_SETTINGS,
         isActive: true,
       });
       expect(typeof found!.perDeviceYear1Ngn).toBe("number");

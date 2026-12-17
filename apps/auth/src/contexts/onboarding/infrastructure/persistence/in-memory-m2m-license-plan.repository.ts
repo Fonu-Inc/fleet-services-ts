@@ -69,7 +69,8 @@ export class InMemoryM2mLicensePlanRepository
     const term = filter.q?.trim().toLowerCase();
     const matching = [...this.plans.values()]
       .filter((plan) => filter.status !== 'active' || plan.isActive)
-      .filter((plan) => filter.status !== 'inactive' || !plan.isActive)
+      .filter((plan) => filter.status !== 'inactive' || (!plan.isActive && !plan.isDraft))
+      .filter((plan) => filter.status !== 'draft' || plan.isDraft)
       .filter(
         (plan) =>
           !term ||

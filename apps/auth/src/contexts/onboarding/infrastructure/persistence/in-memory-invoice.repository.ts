@@ -9,8 +9,8 @@ import {
   type QuotationRepository,
 } from '@auth/onboarding/domain/quotation.repository';
 import {
-  effectiveInvoiceStatus,
   isRenewalInvoice,
+  matchesInvoiceStatusFilter,
   outstandingKobo,
   settledInvoiceStatus,
   invoiceOverdue,
@@ -110,6 +110,7 @@ export class InMemoryInvoiceRepository implements InvoiceRepository {
           isRenewal: isRenewalInvoice(invoice),
           productName: plan?.name ?? null,
           deviceCount: invoiceDeviceCount(lines),
+          installationKobo: kindTotal(invoice, 'installation'),
         };
       }),
     );
@@ -117,7 +118,7 @@ export class InMemoryInvoiceRepository implements InvoiceRepository {
     const matching = rows
       .filter(({ invoice, quotationNumber, isRenewal }) => {
         if (filter.kind && (filter.kind === 'renewal') !== isRenewal) return false;
-        if (filter.status && effectiveInvoiceStatus(invoice, filter.today) !== filter.status) {
+        if (filter.status && !matchesInvoiceStatusFilter(invoice, filter.status, filter.today)) {
           return false;
         }
         if (!needle) return true;

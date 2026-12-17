@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import type { INestApplication } from '@nestjs/common';
 import type { BillingSettingsRepository } from '@auth/onboarding/domain/billing-settings.repository';
 import type { M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
@@ -34,6 +35,7 @@ export async function seedAdminPlans(plans: M2mLicensePlanRepository): Promise<v
       monthlyValidityDays: 30,
       components: null,
       lastPriceChangedAt: null,
+      ...DEFAULT_PLAN_SETTINGS,
       isActive: true,
       createdAt: now,
       updatedAt: now,

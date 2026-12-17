@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { describe, expect, it } from "vitest";
 import {
   buildOrderSummary,
@@ -20,6 +21,7 @@ const ADVANCE: StoredM2mLicensePlan = {
   components: null,
   lastPriceChangedAt: null,
   sortOrder: 2,
+  ...DEFAULT_PLAN_SETTINGS,
   isActive: true,
   createdAt: new Date(),
   updatedAt: new Date(),

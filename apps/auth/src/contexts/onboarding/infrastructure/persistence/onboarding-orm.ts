@@ -269,6 +269,13 @@ export class M2mLicensePlanRecord {
   lastPriceChangedAt!: Date | null;
   sortOrder!: number;
   isActive!: boolean;
+  isDraft!: boolean;
+  annualDiscountPercent!: number | string | null;
+  includedDataMb!: number | null;
+  allowDataTopUp!: boolean;
+  gracePeriodDays!: number | null;
+  allowAutoRenewal!: boolean;
+  reminderIntervalDays!: number | null;
   createdAt!: Date;
   updatedAt!: Date;
 }
@@ -291,6 +298,13 @@ export const M2mLicensePlanRecordSchema =
       lastPriceChangedAt: { fieldName: 'last_price_changed_at', type: 'datetime', nullable: true },
       sortOrder: { fieldName: 'sort_order', type: 'number', default: 0 },
       isActive: { fieldName: 'is_active', type: 'boolean', default: true },
+      isDraft: { fieldName: 'is_draft', type: 'boolean', default: false },
+      annualDiscountPercent: { fieldName: 'annual_discount_percent', type: 'decimal', precision: 5, scale: 2, nullable: true },
+      includedDataMb: { fieldName: 'included_data_mb', type: 'number', nullable: true },
+      allowDataTopUp: { fieldName: 'allow_data_top_up', type: 'boolean', default: false },
+      gracePeriodDays: { fieldName: 'grace_period_days', type: 'number', nullable: true },
+      allowAutoRenewal: { fieldName: 'allow_auto_renewal', type: 'boolean', default: true },
+      reminderIntervalDays: { fieldName: 'reminder_interval_days', type: 'number', nullable: true },
       createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },
       updatedAt: { fieldName: 'updated_at', type: 'datetime', onUpdate: () => new Date(), defaultRaw: 'now()' },
     },

@@ -19,9 +19,36 @@ function requireStatus(value: unknown): PlanFeatureStatus {
   return value as PlanFeatureStatus;
 }
 
-export function toPlanFeatureView(feature: StoredPlanFeature) {
-  return { id: feature.id, name: feature.name, status: feature.status, sortOrder: feature.sortOrder };
+function optionalText(field: string, value: unknown, max: number): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string' || value.trim().length > max) {
+    throw new BillingValidationError(field, `${field} must be at most ${max} characters`);
+  }
+  return value.trim();
 }
+
+function requireActive(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new BillingValidationError('isActive', 'isActive must be true or false');
+  return value;
+}
+
+type FeatureInput = { name?: unknown; description?: unknown; category?: unknown; status?: unknown; isActive?: unknown };
+
+export function toPlanFeatureView(feature: StoredPlanFeature) {
+  return {
+    id: feature.id,
+    name: feature.name,
+    description: feature.description,
+    category: feature.category,
+    status: feature.status,
+    isActive: feature.isActive,
+    sortOrder: feature.sortOrder,
+    createdAt: feature.createdAt.toISOString(),
+  };
+}
+
+const AUDITED = ['name', 'description', 'category', 'status', 'isActive'] as const;
+const audited = (f: StoredPlanFeature) => Object.fromEntries(AUDITED.map((k) => [k, f[k]]));
 
 @Injectable()
 export class PlanFeaturesUseCases {
@@ -35,12 +62,15 @@ export class PlanFeaturesUseCases {
     return success({ features: (await this.features.list()).map(toPlanFeatureView) });
   }
 
-  async create(actor: BillingActor, input: { name?: unknown; status?: unknown }) {
+  async create(actor: BillingActor, input: FeatureInput) {
     const now = new Date();
     const feature: StoredPlanFeature = {
       id: this.ids.generate(),
       name: requireName(input.name),
+      description: optionalText('description', input.description, 500),
+      category: optionalText('category', input.category, 80),
       status: input.status === undefined ? 'current' : requireStatus(input.status),
+      isActive: input.isActive === undefined ? true : requireActive(input.isActive),
       sortOrder: await this.features.nextSortOrder(),
       createdAt: now,
       updatedAt: now,
@@ -53,12 +83,12 @@ export class PlanFeaturesUseCases {
       entityType: 'billing_plan_feature',
       entityId: feature.id,
       summary: `Plan feature ${feature.name} added`,
-      metadata: { name: feature.name, status: feature.status },
+      metadata: audited(feature),
     });
     return success({ feature: toPlanFeatureView(feature) }, 'Plan feature added');
   }
 
-  async update(actor: BillingActor, id: string, input: { name?: unknown; status?: unknown }) {
+  async update(actor: BillingActor, id: string, input: FeatureInput) {
     const current = await this.features.findById(id);
     if (!current) throw new BillingNotFoundError('Plan feature not found');
     const name = input.name === undefined ? current.name : requireName(input.name);
@@ -69,10 +99,13 @@ export class PlanFeaturesUseCases {
     const updated: StoredPlanFeature = {
       ...current,
       name,
+      description: input.description === undefined ? current.description : optionalText('description', input.description, 500),
+      category: input.category === undefined ? current.category : optionalText('category', input.category, 80),
       status: input.status === undefined ? current.status : requireStatus(input.status),
+      isActive: input.isActive === undefined ? current.isActive : requireActive(input.isActive),
       updatedAt: new Date(),
     };
-    if (updated.name === current.name && updated.status === current.status) {
+    if (AUDITED.every((k) => updated[k] === current[k])) {
       return success({ feature: toPlanFeatureView(current) }, 'No changes');
     }
     await this.features.update(updated, current.name);
@@ -81,7 +114,7 @@ export class PlanFeaturesUseCases {
       entityType: 'billing_plan_feature',
       entityId: id,
       summary: `Plan feature ${current.name} updated`,
-      metadata: { before: { name: current.name, status: current.status }, after: { name: updated.name, status: updated.status } },
+      metadata: { before: audited(current), after: audited(updated) },
     });
     return success({ feature: toPlanFeatureView(updated) }, 'Plan feature updated');
   }

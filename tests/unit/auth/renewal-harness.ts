@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { vi } from "vitest";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
 import { InMemoryM2mLicensePlanRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-m2m-license-plan.repository";
@@ -46,7 +47,7 @@ export const APPLICATION = "app-1";
 export const PLAN: StoredM2mLicensePlan = {
   id: "plan-1", code: "m2m_standard", name: "Standard", description: "d",
   perDeviceYear1Ngn: 10_000, perDeviceRenewalNgn: 6_000, validityDays: 365, perDeviceMonthlyNgn: null, monthlyValidityDays: 30,
-  components: ["GPS"], lastPriceChangedAt: null, sortOrder: 1, isActive: true,
+  components: ["GPS"], lastPriceChangedAt: null, sortOrder: 1, ...DEFAULT_PLAN_SETTINGS, isActive: true,
   createdAt: new Date(0), updatedAt: new Date(0),
 };
 

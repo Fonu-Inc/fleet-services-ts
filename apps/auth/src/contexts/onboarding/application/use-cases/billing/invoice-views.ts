@@ -7,11 +7,11 @@ import {
 } from '@auth/onboarding/domain/invoice.repository';
 import type { StoredOnboardingPayment } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { toApiPaymentStatus } from '@auth/onboarding/domain/payment-status';
-import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
+import { installationKoboOf, koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import { firstPlanLine } from './quotation-views';
 
 export type InvoiceRenewalInfo = { isRenewal: boolean; periodEnd: string | null; deviceCount?: number };
-export type InvoiceProductInfo = { productName: string | null; deviceCount: number };
+export type InvoiceProductInfo = { productName: string | null; deviceCount: number; installationKobo: number };
 
 const FIRST_PURCHASE: InvoiceRenewalInfo = { isRenewal: false, periodEnd: null };
 
@@ -41,6 +41,7 @@ export function toInvoiceRowView(
     discountNgn: koboToNgn(invoice.discountKobo),
     taxNgn: koboToNgn(invoice.taxKobo),
     totalNgn: koboToNgn(invoice.totalKobo),
+    installationNgn: koboToNgn(product.installationKobo),
     amountPaidNgn: koboToNgn(invoice.amountPaidKobo),
     outstandingNgn: koboToNgn(Math.max(invoice.totalKobo - invoice.amountPaidKobo, 0)),
     emailedAt: invoice.emailedAt?.toISOString() ?? null,
@@ -82,6 +83,7 @@ export function toInvoiceDetailView(
     ...toInvoiceRowView(invoice, quotationNumber, today, renewal, {
       productName: plan?.name ?? null,
       deviceCount: renewal.deviceCount ?? invoiceDeviceCount(invoice.lines),
+      installationKobo: installationKoboOf(invoice.lines),
     }),
     billingEmail: invoice.billingEmail,
     taxRateBp: invoice.taxRateBp,

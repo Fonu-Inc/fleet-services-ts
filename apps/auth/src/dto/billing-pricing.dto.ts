@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
@@ -32,6 +33,18 @@ export class CreateLicensePlanDto {
   @ApiPropertyOptional({ type: [String] })
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(120, { each: true }) components?: string[];
   @ApiPropertyOptional({ default: true }) @IsOptional() @IsBoolean() isActive?: boolean;
+  @ApiPropertyOptional({ description: 'A draft is saved inactive and not offered until it is activated.' })
+  @IsOptional() @IsBoolean() isDraft?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded annual discount, above 0 and below 100; null clears it. The annual price is not derived from it.' })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99.99) annualDiscountPercent?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Data included per device per month, in MB.' })
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) includedDataMb?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowDataTopUp?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded only; renewal follows the fixed lifecycle rules.' })
+  @IsOptional() @IsInt() @Min(0) @Max(365) gracePeriodDays?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowAutoRenewal?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded only; days between renewal reminders.' })
+  @IsOptional() @IsInt() @Min(1) @Max(365) reminderIntervalDays?: number | null;
 }
 
 export class UpdateLicensePlanDto {
@@ -49,26 +62,51 @@ export class UpdateLicensePlanDto {
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional({ description: 'YYYY-MM-DD, Africa/Lagos, not in the future. Defaults to today.' })
   @IsOptional() @IsString() effectiveDate?: string;
+  @ApiPropertyOptional({ description: 'A draft is saved inactive and not offered until it is activated.' })
+  @IsOptional() @IsBoolean() isDraft?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded annual discount, above 0 and below 100; null clears it. The annual price is not derived from it.' })
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99.99) annualDiscountPercent?: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Data included per device per month, in MB.' })
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) includedDataMb?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowDataTopUp?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded only; renewal follows the fixed lifecycle rules.' })
+  @IsOptional() @IsInt() @Min(0) @Max(365) gracePeriodDays?: number | null;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allowAutoRenewal?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Recorded only; days between renewal reminders.' })
+  @IsOptional() @IsInt() @Min(1) @Max(365) reminderIntervalDays?: number | null;
 }
 
 export class CreatePlanFeatureDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(120) name!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @ApiPropertyOptional({ description: 'Groups the feature in the catalogue and the plan editor.' })
+  @IsOptional() @IsString() @MaxLength(80) category?: string;
   @ApiPropertyOptional({ enum: ['current', 'upcoming'], default: 'current' })
   @IsOptional() @IsIn(['current', 'upcoming']) status?: 'current' | 'upcoming';
+  @ApiPropertyOptional({ default: true, description: 'Inactive features are not offered to new plans.' })
+  @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
 export class UpdatePlanFeatureDto {
   @ApiPropertyOptional({ description: 'Renaming also renames it in every plan that lists it.' })
   @IsOptional() @IsString() @MinLength(1) @MaxLength(120) name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) category?: string;
   @ApiPropertyOptional({ enum: ['current', 'upcoming'] })
   @IsOptional() @IsIn(['current', 'upcoming']) status?: 'current' | 'upcoming';
+  @ApiPropertyOptional({ description: 'Plans that already list an inactive feature keep it.' })
+  @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
 export class PlanFeatureViewSchema {
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
+  @ApiProperty() description!: string;
+  @ApiProperty() category!: string;
   @ApiProperty({ enum: ['current', 'upcoming'] }) status!: string;
+  @ApiProperty() isActive!: boolean;
   @ApiProperty() sortOrder!: number;
+  @ApiProperty() createdAt!: string;
 }
 
 export class PlanFeaturesSchema {
@@ -89,8 +127,8 @@ export class PlanFeatureResponse extends StandardApiResponse<PlanFeatureSchema> 
 
 export class ListLicensePlansQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() q?: string;
-  @ApiPropertyOptional({ enum: ['all', 'active', 'inactive'], default: 'all' })
-  @IsOptional() @IsIn(['all', 'active', 'inactive']) status?: 'all' | 'active' | 'inactive';
+  @ApiPropertyOptional({ enum: ['all', 'active', 'inactive', 'draft'], default: 'all' })
+  @IsOptional() @IsIn(['all', 'active', 'inactive', 'draft']) status?: 'all' | 'active' | 'inactive' | 'draft';
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @ApiPropertyOptional({ default: 20, maximum: 100 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
@@ -129,6 +167,14 @@ export class LicensePlanViewSchema {
   @ApiProperty({ type: [String] }) components!: string[];
   @ApiProperty({ type: [String], description: 'The components whose plan feature is upcoming.' }) upcomingComponents!: string[];
   @ApiProperty() isActive!: boolean;
+  @ApiProperty({ enum: ['active', 'inactive', 'draft'] }) status!: string;
+  @ApiProperty() isDraft!: boolean;
+  @ApiProperty({ type: Number, nullable: true }) annualDiscountPercent!: number | null;
+  @ApiProperty({ type: Number, nullable: true }) includedDataMb!: number | null;
+  @ApiProperty() allowDataTopUp!: boolean;
+  @ApiProperty({ type: Number, nullable: true }) gracePeriodDays!: number | null;
+  @ApiProperty() allowAutoRenewal!: boolean;
+  @ApiProperty({ type: Number, nullable: true }) reminderIntervalDays!: number | null;
   @ApiProperty() sortOrder!: number;
   @ApiProperty({ type: String, nullable: true }) lastPriceChangedAt!: string | null;
   @ApiProperty() createdAt!: string;

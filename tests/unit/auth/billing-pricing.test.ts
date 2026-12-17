@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import "reflect-metadata";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CreateLicensePlanUseCase } from "@auth/onboarding/application/use-cases/billing/create-license-plan.use-case";
@@ -13,6 +14,7 @@ import { ListPriceChangesUseCase } from "@auth/onboarding/application/use-cases/
 import { SetLicensePlanActiveUseCase } from "@auth/onboarding/application/use-cases/billing/set-license-plan-active.use-case";
 import { UpdateLicensePlanUseCase } from "@auth/onboarding/application/use-cases/billing/update-license-plan.use-case";
 import { InMemoryPlanFeatureRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-plan-feature.repository";
+import { PlanFeaturesUseCases } from "@auth/onboarding/application/use-cases/billing/plan-features.use-cases";
 import { loadInstallationFees, PriceNotConfiguredError, requiredInstallationFee } from "@auth/onboarding/application/use-cases/support/installation-fees";
 import {
   BillingConflictError,
@@ -94,6 +96,7 @@ describe("Licence plan administration", () => {
         code: "m2m_pro",
         validityDays: 365,
         components: [],
+        ...DEFAULT_PLAN_SETTINGS,
         isActive: true,
         sortOrder: 1,
         lastPriceChangedAt: null,
@@ -143,8 +146,8 @@ describe("Licence plan administration", () => {
     it("takes components only from the plan features list, in the list's spelling", async () => {
       const features = new InMemoryPlanFeatureRepository(plans);
       const now = new Date();
-      await features.insertIfMissing({ id: "f1", name: "GPS tracking device", status: "current", sortOrder: 1, createdAt: now, updatedAt: now });
-      await features.insertIfMissing({ id: "f2", name: "Fuel monitoring", status: "upcoming", sortOrder: 2, createdAt: now, updatedAt: now });
+      await features.insertIfMissing({ id: "f1", name: "GPS tracking device", description: "", category: "", status: "current", isActive: true, sortOrder: 1, createdAt: now, updatedAt: now });
+      await features.insertIfMissing({ id: "f2", name: "Fuel monitoring", description: "", category: "", status: "upcoming", isActive: true, sortOrder: 2, createdAt: now, updatedAt: now });
       const withFeatures = new CreateLicensePlanUseCase(plans, { generate: () => "p1" }, audit, features);
 
       await expect(withFeatures.execute(ACTOR, { ...NEW_PLAN, components: ["Teleportation"] })).rejects.toBeInstanceOf(
@@ -308,8 +311,66 @@ describe("Licence plan administration", () => {
     });
   });
 
+  describe("drafts and service settings", () => {
+    it("saves a draft inactive and off the catalogue until it is activated", async () => {
+      await create.execute(ACTOR, { ...NEW_PLAN, isDraft: true });
+
+      expect((await plans.findByCode("m2m_pro"))).toMatchObject({ isDraft: true, isActive: false });
+      expect((await list.execute({ status: "draft" })).data.items[0].status).toBe("draft");
+      expect((await list.execute({ status: "inactive" })).data.total).toBe(0);
+      expect(await plans.findActive()).toEqual([]);
+
+      await setActive.execute(ACTOR, "m2m_pro", true);
+      expect((await plans.findByCode("m2m_pro"))).toMatchObject({ isDraft: false, isActive: true });
+    });
+
+    it("records the settings without touching price history, and clears the discount with null", async () => {
+      await create.execute(ACTOR, { ...NEW_PLAN, annualDiscountPercent: 12.5, includedDataMb: 50 });
+      const result = await update.execute(ACTOR, "m2m_pro", {
+        annualDiscountPercent: null,
+        gracePeriodDays: 7,
+        allowAutoRenewal: false,
+        reminderIntervalDays: 3,
+        allowDataTopUp: true,
+      });
+
+      expect(result.data.plan).toMatchObject({
+        annualDiscountPercent: null,
+        includedDataMb: 50,
+        allowDataTopUp: true,
+        gracePeriodDays: 7,
+        allowAutoRenewal: false,
+        reminderIntervalDays: 3,
+      });
+      expect(result.data.priceChanges).toEqual([]);
+      expect(audit.entries.at(-1)?.metadata).toMatchObject({ fields: expect.arrayContaining(["annualDiscountPercent", "gracePeriodDays"]) });
+    });
+
+    it("refuses a discount outside 0 to 100 and a zero reminder interval", async () => {
+      await expect(create.execute(ACTOR, { ...NEW_PLAN, annualDiscountPercent: 100 })).rejects.toThrow(/annualDiscountPercent/);
+      await expect(create.execute(ACTOR, { ...NEW_PLAN, reminderIntervalDays: 0 })).rejects.toThrow(/reminderIntervalDays/);
+    });
+  });
+
   it("offers no way to delete a plan", () => {
     expect(Object.getOwnPropertyNames(InMemoryM2mLicensePlanRepository.prototype)).not.toContain("delete");
+  });
+});
+
+describe("Plan features", () => {
+  it("stores description, category and active state, and audits only real edits", async () => {
+    const audit = new RecordingAudit();
+    const features = new PlanFeaturesUseCases(new InMemoryPlanFeatureRepository(), { generate: () => "f1" }, audit);
+
+    const created = await features.create(ACTOR, { name: "Fuel monitoring", category: "Fleet intelligence", description: "Fuel use per vehicle." });
+    expect(created.data.feature).toMatchObject({ category: "Fleet intelligence", description: "Fuel use per vehicle.", isActive: true, status: "current" });
+    expect(created.data.feature.createdAt).toEqual(expect.any(String));
+
+    const off = await features.update(ACTOR, "f1", { isActive: false });
+    expect(off.data.feature.isActive).toBe(false);
+    expect((await features.update(ACTOR, "f1", { isActive: false })).message).toBe("No changes");
+    expect(audit.entries.map((e) => e.action)).toEqual(["system.billing.plan_feature_created", "system.billing.plan_feature_updated"]);
+    await expect(features.update(ACTOR, "f1", { isActive: "no" })).rejects.toThrow(/isActive/);
   });
 });
 
@@ -429,6 +490,7 @@ describe("Order pricing by audience", () => {
     components: null,
     lastPriceChangedAt: null,
     sortOrder: 1,
+    ...DEFAULT_PLAN_SETTINGS,
     isActive: true,
     createdAt: new Date(),
     updatedAt: new Date(),

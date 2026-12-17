@@ -97,7 +97,9 @@ function listWhere(filter: InvoiceListFilter) {
     const pattern = `%${escapeLike(needle)}%`;
     params.push(pattern, pattern, pattern);
   }
-  if (filter.status) {
+  if (filter.status === 'unpaid') {
+    clauses.push(`x.effective_status not in ('paid', 'cancelled')`);
+  } else if (filter.status) {
     clauses.push('x.effective_status = ?');
     params.push(filter.status);
   }
@@ -115,6 +117,8 @@ const DEVICE_COUNT = `coalesce(
 const LIST_SOURCE = `from (
   select ${HEADER_COLUMNS}, q.number as quotation_number, ${RENEWAL_LINE} as is_renewal,
     ${PLAN_LINE('name')} as plan_name, ${DEVICE_COUNT} as plan_quantity,
+    (select coalesce(sum(l.quantity * l.unit_price_kobo), 0) from billing_invoice_lines l
+      where l.invoice_id = i.id and l.kind = 'installation') as installation_kobo,
     case when i.status in ('issued', 'partially_paid')
               and i.due_date < ?::date and i.total_kobo > i.amount_paid_kobo
          then 'overdue' else i.status end as effective_status
@@ -294,6 +298,7 @@ export class MikroInvoiceRepository implements InvoiceRepository {
       isRenewal: Boolean(row.is_renewal),
       productName: asNullableString(row.plan_name),
       deviceCount: Number(row.plan_quantity ?? 0),
+      installationKobo: Number(row.installation_kobo ?? 0),
     }));
     return { items, total: Number(counted[0]?.total ?? 0) };
   }

@@ -81,6 +81,7 @@ export type QuotationListRow = {
   lineCount: number;
   /** Name of the first plan line, null when the quotation has none. */
   productName: string | null;
+  installationKobo: number;
 };
 
 export const TENANT_QUOTATION_STATUSES = [

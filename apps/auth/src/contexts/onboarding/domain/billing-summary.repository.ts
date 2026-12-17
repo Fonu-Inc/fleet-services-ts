@@ -3,6 +3,9 @@ export type BillingSummaryTotals = {
   quotationsCount: number;
   outstandingKobo: number;
   collectedKobo: number;
+  /** Totals of every invoice except cancelled ones. */
+  invoicedKobo: number;
+  quotedKobo: number;
 };
 
 export interface BillingSummaryRepository {

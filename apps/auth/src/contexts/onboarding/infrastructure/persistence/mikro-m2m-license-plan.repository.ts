@@ -82,8 +82,10 @@ export class MikroM2mLicensePlanRepository implements M2mLicensePlanRepository {
       `insert into "m2m_license_plans"
          ("id", "code", "name", "description", "per_device_year1_ngn",
           "per_device_renewal_ngn", "per_device_monthly_ngn", "validity_days", "monthly_validity_days", "components",
-          "last_price_changed_at", "sort_order", "is_active", "created_at", "updated_at")
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+          "last_price_changed_at", "sort_order", "is_active", "is_draft", "annual_discount_percent",
+          "included_data_mb", "allow_data_top_up", "grace_period_days", "allow_auto_renewal",
+          "reminder_interval_days", "created_at", "updated_at")
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict ("code") do nothing
        returning "id"`,
       [
@@ -100,6 +102,13 @@ export class MikroM2mLicensePlanRepository implements M2mLicensePlanRepository {
         plan.lastPriceChangedAt,
         plan.sortOrder,
         plan.isActive,
+        plan.isDraft,
+        plan.annualDiscountPercent,
+        plan.includedDataMb,
+        plan.allowDataTopUp,
+        plan.gracePeriodDays,
+        plan.allowAutoRenewal,
+        plan.reminderIntervalDays,
         plan.createdAt,
         plan.updatedAt,
       ],
@@ -128,7 +137,8 @@ export class MikroM2mLicensePlanRepository implements M2mLicensePlanRepository {
     const term = filter.q?.trim();
     const where = {
       ...(filter.status === 'active' && { isActive: true }),
-      ...(filter.status === 'inactive' && { isActive: false }),
+      ...(filter.status === 'inactive' && { isActive: false, isDraft: false }),
+      ...(filter.status === 'draft' && { isDraft: true }),
       ...(term && {
         $or: [
           { name: { $ilike: `%${escapeLike(term)}%` } },

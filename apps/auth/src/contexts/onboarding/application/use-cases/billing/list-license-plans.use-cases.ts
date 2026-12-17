@@ -19,7 +19,7 @@ const RECENT_HISTORY_LIMIT = 10;
 
 export type ListLicensePlansInput = {
   q?: string;
-  status?: 'all' | 'active' | 'inactive';
+  status?: 'all' | 'active' | 'inactive' | 'draft';
   page?: number;
   limit?: number;
 };

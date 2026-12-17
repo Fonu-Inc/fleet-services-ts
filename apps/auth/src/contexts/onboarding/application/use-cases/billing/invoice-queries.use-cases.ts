@@ -8,7 +8,7 @@ import {
   isRenewalInvoice,
   type InvoiceKind,
   type InvoiceRepository,
-  type InvoiceStatus,
+  type InvoiceStatusFilter,
 } from '@auth/onboarding/domain/invoice.repository';
 import {
   LICENCE_PERIOD_REPOSITORY,
@@ -29,12 +29,12 @@ export type ListInvoicesInput = {
   limit?: number;
 };
 
-function parseStatus(value?: string): InvoiceStatus | undefined {
+function parseStatus(value?: string): InvoiceStatusFilter | undefined {
   if (!value) return undefined;
-  if (!(INVOICE_STATUSES as readonly string[]).includes(value)) {
+  if (value !== 'unpaid' && !(INVOICE_STATUSES as readonly string[]).includes(value)) {
     throw new BillingValidationError('status', 'status is not an invoice status');
   }
-  return value as InvoiceStatus;
+  return value as InvoiceStatusFilter;
 }
 
 function parseKind(value?: string): InvoiceKind | undefined {
@@ -72,7 +72,11 @@ export class ListInvoicesUseCase {
           row.quotationNumber,
           today,
           { isRenewal: row.isRenewal, periodEnd: periods.get(row.invoice.id)?.periodEnd ?? null },
-          { productName: row.productName, deviceCount: periods.get(row.invoice.id)?.deviceCount ?? row.deviceCount },
+          {
+            productName: row.productName,
+            deviceCount: periods.get(row.invoice.id)?.deviceCount ?? row.deviceCount,
+            installationKobo: row.installationKobo,
+          },
         ),
       ),
       total,

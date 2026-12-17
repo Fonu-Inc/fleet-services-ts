@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -77,6 +78,7 @@ describe.skipIf(!dbEnabled)("onboarding application payment (db)", () => {
       components: null,
       lastPriceChangedAt: null,
       sortOrder: 1,
+      ...DEFAULT_PLAN_SETTINGS,
       isActive: true,
       createdAt: now,
       updatedAt: now,

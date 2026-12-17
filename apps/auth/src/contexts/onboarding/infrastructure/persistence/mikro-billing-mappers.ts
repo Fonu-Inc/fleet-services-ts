@@ -41,6 +41,13 @@ export function toPlan(r: M2mLicensePlanRecord): StoredM2mLicensePlan {
       : null,
     sortOrder: Number(r.sortOrder),
     isActive: r.isActive,
+    isDraft: r.isDraft ?? false,
+    annualDiscountPercent: nullableNumber(r.annualDiscountPercent),
+    includedDataMb: nullableNumber(r.includedDataMb),
+    allowDataTopUp: r.allowDataTopUp ?? false,
+    gracePeriodDays: nullableNumber(r.gracePeriodDays),
+    allowAutoRenewal: r.allowAutoRenewal ?? true,
+    reminderIntervalDays: nullableNumber(r.reminderIntervalDays),
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
   };

@@ -34,10 +34,12 @@ import {
   requireComponents,
   requireSomeCycle,
   requireName,
+  applyPlanSettings,
+  type PlanSettingsInput,
 } from './plan-input';
 import { SubscriptionLifecycleService } from '../../../../../subscription-lifecycle.service';
 
-export type UpdateLicensePlanInput = {
+export type UpdateLicensePlanInput = PlanSettingsInput & {
   name?: unknown;
   description?: unknown;
   components?: unknown;
@@ -159,8 +161,12 @@ function applyEdits(
   const newPrice = (field: PriceDelta['field'], current: number) =>
     changed.find((delta) => delta.field === field)?.newPriceNgn ?? current;
 
+  const settings = applyPlanSettings(existing, input);
   return {
     ...existing,
+    ...settings,
+    // Saving a draft as not-draft leaves it inactive; activation is its own action.
+    isActive: settings.isDraft ? false : existing.isActive,
     name: input.name === undefined ? existing.name : requireName(input.name),
     description:
       input.description === undefined
@@ -184,6 +190,13 @@ const EDITABLE_FIELDS = [
   'perDeviceYear1Ngn',
   'perDeviceRenewalNgn',
   'perDeviceMonthlyNgn',
+  'isDraft',
+  'annualDiscountPercent',
+  'includedDataMb',
+  'allowDataTopUp',
+  'gracePeriodDays',
+  'allowAutoRenewal',
+  'reminderIntervalDays',
 ] as const;
 
 function describeEdits(

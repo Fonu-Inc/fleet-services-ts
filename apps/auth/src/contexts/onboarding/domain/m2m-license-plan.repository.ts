@@ -1,5 +1,27 @@
 import type { StoredBillingPriceChange } from './billing-price-change.repository';
 
+/** Recorded per plan for the admin; renewal still follows the fixed rules in the lifecycle service. */
+export type PlanSettings = {
+  /** A draft is inactive and not offered until activated. */
+  isDraft: boolean;
+  annualDiscountPercent: number | null;
+  includedDataMb: number | null;
+  allowDataTopUp: boolean;
+  gracePeriodDays: number | null;
+  allowAutoRenewal: boolean;
+  reminderIntervalDays: number | null;
+};
+
+export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
+  isDraft: false,
+  annualDiscountPercent: null,
+  includedDataMb: null,
+  allowDataTopUp: false,
+  gracePeriodDays: null,
+  allowAutoRenewal: true,
+  reminderIntervalDays: null,
+};
+
 /** The per-account M2M licence bought before an account exists; not the tenant subscription plans in `subscription-plan.repository.ts`. */
 export type StoredM2mLicensePlan = {
   id: string;
@@ -20,11 +42,11 @@ export type StoredM2mLicensePlan = {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
-};
+} & PlanSettings;
 
 export type M2mLicensePlanFilter = {
   q?: string;
-  status?: 'all' | 'active' | 'inactive';
+  status?: 'all' | 'active' | 'inactive' | 'draft';
   page: number;
   limit: number;
 };

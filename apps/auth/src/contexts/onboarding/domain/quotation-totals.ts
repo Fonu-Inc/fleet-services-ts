@@ -52,3 +52,9 @@ export function computeTotals(
 export function koboToNgn(kobo: number): number {
   return Number((kobo / 100).toFixed(2));
 }
+
+export function installationKoboOf(lines: Array<PricedLine & { kind: string }>): number {
+  return lines
+    .filter((line) => line.kind === 'installation')
+    .reduce((sum, line) => sum + line.quantity * line.unitPriceKobo, 0);
+}

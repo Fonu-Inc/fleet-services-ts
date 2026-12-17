@@ -6,7 +6,7 @@ import {
   type StoredQuotationLine,
 } from '@auth/onboarding/domain/quotation.repository';
 import { toApiPaymentStatus } from '@auth/onboarding/domain/payment-status';
-import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
+import { installationKoboOf, koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 
 export function firstPlanLine<L extends { kind: string; position: number; id: string }>(lines: L[]): L | undefined {
   return lines
@@ -20,6 +20,7 @@ export function toQuotationRowView(
   lineCount: number,
   now: Date,
   productName: string | null,
+  installationKobo: number,
 ) {
   return {
     id: quotation.id,
@@ -37,6 +38,7 @@ export function toQuotationRowView(
     taxRateBp: quotation.taxRateBp,
     taxNgn: koboToNgn(quotation.taxKobo),
     totalNgn: koboToNgn(quotation.totalKobo),
+    installationNgn: koboToNgn(installationKobo),
     paidNgn: koboToNgn(paidKobo),
     outstandingNgn: koboToNgn(Math.max(quotation.totalKobo - paidKobo, 0)),
     paymentComplete: paidKobo >= quotation.totalKobo,
@@ -75,7 +77,14 @@ export function toQuotationDetailView(
     .filter((payment) => payment.status === 'paid')
     .reduce((sum, payment) => sum + payment.amountKobo, 0);
   return {
-    ...toQuotationRowView(quotation, paidKobo, quotation.lines.length, now, firstPlanLine(quotation.lines)?.name ?? null),
+    ...toQuotationRowView(
+      quotation,
+      paidKobo,
+      quotation.lines.length,
+      now,
+      firstPlanLine(quotation.lines)?.name ?? null,
+      installationKoboOf(quotation.lines),
+    ),
     lines: quotation.lines.map(toQuotationLineView),
     payments: payments.map(toQuotationPaymentView),
   };

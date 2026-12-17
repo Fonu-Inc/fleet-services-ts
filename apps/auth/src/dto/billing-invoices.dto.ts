@@ -5,14 +5,18 @@ import { StandardApiResponse } from '@shared/openapi';
 import { QuotationLineSchema } from './billing-quotations.dto';
 
 const INVOICE_STATUSES = ['draft', 'issued', 'partially_paid', 'paid', 'overdue', 'cancelled'] as const;
+const INVOICE_STATUS_FILTERS = [...INVOICE_STATUSES, 'unpaid'] as const;
 const PAYMENT_STATUSES = ['pending', 'successful', 'failed', 'requires_review', 'refunded'] as const;
 const PAYMENT_METHODS = ['card', 'bank_transfer', 'mtn_momo', 'wallet', 'other'] as const;
 
 export class ListInvoicesQueryDto {
   @ApiPropertyOptional({ description: 'Matches the invoice number, customer name or quotation number.' })
   @IsOptional() @IsString() q?: string;
-  @ApiPropertyOptional({ enum: INVOICE_STATUSES, description: 'Status with overdue derived from the due date.' })
-  @IsOptional() @IsIn(INVOICE_STATUSES) status?: (typeof INVOICE_STATUSES)[number];
+  @ApiPropertyOptional({
+    enum: INVOICE_STATUS_FILTERS,
+    description: 'Status with overdue derived from the due date. unpaid is every invoice not fully paid and not cancelled, overdue included.',
+  })
+  @IsOptional() @IsIn(INVOICE_STATUS_FILTERS) status?: (typeof INVOICE_STATUS_FILTERS)[number];
   @ApiPropertyOptional({ enum: ['renewal', 'first'], description: 'Licence renewals or first-purchase invoices only.' })
   @IsOptional() @IsIn(['renewal', 'first']) kind?: 'renewal' | 'first';
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
@@ -38,6 +42,7 @@ export class InvoiceRowSchema {
   @ApiProperty() discountNgn!: number;
   @ApiProperty() taxNgn!: number;
   @ApiProperty() totalNgn!: number;
+  @ApiProperty({ description: 'Sum of the installation lines, 0 when there are none.' }) installationNgn!: number;
   @ApiProperty() amountPaidNgn!: number;
   @ApiProperty() outstandingNgn!: number;
   @ApiProperty({ type: String, nullable: true }) emailedAt!: string | null;
@@ -78,6 +83,8 @@ export class BillingSummarySchema {
   @ApiProperty({ description: 'Quotations excluding draft and cancelled.' }) quotationsCount!: number;
   @ApiProperty({ description: 'Unpaid balance on issued, partially paid and overdue invoices.' }) outstandingNgn!: number;
   @ApiProperty({ description: 'Sum of successful payments.' }) collectedNgn!: number;
+  @ApiProperty({ description: 'Sum of totals of all invoices except cancelled.' }) invoicedNgn!: number;
+  @ApiProperty({ description: 'Sum of totals of all quotations.' }) quotedNgn!: number;
 }
 
 export class BillingSummaryResponse extends StandardApiResponse<BillingSummarySchema> {

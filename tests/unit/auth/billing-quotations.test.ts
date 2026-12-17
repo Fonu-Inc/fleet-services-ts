@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import "reflect-metadata";
 import { beforeEach, describe, expect, it } from "vitest";
 import { PATH_METADATA, METHOD_METADATA } from "@nestjs/common/constants";
@@ -158,6 +159,7 @@ function plan(perDeviceYear1Ngn: number): StoredM2mLicensePlan {
     components: ["SIM data", "Platform access"],
     lastPriceChangedAt: null,
     sortOrder: 1,
+    ...DEFAULT_PLAN_SETTINGS,
     isActive: true,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -452,11 +454,27 @@ describe("quotation history", () => {
       taxRateBp: 750,
       taxNgn: 7500,
       totalNgn: 100_000,
+      installationNgn: 30_000,
       paidNgn: 40_000,
       outstandingNgn: 60_000,
       paymentComplete: false,
       lineCount: 2,
     });
+  });
+
+  it("sums the installation lines per row, 0 when there are none", async () => {
+    const planOnly = quote({ id: "05", planCode: "m2m_plan_only" });
+    const twoInstalls = quote({ id: "06", planCode: "m2m_two_installs" });
+    await kit.repository.createIfAbsent({ ...planOnly, lines: [planOnly.lines[0]] });
+    await kit.repository.createIfAbsent({
+      ...twoInstalls,
+      lines: [...twoInstalls.lines, { ...twoInstalls.lines[1], id: "06-l3", position: 2, quantity: 1, unitPriceKobo: 250_000 }],
+    });
+
+    const items = (await list.execute({}, now)).data.items;
+
+    expect(items.find((i) => i.id === "05")?.installationNgn).toBe(0);
+    expect(items.find((i) => i.id === "06")?.installationNgn).toBe(32_500);
   });
 
   it("matches the search text on number or customer", async () => {

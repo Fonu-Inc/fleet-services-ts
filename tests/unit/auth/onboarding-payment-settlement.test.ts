@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { beforeEach, describe, expect, it } from "vitest";
 import { InMemoryOnboardingApplicationRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-application.repository";
 import { InMemoryOnboardingPaymentRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-onboarding-payment.repository";
@@ -92,6 +93,7 @@ describe("Onboarding payment settlement", () => {
       components: null,
       lastPriceChangedAt: null,
       sortOrder: 1,
+      ...DEFAULT_PLAN_SETTINGS,
       isActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),

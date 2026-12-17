@@ -19,6 +19,7 @@ import {
   type QuotationRepository,
   type QuotationWithLines,
 } from '@auth/onboarding/domain/quotation.repository';
+import { installationKoboOf } from '@auth/onboarding/domain/quotation-totals';
 
 function copy(quotation: QuotationWithLines): QuotationWithLines {
   return { ...quotation, lines: quotation.lines.map((line) => ({ ...line })) };
@@ -118,7 +119,13 @@ export class InMemoryQuotationRepository implements QuotationRepository {
         const plan = lines
           .filter((line) => line.kind === 'plan')
           .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))[0];
-        return { quotation: header, paidKobo, lineCount: lines.length, productName: plan?.name ?? null };
+        return {
+          quotation: header,
+          paidKobo,
+          lineCount: lines.length,
+          productName: plan?.name ?? null,
+          installationKobo: installationKoboOf(lines),
+        };
       }),
     );
   }

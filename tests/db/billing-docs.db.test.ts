@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { EntitySchema } from "@mikro-orm/core";
@@ -174,7 +175,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
     await plans.save({
       id: nextId("plan"), code: planCode, name: `${tag} Standard`, description: "Plan", perDeviceYear1Ngn: PLAN_NGN,
       perDeviceRenewalNgn: PLAN_NGN, validityDays: 365, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: ["GPS", "SIM"], lastPriceChangedAt: null,
-      sortOrder: 1, isActive: true, createdAt: now, updatedAt: now,
+      sortOrder: 1, ...DEFAULT_PLAN_SETTINGS, isActive: true, createdAt: now, updatedAt: now,
     });
   });
 
@@ -434,11 +435,11 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
       const now = new Date();
       await plans.save({
         id: nextId("plan"), code: `${tag}-active2`, name: "A2", description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1,
-        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: true, createdAt: now, updatedAt: now,
+        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, ...DEFAULT_PLAN_SETTINGS, isActive: true, createdAt: now, updatedAt: now,
       });
       await plans.save({
         id: nextId("plan"), code: `${tag}-inactive`, name: "I", description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1,
-        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, isActive: false, createdAt: now, updatedAt: now,
+        validityDays: 30, perDeviceMonthlyNgn: null, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 9, ...DEFAULT_PLAN_SETTINGS, isActive: false, createdAt: now, updatedAt: now,
       });
 
       const after = await summary.totals();

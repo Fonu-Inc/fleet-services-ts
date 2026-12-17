@@ -5,7 +5,11 @@ export type PlanFeatureStatus = (typeof PLAN_FEATURE_STATUSES)[number];
 export type StoredPlanFeature = {
   id: string;
   name: string;
+  description: string;
+  category: string;
   status: PlanFeatureStatus;
+  /** Inactive features aren't offered to new plans; plans that list one keep it. */
+  isActive: boolean;
   sortOrder: number;
   createdAt: Date;
   updatedAt: Date;

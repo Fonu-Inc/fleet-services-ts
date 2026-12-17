@@ -33,6 +33,7 @@ export class QuotationRowSchema {
   @ApiProperty({ description: 'Basis points, 750 is 7.5%.' }) taxRateBp!: number;
   @ApiProperty() taxNgn!: number;
   @ApiProperty() totalNgn!: number;
+  @ApiProperty({ description: 'Sum of the installation lines, 0 when there are none.' }) installationNgn!: number;
   @ApiProperty({ description: 'Sum of successful payments linked to the quotation.' }) paidNgn!: number;
   @ApiProperty() outstandingNgn!: number;
   @ApiProperty() paymentComplete!: boolean;

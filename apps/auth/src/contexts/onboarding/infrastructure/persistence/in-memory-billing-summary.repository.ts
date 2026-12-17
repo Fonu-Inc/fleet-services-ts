@@ -43,6 +43,10 @@ export class InMemoryBillingSummaryRepository implements BillingSummaryRepositor
         .all()
         .filter((payment) => payment.status === 'paid')
         .reduce((sum, payment) => sum + payment.amountKobo, 0),
+      invoicedKobo: invoices.items
+        .filter(({ invoice }) => invoice.status !== 'cancelled')
+        .reduce((sum, { invoice }) => sum + invoice.totalKobo, 0),
+      quotedKobo: quotations.items.reduce((sum, { quotation }) => sum + quotation.totalKobo, 0),
     };
   }
 }

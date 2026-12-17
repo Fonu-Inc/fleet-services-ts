@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
 import "reflect-metadata";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATH_METADATA, METHOD_METADATA } from "@nestjs/common/constants";
@@ -316,6 +317,30 @@ describe("overdue is derived", () => {
     expect(await w.kit.invoices.countOverdue("2026-10-18")).toBe(0);
     vi.useRealTimers();
   });
+
+  it("filters unpaid as not fully paid and not cancelled, overdue included", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(PAID_AT);
+    const w = world();
+    await seed(w, quotation("q1"), payment("pa", "q1", 400_000));
+    await seed(w, quotation("q2"), payment("pb", "q2", 1_000_000));
+    await seed(w, quotation("q3"), payment("pc", "q3", 300_000));
+    await w.confirm.execute("REF-pa", true, paid(400_000));
+    await w.confirm.execute("REF-pb", true, paid(1_000_000));
+    await w.confirm.execute("REF-pc", true, paid(300_000));
+    const cancelled = (await w.kit.invoices.findByQuotationId("q3"))!;
+    await w.kit.invoices.createIfAbsent({ ...cancelled, id: "inv-void", quotationId: null, number: "INV-VOID", status: "cancelled" });
+
+    const before = await w.listInvoices.execute({ status: "unpaid" }, new Date("2026-10-18T12:00:00Z"));
+    const after = await w.listInvoices.execute({ status: "unpaid" }, new Date("2026-10-19T12:00:00Z"));
+
+    expect(before.data.items.map((i) => [i.customerName, i.status]).sort()).toEqual([
+      ["Customer q1", "partially_paid"],
+      ["Customer q3", "partially_paid"],
+    ]);
+    expect(after.data.items.map((i) => i.status)).toEqual(["overdue", "overdue"]);
+    vi.useRealTimers();
+  });
 });
 
 describe("invoice and payment reads", () => {
@@ -327,7 +352,7 @@ describe("invoice and payment reads", () => {
     w = world();
     await w.plans.save({
       id: "plan-1", code: "m2m_standard", name: "Standard", description: "d", perDeviceYear1Ngn: 25_000, perDeviceRenewalNgn: 20_000,
-      perDeviceMonthlyNgn: null, validityDays: 365, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 1, isActive: true, createdAt: new Date(), updatedAt: new Date(),
+      perDeviceMonthlyNgn: null, validityDays: 365, monthlyValidityDays: 30, components: null, lastPriceChangedAt: null, sortOrder: 1, ...DEFAULT_PLAN_SETTINGS, isActive: true, createdAt: new Date(), updatedAt: new Date(),
     });
     await w.applications.save(application("app-legacy", "Legacy Haulage"));
     await seed(w, quotation("q1", { customerName: "Alpha Freight", createdAt: new Date("2026-10-01T10:00:00Z") }), payment("p1", "q1", 1_000_000, { orderSummary: orderSummary() }));
@@ -350,12 +375,12 @@ describe("invoice and payment reads", () => {
 
     expect(page.total).toBe(2);
     expect(Object.keys(page.items[0]).sort()).toEqual([
-      "amountPaidNgn", "customerName", "customerType", "deviceCount", "discountNgn", "dueDate", "emailedAt", "id", "isRenewal", "issueDate", "number",
+      "amountPaidNgn", "customerName", "customerType", "deviceCount", "discountNgn", "dueDate", "emailedAt", "id", "installationNgn", "isRenewal", "issueDate", "number",
       "outstandingNgn", "periodEnd", "productName", "quotationId", "quotationNumber", "status", "subtotalNgn", "taxNgn", "tenantId", "totalNgn",
     ]);
     expect(page.items[0]).toMatchObject({ isRenewal: false, periodEnd: null });
     expect(page.items.map((i) => i.customerName).sort()).toEqual(["Alpha Freight", "Beta Haulage"]);
-    expect(page.items[0]).toMatchObject({ totalNgn: 10_000, taxNgn: 697.67, outstandingNgn: 0, amountPaidNgn: 10_000 });
+    expect(page.items[0]).toMatchObject({ totalNgn: 10_000, taxNgn: 697.67, outstandingNgn: 0, amountPaidNgn: 10_000, installationNgn: 3_302.32 });
   });
 
   it("finds invoices by number, customer or quotation number, and pages", async () => {
@@ -451,7 +476,7 @@ describe("billing summary", () => {
     const w = world();
     const planRow = (code: string, isActive: boolean) => ({
       id: code, code, name: code, description: "d", perDeviceYear1Ngn: 1, perDeviceRenewalNgn: 1, perDeviceMonthlyNgn: null, validityDays: 365, monthlyValidityDays: 30, components: null,
-      lastPriceChangedAt: null, sortOrder: 1, isActive, createdAt: new Date(), updatedAt: new Date(),
+      lastPriceChangedAt: null, sortOrder: 1, ...DEFAULT_PLAN_SETTINGS, isActive, createdAt: new Date(), updatedAt: new Date(),
     });
     await w.plans.save(planRow("a", true));
     await w.plans.save(planRow("b", true));
@@ -473,6 +498,8 @@ describe("billing summary", () => {
       quotationsCount: 3,
       outstandingNgn: 8_345.66,
       collectedNgn: 25_234.57,
+      invoicedNgn: 32_345.67,
+      quotedNgn: 62_345.67,
     });
     vi.useRealTimers();
   });

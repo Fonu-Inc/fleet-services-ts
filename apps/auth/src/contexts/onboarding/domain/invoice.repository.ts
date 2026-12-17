@@ -46,9 +46,12 @@ export type InvoiceWithLines = StoredInvoice & { lines: StoredInvoiceLine[] };
 
 export type InvoiceKind = 'renewal' | 'first';
 
+/** unpaid is every invoice not fully paid and not cancelled, overdue included. */
+export type InvoiceStatusFilter = InvoiceStatus | 'unpaid';
+
 export type InvoiceListFilter = {
   q?: string;
-  status?: InvoiceStatus;
+  status?: InvoiceStatusFilter;
   kind?: InvoiceKind;
   page: number;
   limit: number;
@@ -62,6 +65,7 @@ export type InvoiceListRow = {
   /** Name of the first plan line, null when the invoice has none. */
   productName: string | null;
   deviceCount: number;
+  installationKobo: number;
 };
 
 export const TENANT_INVOICE_STATES = ['pending', 'partially_paid', 'overdue'] as const;
@@ -191,6 +195,15 @@ export function effectiveInvoiceStatus(
   today: string,
 ): InvoiceStatus {
   return invoiceOverdue(invoice, today) ? 'overdue' : invoice.status;
+}
+
+export function matchesInvoiceStatusFilter(
+  invoice: Pick<StoredInvoice, 'status' | 'dueDate' | 'totalKobo' | 'amountPaidKobo'>,
+  filter: InvoiceStatusFilter,
+  today: string,
+): boolean {
+  const effective = effectiveInvoiceStatus(invoice, today);
+  return filter === 'unpaid' ? effective !== 'paid' && effective !== 'cancelled' : effective === filter;
 }
 
 export function settledInvoiceStatus(

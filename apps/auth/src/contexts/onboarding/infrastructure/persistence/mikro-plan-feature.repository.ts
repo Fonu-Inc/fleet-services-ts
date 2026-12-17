@@ -10,7 +10,10 @@ import type {
 type Row = {
   id: string;
   name: string;
+  description: string;
+  category: string;
   status: string;
+  is_active: boolean;
   sort_order: number | string;
   created_at: Date | string;
   updated_at: Date | string;
@@ -20,14 +23,17 @@ function toFeature(row: Row): StoredPlanFeature {
   return {
     id: row.id,
     name: row.name,
+    description: row.description ?? '',
+    category: row.category ?? '',
     status: row.status as PlanFeatureStatus,
+    isActive: row.is_active !== false,
     sortOrder: Number(row.sort_order),
     createdAt: new Date(row.created_at),
     updatedAt: new Date(row.updated_at),
   };
 }
 
-const COLUMNS = `"id", "name", "status", "sort_order", "created_at", "updated_at"`;
+const COLUMNS = `"id", "name", "description", "category", "status", "is_active", "sort_order", "created_at", "updated_at"`;
 
 @Injectable()
 export class MikroPlanFeatureRepository implements PlanFeatureRepository {
@@ -54,9 +60,12 @@ export class MikroPlanFeatureRepository implements PlanFeatureRepository {
 
   async insertIfMissing(feature: StoredPlanFeature): Promise<boolean> {
     const rows = await (await this.em()).getConnection().execute<Array<{ id: string }>>(
-      `insert into "billing_plan_features" (${COLUMNS}) values (?, ?, ?, ?, ?, ?)
+      `insert into "billing_plan_features" (${COLUMNS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict do nothing returning "id"`,
-      [feature.id, feature.name, feature.status, feature.sortOrder, feature.createdAt, feature.updatedAt],
+      [
+        feature.id, feature.name, feature.description, feature.category, feature.status,
+        feature.isActive, feature.sortOrder, feature.createdAt, feature.updatedAt,
+      ],
     );
     return rows.length > 0;
   }
@@ -66,8 +75,10 @@ export class MikroPlanFeatureRepository implements PlanFeatureRepository {
     await em.transactional(async (tx) => {
       const connection = tx.getConnection();
       await connection.execute(
-        `update "billing_plan_features" set "name" = ?, "status" = ?, "updated_at" = ? where "id" = ?`,
-        [feature.name, feature.status, feature.updatedAt, feature.id],
+        `update "billing_plan_features"
+         set "name" = ?, "description" = ?, "category" = ?, "status" = ?, "is_active" = ?, "updated_at" = ?
+         where "id" = ?`,
+        [feature.name, feature.description, feature.category, feature.status, feature.isActive, feature.updatedAt, feature.id],
         'run',
         tx.getTransactionContext(),
       );

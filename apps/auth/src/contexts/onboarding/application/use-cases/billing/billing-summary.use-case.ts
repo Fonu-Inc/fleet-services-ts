@@ -19,6 +19,8 @@ export class GetBillingSummaryUseCase {
       quotationsCount: totals.quotationsCount,
       outstandingNgn: koboToNgn(totals.outstandingKobo),
       collectedNgn: koboToNgn(totals.collectedKobo),
+      invoicedNgn: koboToNgn(totals.invoicedKobo),
+      quotedNgn: koboToNgn(totals.quotedKobo),
     });
   }
 }

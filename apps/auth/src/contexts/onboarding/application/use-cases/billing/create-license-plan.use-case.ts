@@ -11,6 +11,7 @@ import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
   type StoredM2mLicensePlan,
+  DEFAULT_PLAN_SETTINGS,
 } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import {
   PLAN_FEATURE_REPOSITORY,
@@ -28,9 +29,11 @@ import {
   requireSomeCycle,
   requireComponents,
   requireName,
+  applyPlanSettings,
+  type PlanSettingsInput,
 } from './plan-input';
 
-export type CreateLicensePlanInput = {
+export type CreateLicensePlanInput = PlanSettingsInput & {
   /** Derived from the name when left out. */
   code?: unknown;
   name: unknown;
@@ -59,6 +62,7 @@ export class CreateLicensePlanUseCase {
   async execute(actor: BillingActor, input: CreateLicensePlanInput) {
     const now = new Date();
     const catalog = (await this.features?.list()) ?? [];
+    const settings = applyPlanSettings(DEFAULT_PLAN_SETTINGS, input);
     const plan: StoredM2mLicensePlan = {
       id: this.ids.generate(),
       code: input.code === undefined || input.code === null || input.code === ''
@@ -78,7 +82,8 @@ export class CreateLicensePlanUseCase {
             : requireComponents(input.components),
       lastPriceChangedAt: null,
       sortOrder: await this.plans.nextSortOrder(),
-      isActive: input.isActive ?? true,
+      ...settings,
+      isActive: settings.isDraft ? false : input.isActive ?? true,
       createdAt: now,
       updatedAt: now,
     };
@@ -101,6 +106,7 @@ export class CreateLicensePlanUseCase {
         validityDays: plan.validityDays,
         monthlyValidityDays: plan.monthlyValidityDays,
         isActive: plan.isActive,
+        ...settings,
       },
     });
 

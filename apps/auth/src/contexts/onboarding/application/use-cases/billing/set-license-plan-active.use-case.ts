@@ -29,11 +29,11 @@ export class SetLicensePlanActiveUseCase {
     const existing = await this.plans.findByCode(code);
     if (!existing) throw new BillingNotFoundError('Plan not found');
     const catalog = (await this.features?.list()) ?? [];
-    if (existing.isActive === isActive) {
+    if (existing.isActive === isActive && !existing.isDraft) {
       return success({ plan: toPlanView(existing, catalog) });
     }
 
-    const updated = { ...existing, isActive, updatedAt: new Date() };
+    const updated = { ...existing, isActive, isDraft: false, updatedAt: new Date() };
     await this.plans.save(updated);
     await this.audit.record(actor, {
       action: isActive
