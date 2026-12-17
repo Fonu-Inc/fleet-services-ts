@@ -95,8 +95,8 @@ export class OnboardingVerificationSweepService
 
     let started = 0;
     for (const application of waiting) {
-      // KYC switched off for this type: nothing is verified until it is back on.
-      if (this.kycGate && (await this.kycGate.mode(application.applicantType)) !== 'checks') continue;
+      // KYC switched off and unavailable for this type: nothing starts. Under pass the engine approves what this starts.
+      if (this.kycGate && (await this.kycGate.mode(application.applicantType)) === 'unavailable') continue;
       if (await this.startOne(application)) started += 1;
     }
     if (started > 0) this.logger.log(`onboarding_verification_sweep:started=${started}`);

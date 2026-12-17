@@ -80,8 +80,8 @@ export class DevicePartnerKycSweep implements OnApplicationBootstrap, OnApplicat
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
-    // Flag off: nothing new is started, and the engine holds what is already queued.
-    if (this.kycGate && (await this.kycGate.mode('device_partners')) !== 'checks') return EMPTY_SWEEP;
+    // Flag off and unavailable: nothing is started. Under pass the engine concludes what this starts as passed.
+    if (this.kycGate && (await this.kycGate.mode('device_partners')) === 'unavailable') return EMPTY_SWEEP;
 
     const waiting = await this.repo.kycAwaitingVerification(
       new Date(now.getTime() - START_GRACE_MS),

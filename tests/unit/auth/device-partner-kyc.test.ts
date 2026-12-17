@@ -596,9 +596,9 @@ describe("DevicePartnerKycSweep", () => {
     e = engine();
   });
 
-  function sweep(enabled = true) {
+  function sweep(mode: "checks" | "pass" | "unavailable" = "checks") {
     const repo = { kycAwaitingVerification: async () => waiting } as unknown as DevicePartnerRepository;
-    return new DevicePartnerKycSweep(config(), repo, e.verifications, gate(enabled ? "checks" : "pass"));
+    return new DevicePartnerKycSweep(config(), repo, e.verifications, gate(mode));
   }
 
   it("starts a record whose submit could not start one", async () => {
@@ -643,10 +643,17 @@ describe("DevicePartnerKycSweep", () => {
     expect(e.start).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the checks are switched off", async () => {
+  it("does nothing while the checks are switched off and unavailable", async () => {
     waiting = [record("partner", PARTNER)];
 
-    expect(await sweep(false).run(NOW)).toEqual({ started: 0 });
+    expect(await sweep("unavailable").run(NOW)).toEqual({ started: 0 });
     expect(e.start).not.toHaveBeenCalled();
+  });
+
+  it("still starts a stuck record while KYC passes everyone, for the engine to pass", async () => {
+    waiting = [record("partner", PARTNER)];
+
+    expect(await sweep("pass").run(NOW)).toEqual({ started: 1 });
+    expect(e.kick).toHaveBeenCalledTimes(1);
   });
 });
