@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { AppConfigService } from '@shared/config';
+import type { KycSwitch } from '@auth/kyc';
 import { FeatureFlagsService } from './feature-flags.service';
 
 export type KycAudience = 'owner_operator' | 'enterprise' | 'device_partners';
@@ -9,6 +9,9 @@ export const KYC_FLAGS: Record<KycAudience, string> = {
   enterprise: 'kyc_enterprise',
   device_partners: 'kyc_device_partners',
 };
+
+/** The admin's platform switch for what a KYC flag that is off means: on passes everyone unchecked. */
+export const KYC_PASS_WHEN_OFF_FLAG = 'kyc_pass_when_off';
 
 /** checks: verify as usual. pass: clear unchecked. unavailable: refuse, try again later. */
 export type KycMode = 'checks' | 'pass' | 'unavailable';
@@ -23,17 +26,20 @@ export class KycUnavailableError extends ServiceUnavailableException {
   }
 }
 
-/** What a switched-off KYC flag means here: KYC_WHEN_OFF picks pass (dev) or unavailable (prod). */
+/** What a queued verification does under each mode: checks run, pass concludes unchecked, unavailable waits. */
+export function kycSwitchOf(mode: KycMode): KycSwitch {
+  if (mode === 'checks') return 'run';
+  return mode === 'pass' ? 'pass' : 'hold';
+}
+
+/** What a switched-off KYC flag means here: the kyc_pass_when_off flag picks pass or unavailable. */
 @Injectable()
 export class KycGate {
-  constructor(
-    @Inject(AppConfigService) private readonly config: AppConfigService,
-    @Optional() @Inject(FeatureFlagsService) private readonly flags?: FeatureFlagsService,
-  ) {}
+  constructor(@Optional() @Inject(FeatureFlagsService) private readonly flags?: FeatureFlagsService) {}
 
   async mode(audience: KycAudience): Promise<KycMode> {
     if (!this.flags || (await this.flags.isOn(KYC_FLAGS[audience]))) return 'checks';
-    return this.config.kyc.whenOff === 'pass' ? 'pass' : 'unavailable';
+    return (await this.flags.isOn(KYC_PASS_WHEN_OFF_FLAG)) ? 'pass' : 'unavailable';
   }
 
   async assertAvailable(audience: KycAudience): Promise<void> {

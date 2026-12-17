@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KycResultListeners, KycVerifications, type KycVerification } from "@auth/kyc";
+import { KycResultListeners, KycVerifications, type KycSwitch, type KycVerification } from "@auth/kyc";
 import { InMemoryKycVerificationRepository } from "@auth/kyc/infrastructure/persistence/in-memory-kyc-verification.repository";
 
 /** A registry that records every call: a paused verification must never reach one. */
@@ -17,8 +17,13 @@ function registries() {
 async function harness() {
   const repository = new InMemoryKycVerificationRepository();
   const listeners = new KycResultListeners();
-  const state = { paused: true };
-  listeners.register({ subjectType: "installer", onFinal: async () => undefined, paused: async () => state.paused });
+  const state: { kycSwitch: KycSwitch } = { kycSwitch: "hold" };
+  const finals: KycVerification[] = [];
+  listeners.register({
+    subjectType: "installer",
+    onFinal: async (verification) => { finals.push(verification); },
+    switchFor: async () => state.kycSwitch,
+  });
   const r = registries();
   const engine = new KycVerifications(repository, r.proxy as never, {} as never, {} as never, listeners);
   await repository.create({
@@ -26,7 +31,7 @@ async function harness() {
     identificationType: "nin", identificationNumber: "12345678901", contactFullName: "John Doe",
   } as never, new Date());
   const claimAt = (offsetMs: number) => repository.claimDue(new Date(Date.now() + offsetMs), 1, 300_000);
-  return { repository, engine, state, calls: r.calls, claimAt };
+  return { repository, engine, state, finals, calls: r.calls, claimAt };
 }
 
 describe("KycVerifications while its KYC flag is off", () => {
@@ -58,7 +63,7 @@ describe("KycVerifications while its KYC flag is off", () => {
     const h = await harness();
     await h.engine.run((await h.claimAt(0))[0]);
 
-    h.state.paused = false;
+    h.state.kycSwitch = "run";
     const [resumed] = await h.claimAt(60_000);
     await h.engine.run(resumed);
 
@@ -71,12 +76,25 @@ describe("KycVerifications while its KYC flag is off", () => {
     const listeners = new KycResultListeners();
     listeners.register({
       subjectType: "installer", onFinal: async () => undefined,
-      paused: async () => { throw new Error("flags table unreachable"); },
+      switchFor: async () => { throw new Error("flags table unreachable"); },
     });
     const engine = new KycVerifications(h.repository, registries().proxy as never, {} as never, {} as never, listeners);
 
     await engine.run((await h.claimAt(0))[0]);
 
     expect((await h.repository.findById("v-1"))!).toMatchObject({ state: "queued", attempts: 0 });
+  });
+
+  it("passes a held check unchecked once KYC passes everyone, like a new submission", async () => {
+    const h = await harness();
+    await h.engine.run((await h.claimAt(0))[0]);
+
+    h.state.kycSwitch = "pass";
+    await h.engine.run((await h.claimAt(60_000))[0]);
+
+    expect(h.calls).toEqual([]);
+    expect(await h.repository.findById("v-1")).toMatchObject({ state: "passed" });
+    expect(h.finals.map((v) => v.state)).toEqual(["passed"]);
+    expect(await h.claimAt(120_000)).toEqual([]);
   });
 });

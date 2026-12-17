@@ -112,7 +112,7 @@ export {
   type StoredLivenessSession,
 } from './domain/liveness';
 export { CHECK_FAILURE_REASONS, type CheckFailureReason } from './domain/verification';
-export type { KycResultListener } from './domain/kyc-result-listener';
+export type { KycResultListener, KycSwitch } from './domain/kyc-result-listener';
 
 // Adapters stay private so a vendor can be replaced without onboarding noticing.
 

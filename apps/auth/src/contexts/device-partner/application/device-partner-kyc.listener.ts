@@ -4,12 +4,13 @@ import {
   KycVerifications,
   type KycResultListener,
   type KycStoredCheckResult,
+  type KycSwitch,
   type KycVerification,
 } from '@auth/kyc';
 import { INSTALLER_REPOSITORY, type InstallerRepository } from '@auth/installation/domain/installer.repository';
 import type { KycSubject } from '../domain/kyc';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
-import { KycGate } from '../../../kyc-gate';
+import { KycGate, kycSwitchOf } from '../../../kyc-gate';
 import { applyVerifiedInstallerKyc } from './installer-kyc.use-cases';
 import { askedFor, kycVerdictOf, kycVerificationRequestOf } from './kyc-verification-request';
 import { withDocumentChecks } from './kyc-document-checks';
@@ -35,7 +36,7 @@ export class DevicePartnerKycListener {
       const listener: KycResultListener = {
         subjectType,
         onFinal: (verification, results) => this.onFinal(subjectType, verification, results),
-        paused: () => this.paused(),
+        switchFor: () => this.switchFor(),
       };
       listeners.register(listener);
     }
@@ -43,9 +44,9 @@ export class DevicePartnerKycListener {
 
   @Optional() @Inject(KycGate) private readonly kycGate?: KycGate;
 
-  /** Both subject types answer to the one kyc_device_partners flag; anything but `checks` holds the queue. */
-  async paused(): Promise<boolean> {
-    return ((await this.kycGate?.mode('device_partners')) ?? 'checks') !== 'checks';
+  /** Both subject types answer to the one kyc_device_partners flag. */
+  async switchFor(): Promise<KycSwitch> {
+    return kycSwitchOf((await this.kycGate?.mode('device_partners')) ?? 'checks');
   }
 
   async onFinal(

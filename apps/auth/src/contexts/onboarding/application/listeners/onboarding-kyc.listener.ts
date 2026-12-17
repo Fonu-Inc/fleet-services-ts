@@ -6,10 +6,11 @@ import {
   type KybCheckResult,
   type KycResultListener,
   type KycStoredCheckResult,
+  type KycSwitch,
   type KycVerification,
   normalizePlate,
 } from '@auth/kyc';
-import { KycGate } from '../../../../kyc-gate';
+import { KycGate, kycSwitchOf } from '../../../../kyc-gate';
 import { decideAutomatically } from '@auth/onboarding/domain/automated-decision';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -46,12 +47,12 @@ export class OnboardingKycListener implements KycResultListener {
 
   @Optional() @Inject(KycGate) private readonly kycGate?: KycGate;
 
-  /** The applicant type's flag (kyc_owner_operator or kyc_enterprise); anything but `checks` holds the queue. */
-  async paused(verification: KycVerification): Promise<boolean> {
-    if (!this.kycGate) return false;
+  /** The applicant type's flag: kyc_owner_operator or kyc_enterprise. */
+  async switchFor(verification: KycVerification): Promise<KycSwitch> {
+    if (!this.kycGate) return 'run';
     const application = await this.applications.findById(verification.subjectId);
-    if (!application) return false;
-    return (await this.kycGate.mode(application.applicantType)) !== 'checks';
+    if (!application) return 'run';
+    return kycSwitchOf(await this.kycGate.mode(application.applicantType));
   }
   private readonly logger = new Logger(OnboardingKycListener.name);
 

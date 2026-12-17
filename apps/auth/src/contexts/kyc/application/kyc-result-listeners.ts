@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { KycResultListener } from '../domain/kyc-result-listener';
+import type { KycResultListener, KycSwitch } from '../domain/kyc-result-listener';
 import type {
   KycStoredCheckResult,
   KycSubjectType,
@@ -21,12 +21,15 @@ export class KycResultListeners {
     return this.bySubject.get(subjectType) ?? [];
   }
 
-  /** True when any listener for the subject says its KYC is switched off. */
-  async paused(verification: KycVerification): Promise<boolean> {
+  /** Any hold wins over a pass, and any pass over run. */
+  async switchFor(verification: KycVerification): Promise<KycSwitch> {
+    let found: KycSwitch = 'run';
     for (const listener of this.for(verification.subjectType)) {
-      if (await listener.paused?.(verification)) return true;
+      const answer = (await listener.switchFor?.(verification)) ?? 'run';
+      if (answer === 'hold') return 'hold';
+      if (answer === 'pass') found = 'pass';
     }
-    return false;
+    return found;
   }
 
   /** False when nobody is listening, which is not the same as a delivered result. */

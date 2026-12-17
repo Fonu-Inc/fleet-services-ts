@@ -47,14 +47,16 @@ describe("OnboardingKycListener and a person already reviewing", () => {
     expect(h.replaceForApplication).toHaveBeenCalledTimes(1);
   });
 
-  it("holds its checks while the applicant type's KYC flag is off", async () => {
+  it("follows the applicant type's KYC flag for its checks", async () => {
     const h = harness("submitted");
     const modes: Record<string, string> = { owner_operator: "unavailable", enterprise: "checks" };
     Object.assign(h.listener, { kycGate: { mode: async (audience: string) => modes[audience] } });
 
-    expect(await h.listener.paused(verification("queued"))).toBe(true);
+    expect(await h.listener.switchFor(verification("queued"))).toBe("hold");
+    modes.owner_operator = "pass";
+    expect(await h.listener.switchFor(verification("queued"))).toBe("pass");
     modes.owner_operator = "checks";
-    expect(await h.listener.paused(verification("queued"))).toBe(false);
+    expect(await h.listener.switchFor(verification("queued"))).toBe("run");
   });
 
   it("still approves an application nobody has opened yet", async () => {

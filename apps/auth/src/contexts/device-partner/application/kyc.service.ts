@@ -213,7 +213,7 @@ export class KycService {
     return next;
   }
 
-  /** Off while the kyc_device_partners flag passes everyone unchecked (KYC_WHEN_OFF=pass). */
+  /** Off while the kyc_device_partners flag passes everyone unchecked (kyc_pass_when_off on). */
   private async checksRun(): Promise<boolean> {
     return (await this.kycGate?.mode('device_partners')) !== 'pass';
   }

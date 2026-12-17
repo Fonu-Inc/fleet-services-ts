@@ -4,6 +4,9 @@ import type {
   KycVerification,
 } from './verification';
 
+/** What a verification's KYC switch allows: run it, hold it where it is, or pass it unchecked. */
+export type KycSwitch = 'run' | 'hold' | 'pass';
+
 /**
  * Told the final state after it is saved, never before: a listener that ran on
  * an unsaved decision could approve on an answer the sweep then overwrites.
@@ -15,10 +18,10 @@ import type {
 export interface KycResultListener {
   readonly subjectType: KycSubjectType;
   /**
-   * True while this subject's KYC is switched off. The engine then hands the verification back
-   * unrun, its attempt not spent, and picks it up where it stopped once this turns false.
+   * Asked before each attempt. hold hands the verification back unrun, its attempt not spent;
+   * pass concludes it passed without calling a provider. Unset means run.
    */
-  paused?(verification: KycVerification): Promise<boolean>;
+  switchFor?(verification: KycVerification): Promise<KycSwitch>;
   onFinal(
     verification: KycVerification,
     results: readonly KycStoredCheckResult[],

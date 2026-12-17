@@ -38,6 +38,7 @@ import {
 } from '../domain/verification-repository';
 import { type Clock, KYC_CLOCK, systemClock } from './circuit-breaker';
 import { checkSupport, checkTargetsFor, type CheckTarget } from './kyc-check-targets';
+import type { KycSwitch } from '../domain/kyc-result-listener';
 import { KycResultListeners } from './kyc-result-listeners';
 
 /** Column widths from Migration20261208120000: a value wider than its column fails every attempt. */
@@ -142,8 +143,10 @@ export class KycVerifications {
 
     if (isFinalState(claimed.state)) return this.deliver(claimed, lease);
 
-    // Its KYC is switched off: no provider is called, and the row waits where it is.
-    if (await this.isPaused(claimed)) return this.handBackPaused(claimed, lease);
+    // Its KYC is switched off: no provider is called. The row waits where it is, or passes unchecked like a new submission.
+    const kycSwitch = await this.switchFor(claimed);
+    if (kycSwitch === 'hold') return this.handBackPaused(claimed, lease);
+    if (kycSwitch === 'pass') return this.passUnchecked(claimed, lease);
 
     let verification = claimed;
     let step: AttemptStep = 'claim';
@@ -179,13 +182,28 @@ export class KycVerifications {
     }
   }
 
-  /** Read fail-closed, like the flags themselves: a switch nobody can read counts as off. */
-  private async isPaused(verification: KycVerification): Promise<boolean> {
+  /** Read fail-closed, like the flags themselves: a switch nobody can read holds the row. */
+  private async switchFor(verification: KycVerification): Promise<KycSwitch> {
     try {
-      return await this.listeners.paused(verification);
+      return await this.listeners.switchFor(verification);
     } catch (error) {
       this.logger.warn(`kyc_pause_check_failed:${verification.id}:${errorName(error)}`);
-      return true;
+      return 'hold';
+    }
+  }
+
+  /** Concluded passed without a provider call, as a submission made while KYC passes everyone would be. */
+  private async passUnchecked(verification: KycVerification, lease: Date): Promise<KycVerification> {
+    try {
+      if (!(await this.repository.saveFinal(verification.id, 'passed', this.now(), lease))) return verification;
+      const saved = await this.repository.findById(verification.id);
+      if (!saved) return verification;
+      this.logger.log(`kyc_verification_passed_unchecked:${saved.id}:${saved.subjectType}`);
+      return await this.deliver(saved, lease);
+    } catch (error) {
+      // The lease expiry is the backstop.
+      this.logger.warn(`kyc_pass_unchecked_failed:${verification.id}:${errorName(error)}`);
+      return verification;
     }
   }
 

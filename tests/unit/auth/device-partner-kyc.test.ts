@@ -268,11 +268,11 @@ describe("DevicePartnerKycListener", () => {
     return new DevicePartnerKycListener(repo, e.verifications, installers, listeners);
   }
 
-  it("holds the queue while the kyc_device_partners flag is anything but checks", async () => {
+  it("runs, passes or holds the queue by the kyc_device_partners flag", async () => {
     const l = listener();
-    for (const [mode, held] of [["checks", false], ["pass", true], ["unavailable", true]] as const) {
+    for (const [mode, kycSwitch] of [["checks", "run"], ["pass", "pass"], ["unavailable", "hold"]] as const) {
       Object.assign(l, { kycGate: gate(mode) });
-      expect(await registered[0].paused?.(verification(requestOf(record("partner", PARTNER))))).toBe(held);
+      expect(await registered[0].switchFor?.(verification(requestOf(record("partner", PARTNER))))).toBe(kycSwitch);
     }
   });
 

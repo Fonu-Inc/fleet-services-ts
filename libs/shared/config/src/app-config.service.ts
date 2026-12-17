@@ -305,16 +305,11 @@ export class AppConfigService {
 
   get kyc() {
     const providerOrder = [...new Set(this.list("KYC_PROVIDER_ORDER").map((name) => name.toLowerCase()))];
-    // "pass" clears everyone unchecked (dev); "unavailable" refuses with try-again-later (prod).
-    const whenOff: "pass" | "unavailable" =
-      this.config.get<string>("KYC_WHEN_OFF", "unavailable") === "pass" ? "pass" : "unavailable";
-
     const intervalMs = this.bounded("KYC_SWEEP_INTERVAL_MS", 30_000, 5_000, 600_000);
 
     return {
       providerOrder,
       providerTimeoutMs: this.bounded("KYC_PROVIDER_TIMEOUT_MS", 10_000, 1_000, 60_000),
-      whenOff,
       sweep: {
         intervalMs,
         firstDelayMs: Math.min(intervalMs, 15_000),
