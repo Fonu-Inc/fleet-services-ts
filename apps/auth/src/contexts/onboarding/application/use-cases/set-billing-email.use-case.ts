@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EmailPolicy } from '../../../../email-policy';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,
@@ -20,6 +21,7 @@ export class SetBillingEmailUseCase {
     private readonly payments: OnboardingPaymentRepository,
     @Inject(GetOnboardingApplicationUseCase)
     private readonly getApplication: GetOnboardingApplicationUseCase,
+    @Optional() @Inject(EmailPolicy) private readonly emailPolicy?: EmailPolicy,
   ) {}
 
   async execute(input: {
@@ -38,6 +40,7 @@ export class SetBillingEmailUseCase {
 
     const billingEmail = validateBillingEmail(input.billingEmail);
     const unchanged = billingEmail === application.billingEmail;
+    if (!unchanged) await this.emailPolicy?.assertAllowed(billingEmail, 'billingEmail');
 
     await this.applications.save({
       ...application,

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DuplicateChecks } from '../../../../duplicate-checks';
+import { EmailPolicy } from '../../../../email-policy';
 import {
   USER_REPOSITORY,
   type UserRepository,
@@ -49,6 +50,7 @@ export class UpdateOnboardingApplicationUseCase {
     @Inject(ORGANIZATION_NAME_REGISTRY)
     private readonly organizationNames?: OrganizationNameRegistry,
     @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
+    @Optional() @Inject(EmailPolicy) private readonly emailPolicy?: EmailPolicy,
   ) {}
 
   async execute(
@@ -66,6 +68,7 @@ export class UpdateOnboardingApplicationUseCase {
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
     const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, application.billingCycle);
     if (details.businessEmail !== application.businessEmail) {
+      await this.emailPolicy?.assertAllowed(details.businessEmail);
       await this.assertEmailIsFree(details.businessEmail, application.id);
     }
 

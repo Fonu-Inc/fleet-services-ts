@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EmailPolicy } from '../../../email-policy';
 import { USER_REPOSITORY } from '@auth/session';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import {
@@ -20,10 +21,12 @@ export class CheckEmailAvailabilityUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY)
     private readonly applications: OnboardingApplicationRepository,
+    @Optional() @Inject(EmailPolicy) private readonly emailPolicy?: EmailPolicy,
   ) {}
 
   async execute(rawEmail: unknown, ownApplicationId?: string) {
     const email = validateBusinessEmail(rawEmail);
+    await this.emailPolicy?.assertAllowed(email);
     const available = !(await this.bloom.mightContain(email)) || !(await this.isTaken(email, ownApplicationId));
     return { status: true, message: 'success', data: { available } };
   }

@@ -666,6 +666,7 @@ import { CapabilitiesController, FeaturesController, InternalAccessController, P
 import { FeatureFlagsService } from './feature-flags.service';
 import { KycGate } from './kyc-gate';
 import { DuplicateChecks } from './duplicate-checks';
+import { EmailPolicy } from './email-policy';
 import { InviteGate } from './invite-gate';
 import { TENANT_ROLE_REPOSITORY } from './tenant-role.repository';
 import { InMemoryTenantRoleRepository } from './in-memory-tenant-role.repository';
@@ -1310,6 +1311,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     FeatureFlagsService,
     KycGate,
     DuplicateChecks,
+    EmailPolicy,
     InviteGate,
     TenantOrganizationTypeReader,
     AccessChangeNotifier,

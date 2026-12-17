@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EmailPolicy } from '../../../../email-policy';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import { joinPersonName } from '@auth/kyc';
 import {
@@ -98,11 +99,13 @@ export class CreateOnboardingApplicationUseCase {
     @Optional()
     @Inject(REGISTRATION_POLICY)
     private readonly registration?: RegistrationPolicy,
+    @Optional() @Inject(EmailPolicy) private readonly emailPolicy?: EmailPolicy,
   ) {}
 
   async execute(command: CreateOnboardingApplicationCommand) {
     const details = validateApplicationDetails(command);
     await assertRegistrationOpen(this.registration, details.applicantType);
+    await this.emailPolicy?.assertAllowed(details.businessEmail);
     const m2mPlanCode = await resolveM2mPlanCode(this.plans, command.m2mPlanCode);
     const billingCycle = await resolveBillingCycle(this.plans, m2mPlanCode, command.billingCycle, 'annual');
     await this.assertEmailIsFree(details.businessEmail);
