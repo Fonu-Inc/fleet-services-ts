@@ -106,7 +106,7 @@ export class AppConfigService {
       max: Number(this.config.get(`${prefix}_MAX`, max)),
     });
     const ranges = {
-      interval_moving: { ...range("TRACKER_INTERVAL_MOVING", 30, 10, 60), unit: "seconds" as const },
+      interval_moving: { ...range("TRACKER_INTERVAL_MOVING", 5, 5, 60), unit: "seconds" as const },
       interval_parked: { ...range("TRACKER_INTERVAL_PARKED", 300, 60, 3600), unit: "seconds" as const },
       heartbeat_minutes: { ...range("TRACKER_HEARTBEAT", 3, 1, 10), unit: "minutes" as const },
     };
