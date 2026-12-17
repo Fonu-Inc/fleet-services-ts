@@ -5,6 +5,7 @@ import { Role } from '@shared/rbac';
 import { ChangeSystemPasswordUseCase, TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
+import { changedDisplayPreferences, displayPreferencesOf } from '@auth/installation/domain/installer-preferences';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { INSTALLATION_JOB_CONTEXT } from '@auth/installation/domain/installer-support';
 import { INSTALLATION_ORDER_REPOSITORY, type InstallationOrderRepository } from '@auth/installation/domain/installation-order.repository';
@@ -96,6 +97,19 @@ export class PartnerAccountUseCases {
     const next = { ...preferencesOf(partner.profile.notificationPreferences), ...(input as Partial<Preferences>) };
     await this.repo.savePartner({ ...partner, profile: { ...partner.profile, notificationPreferences: next }, updatedAt: new Date() });
     return next;
+  }
+
+  async displayPreferences(token: string) {
+    const { partner } = await this.caller(token, 'installer.profile.read', true);
+    const { timezone, language } = displayPreferencesOf(partner.profile.displayPreferences ?? null);
+    return { timezone, language };
+  }
+
+  async updateDisplayPreferences(token: string, input: { timezone?: unknown; language?: unknown }) {
+    const { partner } = await this.caller(token, 'installer.profile.manage', true);
+    const { timezone, language } = changedDisplayPreferences(partner.profile.displayPreferences ?? null, { timezone: input.timezone, language: input.language });
+    await this.repo.savePartner({ ...partner, profile: { ...partner.profile, displayPreferences: { timezone, language } }, updatedAt: new Date() });
+    return { timezone, language };
   }
 
   /**

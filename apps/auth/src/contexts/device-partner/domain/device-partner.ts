@@ -1,3 +1,4 @@
+import type { DisplayLanguage } from '@auth/installation/domain/installer-preferences';
 import { hasTypedIpv4, purposeOf, type CommandPurpose } from '@shared/devices';
 
 export const DEVICE_PARTNER_STATUSES = ['invited', 'active', 'suspended', 'terminated'] as const;
@@ -7,9 +8,13 @@ export type DevicePartnerProfile = {
   supportEmail?: string | null;
   supportPhone?: string | null;
   address?: string | null;
+  state?: string | null;
+  city?: string | null;
+  lga?: string | null;
   logoKey?: string | null;
   sessionTimeoutMinutes?: number;
   notificationPreferences?: Partial<Record<PartnerNotificationPreference, boolean>>;
+  displayPreferences?: { timezone?: string; language?: DisplayLanguage };
   /** Bell items read: everything up to `before`, and these ids after it. */
   notificationReads?: { before: string | null; ids: string[] };
   /** Notifications up to here have gone out in an email digest. */

@@ -8,11 +8,10 @@ import { OnResource, Portals } from '@shared/access';
 import { uploadLimits } from '@shared/http';
 import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
 import { INSTALLER_STATUSES } from './contexts/installation/domain/installer';
-import type { CreateInstallerInput } from './contexts/installation/application/use-cases/manage-installers.use-cases';
 import { PARTNER_MODEL_STATUSES } from './contexts/device-partner/domain/device-partner';
 import { PARTNER_DEVICE_STATUSES, PARTNER_UNIT_STATES } from './contexts/device-partner/infrastructure/device-partner.repository';
 import {
-  PartnerPortalUseCases, type PartnerModelInput,
+  PartnerPortalUseCases, type PartnerInstallerInviteInput, type PartnerModelInput,
 } from './contexts/device-partner/application/partner-portal.use-cases';
 import { PartnerDeviceRequestsUseCases } from './contexts/device-partner/application/partner-device-requests.use-cases';
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
@@ -53,7 +52,7 @@ export class PartnerPortalController {
 
   @Patch('profile')
   @OnResource('installer.profile')
-  @ApiOperation({ summary: 'Update supportEmail, supportPhone, address or branding (primaryColor, secondaryColor, accentColor as #RRGGBB)' })
+  @ApiOperation({ summary: 'Update supportEmail, supportPhone, address, state, city, lga or branding (primaryColor, secondaryColor, accentColor as #RRGGBB)' })
   async updateProfile(@Body() body: Record<string, unknown>, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.updateProfile(bearer(authorization), body ?? {})), 'Profile updated');
   }
@@ -142,10 +141,20 @@ export class PartnerPortalController {
     return ok(await mapped(() => this.portal.listInstallerReports(bearer(authorization), query)));
   }
 
+  @Post('installer-reports/:id/acknowledge')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'Acknowledge a report about one of the partner installers; 404 for any other report' })
+  async acknowledgeInstallerReport(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.acknowledgeInstallerReport(bearer(authorization), id)), 'Report acknowledged');
+  }
+
   @Post('installers')
   @OnResource('installer.team')
-  @ApiOperation({ summary: 'Invite an installer: firstName, lastName, email, phoneNumber' })
-  async invite(@Body() body: CreateInstallerInput, @Headers('authorization') authorization?: string) {
+  @ApiOperation({
+    summary: 'Invite an installer: firstName, optional middleName, lastName, email, phoneNumber, and required capabilities, '
+      + 'workingDays (mon..sun) and timeSlots (08:00-10:00 .. 16:00-18:00), the lists installer KYC uses',
+  })
+  async invite(@Body() body: PartnerInstallerInviteInput, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.inviteInstaller(bearer(authorization), body ?? {})), 'Installer invited');
   }
 

@@ -4,9 +4,11 @@ export type InstallerProfile = {
   /** 'not_started' when the installer has no KYC record. */
   kycStatus: string;
   lga: string | null;
+  /** From KYC; the installer row keeps first and last name only. */
+  middleName: string | null;
   workingDays: string[];
   timeSlots: string[];
-  /** Mean of customer ratings (1-5) on the installer's jobs, one decimal; null with none. */
+  /** Mean of customer ratings (1-5) on the installer's jobs less the report penalty, one decimal; null with none. */
   averageRating: number | null;
   ratingCount: number;
   /** Reports sent to the installer's device partner. */
@@ -23,6 +25,7 @@ export const EMPTY_INSTALLER_PROFILE: InstallerProfile = {
   partner: null,
   kycStatus: 'not_started',
   lga: null,
+  middleName: null,
   workingDays: [],
   timeSlots: [],
   averageRating: null,

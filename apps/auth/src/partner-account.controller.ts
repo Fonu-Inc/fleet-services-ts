@@ -59,6 +59,20 @@ export class PartnerAccountController {
     return ok(await mapped(() => this.account.updateNotificationPreferences(bearer(authorization), body ?? {})), 'Preferences updated');
   }
 
+  @Get('preferences/display')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Default time zone and language; Africa/Lagos and en until changed' })
+  async displayPreferences(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.account.displayPreferences(bearer(authorization))));
+  }
+
+  @Patch('preferences/display')
+  @OnResource('installer.profile')
+  @ApiOperation({ summary: 'Change timezone (IANA name) and/or language (en, ha, yo, ig, pcm)' })
+  async updateDisplayPreferences(@Body() body: { timezone?: unknown; language?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.account.updateDisplayPreferences(bearer(authorization), body ?? {})), 'Preferences updated');
+  }
+
   @Get('notifications')
   @OnResource('installer.jobs')
   @ApiOperation({ summary: 'The bell: the last 90 days of model decisions, stock, installation, installer and support events the partner chose, newest first' })

@@ -18,6 +18,8 @@ type Row = {
   reporter_email: string;
   reporter_role: string;
   created_at: Date | string;
+  acknowledged_at: Date | string | null;
+  acknowledged_by: string | null;
   installer_name: string | null;
   installer_code: string | null;
   partner_name: string | null;
@@ -40,6 +42,10 @@ export class SqlInstallerReports implements InstallerReports {
   async list(filter: InstallerReportFilter): Promise<{ items: InstallerReportView[]; total: number }> {
     const where: string[] = [];
     const params: unknown[] = [];
+    if (filter.id) {
+      where.push('r.id = ?');
+      params.push(filter.id);
+    }
     if (filter.installerId) {
       where.push('r.installer_id = ?');
       params.push(filter.installerId);
@@ -72,7 +78,21 @@ export class SqlInstallerReports implements InstallerReports {
         installerName: r.installer_name ?? '',
         installerCode: r.installer_code ?? '',
         partnerName: r.partner_name ?? '',
+        acknowledgedAt: r.acknowledged_at ? new Date(r.acknowledged_at) : null,
+        acknowledgedBy: r.acknowledged_by,
       })),
     };
+  }
+
+  async acknowledge(id: string, partnerId: string, by: string, at: Date): Promise<boolean> {
+    const rows = await this.repo.sql<{ id: string }>(
+      `update installer_reports r
+          set acknowledged_at = coalesce(r.acknowledged_at, ?), acknowledged_by = coalesce(r.acknowledged_by, ?)
+        where r.id = ? and r.partner_id = ?::uuid
+          and exists (select 1 from installers i where i.id::text = r.installer_id and i.partner_id = r.partner_id)
+        returning r.id`,
+      [at, by, id, partnerId],
+    );
+    return rows.length > 0;
   }
 }

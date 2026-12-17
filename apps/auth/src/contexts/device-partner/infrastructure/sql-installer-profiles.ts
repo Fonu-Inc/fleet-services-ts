@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { InstallerProfile, InstallerProfiles } from '@auth/installation/domain/ports/installer-profiles.port';
+import { ratingAfterReports } from '@auth/installation/domain/ports/installer-reports.port';
 import { DevicePartnerRepository } from './device-partner.repository';
 
 type Row = {
@@ -8,6 +9,7 @@ type Row = {
   company_name: string | null;
   kyc_status: string | null;
   lga: string | null;
+  middle_name: string | null;
   working_days: unknown;
   time_slots: unknown;
   average_rating: string | number | null;
@@ -25,7 +27,7 @@ export class SqlInstallerProfiles implements InstallerProfiles {
     if (!this.repo.enabled || !installerIds.length) return new Map();
     const rows = await this.repo.sql<Row>(
       `select i.id, p.id::text as partner_id, p.company_name,
-              k.status as kyc_status, k.fields->>'lga' as lga,
+              k.status as kyc_status, k.fields->>'lga' as lga, k.fields->>'middleName' as middle_name,
               k.fields->'workingDays' as working_days, k.fields->'timeSlots' as time_slots,
               r.average_rating, coalesce(r.rating_count, 0) as rating_count,
               (select count(*) from installer_reports x where x.installer_id = i.id::text) as report_count
@@ -44,9 +46,10 @@ export class SqlInstallerProfiles implements InstallerProfiles {
       partner: r.partner_id ? { id: r.partner_id, companyName: r.company_name ?? '' } : null,
       kycStatus: r.kyc_status ?? 'not_started',
       lga: r.lga,
+      middleName: r.middle_name,
       workingDays: strings(r.working_days),
       timeSlots: strings(r.time_slots),
-      averageRating: r.average_rating == null ? null : Number(r.average_rating),
+      averageRating: ratingAfterReports(r.average_rating == null ? null : Number(r.average_rating), Number(r.report_count)),
       ratingCount: Number(r.rating_count),
       reportCount: Number(r.report_count),
     }]));

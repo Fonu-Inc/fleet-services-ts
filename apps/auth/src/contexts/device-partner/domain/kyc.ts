@@ -1,6 +1,6 @@
 import { OnboardingValidationError, validateBusinessEmail, validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
 import { canonicalLga, requireAddressLine, requireCity, requireState } from '@shared/nigeria';
-import { isInstallerCapability } from '@auth/installation/domain/installer';
+import { isInstallerCapability, type InstallerCapability } from '@auth/installation/domain/installer';
 
 export const KYC_SUBJECTS = ['partner', 'installer'] as const;
 export type KycSubject = (typeof KYC_SUBJECTS)[number];
@@ -150,6 +150,20 @@ export function validateKycFields(subject: KycSubject, input: Record<string, unk
   if (has('idType')) out.idType = pickList('idType', [input.idType], ID_TYPES)[0];
   if (has('idNumber')) out.idNumber = idNumber('idNumber', input.idNumber);
   return out;
+}
+
+/**
+ * What a partner sets when adding an installer: capabilities, working days and hours (all required) and an
+ * optional middle name, checked against the installer KYC lists and stored as KYC fields.
+ */
+export function partnerInstallerFields(input: Record<string, unknown>) {
+  const fields = validateKycFields('installer', {
+    capabilities: input.capabilities ?? null,
+    workingDays: input.workingDays ?? null,
+    timeSlots: input.timeSlots ?? null,
+    ...(input.middleName !== undefined ? { middleName: input.middleName } : {}),
+  }, {});
+  return fields as { capabilities: InstallerCapability[]; workingDays: string[]; timeSlots: string[]; middleName?: string | null };
 }
 
 /** The required items still missing; fields may be overlaid with values held elsewhere (e.g. the installer's name). */

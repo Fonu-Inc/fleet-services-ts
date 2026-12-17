@@ -12,7 +12,7 @@ import type { TokenService } from '@auth/session/domain/ports/token-service.port
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import { OnboardingValidationError, validateBusinessEmail, validateNigerianPhone } from '@auth/onboarding/domain/onboarding-application.validation';
 import type { UploadedDocumentFile } from '@auth/onboarding/domain/onboarding-document-file';
-import { requireAddressLine } from '@shared/nigeria';
+import { canonicalLga, requireAddressLine, requireCity, requireState } from '@shared/nigeria';
 import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { inspectImage } from '@auth/installation/domain/installation-image';
 import { ACTIVE_JOB_STATUSES } from '@auth/installation/domain/installation-order';
@@ -35,6 +35,7 @@ import {
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type PartnerDeviceStatus, type PartnerUnitState } from '../infrastructure/device-partner.repository';
 import { AdminDevicePartnersUseCases } from './admin-device-partners.use-cases';
+import { partnerInstallerFields } from '../domain/kyc';
 import { KycService } from './kyc.service';
 import { requirePartner, type PartnerCaller } from './partner-caller';
 import { toModelView, toPartnerView } from './partner-views';
@@ -77,6 +78,7 @@ export type PartnerModelInput = {
   /** Write-only. Leave out to keep the current one; '' or null removes it. */
   smsPassword?: unknown;
 };
+export type PartnerInstallerInviteInput = CreateInstallerInput & { middleName?: unknown; workingDays?: unknown; timeSlots?: unknown };
 export type RestockRowInput = { modelId?: unknown; imei?: unknown };
 export type PartnerDevicesQuery = {
   modelId?: string; search?: string; status?: PartnerDeviceStatus; tenantId?: string; seenWithinDays?: number; page?: number; limit?: number;
@@ -142,12 +144,24 @@ export class PartnerPortalUseCases {
     return this.profileView(partner.id);
   }
 
-  async updateProfile(token: string, input: { supportEmail?: unknown; supportPhone?: unknown; address?: unknown; branding?: unknown }) {
+  async updateProfile(token: string, input: {
+    supportEmail?: unknown; supportPhone?: unknown; address?: unknown; state?: unknown; city?: unknown; lga?: unknown; branding?: unknown;
+  }) {
     const { partner } = await this.caller(token, 'installer.profile.manage', true);
     const profile: DevicePartnerProfile = { ...partner.profile };
     if (input.supportEmail !== undefined) profile.supportEmail = input.supportEmail ? validateBusinessEmail(input.supportEmail) : null;
     if (input.supportPhone !== undefined) profile.supportPhone = input.supportPhone ? validateNigerianPhone(input.supportPhone, 'supportPhone') : null;
     if (input.address !== undefined) profile.address = input.address ? requireAddressLine(input.address, 'address') : null;
+    if (input.state !== undefined || input.city !== undefined || input.lga !== undefined) {
+      const kyc = (await this.kyc.record('partner', partner.id)).fields;
+      const state = input.state !== undefined ? (input.state ? requireState(input.state) : null) : (profile.state ?? (kyc.state as string | undefined) ?? null);
+      if (input.state !== undefined) profile.state = state;
+      if (input.city !== undefined) profile.city = input.city ? requireCity(input.city, state, false) : null;
+      if (input.lga !== undefined) {
+        if (input.lga && !state) fail('lga', 'Choose a state first');
+        profile.lga = input.lga ? canonicalLga(state!, input.lga) ?? fail('lga', 'Local government area must belong to the selected state') : null;
+      }
+    }
     const branding = input.branding === undefined ? partner.branding : this.branding(input.branding);
     await this.repo.savePartner({ ...partner, profile, branding, updatedAt: new Date() });
     return this.profileView(partner.id);
@@ -250,9 +264,21 @@ export class PartnerPortalUseCases {
     return { ...installer, kyc: this.kyc.view(await this.kyc.record('installer', id)) };
   }
 
-  async inviteInstaller(token: string, input: CreateInstallerInput) {
+  async acknowledgeInstallerReport(token: string, id: string) {
     const caller = await this.caller(token, 'installer.team.manage');
-    return this.installers.inviteForPartner(this.actor(caller), caller.partner.id, input);
+    const report = await this.installers.acknowledgeReportForPartner(this.actor(caller), caller.partner.id, id);
+    if (!report) throw new DevicePartnerNotFoundError('Report not found');
+    return report;
+  }
+
+  /** The schedule is checked before the invite goes out and kept as the installer's KYC answers, which their own KYC then shows. */
+  async inviteInstaller(token: string, input: PartnerInstallerInviteInput) {
+    const caller = await this.caller(token, 'installer.team.manage');
+    const fields = partnerInstallerFields(input as Record<string, unknown>);
+    const installer = await this.installers.inviteForPartner(this.actor(caller), caller.partner.id, input, fields.capabilities);
+    const record = await this.repo.kyc('installer', installer.id);
+    await this.repo.saveKyc({ ...record, fields: { ...record.fields, ...fields }, updatedAt: new Date() });
+    return { ...installer, middleName: fields.middleName ?? null, workingDays: fields.workingDays, timeSlots: fields.timeSlots };
   }
 
   async suspendInstaller(token: string, id: string) {
@@ -726,6 +752,12 @@ export class PartnerPortalUseCases {
       supportEmail: partner.profile.supportEmail ?? null,
       supportPhone: partner.profile.supportPhone ?? null,
       address: partner.profile.address ?? null,
+      contactFirstName: (kyc.fields.contactFirstName as string | undefined) ?? null,
+      contactMiddleName: (kyc.fields.contactMiddleName as string | undefined) ?? null,
+      contactLastName: (kyc.fields.contactLastName as string | undefined) ?? null,
+      state: partner.profile.state ?? (kyc.fields.state as string | undefined) ?? null,
+      city: partner.profile.city ?? (kyc.fields.city as string | undefined) ?? null,
+      lga: partner.profile.lga ?? null,
       logoUrl,
       branding: partner.branding,
     };

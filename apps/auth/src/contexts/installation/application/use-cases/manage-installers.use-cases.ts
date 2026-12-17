@@ -24,6 +24,7 @@ import {
   installerFullName,
   InstallerNotFoundError,
   InstallerStateError,
+  type InstallerCapability,
   type InstallerStatus,
 } from '@auth/installation/domain/installer';
 import {
@@ -141,8 +142,8 @@ export class ManageInstallersUseCases {
   }
 
   /**
-   * A device partner's installers. The partner enters name, email and phone;
-   * the installer fills in area, capabilities and schedule in their own KYC.
+   * A device partner's installers. The partner enters name, contact, capabilities and schedule;
+   * the installer fills in their area in their own KYC.
    */
   async listForPartner(partnerId: string, query: ListInstallersQuery) {
     const page = Math.max(1, Math.floor(query.page ?? 1));
@@ -168,13 +169,13 @@ export class ManageInstallersUseCases {
     };
   }
 
-  async inviteForPartner(actor: Staff, partnerId: string, input: CreateInstallerInput) {
+  async inviteForPartner(actor: Staff, partnerId: string, input: CreateInstallerInput, capabilities: InstallerCapability[] = []) {
     const firstName = personName('firstName', input.firstName);
     const lastName = personName('lastName', input.lastName);
     return this.inviteAs(actor, input.email, {
       firstName, lastName, fullName: installerFullName(firstName, lastName),
       phoneNumber: validateNigerianPhone(input.phoneNumber, 'phoneNumber'),
-      state: null, city: null, serviceAreas: [], capabilities: [], maxActiveJobs: DEFAULT_MAX_ACTIVE_JOBS,
+      state: null, city: null, serviceAreas: [], capabilities, maxActiveJobs: DEFAULT_MAX_ACTIVE_JOBS,
     }, partnerId);
   }
 
@@ -209,6 +210,13 @@ export class ManageInstallersUseCases {
 
   async listReportsForPartner(partnerId: string, query: Omit<ListInstallerReportsQuery, 'partnerId'>) {
     return this.reportsPage({ ...query, partnerId });
+  }
+
+  /** Null when the report is not about one of the partner's installers. */
+  async acknowledgeReportForPartner(actor: Staff, partnerId: string, id: string) {
+    if (!(await this.reportStore().acknowledge(id, partnerId, actor.id, new Date()))) return null;
+    const found = await this.reportStore().list({ id, partnerId, page: 1, limit: 1 });
+    return found.items[0] ?? null;
   }
 
   private async reportsPage(query: ListInstallerReportsQuery) {
