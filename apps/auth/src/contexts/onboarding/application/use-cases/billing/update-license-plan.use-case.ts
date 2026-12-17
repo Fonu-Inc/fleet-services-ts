@@ -109,7 +109,7 @@ export class UpdateLicensePlanUseCase {
     }
 
     await this.audit.record(actor, auditEntry(result.before, edited, priceChanges));
-    if (priceChanges.some((change) => change.field === 'renewal' || change.field === 'monthly')) {
+    if (priceChanges.some((change) => change.field === 'renewal' || change.field === 'monthly') || edited.includes('annualDiscountPercent')) {
       await this.lifecycle?.onPlanRepriced(result.before, result.after, now).catch((error: unknown) => {
         this.logger.error(`plan_reprice_tenants_failed:${code}:${errorMessage(error)}`);
       });

@@ -11,6 +11,7 @@ import {
   PLAN_FEATURE_REPOSITORY,
   type PlanFeatureRepository,
 } from '@auth/onboarding/domain/plan-feature.repository';
+import { cycleTerms } from '@auth/onboarding/domain/billing-cycle';
 import { upcomingComponents } from './billing/plan-input';
 import { telecomMasterSimNgnFrom, trackingDeviceNgnFrom } from './support/installation-fees';
 
@@ -43,6 +44,8 @@ export class GetM2mLicensePlansUseCase {
           perDeviceYear1Ngn: plan.perDeviceYear1Ngn,
           perDeviceRenewalNgn: plan.perDeviceRenewalNgn,
           perDeviceMonthlyNgn: plan.perDeviceMonthlyNgn,
+          annualDiscountPercent: plan.annualDiscountPercent,
+          annualPriceNgn: cycleTerms(plan, 'annual')?.firstPerDeviceNgn ?? null,
           validityDays: plan.validityDays,
           monthlyValidityDays: plan.monthlyValidityDays,
           components: plan.components ?? [],

@@ -18,7 +18,13 @@ export type CycleTerms = {
 type PricedPlan = Pick<
   StoredM2mLicensePlan,
   'perDeviceYear1Ngn' | 'perDeviceRenewalNgn' | 'perDeviceMonthlyNgn' | 'validityDays' | 'monthlyValidityDays'
->;
+> & { annualDiscountPercent?: number | null };
+
+/** Annual price after the plan's annual discount, to the kobo. */
+export function discountedAnnualNgn(priceNgn: number, discountPercent: number | null | undefined): number {
+  if (!discountPercent) return priceNgn;
+  return Math.round(priceNgn * (100 - discountPercent)) / 100;
+}
 
 /** What a plan charges and how long it lasts on a cycle; null when the plan isn't sold on that cycle. */
 export function cycleTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms | null {
@@ -26,8 +32,8 @@ export function cycleTerms(plan: PricedPlan, cycle: BillingCycle): CycleTerms | 
     if (plan.perDeviceYear1Ngn === null || plan.perDeviceYear1Ngn === undefined) return null;
     return {
       cycle: 'annual',
-      firstPerDeviceNgn: plan.perDeviceYear1Ngn,
-      renewalPerDeviceNgn: plan.perDeviceRenewalNgn ?? plan.perDeviceYear1Ngn,
+      firstPerDeviceNgn: discountedAnnualNgn(plan.perDeviceYear1Ngn, plan.annualDiscountPercent),
+      renewalPerDeviceNgn: discountedAnnualNgn(plan.perDeviceRenewalNgn ?? plan.perDeviceYear1Ngn, plan.annualDiscountPercent),
       validityDays: plan.validityDays,
     };
   }
