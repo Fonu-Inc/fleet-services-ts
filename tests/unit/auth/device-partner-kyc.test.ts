@@ -81,8 +81,7 @@ function result(check: KycStoredCheckResult["check"], verdict: KycStoredCheckRes
 }
 
 const config = () => ({ persistence: { backend: "in-memory" } }) as unknown as AppConfigService;
-const gate = (mode: "checks" | "pass" | "unavailable" = "checks") =>
-  ({ mode: async () => mode, assertAvailable: async () => undefined }) as never;
+const gate = (mode: "checks" | "pass" = "checks") => ({ mode: async () => mode }) as never;
 
 function engine() {
   const started: KycVerificationRequest[] = [];
@@ -268,9 +267,9 @@ describe("DevicePartnerKycListener", () => {
     return new DevicePartnerKycListener(repo, e.verifications, installers, listeners);
   }
 
-  it("runs, passes or holds the queue by the kyc_device_partners flag", async () => {
+  it("runs or passes the queue by the kyc_device_partners flag", async () => {
     const l = listener();
-    for (const [mode, kycSwitch] of [["checks", "run"], ["pass", "pass"], ["unavailable", "hold"]] as const) {
+    for (const [mode, kycSwitch] of [["checks", "run"], ["pass", "pass"]] as const) {
       Object.assign(l, { kycGate: gate(mode) });
       expect(await registered[0].switchFor?.(verification(requestOf(record("partner", PARTNER))))).toBe(kycSwitch);
     }
@@ -596,9 +595,9 @@ describe("DevicePartnerKycSweep", () => {
     e = engine();
   });
 
-  function sweep(mode: "checks" | "pass" | "unavailable" = "checks") {
+  function sweep() {
     const repo = { kycAwaitingVerification: async () => waiting } as unknown as DevicePartnerRepository;
-    return new DevicePartnerKycSweep(config(), repo, e.verifications, gate(mode));
+    return new DevicePartnerKycSweep(config(), repo, e.verifications);
   }
 
   it("starts a record whose submit could not start one", async () => {
@@ -643,17 +642,4 @@ describe("DevicePartnerKycSweep", () => {
     expect(e.start).not.toHaveBeenCalled();
   });
 
-  it("does nothing while the checks are switched off and unavailable", async () => {
-    waiting = [record("partner", PARTNER)];
-
-    expect(await sweep("unavailable").run(NOW)).toEqual({ started: 0 });
-    expect(e.start).not.toHaveBeenCalled();
-  });
-
-  it("still starts a stuck record while KYC passes everyone, for the engine to pass", async () => {
-    waiting = [record("partner", PARTNER)];
-
-    expect(await sweep("pass").run(NOW)).toEqual({ started: 1 });
-    expect(e.kick).toHaveBeenCalledTimes(1);
-  });
 });

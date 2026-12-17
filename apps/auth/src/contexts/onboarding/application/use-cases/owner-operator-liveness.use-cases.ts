@@ -41,7 +41,6 @@ export class OwnerOperatorLivenessUseCases {
     const application = await this.ownerOperator(applicationId, applicationToken);
     assertApplicationEditable(application);
     const mode = (await this.kycGate?.mode('owner_operator')) ?? 'checks';
-    if (mode === 'unavailable') throw new KycUnavailableError();
     const subject = { type: 'application' as const, id: application.id };
     if (mode === 'pass') {
       const session = await this.liveness.passUnchecked(subject);

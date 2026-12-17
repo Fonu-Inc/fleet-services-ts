@@ -102,9 +102,9 @@ export class UploadOnboardingApplicationDocumentUseCase {
       input.vehicleId,
     );
     const vehicleId = vehicle?.id ?? null;
-    const checksVehicle = isPerVehicleDocument(documentType) && vehicle !== null && this.vehicleCheck !== undefined;
+    const checksVehicle =
+      isPerVehicleDocument(documentType) && vehicle !== null && this.vehicleCheck !== undefined && (await this.kycChecksRun(application));
     const checksId = needsIdCheck(application.applicantType, documentType);
-    if (checksId) await this.kycGate?.assertAvailable('owner_operator');
     if (checksId && !application.identificationType) {
       throw new OnboardingValidationError('identificationType', ID_CHECK_MESSAGES.type_missing);
     }
@@ -209,12 +209,17 @@ export class UploadOnboardingApplicationDocumentUseCase {
     };
   }
 
+  /** KYC switched off for the applicant type: vehicle papers are not checked against the registry. */
+  private async kycChecksRun(application: StoredOnboardingApplication): Promise<boolean> {
+    return ((await this.kycGate?.mode(application.applicantType)) ?? 'checks') === 'checks';
+  }
+
   /** Re-runs the checks on each paper filed for the vehicle after the typed details changed. */
   async recheckVehicle(
     application: StoredOnboardingApplication,
     vehicle: StoredOnboardingApplicationVehicle,
   ): Promise<StoredVehicleCheck[]> {
-    if (!this.vehicleCheck) return [];
+    if (!this.vehicleCheck || !(await this.kycChecksRun(application))) return [];
     const documents = (await this.applications.findDocumentsByApplicationId(application.id))
       .filter((entry) => entry.vehicleId === vehicle.id && isPerVehicleDocument(entry.documentType));
     const out: StoredVehicleCheck[] = [];

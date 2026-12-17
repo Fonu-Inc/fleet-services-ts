@@ -114,7 +114,6 @@ export class SubmitOnboardingApplicationUseCase {
     assertApplicationEditable(application);
     await assertRegistrationOpen(this.registration, application.applicantType);
     const kyc = (await this.kycGate?.mode(application.applicantType)) ?? 'checks';
-    if (kyc === 'unavailable') await this.kycGate?.assertAvailable(application.applicantType);
 
     const [documents, vehicles, deviceRequests, signature] = await Promise.all([
       this.applications.findDocumentsByApplicationId(application.id),
@@ -146,7 +145,8 @@ export class SubmitOnboardingApplicationUseCase {
 
     await this.organizationNames?.claim(applicationNameHolder(application), application.organizationName);
     const idCheck = await identityCheckAtUpload(this.idChecks, application);
-    if (idCheck.state === 'not_cleared' && documents.some((document) => document.id === idCheck.check.documentId)) {
+    // KYC switched off: a check refused earlier no longer blocks, the same as one never run.
+    if (kyc === 'checks' && idCheck.state === 'not_cleared' && documents.some((document) => document.id === idCheck.check.documentId)) {
       throw new OnboardingValidationError(
         'identification_card',
         ID_CHECK_MESSAGES[idCheck.check.outcome === 'review' ? 'under_review' : 'not_verified'],
@@ -159,7 +159,7 @@ export class SubmitOnboardingApplicationUseCase {
     const blocked = (await vehicleDocumentChecks(this.vehicleChecks, application, vehicles)).find(
       (entry) => entry.state === 'not_cleared' && documents.some((document) => document.id === entry.check.documentId),
     );
-    if (blocked) {
+    if (kyc === 'checks' && blocked) {
       const vehicle = vehicles.find((entry) => entry.id === blocked.vehicleId);
       throw new OnboardingValidationError(blocked.check.documentType, vehicleSubmitMessage(blocked.check, vehicle?.registrationNumber ?? blocked.check.registrationNumber));
     }

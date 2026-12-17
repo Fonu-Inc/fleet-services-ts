@@ -22,7 +22,7 @@ export class EngineKycVerifier implements KycVerifier {
   ) {}
 
   async verify(record: StoredKyc): Promise<KycVerdict> {
-    // The kyc_device_partners flag switched off with kyc_pass_when_off on: accepted unchecked.
+    // KYC for partners and installers switched off: accepted unchecked.
     if ((await this.kycGate?.mode('device_partners')) === 'pass') return { status: 'verified', reason: null };
 
     const asked = kycVerificationRequestOf(record);

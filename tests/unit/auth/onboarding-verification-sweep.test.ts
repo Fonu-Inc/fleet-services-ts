@@ -74,7 +74,7 @@ describe('onboarding verification sweep', () => {
     kick = vi.fn();
   });
 
-  function sweep(mode?: 'checks' | 'pass' | 'unavailable'): OnboardingVerificationSweepService {
+  function sweep(): OnboardingVerificationSweepService {
     const engine = {
       latestForSubject: (type: 'onboarding_application', id: string) =>
         verifications.findLatestForSubject(type, id),
@@ -86,25 +86,8 @@ describe('onboarding verification sweep', () => {
       { persistence: { backend: 'in-memory' } } as unknown as AppConfigService,
       applications,
       engine,
-      undefined,
-      undefined,
-      mode ? ({ mode: async () => mode } as never) : undefined,
     );
   }
-
-  it('starts nothing while KYC for the type is switched off and unavailable', async () => {
-    await applications.save(application());
-
-    expect(await sweep('unavailable').run(NOW)).toEqual({ started: 0 });
-    expect(start).not.toHaveBeenCalled();
-  });
-
-  it('still starts a stuck application while KYC passes everyone, for the engine to approve', async () => {
-    await applications.save(application());
-
-    expect(await sweep('pass').run(NOW)).toEqual({ started: 1 });
-    expect(kick).toHaveBeenCalledWith('verification-1');
-  });
 
   it('starts the verification a failed submit left behind', async () => {
     await applications.save(application());

@@ -49,11 +49,9 @@ describe("OnboardingKycListener and a person already reviewing", () => {
 
   it("follows the applicant type's KYC flag for its checks", async () => {
     const h = harness("submitted");
-    const modes: Record<string, string> = { owner_operator: "unavailable", enterprise: "checks" };
+    const modes: Record<string, string> = { owner_operator: "pass", enterprise: "checks" };
     Object.assign(h.listener, { kycGate: { mode: async (audience: string) => modes[audience] } });
 
-    expect(await h.listener.switchFor(verification("queued"))).toBe("hold");
-    modes.owner_operator = "pass";
     expect(await h.listener.switchFor(verification("queued"))).toBe("pass");
     modes.owner_operator = "checks";
     expect(await h.listener.switchFor(verification("queued"))).toBe("run");

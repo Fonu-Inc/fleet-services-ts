@@ -1,4 +1,3 @@
-import { KycGate } from '../../../../kyc-gate';
 import { orFallback } from '@shared/errors';
 import {
   Inject,
@@ -60,7 +59,6 @@ export class OnboardingVerificationSweepService
     @Optional()
     @Inject(VEHICLE_CHECK_REPOSITORY)
     private readonly vehicleChecks?: VehicleCheckRepository,
-    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -95,8 +93,6 @@ export class OnboardingVerificationSweepService
 
     let started = 0;
     for (const application of waiting) {
-      // KYC switched off and unavailable for this type: nothing starts. Under pass the engine approves what this starts.
-      if (this.kycGate && (await this.kycGate.mode(application.applicantType)) === 'unavailable') continue;
       if (await this.startOne(application)) started += 1;
     }
     if (started > 0) this.logger.log(`onboarding_verification_sweep:started=${started}`);

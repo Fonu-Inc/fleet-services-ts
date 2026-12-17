@@ -114,7 +114,6 @@ export class KycService {
 
   async uploadDocument(subject: KycSubject, id: string, type: string, file?: UploadedDocumentFile): Promise<StoredKyc> {
     if (!(type in documentTypesOf(subject))) throw new DevicePartnerNotFoundError();
-    await this.kycGate?.assertAvailable('device_partners');
     // A verified KYC is settled: its documents are the ones that were checked and approved.
     if ((await this.repo.kyc(subject, id)).status === 'verified') {
       throw new OnboardingValidationError(type, 'Documents cannot be changed after verification');
@@ -177,7 +176,6 @@ export class KycService {
   }
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
-    await this.kycGate?.assertAvailable('device_partners');
     const documents = (await this.checksRun()) ? (await this.documentChecks?.check(record)) ?? [] : [];
     // A document that reads differently from the form is refused before any registry is paid for.
     const refusal = documentVerdict(documents);
@@ -213,7 +211,7 @@ export class KycService {
     return next;
   }
 
-  /** Off while the kyc_device_partners flag passes everyone unchecked (kyc_pass_when_off on). */
+  /** Off while KYC for partners and installers is switched off: everyone passes unchecked. */
   private async checksRun(): Promise<boolean> {
     return (await this.kycGate?.mode('device_partners')) !== 'pass';
   }

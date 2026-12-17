@@ -4,9 +4,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
-  Optional,
 } from '@nestjs/common';
-import { KycGate } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { runIfLockFree } from '@shared/db';
 import { sweepSafely } from '@shared/observability';
@@ -47,7 +45,6 @@ export class DevicePartnerKycSweep implements OnApplicationBootstrap, OnApplicat
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository,
     @Inject(KycVerifications) private readonly verifications: KycVerifications,
-    @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -80,9 +77,7 @@ export class DevicePartnerKycSweep implements OnApplicationBootstrap, OnApplicat
   }
 
   private async sweep(now: Date): Promise<SweepSummary> {
-    // Flag off and unavailable: nothing is started. Under pass the engine concludes what this starts as passed.
-    if (this.kycGate && (await this.kycGate.mode('device_partners')) === 'unavailable') return EMPTY_SWEEP;
-
+    // Also while KYC is switched off: the engine passes what this starts.
     const waiting = await this.repo.kycAwaitingVerification(
       new Date(now.getTime() - START_GRACE_MS),
       BATCH_SIZE,

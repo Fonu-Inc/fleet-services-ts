@@ -13,7 +13,6 @@ import { OwnerOperatorLivenessUseCases } from "@auth/onboarding/application/use-
 import { SubmitOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/submit-onboarding-application.use-case";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
 import { ApplicationNotEditableError } from "@auth/onboarding/domain/onboarding-application.support";
-import { KycUnavailableError } from "../../../apps/auth/src/kyc-gate";
 
 const SUBJECT = { type: "application" as const, id: "app-1" };
 const IDENTITY = { identificationType: "nin", identificationNumber: "12345678901" };
@@ -199,7 +198,7 @@ describe("owner operator liveness gate", () => {
     reference: "APP-1",
   };
   let sessions: LivenessSessions;
-  let mode: "checks" | "pass" | "unavailable";
+  let mode: "checks" | "pass";
 
   beforeEach(() => {
     sessions = new LivenessSessions([fakeProvider(KycProviderName.Dojah).provider], new InMemoryLivenessSessionRepository(), new KycCircuitBreaker());
@@ -256,14 +255,12 @@ describe("owner operator liveness gate", () => {
     expect(opened.data).toMatchObject({ status: "passed", provider: null, launch: null });
   });
 
-  it("asks for the ID card first, and answers 503 when KYC is unavailable", async () => {
+  it("asks for the ID card first", async () => {
     const idChecks = { latestForApplication: async () => null };
     const useCases = new OwnerOperatorLivenessUseCases({ resolve: async () => app } as never, sessions, kycGate(), idChecks as never);
     await expect(useCases.open("app-1", "token")).rejects.toSatisfy(
       (error: unknown) => error instanceof OnboardingValidationError && error.field === "identification_card",
     );
-    mode = "unavailable";
-    await expect(useCases.open("app-1", "token")).rejects.toBeInstanceOf(KycUnavailableError);
   });
 
   it("opens the widget once the ID card passed or is in review", async () => {
