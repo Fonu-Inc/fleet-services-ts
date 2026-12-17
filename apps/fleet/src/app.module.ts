@@ -185,6 +185,8 @@ import { DispatchController } from "./dispatch.controller";
 import { AlertsController } from "./alerts.controller";
 import { DeviceInsightsController } from "./device-insights.controller";
 import { DeviceInsightsDigestService } from "./device-insights-digest.service";
+import { WeeklyDrivingReportController } from "./weekly-driving-report.controller";
+import { WeeklyDrivingReportService } from "./weekly-driving-report.service";
 import { DeviceInsightsContextReader } from "./device-insights-context.reader";
 import { ReportsController } from "./reports.controller";
 import { MailerModule } from "@shared/mailer";
@@ -430,6 +432,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     DispatchController,
     AlertsController,
     DeviceInsightsController,
+    WeeklyDrivingReportController,
     ReportsController,
     OverviewController,
     AnalyticsController,
@@ -666,6 +669,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     ComplianceReminderSweepService,
     DeviceInsightsContextReader,
     DeviceInsightsDigestService,
+    WeeklyDrivingReportService,
     ComplianceReminderSendService,
     ComplianceDocumentsUseCase,
     HttpDispatchJobsReader,
@@ -1097,6 +1101,7 @@ export class AppModule implements NestModule {
         DispatchController,
         AlertsController,
         DeviceInsightsController,
+        WeeklyDrivingReportController,
         ReportsController,
         AnalyticsController,
         MaintenanceController,

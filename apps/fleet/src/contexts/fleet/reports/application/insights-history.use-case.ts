@@ -109,16 +109,22 @@ export class InsightsHistoryUseCase {
   ) {}
 
   async forVehicles(tenantId: string, days: number, ownedVehicleIds: ReadonlySet<string> | null): Promise<InsightSubjectView[]> {
+    return (await this.vehicleHistories(tenantId, days, ownedVehicleIds)).subjects;
+  }
+
+  /** As forVehicles, saying whether a tracking read failed and left driving out. */
+  async vehicleHistories(tenantId: string, days: number, ownedVehicleIds: ReadonlySet<string> | null): Promise<{ subjects: InsightSubjectView[]; drivingIncomplete: boolean }> {
     const { vehicles, driving, events, violations } = await this.snapshot(tenantId, days);
     const shown = vehicles.filter((v) => !ownedVehicleIds || ownedVehicleIds.has(v.id));
     const drivingOf = groupBy(driving, (d) => d.vehicleId);
     const eventsOf = groupBy(events, (e) => e.vehicleId);
     const violationsOf = groupBy(violations, (v) => v.vehicleId);
-    return shown.map((v) => ({
+    const subjects = shown.map((v) => ({
       id: v.id,
       name: v.plateNumber,
       history: buildHistory(drivingOf.get(v.id) ?? [], eventsOf.get(v.id) ?? [], violationsOf.get(v.id) ?? []),
     }));
+    return { subjects, drivingIncomplete: driving.incomplete === true };
   }
 
   async forDrivers(
