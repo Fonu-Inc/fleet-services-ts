@@ -1,4 +1,4 @@
-export const PRICE_CHANGE_ITEM_TYPES = ['m2m_plan', 'installation_fee', 'telecom_master_sim'] as const;
+export const PRICE_CHANGE_ITEM_TYPES = ['m2m_plan', 'installation_fee', 'telecom_master_sim', 'tracking_device'] as const;
 export type PriceChangeItemType = (typeof PRICE_CHANGE_ITEM_TYPES)[number];
 
 export const PRICE_CHANGE_FIELDS = [

@@ -17,7 +17,7 @@ import {
 } from 'class-validator';
 import { StandardApiResponse } from '@shared/openapi';
 
-const PRICE_ITEM_TYPES = ['m2m_plan', 'installation_fee', 'telecom_master_sim'] as const;
+const PRICE_ITEM_TYPES = ['m2m_plan', 'installation_fee', 'telecom_master_sim', 'tracking_device'] as const;
 
 export class CreateLicensePlanDto {
   @ApiPropertyOptional({ description: 'Unique, lowercase letters, digits and underscores. Derived from the name when left out.' })
@@ -143,12 +143,14 @@ export class ListPriceHistoryQueryDto {
 }
 
 export class UpdateInstallationPriceDto {
-  @ApiProperty({ description: 'Whole naira per device for fleet providers, enterprises and aggregators.' })
-  @IsInt() @Min(1) enterpriseNgn!: number;
-  @ApiProperty({ description: 'Whole naira per device for owner operators.' })
-  @IsInt() @Min(1) ownerOperatorNgn!: number;
+  @ApiPropertyOptional({ description: 'Whole naira per device for fleet providers, enterprises and aggregators. Omitted keeps the current price.' })
+  @IsOptional() @IsInt() @Min(1) enterpriseNgn?: number;
+  @ApiPropertyOptional({ description: 'Whole naira per device for owner operators. Omitted keeps the current price.' })
+  @IsOptional() @IsInt() @Min(1) ownerOperatorNgn?: number;
   @ApiPropertyOptional({ description: 'Whole naira for the Telecom Master SIM on a new-number application. Omitted keeps the current price.' })
   @IsOptional() @IsInt() @Min(1) telecomMasterSimNgn?: number;
+  @ApiPropertyOptional({ description: 'Whole naira for a tracking device bought on its own. Omitted keeps the current price.' })
+  @IsOptional() @IsInt() @Min(1) trackingDeviceNgn?: number;
   @ApiPropertyOptional({ description: 'Required when a price changes.' })
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional({ description: 'YYYY-MM-DD, Africa/Lagos, not in the future. Defaults to today.' })
@@ -251,6 +253,8 @@ export class InstallationPriceSchema {
   @ApiProperty() telecomMasterSimNgn!: number;
   @ApiProperty({ type: String, nullable: true }) telecomMasterSimLastChangedAt!: string | null;
   @ApiProperty({ type: [PriceChangeViewSchema] }) telecomMasterSimPriceHistory!: PriceChangeViewSchema[];
+  @ApiProperty({ type: Number, nullable: true, description: 'Null until an admin sets it.' }) trackingDeviceNgn!: number | null;
+  @ApiProperty({ type: String, nullable: true }) trackingDeviceLastChangedAt!: string | null;
 }
 
 export class InstallationPriceResponse extends StandardApiResponse<InstallationPriceSchema> {

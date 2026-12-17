@@ -400,6 +400,27 @@ describe("Installation price", () => {
     });
   });
 
+  it("sets the tracking device price with a reason and keeps it when omitted", async () => {
+    await settings.savePriced([
+      { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "installation_fee_owner_operator_ngn", value: 15_000 },
+    ], "admin", []);
+    const fees = { enterpriseNgn: 15_000, ownerOperatorNgn: 15_000 };
+    expect((await get.execute()).data.trackingDeviceNgn).toBeNull();
+    await expect(update.execute(ACTOR, { ...fees, trackingDeviceNgn: 45_000 })).rejects.toThrow(/reason/i);
+
+    const set = await update.execute(ACTOR, { ...fees, trackingDeviceNgn: 45_000, reason: "Launch price" });
+    expect(set.data).toMatchObject({ trackingDeviceNgn: 45_000, trackingDeviceLastChangedAt: expect.any(String) });
+    expect((await history.list({ itemType: "tracking_device", itemRef: "tracking_device", page: 1, limit: 5 })).items).toHaveLength(1);
+
+    expect((await update.execute(ACTOR, fees)).data.trackingDeviceNgn).toBe(45_000);
+  });
+
+  it("saves the device price alone while installation is still unset", async () => {
+    const result = await update.execute(ACTOR, { trackingDeviceNgn: 40_000, reason: "Launch price" });
+    expect(result.data).toMatchObject({ trackingDeviceNgn: 40_000, enterpriseNgn: null, ownerOperatorNgn: null });
+  });
+
   it("refuses to price an installation the admin has not set", async () => {
     expect(() => requiredInstallationFee("enterprise" as never, { enterpriseNgn: null, ownerOperatorNgn: 9_000 })).toThrow(PriceNotConfiguredError);
   });
