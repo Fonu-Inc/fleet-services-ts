@@ -14,6 +14,11 @@ import type {
  */
 export interface KycResultListener {
   readonly subjectType: KycSubjectType;
+  /**
+   * True while this subject's KYC is switched off. The engine then hands the verification back
+   * unrun, its attempt not spent, and picks it up where it stopped once this turns false.
+   */
+  paused?(verification: KycVerification): Promise<boolean>;
   onFinal(
     verification: KycVerification,
     results: readonly KycStoredCheckResult[],

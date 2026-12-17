@@ -213,9 +213,8 @@ export class KycService {
     return next;
   }
 
-  /** Off in test environments and while the kyc_device_partners flag passes everyone unchecked. */
+  /** Off while the kyc_device_partners flag passes everyone unchecked (KYC_WHEN_OFF=pass). */
   private async checksRun(): Promise<boolean> {
-    if (!this.config.kyc.devicePartnerChecksEnabled) return false;
     return (await this.kycGate?.mode('device_partners')) !== 'pass';
   }
 }

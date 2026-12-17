@@ -21,6 +21,14 @@ export class KycResultListeners {
     return this.bySubject.get(subjectType) ?? [];
   }
 
+  /** True when any listener for the subject says its KYC is switched off. */
+  async paused(verification: KycVerification): Promise<boolean> {
+    for (const listener of this.for(verification.subjectType)) {
+      if (await listener.paused?.(verification)) return true;
+    }
+    return false;
+  }
+
   /** False when nobody is listening, which is not the same as a delivered result. */
   async deliver(
     verification: KycVerification,

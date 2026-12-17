@@ -46,6 +46,9 @@ const IDENTIFIER_MAX_LENGTH = 64;
 
 type AttemptStep = 'claim' | 'reading_documents' | 'checking' | 'concluding';
 
+// How soon a paused verification is looked at again when no sweep interval is configured.
+const PAUSE_RECHECK_MS = 30_000;
+
 /** Runs a verification one attempt at a time, on whichever pod claimed it. */
 @Injectable()
 export class KycVerifications {
@@ -139,6 +142,9 @@ export class KycVerifications {
 
     if (isFinalState(claimed.state)) return this.deliver(claimed, lease);
 
+    // Its KYC is switched off: no provider is called, and the row waits where it is.
+    if (await this.isPaused(claimed)) return this.handBackPaused(claimed, lease);
+
     let verification = claimed;
     let step: AttemptStep = 'claim';
     try {
@@ -171,6 +177,29 @@ export class KycVerifications {
       );
       return this.releaseAfterFailure(verification, lease);
     }
+  }
+
+  /** Read fail-closed, like the flags themselves: a switch nobody can read counts as off. */
+  private async isPaused(verification: KycVerification): Promise<boolean> {
+    try {
+      return await this.listeners.paused(verification);
+    } catch (error) {
+      this.logger.warn(`kyc_pause_check_failed:${verification.id}:${errorName(error)}`);
+      return true;
+    }
+  }
+
+  /** Back to the queue untouched, the claim's attempt returned, so a long pause never spends the retry budget. */
+  private async handBackPaused(verification: KycVerification, lease: Date): Promise<KycVerification> {
+    const resumeAt = new Date(this.clock.now() + (this.config?.kyc.sweep.intervalMs ?? PAUSE_RECHECK_MS));
+    try {
+      await this.repository.handBack(verification.id, resumeAt, this.now(), lease);
+    } catch (error) {
+      // The lease expiry is the backstop.
+      this.logger.warn(`kyc_pause_hand_back_failed:${verification.id}:${errorName(error)}`);
+    }
+    this.logger.debug(`kyc_verification_paused:${verification.id}:${verification.subjectType}`);
+    return verification;
   }
 
   /** Releases with the retry delay: holding the lease stalls the row, releasing bare re-buys the registry call every tick. */

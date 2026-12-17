@@ -177,6 +177,16 @@ export class InMemoryKycVerificationRepository implements KycVerificationReposit
     return true;
   }
 
+  async handBack(id: string, nextAttemptAt: Date, now: Date, lease: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || isFinalState(row.state) || !this.holds(row, lease)) return false;
+    row.leaseUntil = null;
+    row.attempts = Math.max(row.attempts - 1, 0);
+    row.nextAttemptAt = nextAttemptAt;
+    row.updatedAt = now;
+    return true;
+  }
+
   async markDelivered(id: string, now: Date, lease: Date): Promise<boolean> {
     const row = this.rows.get(id);
     if (!row || !this.holds(row, lease)) return false;

@@ -80,8 +80,9 @@ function result(check: KycStoredCheckResult["check"], verdict: KycStoredCheckRes
   };
 }
 
-const config = (devicePartnerChecksEnabled = true) =>
-  ({ kyc: { devicePartnerChecksEnabled }, persistence: { backend: "in-memory" } }) as unknown as AppConfigService;
+const config = () => ({ persistence: { backend: "in-memory" } }) as unknown as AppConfigService;
+const gate = (mode: "checks" | "pass" | "unavailable" = "checks") =>
+  ({ mode: async () => mode, assertAvailable: async () => undefined }) as never;
 
 function engine() {
   const started: KycVerificationRequest[] = [];
@@ -192,16 +193,16 @@ describe("device partner KYC request", () => {
 describe("EngineKycVerifier", () => {
   it("starts a verification and answers verifying without waiting for a registry", async () => {
     const e = engine();
-    const verdict = await new EngineKycVerifier(e.verifications, config()).verify(record("installer", INSTALLER));
+    const verdict = await new EngineKycVerifier(e.verifications, gate()).verify(record("installer", INSTALLER));
 
     expect(verdict).toEqual({ status: "verifying", reason: null });
     expect(e.started).toHaveLength(1);
     expect(e.kick).toHaveBeenCalledWith("verification-2");
   });
 
-  it("accepts the submission without starting anything when the checks are switched off", async () => {
+  it("accepts the submission without starting anything while the flag passes everyone unchecked", async () => {
     const e = engine();
-    const verdict = await new EngineKycVerifier(e.verifications, config(false)).verify(record("installer", INSTALLER));
+    const verdict = await new EngineKycVerifier(e.verifications, gate("pass")).verify(record("installer", INSTALLER));
 
     expect(verdict).toEqual({ status: "verified", reason: null });
     expect(e.start).not.toHaveBeenCalled();
@@ -209,7 +210,7 @@ describe("EngineKycVerifier", () => {
 
   it("sends a voter's card to a person without starting a verification", async () => {
     const e = engine();
-    const verdict = await new EngineKycVerifier(e.verifications, config()).verify(
+    const verdict = await new EngineKycVerifier(e.verifications, gate()).verify(
       record("installer", { ...INSTALLER, idType: "voters_card" }),
     );
 
@@ -221,7 +222,7 @@ describe("EngineKycVerifier", () => {
     const e = engine();
     e.start.mockRejectedValueOnce(new Error("database is away"));
 
-    const verdict = await new EngineKycVerifier(e.verifications, config()).verify(record("partner", PARTNER));
+    const verdict = await new EngineKycVerifier(e.verifications, gate()).verify(record("partner", PARTNER));
 
     expect(verdict).toEqual({ status: "verifying", reason: null });
   });
@@ -266,6 +267,14 @@ describe("DevicePartnerKycListener", () => {
     const listeners = { register: (l: KycResultListener) => registered.push(l) } as unknown as KycResultListeners;
     return new DevicePartnerKycListener(repo, e.verifications, installers, listeners);
   }
+
+  it("holds the queue while the kyc_device_partners flag is anything but checks", async () => {
+    const l = listener();
+    for (const [mode, held] of [["checks", false], ["pass", true], ["unavailable", true]] as const) {
+      Object.assign(l, { kycGate: gate(mode) });
+      expect(await registered[0].paused?.(verification(requestOf(record("partner", PARTNER))))).toBe(held);
+    }
+  });
 
   it("listens for both partners and installers", () => {
     listener();
@@ -589,7 +598,7 @@ describe("DevicePartnerKycSweep", () => {
 
   function sweep(enabled = true) {
     const repo = { kycAwaitingVerification: async () => waiting } as unknown as DevicePartnerRepository;
-    return new DevicePartnerKycSweep(config(enabled), repo, e.verifications);
+    return new DevicePartnerKycSweep(config(), repo, e.verifications, gate(enabled ? "checks" : "pass"));
   }
 
   it("starts a record whose submit could not start one", async () => {
