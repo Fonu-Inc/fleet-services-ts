@@ -23,6 +23,13 @@ describe("SharedRead", () => {
     expect(await cache.get("k", async () => 3)).toBe(3);
   });
 
+  it("serves but does not keep a value that keep turns down", async () => {
+    const cache = new SharedRead<number>(60_000, undefined, (value) => value > 0);
+    expect(await cache.get("k", async () => 0)).toBe(0);
+    expect(await cache.get("k", async () => 5)).toBe(5);
+    expect(await cache.get("k", async () => 9)).toBe(5);
+  });
+
   it("forgets one tenant's keys", async () => {
     const cache = new SharedRead<number>(60_000);
     await cache.get("t1:a", async () => 1);

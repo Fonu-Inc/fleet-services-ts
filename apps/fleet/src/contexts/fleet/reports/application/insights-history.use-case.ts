@@ -6,7 +6,7 @@ import {
 } from "../../drivers/domain/driver-behavior";
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
-import { type DailyDriving, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
+import { type DailyDriving, type DailyDrivingRows, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
 import { SharedRead } from "../../../../utils/shared-read";
 import { VIOLATIONS_REPOSITORY, type ViolationDayCount, type ViolationsRepository } from "../../../../violations.repository";
 
@@ -90,14 +90,15 @@ const SNAPSHOT_TTL_MS = 60_000;
 type Snapshot = {
   vehicles: Awaited<ReturnType<VehicleRepository["findAll"]>>;
   drivers: Awaited<ReturnType<DriverRepository["findAll"]>>;
-  driving: DailyDriving[];
+  driving: DailyDrivingRows;
   events: Awaited<ReturnType<BehaviorEventRepository["findAll"]>>;
   violations: ViolationDayCount[];
 };
 
 @Injectable()
 export class InsightsHistoryUseCase {
-  private readonly snapshots = new SharedRead<Snapshot>(SNAPSHOT_TTL_MS);
+  // A snapshot missing some driving is served but not kept, so one failed tracking read is retried on the next call.
+  private readonly snapshots = new SharedRead<Snapshot>(SNAPSHOT_TTL_MS, undefined, (s) => !s.driving.incomplete);
 
   constructor(
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,

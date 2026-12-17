@@ -1,12 +1,16 @@
 /**
  * Concurrent callers for one key share a single load, and the result is reused for `ttlMs`.
- * A failed load is not kept. Oldest keys are dropped past `maxKeys`.
+ * A failed load, or a value `keep` turns down, is not kept. Oldest keys are dropped past `maxKeys`.
  */
 export class SharedRead<T> {
   private readonly done = new Map<string, { at: number; value: T }>();
   private readonly pending = new Map<string, Promise<T>>();
 
-  constructor(private readonly ttlMs: number, private readonly maxKeys = 200) {}
+  constructor(
+    private readonly ttlMs: number,
+    private readonly maxKeys = 200,
+    private readonly keep: (value: T) => boolean = () => true,
+  ) {}
 
   get(key: string, load: () => Promise<T>): Promise<T> {
     const hit = this.done.get(key);
@@ -15,6 +19,7 @@ export class SharedRead<T> {
     if (!running) {
       running = load()
         .then((value) => {
+          if (!this.keep(value)) return value;
           this.done.delete(key);
           this.done.set(key, { at: Date.now(), value });
           while (this.done.size > this.maxKeys) this.done.delete(this.done.keys().next().value!);

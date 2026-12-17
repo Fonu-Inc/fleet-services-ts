@@ -14,6 +14,9 @@ export type DailyDriving = {
   nightTrips: number;
 };
 
+/** `incomplete` is set when a tracking read failed, so callers can avoid caching a partial result. */
+export type DailyDrivingRows = DailyDriving[] & { incomplete?: true };
+
 type Row = {
   vehicle_id: string;
   date: string;
@@ -37,21 +40,24 @@ export class HttpDailyDrivingReader {
     this.caller = createServiceCaller(config, "fleet");
   }
 
-  async read(tenantId: string, vehicleIds: string[], days: number, tz = "Africa/Lagos"): Promise<DailyDriving[]> {
+  async read(tenantId: string, vehicleIds: string[], days: number, tz = "Africa/Lagos"): Promise<DailyDrivingRows> {
     const headers = this.caller.headers("tracking", { tenantId, legacyRole: "OWNER_OPERATOR" });
     if (!headers || vehicleIds.length === 0) return [];
     const baseUrl = this.config.overview.trackingServiceUrl.replace(/\/+$/, "");
     const chunks: string[][] = [];
     for (let i = 0; i < vehicleIds.length; i += CHUNK) chunks.push(vehicleIds.slice(i, i + CHUNK));
-    const out: DailyDriving[] = [];
+    const out: DailyDrivingRows = [];
     for (let i = 0; i < chunks.length; i += PARALLEL) {
       const rows = await Promise.all(chunks.slice(i, i + PARALLEL).map((ids) => this.readChunk(baseUrl, headers, ids, days, tz)));
-      out.push(...rows.flat());
+      for (const chunk of rows) {
+        if (chunk) out.push(...chunk);
+        else out.incomplete = true;
+      }
     }
     return out;
   }
 
-  private async readChunk(baseUrl: string, headers: Record<string, string>, vehicleIds: string[], days: number, tz: string): Promise<DailyDriving[]> {
+  private async readChunk(baseUrl: string, headers: Record<string, string>, vehicleIds: string[], days: number, tz: string): Promise<DailyDriving[] | null> {
     return orFallback(async () => {
       const res = await axios.get<{ data?: Row[] | null }>(`${baseUrl}/tracking/insights/daily`, {
         headers,
@@ -62,7 +68,7 @@ export class HttpDailyDrivingReader {
       });
       if (res.status < 200 || res.status >= 300 || !Array.isArray(res.data?.data)) {
         this.logger.warn(`daily driving read returned ${res.status}`);
-        return [];
+        return null;
       }
       return res.data.data.map((r) => ({
         vehicleId: r.vehicle_id,
@@ -73,6 +79,6 @@ export class HttpDailyDrivingReader {
         trips: r.trips,
         nightTrips: r.night_trips,
       }));
-    }, [], (error) => this.logger.warn(`daily driving read failed: ${errorMessage(error)}`));
+    }, null, (error) => this.logger.warn(`daily driving read failed: ${errorMessage(error)}`));
   }
 }
