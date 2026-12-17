@@ -51,6 +51,20 @@ const sameCommands = (a: StoredPartnerModel['commands'], b: StoredPartnerModel['
   return canon(a) === canon(b);
 };
 
+/** KYC's name parts; older partners only have the full name admin entered, split first / middle / last. */
+function contactNameParts(fields: Record<string, unknown>, fullName: string) {
+  const own = (k: string) => (typeof fields[k] === 'string' && fields[k] ? (fields[k] as string) : null);
+  if (own('contactFirstName') || own('contactLastName')) {
+    return { contactFirstName: own('contactFirstName'), contactMiddleName: own('contactMiddleName'), contactLastName: own('contactLastName') };
+  }
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  return {
+    contactFirstName: words[0] ?? null,
+    contactMiddleName: words.length > 2 ? words.slice(1, -1).join(' ') : null,
+    contactLastName: words.length > 1 ? words[words.length - 1] : null,
+  };
+}
+
 const fail = (field: string, message: string): never => {
   throw new OnboardingValidationError(field, message);
 };
@@ -751,10 +765,8 @@ export class PartnerPortalUseCases {
       ...toPartnerView(partner, kyc.status),
       supportEmail: partner.profile.supportEmail ?? null,
       supportPhone: partner.profile.supportPhone ?? null,
-      address: partner.profile.address ?? null,
-      contactFirstName: (kyc.fields.contactFirstName as string | undefined) ?? null,
-      contactMiddleName: (kyc.fields.contactMiddleName as string | undefined) ?? null,
-      contactLastName: (kyc.fields.contactLastName as string | undefined) ?? null,
+      address: partner.profile.address ?? (kyc.fields.address as string | undefined) ?? null,
+      ...contactNameParts(kyc.fields, partner.contactName),
       state: partner.profile.state ?? (kyc.fields.state as string | undefined) ?? null,
       city: partner.profile.city ?? (kyc.fields.city as string | undefined) ?? null,
       lga: partner.profile.lga ?? null,
