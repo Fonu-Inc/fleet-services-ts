@@ -68,6 +68,10 @@ class FakeSimRepository implements SimRepository {
     return [];
   }
 
+  async findLinkedPage() {
+    return [];
+  }
+
   async findByMsisdns() {
     return [];
   }

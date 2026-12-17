@@ -56,6 +56,13 @@ export class InMemorySimRepository implements SimRepository {
     return [...this.store.values()].filter((s) => s.deviceId !== null && deviceIds.includes(s.deviceId));
   }
 
+  async findLinkedPage(afterId: string | null, limit: number): Promise<StoredSim[]> {
+    return [...this.store.values()]
+      .filter((s) => s.deviceId !== null && s.tenantId !== null && (afterId === null || s.id > afterId))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit);
+  }
+
   async findByMsisdns(tenantId: string, msisdns: string[]): Promise<StoredSim[]> {
     return [...this.store.values()].filter((s) => s.tenantId === tenantId && s.msisdn !== null && msisdns.includes(s.msisdn));
   }

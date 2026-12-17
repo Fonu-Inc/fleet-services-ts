@@ -138,6 +138,16 @@ export class MikroSimRepository implements SimRepository {
     return records.map(toStored);
   }
 
+  async findLinkedPage(afterId: string | null, limit: number): Promise<StoredSim[]> {
+    const orm = await getAuthOrm(this.config.db);
+    const records = await orm.em.fork().find(
+      IotSimRecord,
+      { deviceId: { $ne: null }, tenantId: { $ne: null }, ...(afterId === null ? {} : { id: { $gt: afterId } }) },
+      { orderBy: { id: 'asc' }, limit },
+    );
+    return records.map(toStored);
+  }
+
   async findByMsisdns(tenantId: string, msisdns: string[]): Promise<StoredSim[]> {
     if (msisdns.length === 0) return [];
     const orm = await getAuthOrm(this.config.db);

@@ -5,6 +5,11 @@ import type { UserRepository } from '@auth/session/domain/ports/user-repository.
 import { ensureSystemActor, SYSTEM_MUTATOR_ROLES } from '../../../../system-authz';
 import { SIM_REPOSITORY, type SimRepository } from '../../domain/sim.repository';
 import { SimNotFoundError, serializeSim } from './get-system-sim-detail.use-case';
+import {
+  SIM_CHANGED_EVENT_PUBLISHER,
+  type SimChangedEventPublisher,
+  emitSimChanged,
+} from '../../domain/sim-changed-event.publisher';
 
 export type ReassignSystemSimInput = {
   tenantId: string | null;
@@ -17,6 +22,7 @@ export class ReassignSystemSimUseCase {
     @Inject(TOKEN_SERVICE) private readonly tokenService: TokenService,
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     @Inject(SIM_REPOSITORY) private readonly simRepo: SimRepository,
+    @Inject(SIM_CHANGED_EVENT_PUBLISHER) private readonly simEvents: SimChangedEventPublisher,
   ) {}
 
   async execute(accessToken: string, simId: string, input: ReassignSystemSimInput) {
@@ -27,6 +33,7 @@ export class ReassignSystemSimUseCase {
 
     const sim = await this.simRepo.findById(simId);
     if (!sim) throw new SimNotFoundError(simId);
+    const before = { ...sim };
 
     sim.tenantId = input.tenantId;
     if (input.deviceId !== undefined) sim.deviceId = input.deviceId;
@@ -40,6 +47,10 @@ export class ReassignSystemSimUseCase {
     }
     sim.updatedAt = new Date();
     await this.simRepo.save(sim);
+    if (before.deviceId && (before.deviceId !== sim.deviceId || before.tenantId !== sim.tenantId)) {
+      await emitSimChanged(this.simEvents, before, 'unassigned');
+    }
+    await emitSimChanged(this.simEvents, sim, before.deviceId === sim.deviceId ? 'updated' : 'assigned');
 
     return {
       status: true,

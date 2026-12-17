@@ -11,6 +11,9 @@ import {
 } from '@auth/sims/application/use-cases/get-system-sim-detail.use-case';
 import { UpdateSystemSimUseCase } from '@auth/sims/application/use-cases/update-system-sim.use-case';
 import { ReassignSystemSimUseCase } from '@auth/sims/application/use-cases/reassign-system-sim.use-case';
+import type { SimChangedEvent } from '@auth/sims/domain/sim-changed-event.publisher';
+
+const NO_EVENTS = { publish: async () => {} };
 import { SuspendSystemSimUseCase } from '@auth/sims/application/use-cases/suspend-system-sim.use-case';
 import { GetSystemSimBatchesSummaryUseCase } from '@auth/sims/application/use-cases/get-system-sim-batches-summary.use-case';
 import {
@@ -169,8 +172,18 @@ describe('SIM per-row action use-cases', () => {
     expect(published[0].action).toBe('updated');
   });
 
+  it('announces a move between devices so the old one is cleared and the new one filled', async () => {
+    await repo.save(buildSim({ id: 'sim-3', iccid: '8923400000000000003', tenantId: 'tenant-1', deviceId: 'old', status: 'assigned' }));
+    const published: SimChangedEvent[] = [];
+    const useCase = new ReassignSystemSimUseCase(systemActor() as never, systemUserRepo() as never, repo, {
+      publish: async (e) => { published.push(e); },
+    });
+    await useCase.execute(TOKEN, 'sim-3', { tenantId: 'tenant-1', deviceId: 'new' });
+    expect(published.map((e) => [e.action, e.device_id])).toEqual([['unassigned', 'old'], ['assigned', 'new']]);
+  });
+
   it('reassigns to a tenant and marks assigned', async () => {
-    const useCase = new ReassignSystemSimUseCase(systemActor() as never, systemUserRepo() as never, repo);
+    const useCase = new ReassignSystemSimUseCase(systemActor() as never, systemUserRepo() as never, repo, NO_EVENTS);
     const result = await useCase.execute(TOKEN, 'sim-1', { tenantId: 'tenant-9', deviceId: 'dev-9' });
     expect(result.data.tenantId).toBe('tenant-9');
     expect(result.data.status).toBe('assigned');
@@ -178,8 +191,12 @@ describe('SIM per-row action use-cases', () => {
 
   it('returns SIM to the pool when tenant cleared', async () => {
     await repo.save(buildSim({ id: 'sim-2', iccid: '8923400000000000002', tenantId: 'tenant-1', deviceId: 'd', status: 'assigned' }));
-    const useCase = new ReassignSystemSimUseCase(systemActor() as never, systemUserRepo() as never, repo);
+    const published: SimChangedEvent[] = [];
+    const useCase = new ReassignSystemSimUseCase(systemActor() as never, systemUserRepo() as never, repo, {
+      publish: async (e) => { published.push(e); },
+    });
     const result = await useCase.execute(TOKEN, 'sim-2', { tenantId: null });
+    expect(published.map((e) => [e.action, e.device_id])).toEqual([['unassigned', 'd']]);
     expect(result.data.tenantId).toBeNull();
     expect(result.data.deviceId).toBeNull();
     expect(result.data.status).toBe('registered');

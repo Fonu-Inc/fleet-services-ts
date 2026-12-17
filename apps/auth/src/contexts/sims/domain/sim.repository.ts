@@ -87,6 +87,8 @@ export interface SimRepository {
   findByIccid(iccid: string): Promise<StoredSim | null>;
   findByIccids(iccids: string[]): Promise<StoredSim[]>;
   findByDeviceIds(deviceIds: string[]): Promise<StoredSim[]>;
+  /** SIMs on a tenant's device, ordered by id, starting after `afterId`. */
+  findLinkedPage(afterId: string | null, limit: number): Promise<StoredSim[]>;
   findByMsisdns(tenantId: string, msisdns: string[]): Promise<StoredSim[]>;
   save(sim: StoredSim): Promise<void>;
   delete(id: string): Promise<void>;

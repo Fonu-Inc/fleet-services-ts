@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { SIM_REPOSITORY, type SimRepository, type StoredSim } from '../../domain/sim.repository';
+import {
+  SIM_CHANGED_EVENT_PUBLISHER,
+  type SimChangedEventPublisher,
+  emitSimChanged,
+} from '../../domain/sim-changed-event.publisher';
 
 export type InstalledSim = {
   tenantId: string;
@@ -18,7 +23,10 @@ export type InstalledSim = {
  */
 @Injectable()
 export class InstalledSimRegistrar {
-  constructor(@Inject(SIM_REPOSITORY) private readonly sims: SimRepository) {}
+  constructor(
+    @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
+    @Inject(SIM_CHANGED_EVENT_PUBLISHER) private readonly simEvents: SimChangedEventPublisher,
+  ) {}
 
   async register(input: InstalledSim): Promise<void> {
     const msisdn = input.msisdn.replace(/\s+/g, '');
@@ -40,10 +48,15 @@ export class InstalledSimRegistrar {
       };
       const same = (['msisdn', 'tenantId', 'deviceId', 'deviceImei', 'deviceName', 'vehicleId', 'status'] as const)
         .every((key) => next[key] === existing[key]);
-      if (!same) await this.sims.save({ ...next, updatedAt: now });
+      if (same) return;
+      await this.sims.save({ ...next, updatedAt: now });
+      if (existing.deviceId && existing.deviceId !== next.deviceId) {
+        await emitSimChanged(this.simEvents, existing, 'unassigned');
+      }
+      await emitSimChanged(this.simEvents, next, 'assigned');
       return;
     }
-    await this.sims.save({
+    const created: StoredSim = {
       id: randomUUID(),
       iccid: null,
       imsi: null,
@@ -74,6 +87,8 @@ export class InstalledSimRegistrar {
       fonuStatus: null,
       createdAt: now,
       updatedAt: now,
-    });
+    };
+    await this.sims.save(created);
+    await emitSimChanged(this.simEvents, created, 'assigned');
   }
 }

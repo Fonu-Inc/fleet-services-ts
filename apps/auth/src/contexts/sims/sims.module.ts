@@ -1,6 +1,7 @@
 import type { Provider } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SimRecurringChargeService } from './application/services/sim-recurring-charge.service';
+import { SimCacheResyncService } from './application/services/sim-cache-resync.service';
 import { SimUsageSnapshotService } from './application/services/sim-usage-snapshot.service';
 import { SimDeviceActivitySyncService } from './application/services/sim-device-activity-sync.service';
 import { RecordSimReadingsUseCase } from './application/use-cases/record-sim-readings.use-case';
@@ -116,6 +117,7 @@ export const simsProviders: Provider[] = [
     ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
   },
   SimRecurringChargeService,
+  SimCacheResyncService,
   GetSystemSimDataUsageUseCase,
   SimUsageSnapshotService,
   SimDeviceActivitySyncService,
