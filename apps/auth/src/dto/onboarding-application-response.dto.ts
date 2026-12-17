@@ -211,6 +211,8 @@ export class M2mPlansDataSchema {
   @ApiProperty({ type: [M2mPlanSchema] }) plans!: M2mPlanSchema[];
   @ApiProperty({ description: 'Naira added to the quotation when a new Telecom Master number is requested.' })
   telecomMasterSimNgn!: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'One-time price of each tracking device; null until admin sets it.' })
+  trackingDeviceNgn!: number | null;
 }
 
 export class EmailAvailabilitySchema {

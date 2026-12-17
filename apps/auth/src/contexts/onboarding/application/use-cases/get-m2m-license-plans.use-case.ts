@@ -12,7 +12,7 @@ import {
   type PlanFeatureRepository,
 } from '@auth/onboarding/domain/plan-feature.repository';
 import { upcomingComponents } from './billing/plan-input';
-import { loadTelecomMasterSimNgn } from './support/installation-fees';
+import { telecomMasterSimNgnFrom, trackingDeviceNgnFrom } from './support/installation-fees';
 
 @Injectable()
 export class GetM2mLicensePlansUseCase {
@@ -26,9 +26,9 @@ export class GetM2mLicensePlansUseCase {
   ) {}
 
   async execute() {
-    const [plans, telecomMasterSimNgn, catalog] = await Promise.all([
+    const [plans, stored, catalog] = await Promise.all([
       this.plans.findActive(),
-      loadTelecomMasterSimNgn(this.settings),
+      this.settings.getAll(),
       this.features?.list() ?? Promise.resolve([]),
     ]);
 
@@ -48,7 +48,8 @@ export class GetM2mLicensePlansUseCase {
           components: plan.components ?? [],
           upcomingComponents: upcomingComponents(plan.components, catalog),
         })),
-        telecomMasterSimNgn,
+        telecomMasterSimNgn: telecomMasterSimNgnFrom(stored),
+        trackingDeviceNgn: trackingDeviceNgnFrom(stored),
       },
     };
   }
