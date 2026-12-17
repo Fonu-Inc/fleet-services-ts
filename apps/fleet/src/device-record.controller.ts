@@ -20,7 +20,6 @@ import {
   SetDeviceLifecycleStatusDto,
   SuspendDeviceDto,
   AssignDeviceToVehicleDto,
-  SetDeviceFirmwareDto,
   UpdateDeviceDto,
   DeviceAssignmentValidationQueryDto,
 } from "./dto/vehicle.dto";
@@ -88,7 +87,9 @@ export class DeviceRecordController extends BaseFleetController {
     const tenantId = this.tenantIdFromRequest(req);
     const result = await this.runFleetUseCase(async () => {
       await this.assertDeviceInScope(id, tenantId, req);
-      return this.updateDeviceUseCase.execute({ id, ...payload, tenantId });
+      // The device partner owns the firmware version; customers can't change it.
+      const { firmwareVersion: _firmwareVersion, ...changes } = payload;
+      return this.updateDeviceUseCase.execute({ id, ...changes, tenantId });
     }) as unknown as DeviceResponse;
     await this.recordActivity(req, {
       entityType: "device",
@@ -175,32 +176,6 @@ export class DeviceRecordController extends BaseFleetController {
       summary: "Device reinstated",
     });
     return { status: true, message: "Device reinstated", data } as unknown as DeviceResponse;
-  }
-
-  @Patch(":id/firmware")
-  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
-  @RequireIdempotency()
-  @UseGuards(IdempotencyGuard)
-  @ApiOperation({ summary: "Update device firmware version" })
-  @ApiOkResponse({ type: DeviceResponse })
-  async setDeviceFirmware(
-    @Param("id") id: string,
-    @Body() payload: SetDeviceFirmwareDto,
-    @Req() req: FleetRequestContext,
-  ): Promise<DeviceResponse> {
-    const tenantId = this.tenantIdFromRequest(req);
-    const result = (await this.runFleetUseCase(async () => {
-      await this.assertDeviceInScope(id, tenantId, req);
-      return this.updateDeviceUseCase.execute({ id, firmwareVersion: payload.firmwareVersion, tenantId });
-    })) as unknown as DeviceResponse;
-    await this.recordActivity(req, {
-      entityType: "device",
-      entityId: id,
-      action: "device.firmware.updated",
-      summary: "Device firmware updated",
-      metadata: { firmwareVersion: payload.firmwareVersion },
-    });
-    return result;
   }
 
   @Get(":id/assignment/validate")

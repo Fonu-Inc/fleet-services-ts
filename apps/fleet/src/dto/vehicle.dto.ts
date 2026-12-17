@@ -233,12 +233,6 @@ export class SetDeviceLifecycleStatusDto {
 
 const LAST_SEEN_BUCKETS = ["5min", "1hr", "24hr", "7day", "never"] as const;
 
-export class SetDeviceFirmwareDto {
-  @IsString()
-  @MaxLength(20)
-  firmwareVersion!: string;
-}
-
 export class AssignDeviceToVehicleDto {
   @IsString()
   vehicleId!: string;
