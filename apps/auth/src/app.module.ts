@@ -989,6 +989,10 @@ import { TopupWalletUseCase } from './topup-wallet.use-case';
 import { WalletTopUpReconcileService } from './wallet-top-up-reconcile.service';
 import { SpendingLimitService } from './spending-limit.service';
 import { ListWalletLedgerUseCase } from './list-wallet-ledger.use-case';
+import { ListTransactionHistoryUseCase } from './list-transaction-history.use-case';
+import { TRANSACTION_HISTORY_REPOSITORY } from './transaction-history.repository';
+import { InMemoryTransactionHistoryRepository } from './in-memory-transaction-history.repository';
+import { MikroTransactionHistoryRepository } from './mikro-transaction-history.repository';
 import { WALLET_LEDGER_REPOSITORY } from './wallet-ledger.repository';
 import { InMemoryWalletLedgerRepository } from './in-memory-wallet-ledger.repository';
 import { MikroWalletLedgerRepository } from './mikro-wallet-ledger.repository';
@@ -2756,6 +2760,18 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
     ListWalletLedgerUseCase,
+    InMemoryTransactionHistoryRepository,
+    MikroTransactionHistoryRepository,
+    {
+      provide: TRANSACTION_HISTORY_REPOSITORY,
+      inject: [InMemoryTransactionHistoryRepository, MikroTransactionHistoryRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemoryTransactionHistoryRepository,
+        mikro: MikroTransactionHistoryRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
+    },
+    ListTransactionHistoryUseCase,
     SpendingLimitService,
     TopupWalletUseCase,
     SettleWalletTopUpUseCase,

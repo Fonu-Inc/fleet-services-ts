@@ -2910,6 +2910,20 @@ describe('Auth HTTP contract', () => {
     expect(list.body.data.total).toBe(0);
   });
 
+  it('GET /data-bundles/history lists the caller\'s history and exports it', async () => {
+    const admin = await seedEnterpriseAdmin(`bundle-history-${Date.now()}@truckmoov.com`);
+    const auth = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const server = app.getHttpServer();
+
+    const list = await request(server).get('/auth/data-bundles/history?type=bundle&status=failed&page=1&limit=10').set(auth);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual({ items: [], total: 0 });
+
+    const exported = await request(server).get('/auth/data-bundles/history/export').set(auth);
+    expect(exported.status).toBe(200);
+    expect(exported.headers['content-disposition']).toMatch(/transaction-history-.*\.csv/);
+  });
+
   it('system carrier and bundle updates answer 404 for unknown ids', async () => {
     const token = await systemToken();
     const server = app.getHttpServer();

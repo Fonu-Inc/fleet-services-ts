@@ -72,6 +72,7 @@ import {
   SaveAutoTopUpDto,
   SaveSpendingLimitDto,
   WalletLedgerQueryDto,
+  TransactionHistoryQueryDto,
 } from './dto/data-bundle.dto';
 import { ExportBundleAllocationsUseCase } from './export-bundle-allocations.use-case';
 import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
@@ -90,6 +91,7 @@ import { ListBundleAllocationsUseCase } from './list-bundle-allocations.use-case
 import { ListBundleRatesUseCase } from './list-bundle-rates.use-case';
 import { ListBundleTransactionsUseCase } from './list-bundle-transactions.use-case';
 import { ListCarriersUseCase } from './list-carriers.use-case';
+import { ListTransactionHistoryUseCase } from './list-transaction-history.use-case';
 import { ListSimsForAllocationUseCase } from '@auth/sims/application/use-cases/list-sims-for-allocation.use-case';
 import { SaveAutoTopupUseCase } from './save-auto-topup.use-case';
 import { SaveSpendingLimitUseCase } from './save-spending-limit.use-case';
@@ -161,6 +163,7 @@ export class DataBundlesController extends BaseAuthController {
     @Inject(GetSubscriptionUsageUseCase) private readonly getSubscriptionUsageUseCase: GetSubscriptionUsageUseCase,
     @Inject(ListBundleRatesUseCase) private readonly listBundleRatesUseCase: ListBundleRatesUseCase,
     @Inject(ExportBundleRatesUseCase) private readonly exportBundleRatesUseCase: ExportBundleRatesUseCase,
+    @Inject(ListTransactionHistoryUseCase) private readonly listTransactionHistoryUseCase: ListTransactionHistoryUseCase,
   ) {
     super(activityLogService);
   }
@@ -347,6 +350,33 @@ export class DataBundlesController extends BaseAuthController {
   ) {
     const accessToken = bearerToken(authorization);
     return this.withAccessToken(async () => sendAttachment(res, await this.listWalletLedgerUseCase.export(accessToken, ledgerFilters(query))));
+  }
+
+  @Get('history')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Transaction history',
+    description:
+      'Every wallet movement (top-ups, bundle purchases, message charges, refunds) with the balance after it, newest first. A bundle purchase is one line carrying its mobile numbers; bundle attempts that never charged the wallet are listed without a balance.',
+  })
+  @ApiOkResponse({ description: 'Transaction history lines' })
+  async listTransactionHistory(@Query() query: TransactionHistoryQueryDto, @Headers('authorization') authorization?: string) {
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(() => this.listTransactionHistoryUseCase.execute(accessToken, query));
+  }
+
+  @Get('history/export')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Export the transaction history with the same filters, newest first, at most 10,000 lines' })
+  @ApiOkResponse({ description: 'CSV/xlsx export', schema: { type: 'string', format: 'binary' } })
+  @ApiProduces('text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  async exportTransactionHistory(
+    @Query() query: TransactionHistoryQueryDto,
+    @Headers('authorization') authorization?: string,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const accessToken = bearerToken(authorization);
+    return this.withAccessToken(async () => sendAttachment(res, await this.listTransactionHistoryUseCase.export(accessToken, query)));
   }
 
   @Get('transactions')

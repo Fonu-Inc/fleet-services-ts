@@ -5,6 +5,9 @@ import {
 import { Transform, Type } from 'class-transformer';
 import type { PaymentMethod } from '../contexts/onboarding/domain/payment-method';
 import { normalizeMtnNumber } from '../contexts/sims/application/use-cases/telecom-master.use-cases';
+import {
+  TRANSACTION_HISTORY_STATUSES, TRANSACTION_HISTORY_TYPES, type TransactionHistoryStatus, type TransactionHistoryType,
+} from '../transaction-history.repository';
 
 /** The payment methods a wallet top-up can be paid with: mobile money only. */
 export const MOBILE_MONEY_PROVIDERS = ['mtn_momo'] as const satisfies readonly PaymentMethod[];
@@ -58,6 +61,18 @@ export class ListTransactionsQueryDto {
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) carriers?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() startDate?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() endDate?: string;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Type(() => Number) page?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(100) @Type(() => Number) limit?: number;
+  @ApiPropertyOptional({ enum: ['csv', 'xlsx'] }) @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
+}
+
+export class TransactionHistoryQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
+  @ApiPropertyOptional({ enum: TRANSACTION_HISTORY_STATUSES }) @IsOptional() @IsIn(TRANSACTION_HISTORY_STATUSES) status?: TransactionHistoryStatus;
+  @ApiPropertyOptional({ enum: TRANSACTION_HISTORY_TYPES }) @IsOptional() @IsIn(TRANSACTION_HISTORY_TYPES) type?: TransactionHistoryType;
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) carriers?: string[];
+  @ApiPropertyOptional({ description: 'ISO 8601 instant, inclusive' }) @IsOptional() @IsISO8601() startDate?: string;
+  @ApiPropertyOptional({ description: 'ISO 8601 instant, inclusive' }) @IsOptional() @IsISO8601() endDate?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Type(() => Number) page?: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(100) @Type(() => Number) limit?: number;
   @ApiPropertyOptional({ enum: ['csv', 'xlsx'] }) @IsOptional() @IsIn(['csv', 'xlsx']) format?: 'csv' | 'xlsx';
