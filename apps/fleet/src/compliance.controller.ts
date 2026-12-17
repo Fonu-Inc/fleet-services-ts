@@ -40,6 +40,7 @@ import {
 } from "./dto/compliance-document.dto";
 import {
   ComplianceSummaryResponse,
+  MissingVehiclePapersResponse,
   ComplianceDocumentResponse,
   ComplianceDocumentListResponse,
   ReminderQueuedResponse,
@@ -155,6 +156,17 @@ export class ComplianceController extends BaseFleetController {
     const tenantId = this.tenantIdFromRequest(req);
     const vehicleIds = await this.ownerOperatorVehicleIds(tenantId, req);
     const data = await this.complianceDocumentsUseCase.summary(tenantId, { vehicleIds });
+    return { status: true, message: "success", data };
+  }
+
+  @Get("documents/missing-papers")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  @ApiOperation({ summary: "Required vehicle papers with no document on file, one row per vehicle and paper" })
+  @ApiOkResponse({ description: "Missing papers", type: MissingVehiclePapersResponse })
+  async getMissingVehiclePapers(@Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const vehicleIds = await this.ownerOperatorVehicleIds(tenantId, req);
+    const data = await this.complianceDocumentsUseCase.missingPapers(tenantId, { vehicleIds });
     return { status: true, message: "success", data };
   }
 

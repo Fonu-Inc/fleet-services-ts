@@ -104,13 +104,27 @@ export class ComplianceDocumentListResponse extends StandardApiResponse<Complian
   data!: ComplianceDocumentSchema[];
 }
 
+export class MissingVehiclePaperSchema {
+  @ApiProperty() vehicleId!: string;
+  @ApiProperty({ enum: ["vehicle_license", "roadworthiness_certificate"] }) documentType!: string;
+  @ApiProperty() documentName!: string;
+  @ApiProperty({ type: String, nullable: true }) vehicleRegistrationNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) vehiclePlateNumber!: string | null;
+}
+
 export class ComplianceSummarySchema {
   @ApiProperty() total!: number;
   @ApiProperty() valid!: number;
   @ApiProperty() expiringSoon!: number;
   @ApiProperty() expired!: number;
-  @ApiProperty({ description: "(valid + expiringSoon) / total, rounded; 100 when there are no documents" })
+  @ApiProperty({ description: "Required vehicle papers with no document on file" }) missing!: number;
+  @ApiProperty({ description: "(valid + expiringSoon) / (total + missing), rounded; 100 when nothing is required or on file" })
   complianceRatePercent!: number;
+}
+
+export class MissingVehiclePapersResponse extends StandardApiResponse<MissingVehiclePaperSchema[]> {
+  @ApiProperty({ type: MissingVehiclePaperSchema, isArray: true })
+  data!: MissingVehiclePaperSchema[];
 }
 
 export class ComplianceSummaryResponse extends StandardApiResponse<ComplianceSummarySchema> {

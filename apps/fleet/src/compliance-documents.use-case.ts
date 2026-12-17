@@ -16,6 +16,16 @@ import { toCsv } from "./utils/csv";
 
 export class ComplianceDocumentNotFoundError extends Error {}
 
+/** The papers every vehicle must carry; one with no document on file is missing. */
+export const REQUIRED_VEHICLE_PAPERS = ["vehicle_license", "roadworthiness_certificate"] as const;
+
+export function missingVehiclePapers(vehicleIds: string[], docs: Array<{ vehicleId?: string | null; documentType: string }>) {
+  const filed = new Set(docs.map((doc) => `${doc.vehicleId}|${doc.documentType}`));
+  return vehicleIds.flatMap((vehicleId) => REQUIRED_VEHICLE_PAPERS
+    .filter((type) => !filed.has(`${vehicleId}|${type}`))
+    .map((documentType) => ({ vehicleId, documentType })));
+}
+
 type OwnedVehicles = ReadonlySet<string> | null;
 
 function assertVehicleOwned(vehicleId: string | null | undefined, owned: OwnedVehicles): void {
@@ -76,7 +86,7 @@ export class ComplianceDocumentsUseCase {
     @Inject(ComplianceReminderWindowService)
     private readonly reminderWindow: ComplianceReminderWindowService,
     @Optional() @Inject(VEHICLE_REPOSITORY)
-    private readonly vehicles?: Pick<VehicleRepository, "findByIds">,
+    private readonly vehicles?: Pick<VehicleRepository, "findByIds"> & Partial<Pick<VehicleRepository, "findAll">>,
   ) {}
 
   /** The vehicle's registration and plate on each row, read in one query. */
@@ -185,14 +195,38 @@ export class ComplianceDocumentsUseCase {
   }
 
   async summary(tenantId: string, filters?: { vehicleIds?: string[] }) {
-    const docs = await this.repo.findAllByTenant(tenantId, filters);
+    const [docs, missingPapers] = await Promise.all([
+      this.repo.findAllByTenant(tenantId, filters),
+      this.missingPapers(tenantId, filters),
+    ]);
     const withStatus = docs.map((d) => this.withStatus(d));
     const valid = withStatus.filter((d) => d.status === "valid").length;
     const expiring = withStatus.filter((d) => d.status === "expiring").length;
     const expired = withStatus.filter((d) => d.status === "expired").length;
-    // An expiring document is still in force, so it counts as compliant.
-    const complianceRate = docs.length > 0 ? Math.round(((valid + expiring) / docs.length) * 100) : 100;
-    return { total: docs.length, valid, expiringSoon: expiring, expired, complianceRatePercent: complianceRate };
+    // An expiring document is still in force, so it counts as compliant; a missing paper does not.
+    const required = docs.length + missingPapers.length;
+    const complianceRate = required > 0 ? Math.round(((valid + expiring) / required) * 100) : 100;
+    return { total: docs.length, valid, expiringSoon: expiring, expired, missing: missingPapers.length, complianceRatePercent: complianceRate };
+  }
+
+  /** Each required paper a visible vehicle has no document for. */
+  async missingPapers(tenantId: string, filters?: { vehicleIds?: string[] }) {
+    if (!this.vehicles?.findAll) return [];
+    const [docs, vehicles] = await Promise.all([
+      this.repo.findAllByTenant(tenantId, filters),
+      this.vehicles.findAll({ tenantId }),
+    ]);
+    const visible = filters?.vehicleIds ? vehicles.filter((v) => filters.vehicleIds!.includes(v.id)) : vehicles;
+    const byId = new Map(visible.map((v) => [v.id, v]));
+    return missingVehiclePapers([...byId.keys()], docs).map((paper) => {
+      const vehicle = byId.get(paper.vehicleId)!;
+      return {
+        ...paper,
+        documentName: PAPER_NAME[paper.documentType],
+        vehicleRegistrationNumber: vehicle.registrationNumber || null,
+        vehiclePlateNumber: vehicle.plateNumber || null,
+      };
+    });
   }
 
   /** Every document type the caller's current documents use, for the type filter. */

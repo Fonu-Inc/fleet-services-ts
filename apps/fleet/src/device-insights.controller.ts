@@ -1,5 +1,5 @@
-import { Controller, Get, Inject, Query, Req, UseGuards } from "@nestjs/common";
-import { ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
+import { BadRequestException, Controller, Get, Inject, NotFoundException, Param, Query, Req, UseGuards } from "@nestjs/common";
+import { ApiOperation, ApiParam, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { Portals, OnResource } from "@shared/access";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
@@ -13,6 +13,7 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 30;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 type Row = { id: string; day: string | Date; time_zone: string; summary: DeviceInsightsDigest | string; created_at: Date };
 
@@ -46,11 +47,30 @@ export class DeviceInsightsController extends BaseFleetController {
        where tenant_id = ? order by day desc limit ?`,
       [tenantId, limit],
     );
-    const data = rows.map((row) => {
-      const summary = typeof row.summary === "string" ? (JSON.parse(row.summary) as DeviceInsightsDigest) : row.summary;
-      const digest = owned ? scopeDigest(summary, owned) : summary;
-      return { ...digest, id: row.id, day: String(row.day), createdAt: new Date(row.created_at).toISOString() };
-    });
-    return { status: true, message: "success", data };
+    return { status: true, message: "success", data: rows.map((row) => toView(row, owned)) };
   }
+
+  @Get("digests/:day")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  @ApiOperation({ summary: "One day's device insights in full: every vehicle and tracker, its activity, violations, alarms and issues" })
+  @ApiParam({ name: "day", description: "Local day, YYYY-MM-DD" })
+  async digest(@Req() req: FleetRequestContext, @Param("day") day: string) {
+    const tenantId = this.tenantIdFromRequest(req);
+    if (!DAY.test(day) || Number.isNaN(Date.parse(day))) throw new BadRequestException("day must be YYYY-MM-DD");
+    if (this.config.persistence.backend !== "mikro-orm") throw new NotFoundException("No device insights for that day");
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const [row] = await (await getFleetOrm(this.config.db)).em.fork().getConnection().execute<Row[]>(
+      `select id, day::text as day, time_zone, summary, created_at from fleet_device_insight_digests
+       where tenant_id = ? and day = ?::date`,
+      [tenantId, day],
+    );
+    if (!row) throw new NotFoundException("No device insights for that day");
+    return { status: true, message: "success", data: toView(row, owned) };
+  }
+}
+
+function toView(row: Row, owned: Set<string> | null) {
+  const summary = typeof row.summary === "string" ? (JSON.parse(row.summary) as DeviceInsightsDigest) : row.summary;
+  const digest = owned ? scopeDigest(summary, owned) : summary;
+  return { ...digest, id: row.id, day: String(row.day), createdAt: new Date(row.created_at).toISOString() };
 }

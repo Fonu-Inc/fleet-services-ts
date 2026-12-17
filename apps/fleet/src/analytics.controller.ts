@@ -234,7 +234,7 @@ export class AnalyticsController extends BaseFleetController {
   @ApiOperation({
     summary: "Compliance audit report",
     description:
-      "Current compliance documents and driver licences by category and status, plus audit-log activity inside the window for roles that may read the audit log.",
+      "Current compliance documents, required vehicle papers not on file and driver licences by category and status, plus audit-log activity inside the window for roles that may read the audit log.",
   })
   @ApiQuery({ name: "from", required: false, type: String })
   @ApiQuery({ name: "to", required: false, type: String })

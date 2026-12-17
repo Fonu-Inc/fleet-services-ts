@@ -39,6 +39,9 @@ export type ViolationListRow = Violation & { driverName: string | null; vehicleP
 
 export type ViolationPageQuery = ViolationScope & { severity?: ViolationSeverity; search?: string; offset: number; limit: number };
 
+/** Violations per vehicle, driver, local day and type; `day` is YYYY-MM-DD in the zone asked for. */
+export type ViolationDayCount = { vehicleId: string | null; driverId: string | null; day: string; type: ViolationType; count: number };
+
 export interface ViolationsRepository {
   listRules(tenantId: string, entity?: RuleEntity): Promise<ViolationRule[]>;
   findRule(tenantId: string, id: string): Promise<ViolationRule | null>;
@@ -56,6 +59,8 @@ export interface ViolationsRepository {
   /** With owned, only violations on those vehicles or drivers. */
   countViolationsByRule(tenantId: string, since: Date, owned?: OwnedSubjects): Promise<Map<string, number>>;
   setViolationStatus(tenantId: string, id: string, status: ViolationStatus): Promise<Violation | null>;
+  /** Counts in [from, to), cut on local days in `timeZone`. */
+  dailyCounts(tenantId: string, from: Date, to: Date, timeZone: string): Promise<ViolationDayCount[]>;
   /** Marks a vehicle over a speeding rule's limit, returning when the unbroken run began. */
   startStreak(tenantId: string, ruleId: string, vehicleId: string, at: Date): Promise<Date>;
   endStreaks(tenantId: string, vehicleId: string, ruleIds: string[]): Promise<void>;
@@ -341,6 +346,22 @@ export class MikroViolationsRepository implements ViolationsRepository {
     );
   }
 
+  async dailyCounts(tenantId: string, from: Date, to: Date, timeZone: string): Promise<ViolationDayCount[]> {
+    const rows = await this.query(
+      `select vehicle_id, driver_id, to_char((occurred_at at time zone ?)::date, 'YYYY-MM-DD') as day, type, count(*)::int as count
+       from violations where tenant_id = ? and occurred_at >= ? and occurred_at < ?
+       group by vehicle_id, driver_id, day, type`,
+      [timeZone, tenantId, from, to],
+    );
+    return rows.map((r) => ({
+      vehicleId: (r.vehicle_id as string | null) ?? null,
+      driverId: (r.driver_id as string | null) ?? null,
+      day: r.day as string,
+      type: r.type as ViolationType,
+      count: Number(r.count),
+    }));
+  }
+
   private async query(sql: string, params: unknown[]): Promise<Row[]> {
     const orm = await getFleetOrm(this.config.db);
     return orm.em.fork().getConnection().execute<Row[]>(sql, params);
@@ -456,6 +477,20 @@ export class InMemoryViolationsRepository implements ViolationsRepository {
     if (!v) return null;
     v.status = status;
     return v;
+  }
+
+  async dailyCounts(tenantId: string, from: Date, to: Date, timeZone: string): Promise<ViolationDayCount[]> {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    const counts = new Map<string, ViolationDayCount>();
+    for (const v of this.violations) {
+      if (v.tenantId !== tenantId || v.occurredAt < from || v.occurredAt >= to) continue;
+      const entry = { vehicleId: v.vehicleId, driverId: v.driverId, day: day.format(v.occurredAt), type: v.type };
+      const key = JSON.stringify(entry);
+      const found = counts.get(key);
+      if (found) found.count += 1;
+      else counts.set(key, { ...entry, count: 1 });
+    }
+    return [...counts.values()];
   }
 
   async startStreak(tenantId: string, ruleId: string, vehicleId: string, at: Date) {

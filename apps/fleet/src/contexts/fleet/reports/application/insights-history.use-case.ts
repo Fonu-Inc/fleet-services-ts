@@ -8,6 +8,7 @@ import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/r
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { type DailyDriving, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
 import { SharedRead } from "../../../../utils/shared-read";
+import { VIOLATIONS_REPOSITORY, type ViolationDayCount, type ViolationsRepository } from "../../../../violations.repository";
 
 export type InsightDay = {
   date: string;
@@ -40,8 +41,14 @@ function lagosDate(at: Date): string {
   return new Date(at.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-/** Days with driving or events, oldest first; null when there is nothing at all. */
-export function buildHistory(driving: DailyDriving[], events: StoredBehaviorEvent[]): InsightDay[] | null {
+const INSIGHTS_TIME_ZONE = "Africa/Lagos";
+
+/**
+ * Days with driving or events, oldest first; null when there is nothing at all.
+ * A day counts the more of its behaviour events and its recorded violations of each type,
+ * so a violation still costs points when no behaviour event was written for it.
+ */
+export function buildHistory(driving: DailyDriving[], events: StoredBehaviorEvent[], violations: ViolationDayCount[] = []): InsightDay[] | null {
   const days = new Map<string, InsightDay>();
   const day = (date: string) => days.get(date) ?? days.set(date, EMPTY(date)).get(date)!;
   for (const d of driving) {
@@ -55,6 +62,18 @@ export function buildHistory(driving: DailyDriving[], events: StoredBehaviorEven
   for (const event of events) {
     const field = EVENT_FIELD[event.type];
     if (field) (day(lagosDate(event.occurredAt))[field] as number) += 1;
+  }
+  const recorded = new Map<string, number>();
+  for (const v of violations) {
+    const field = EVENT_FIELD[v.type as StoredBehaviorEvent["type"]];
+    if (!field) continue;
+    const key = `${v.day}|${field}`;
+    recorded.set(key, (recorded.get(key) ?? 0) + v.count);
+  }
+  for (const [key, count] of recorded) {
+    const [date, field] = key.split("|") as [string, keyof InsightDay];
+    const target = day(date);
+    (target[field] as number) = Math.max(target[field] as number, count);
   }
   if (days.size === 0) return null;
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -73,6 +92,7 @@ type Snapshot = {
   drivers: Awaited<ReturnType<DriverRepository["findAll"]>>;
   driving: DailyDriving[];
   events: Awaited<ReturnType<BehaviorEventRepository["findAll"]>>;
+  violations: ViolationDayCount[];
 };
 
 @Injectable()
@@ -84,17 +104,19 @@ export class InsightsHistoryUseCase {
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
     @Inject(BEHAVIOR_EVENT_REPOSITORY) private readonly events: BehaviorEventRepository,
     @Inject(HttpDailyDrivingReader) private readonly driving: HttpDailyDrivingReader,
+    @Inject(VIOLATIONS_REPOSITORY) private readonly violations: Pick<ViolationsRepository, "dailyCounts">,
   ) {}
 
   async forVehicles(tenantId: string, days: number, ownedVehicleIds: ReadonlySet<string> | null): Promise<InsightSubjectView[]> {
-    const { vehicles, driving, events } = await this.snapshot(tenantId, days);
+    const { vehicles, driving, events, violations } = await this.snapshot(tenantId, days);
     const shown = vehicles.filter((v) => !ownedVehicleIds || ownedVehicleIds.has(v.id));
     const drivingOf = groupBy(driving, (d) => d.vehicleId);
     const eventsOf = groupBy(events, (e) => e.vehicleId);
+    const violationsOf = groupBy(violations, (v) => v.vehicleId);
     return shown.map((v) => ({
       id: v.id,
       name: v.plateNumber,
-      history: buildHistory(drivingOf.get(v.id) ?? [], eventsOf.get(v.id) ?? []),
+      history: buildHistory(drivingOf.get(v.id) ?? [], eventsOf.get(v.id) ?? [], violationsOf.get(v.id) ?? []),
     }));
   }
 
@@ -104,32 +126,35 @@ export class InsightsHistoryUseCase {
     ownedDriverIds: ReadonlySet<string> | null,
     ownedVehicleIds: ReadonlySet<string> | null,
   ): Promise<InsightSubjectView[]> {
-    const { vehicles, drivers, driving, events } = await this.snapshot(tenantId, days);
+    const { vehicles, drivers, driving, events, violations } = await this.snapshot(tenantId, days);
     const shown = drivers.filter((d) => !ownedDriverIds || ownedDriverIds.has(d.id));
     const vehicleOf = new Map(vehicles
       .filter((v) => v.assignedDriverId && (!ownedVehicleIds || ownedVehicleIds.has(v.id)))
       .map((v) => [v.assignedDriverId!, v.id]));
     const drivingOf = groupBy(driving, (d) => d.vehicleId);
     const eventsOf = groupBy(events, (e) => e.driverId);
+    const violationsOf = groupBy(violations, (v) => v.driverId);
     return shown.map((d) => {
       const vehicleId = vehicleOf.get(d.id);
       return {
         id: d.id,
         name: d.name,
-        history: buildHistory(vehicleId ? drivingOf.get(vehicleId) ?? [] : [], eventsOf.get(d.id) ?? []),
+        history: buildHistory(vehicleId ? drivingOf.get(vehicleId) ?? [] : [], eventsOf.get(d.id) ?? [], violationsOf.get(d.id) ?? []),
       };
     });
   }
 
   private snapshot(tenantId: string, days: number): Promise<Snapshot> {
     return this.snapshots.get(`${tenantId}:${days}`, async () => {
-      const [vehicles, drivers, events] = await Promise.all([
+      const since = this.since(days);
+      const [vehicles, drivers, events, violations] = await Promise.all([
         this.vehicles.findAll({ tenantId }),
         this.drivers.findAll({ tenantId }),
-        this.events.findAll(tenantId, { since: this.since(days), limit: null }),
+        this.events.findAll(tenantId, { since, limit: null }),
+        this.violations.dailyCounts(tenantId, since, new Date(Date.now() + 60_000), INSIGHTS_TIME_ZONE),
       ]);
       const driving = await this.driving.read(tenantId, vehicles.map((v) => v.id), days);
-      return { vehicles, drivers, driving, events };
+      return { vehicles, drivers, driving, events, violations };
     });
   }
 

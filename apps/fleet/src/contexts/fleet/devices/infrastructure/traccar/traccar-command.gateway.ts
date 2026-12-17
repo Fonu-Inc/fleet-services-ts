@@ -120,12 +120,22 @@ export class TraccarCommandGateway {
 
   /** Whether the latest report says the unit is on vehicle power: `charge` first, then `power` volts; null when it says neither. */
   async externalPower(imei: string): Promise<boolean | null> {
-    if (!this.configured) return null;
+    return (await this.powerAndFix(imei)).externalPower;
+  }
+
+  /** Vehicle power as externalPower reads it, and whether the latest report had a satellite fix; nulls when unknown. */
+  async powerAndFix(imei: string): Promise<{ externalPower: boolean | null; gpsFix: boolean | null }> {
+    const unknown = { externalPower: null, gpsFix: null };
+    if (!this.configured) return unknown;
     const device = await this.device(imei);
-    if (!device) return null;
-    const attributes = (await this.latestPosition(device.id))?.attributes ?? {};
-    if (typeof attributes.charge === "boolean") return attributes.charge;
-    return typeof attributes.power === "number" ? attributes.power > 0 : null;
+    if (!device) return unknown;
+    const position = await this.latestPosition(device.id);
+    if (!position) return unknown;
+    const attributes = position.attributes ?? {};
+    const externalPower = typeof attributes.charge === "boolean"
+      ? attributes.charge
+      : typeof attributes.power === "number" ? attributes.power > 0 : null;
+    return { externalPower, gpsFix: typeof position.valid === "boolean" ? position.valid : null };
   }
 
   async send(imei: string, data: string): Promise<TraccarCommandOutcome> {
