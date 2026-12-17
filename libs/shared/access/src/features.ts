@@ -58,7 +58,7 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
   { key: "kyc_device_partners", name: "Partner and installer KYC", description: "KYC for device partners and installers in the installer portal.", parents: [], platform: true },
   { key: "duplicate_vehicle_checks", name: "Duplicate vehicle and document checks", description: "Refuses a plate added twice to one application and a document file already used on another application. ID numbers, CAC, TIN and company names stay unique either way.", parents: [], platform: true },
   { key: "block_disposable_emails", name: "Block disposable emails", description: "Refuses temporary and throwaway email addresses on applications and billing emails.", parents: [], platform: true },
-  { key: "block_plus_emails", name: "Block plus-alias emails", description: "Refuses email addresses with a \"+\" alias, such as name+test@example.com, on applications and billing emails.", parents: [], platform: true },
+  { key: "block_plus_emails", name: "Block plus-alias emails", description: "Refuses email addresses with a \"+\" alias, such as name+test@example.com, on applications and billing emails. Off outside production.", parents: [], platform: true, defaultOff: true },
   { key: "invites", name: "Invites", description: "Every invite on the platform. Off stops all of them.", parents: [], platform: true },
   { key: "invites_enterprise", name: "Enterprise team invites", description: "Enterprise admins inviting their staff.", parents: ENT, requires: ["invites"] },
   { key: "invites_owner_operator", name: "Owner operator invites", description: "Owner operators inviting other users. An owner operator organisation is one person today.", parents: OO, requires: ["invites"], defaultOff: true },
