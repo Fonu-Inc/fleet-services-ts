@@ -29,23 +29,32 @@ const ADVANCE: StoredM2mLicensePlan = {
 
 describe("Order summary", () => {
   it("reproduces the order on the payment screen", () => {
-    const summary = buildOrderSummary(ADVANCE, 4, INSTALL_NGN);
+    const summary = buildOrderSummary(ADVANCE, 4, INSTALL_NGN, 0);
 
     expect(summary.devicesNgn).toBe(124_000);
     expect(summary.installationNgn).toBe(60_000);
     expect(summary.totalNgn).toBe(184_000);
   });
 
+  it("sells each device once on top of the plan and installation", () => {
+    const summary = buildOrderSummary(ADVANCE, 4, INSTALL_NGN, 45_000, 750);
+
+    expect(summary).toMatchObject({ devicesNgn: 124_000, trackingDevicePerDeviceNgn: 45_000, trackingDevicesNgn: 180_000, installationNgn: 60_000 });
+    expect(summary.subtotalNgn).toBe(364_000);
+    expect(summary.taxNgn).toBe(27_300);
+    expect(summary.totalNgn).toBe(391_300);
+  });
+
   it("charges installation per device, not per application", () => {
-    const one = buildOrderSummary(ADVANCE, 1, INSTALL_NGN);
-    const ten = buildOrderSummary(ADVANCE, 10, INSTALL_NGN);
+    const one = buildOrderSummary(ADVANCE, 1, INSTALL_NGN, 0);
+    const ten = buildOrderSummary(ADVANCE, 10, INSTALL_NGN, 0);
 
     expect(one.installationNgn).toBe(INSTALL_NGN);
     expect(ten.installationNgn).toBe(INSTALL_NGN * 10);
   });
 
   it("carries the renewal price so it is known before committing", () => {
-    expect(buildOrderSummary(ADVANCE, 2, INSTALL_NGN).renewalPerDeviceNgn).toBe(80_000);
+    expect(buildOrderSummary(ADVANCE, 2, INSTALL_NGN, 0).renewalPerDeviceNgn).toBe(80_000);
   });
 
   it("converts to kobo without floating point drift", () => {
@@ -58,17 +67,17 @@ describe("Billing cycle", () => {
   const MONTHLY = { ...ADVANCE, perDeviceMonthlyNgn: 12_000 };
 
   it("prices a monthly order once per account per month, for a 30-day period", () => {
-    const summary = buildOrderSummary(MONTHLY, 4, INSTALL_NGN, 0, 0, "monthly");
+    const summary = buildOrderSummary(MONTHLY, 4, INSTALL_NGN, 0, 0, 0, "monthly");
 
     expect(summary).toMatchObject({ billingCycle: "monthly", periodDays: 30, perDeviceNgn: 12_000, devicesNgn: 12_000, renewalPerDeviceNgn: 12_000 });
   });
 
   it("keeps annual orders on the first-year price and the plan's validity", () => {
-    expect(buildOrderSummary(MONTHLY, 1, 0)).toMatchObject({ billingCycle: "annual", periodDays: 365, perDeviceNgn: 124_000 });
+    expect(buildOrderSummary(MONTHLY, 1, 0, 0)).toMatchObject({ billingCycle: "annual", periodDays: 365, perDeviceNgn: 124_000 });
   });
 
   it("refuses a monthly order on a plan with no monthly price", () => {
-    expect(() => buildOrderSummary(ADVANCE, 1, 0, 0, 0, "monthly")).toThrow();
+    expect(() => buildOrderSummary(ADVANCE, 1, 0, 0, 0, 0, "monthly")).toThrow();
   });
 
   it("renews a monthly tenant annually once the plan stops selling monthly", () => {
@@ -79,7 +88,7 @@ describe("Billing cycle", () => {
     const monthlyOnly = { ...MONTHLY, perDeviceYear1Ngn: null, perDeviceRenewalNgn: null };
 
     expect(cycleTerms(monthlyOnly, "annual")).toBeNull();
-    expect(() => buildOrderSummary(monthlyOnly, 1, 0)).toThrow();
+    expect(() => buildOrderSummary(monthlyOnly, 1, 0, 0)).toThrow();
     expect(standingTerms(monthlyOnly, "annual")).toMatchObject({ cycle: "monthly", renewalPerDeviceNgn: 12_000, validityDays: 30 });
   });
 

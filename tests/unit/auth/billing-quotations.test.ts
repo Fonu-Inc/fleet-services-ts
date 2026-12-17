@@ -195,6 +195,7 @@ describe("order quotation on payment start", () => {
     settings = new InMemoryBillingSettingsRepository();
     await settings.savePriced([
       { key: "installation_fee_enterprise_ngn", value: 15_000 },
+      { key: "tracking_device_ngn", value: 40_000 },
       { key: "installation_fee_owner_operator_ngn", value: 15_000 },
       { key: "telecom_master_sim_ngn", value: 700 },
     ], "admin", []);
@@ -238,9 +239,9 @@ describe("order quotation on payment start", () => {
     expect(quotation).toMatchObject({
       number: "QT-" + new Date().getUTCFullYear() + "-0001",
       status: "sent",
-      subtotalKobo: 5_500_000,
+      subtotalKobo: 13_500_000,
       taxKobo: 0,
-      totalKobo: 5_500_000,
+      totalKobo: 13_500_000,
       customerName: "Arne logistics Ltd",
       customerType: "enterprise",
       billingEmail: "accounts@arne.com",
@@ -256,17 +257,17 @@ describe("order quotation on payment start", () => {
 
     const quotation = await linkedQuotation();
     expect(quotation).toMatchObject({
-      subtotalKobo: 7_000_100,
+      subtotalKobo: 19_000_100,
       taxRateBp: 750,
-      taxKobo: 525_008,
-      totalKobo: 7_525_108,
+      taxKobo: 1_425_008,
+      totalKobo: 20_425_108,
     });
-    expect(charged).toEqual([7_525_108]);
-    expect(started.data.order.totalNgn).toBe(75_251.08);
+    expect(charged).toEqual([20_425_108]);
+    expect(started.data.order.totalNgn).toBe(204_251.08);
     expect(toKobo(started.data.order.totalNgn)).toBe(quotation?.totalKobo);
   });
 
-  it("snapshots a plan line and an installation line", async () => {
+  it("snapshots the plan, device and installation lines", async () => {
     await setup(25_000, 2);
 
     await start();
@@ -274,6 +275,7 @@ describe("order quotation on payment start", () => {
     const quotation = await linkedQuotation();
     expect(quotation?.lines.map((l) => [l.kind, l.quantity, l.unitPriceKobo, l.validityDays, l.components])).toEqual([
       ["plan", 1, 2_500_000, 365, ["SIM data", "Platform access"]],
+      ["tracking_device", 2, 4_000_000, null, null],
       ["installation", 2, 1_500_000, null, null],
     ]);
   });
@@ -287,12 +289,13 @@ describe("order quotation on payment start", () => {
     const quotation = await linkedQuotation();
     expect(quotation?.lines.map((l) => [l.kind, l.name, l.quantity, l.unitPriceKobo])).toEqual([
       ["plan", "Standard", 1, 2_500_000],
+      ["tracking_device", "Tracking device", 2, 4_000_000],
       ["installation", "Installation", 2, 1_500_000],
       ["telecom_master_sim", "Telecom Master SIM", 1, 70_000],
     ]);
-    expect(quotation).toMatchObject({ subtotalKobo: 5_570_000, totalKobo: 5_570_000 });
-    expect(started.data.order).toMatchObject({ telecomMasterSimNgn: 700, totalNgn: 55_700 });
-    expect(charged).toEqual([5_570_000]);
+    expect(quotation).toMatchObject({ subtotalKobo: 13_570_000, totalKobo: 13_570_000 });
+    expect(started.data.order).toMatchObject({ telecomMasterSimNgn: 700, totalNgn: 135_700 });
+    expect(charged).toEqual([13_570_000]);
   });
 
   it.each([["existing" as const], [null]])("adds no SIM line when the number type is %s", async (type) => {
@@ -302,8 +305,8 @@ describe("order quotation on payment start", () => {
     const started = await start();
 
     const quotation = await linkedQuotation();
-    expect(quotation?.lines.map((l) => l.kind)).toEqual(["plan", "installation"]);
-    expect(quotation?.totalKobo).toBe(5_500_000);
+    expect(quotation?.lines.map((l) => l.kind)).toEqual(["plan", "tracking_device", "installation"]);
+    expect(quotation?.totalKobo).toBe(13_500_000);
     expect(started.data.order.telecomMasterSimNgn).toBe(0);
   });
 
@@ -334,7 +337,7 @@ describe("order quotation on payment start", () => {
   it("collapses simultaneous creation to one quotation", async () => {
     await setup(25_000, 2);
     const app = application();
-    const summary = buildOrderSummary(plan(25_000), 2, 15_000, 0);
+    const summary = buildOrderSummary(plan(25_000), 2, 15_000, 0, 0);
 
     const results = await Promise.all(Array.from({ length: 6 }, () => kit.service.ensure(app, summary)));
 
@@ -345,7 +348,7 @@ describe("order quotation on payment start", () => {
   it("extends an expired quotation instead of issuing another number", async () => {
     await setup(25_000, 2);
     const app = application();
-    const summary = buildOrderSummary(plan(25_000), 2, 15_000, 0);
+    const summary = buildOrderSummary(plan(25_000), 2, 15_000, 0, 0);
     const t0 = new Date("2026-10-01T10:00:00Z");
 
     const first = await kit.service.ensure(app, summary, t0);
@@ -363,7 +366,7 @@ describe("order quotation on payment start", () => {
     await setup(25_000, 2);
     const now = new Date("2026-10-01T10:00:00Z");
 
-    const made = await kit.service.ensure(application(), buildOrderSummary(plan(25_000), 2, 15_000, 0), now);
+    const made = await kit.service.ensure(application(), buildOrderSummary(plan(25_000), 2, 15_000, 0, 0), now);
 
     expect(made.validUntil.getTime()).toBe(now.getTime() + 7 * DAY);
   });

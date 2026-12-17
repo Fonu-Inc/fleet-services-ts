@@ -25,7 +25,7 @@ import {
   type BillingAudit,
 } from '@auth/onboarding/domain/ports/billing-audit.port';
 import { success, toPriceChangeView } from './billing-views';
-import { installationFeesFrom, telecomMasterSimNgnFrom } from '../support/installation-fees';
+import { installationFeesFrom, telecomMasterSimNgnFrom, trackingDeviceNgnFrom } from '../support/installation-fees';
 
 type SetFees = { enterpriseNgn: number | undefined; ownerOperatorNgn: number | undefined };
 
@@ -85,7 +85,7 @@ async function view(
     telecomMasterSimLastChangedAt:
       stored[BILLING_SETTING_KEYS.telecomMasterSim]?.updatedAt.toISOString() ?? null,
     telecomMasterSimPriceHistory: simRecent.items.map(toPriceChangeView),
-    trackingDeviceNgn: stored[BILLING_SETTING_KEYS.trackingDevice]?.value ?? null,
+    trackingDeviceNgn: trackingDeviceNgnFrom(stored),
     trackingDeviceLastChangedAt:
       stored[BILLING_SETTING_KEYS.trackingDevice]?.updatedAt.toISOString() ?? null,
   };

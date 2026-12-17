@@ -140,10 +140,29 @@ export class OrderQuotationService {
         components: plan?.components ?? null,
         isRenewal: false,
       },
+    ];
+    const devicePrice = summary.trackingDevicePerDeviceNgn ?? 0;
+    if (devicePrice > 0) {
+      lines.push({
+        id: this.idGenerator.generate(),
+        quotationId,
+        position: lines.length,
+        kind: 'tracking_device',
+        planCode: null,
+        name: 'Tracking device',
+        description: 'GPS tracking device, one-time purchase per device',
+        quantity: summary.deviceCount,
+        unitPriceKobo: toKobo(devicePrice),
+        validityDays: null,
+        components: null,
+        isRenewal: false,
+      });
+    }
+    lines.push(
       {
         id: this.idGenerator.generate(),
         quotationId,
-        position: 1,
+        position: lines.length,
         kind: 'installation',
         planCode: null,
         name: 'Installation',
@@ -154,13 +173,13 @@ export class OrderQuotationService {
         components: null,
         isRenewal: false,
       },
-    ];
+    );
     const simNgn = summary.telecomMasterSimNgn ?? 0;
     if (simNgn > 0) {
       lines.push({
         id: this.idGenerator.generate(),
         quotationId,
-        position: 2,
+        position: lines.length,
         kind: 'telecom_master_sim',
         planCode: null,
         name: 'Telecom Master SIM',

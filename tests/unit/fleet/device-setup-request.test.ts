@@ -226,6 +226,7 @@ describe("DeviceSetupRequest use-cases", () => {
       planName: "M2M Standard License",
       quantity: 2,
       licenceKobo: 7_700_000,
+      devicePerDeviceKobo: 4_000_000,
       installationPerDeviceKobo: 1_500_000,
     });
     await repo.save(DeviceSetupRequest.fromPrimitives({
@@ -244,9 +245,10 @@ describe("DeviceSetupRequest use-cases", () => {
       planName: "M2M Standard License",
       lines: [
         { kind: "licence", quantity: 1, unitPriceNgn: 77_000, amountNgn: 77_000 },
+        { kind: "device", quantity: 2, unitPriceNgn: 40_000, amountNgn: 80_000 },
         { kind: "installation", quantity: 2, unitPriceNgn: 15_000, amountNgn: 30_000 },
       ],
-      totalNgn: 107_000,
+      totalNgn: 187_000,
     });
     expect((await repo.findById("r1", "t1"))!.toPrimitives().charges).toEqual(charges);
   });

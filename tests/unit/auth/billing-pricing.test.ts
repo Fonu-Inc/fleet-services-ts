@@ -526,20 +526,20 @@ describe("Order pricing by audience", () => {
   });
 
   it("prices installation per device from the fee passed in", () => {
-    const summary = buildOrderSummary(plan, 3, requiredInstallationFee("owner_operator", fees));
+    const summary = buildOrderSummary(plan, 3, requiredInstallationFee("owner_operator", fees), 0);
 
     expect(summary.installationNgn).toBe(27_000);
     expect(summary.totalNgn).toBe(77_000 + 27_000);
   });
 
   it("charges the plan once for a 3-device order and installation for each device", () => {
-    const summary = buildOrderSummary(plan, 3, 20_000);
+    const summary = buildOrderSummary(plan, 3, 20_000, 0);
 
     expect(summary).toMatchObject({ deviceCount: 3, devicesNgn: 77_000, installationNgn: 60_000, subtotalNgn: 137_000 });
   });
 
   it("charges no plan on a later batch for an account that already paid", () => {
-    expect(buildOrderSummary(plan, 3, 20_000, 0, 0, "annual", false)).toMatchObject({ devicesNgn: 0, totalNgn: 60_000 });
+    expect(buildOrderSummary(plan, 3, 20_000, 0, 0, 0, "annual", false)).toMatchObject({ devicesNgn: 0, totalNgn: 60_000 });
   });
 
   it("leaves a missing setting unset instead of inventing a price", async () => {

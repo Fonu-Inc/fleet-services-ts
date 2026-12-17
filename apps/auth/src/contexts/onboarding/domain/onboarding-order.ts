@@ -33,6 +33,9 @@ export type OnboardingOrderSummary = {
   devicesNgn: number;
   installationNgn: number;
   installationPerDeviceNgn: number;
+  /** The one-time device purchase; absent on orders priced before devices were sold. */
+  trackingDevicePerDeviceNgn?: number;
+  trackingDevicesNgn?: number;
   /** Zero unless a new Telecom Master number was requested; absent on older paid orders. */
   telecomMasterSimNgn?: number;
   subtotalNgn: number;
@@ -48,6 +51,7 @@ export function buildOrderSummary(
   plan: StoredM2mLicensePlan,
   deviceCount: number,
   installationFeePerDeviceNgn: number,
+  trackingDevicePerDeviceNgn: number,
   taxRateBp = 0,
   telecomMasterSimNgn = 0,
   billingCycle: BillingCycle = 'annual',
@@ -60,6 +64,7 @@ export function buildOrderSummary(
   const totals = computeTotals(
     [
       { quantity: 1, unitPriceKobo: toKobo(devicesNgn) },
+      { quantity: deviceCount, unitPriceKobo: toKobo(trackingDevicePerDeviceNgn) },
       { quantity: deviceCount, unitPriceKobo: toKobo(installationFeePerDeviceNgn) },
       ...(telecomMasterSimNgn > 0
         ? [{ quantity: 1, unitPriceKobo: toKobo(telecomMasterSimNgn) }]
@@ -79,6 +84,8 @@ export function buildOrderSummary(
     devicesNgn,
     installationNgn,
     installationPerDeviceNgn: installationFeePerDeviceNgn,
+    trackingDevicePerDeviceNgn,
+    trackingDevicesNgn: trackingDevicePerDeviceNgn * deviceCount,
     telecomMasterSimNgn,
     subtotalNgn: koboToNgn(totals.subtotalKobo),
     taxRateBp,

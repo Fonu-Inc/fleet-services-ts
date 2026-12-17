@@ -286,7 +286,7 @@ describe("Payment step", () => {
     await applications.save(application({ applicantType: "owner_operator" }));
     const owner = await order.execute("app-1", TOKEN);
     expect(owner.data.order.installationNgn).toBe(18_000);
-    expect(owner.data.order.totalNgn).toBe(25_000 + 18_000);
+    expect(owner.data.order.totalNgn).toBe(25_000 + 2 * 40_000 + 18_000);
   });
 
   it("refuses to price the order when the admin hasn't set an installation price", async () => {
@@ -311,7 +311,7 @@ describe("Payment step", () => {
 
     const after = await order.execute("app-1", TOKEN);
     expect(after.data.order).toEqual(before.data.order);
-    expect(after.data.order.totalNgn).toBe(55_000);
+    expect(after.data.order.totalNgn).toBe(135_000);
   });
 
   it("marks the order unpayable before the payment stage", async () => {

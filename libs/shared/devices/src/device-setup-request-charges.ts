@@ -2,7 +2,7 @@
  * What a device request costs, priced once at approval and stored so a later
  * price change never rewrites what the tenant was quoted. Kobo integers.
  */
-export const SETUP_REQUEST_CHARGE_KINDS = ["licence", "installation"] as const;
+export const SETUP_REQUEST_CHARGE_KINDS = ["licence", "device", "installation"] as const;
 export type SetupRequestChargeKind = (typeof SETUP_REQUEST_CHARGE_KINDS)[number];
 
 export type SetupRequestChargeLine = {
@@ -26,6 +26,8 @@ export type SetupRequestChargesInput = {
   quantity: number;
   /** The plan price, charged once; zero when the account already holds a paid period. */
   licenceKobo: number;
+  /** One-time purchase price of each tracking device. */
+  devicePerDeviceKobo: number;
   installationPerDeviceKobo: number;
 };
 
@@ -36,6 +38,7 @@ function line(kind: SetupRequestChargeKind, quantity: number, unitPriceKobo: num
 export function buildSetupRequestCharges(input: SetupRequestChargesInput): DeviceSetupRequestCharges {
   const lines = [
     ...(input.licenceKobo > 0 ? [line("licence", 1, input.licenceKobo)] : []),
+    line("device", input.quantity, input.devicePerDeviceKobo),
     line("installation", input.quantity, input.installationPerDeviceKobo),
   ];
   return {

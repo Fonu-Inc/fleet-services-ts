@@ -18,7 +18,6 @@ import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/
 import { DeviceStockAssignmentRepository } from '../../infrastructure/persistence/device-stock-assignment.repository';
 import { DeviceStockNoticeRepository } from '../../infrastructure/persistence/device-stock-notice.repository';
 
-import { DeviceSetupStockApprovalService } from './device-setup-stock-approval.service';
 import { formatAddress } from '@auth/installation/domain/installation-address';
 const EMAIL_LOCK = 8246113070040;
 const emailSubject = 'Devices are available for your FleetPro request';
@@ -41,7 +40,6 @@ export class DeviceStockSweepService {
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmOnboarding: ConfirmApplicationPaymentUseCase,
     @Optional() @Inject(TenantNotificationPublisher) private readonly notifications?: TenantNotificationPublisher,
     @Optional() @Inject(OnboardingStockHoldService) private readonly holdService?: OnboardingStockHoldService,
-    @Optional() @Inject(DeviceSetupStockApprovalService) private readonly approvals?: DeviceSetupStockApprovalService,
   ) {}
   get enabled() { return this.repo.enabled; }
   async sweep() {
@@ -55,7 +53,6 @@ export class DeviceStockSweepService {
         await this.confirmOnboarding.execute(reference, true).catch(error => this.logger.warn(`stock_paid_allocation_retry:${reference}:${String(error)}`));
       }
       await this.repo.atomic(tx => this.repo.allocate(tx)).catch(error => this.logger.warn(`stock_allocation_retry:${String(error)}`));
-      await this.approvals?.settleCoveredWaitlist().catch(error => this.logger.warn(`stock_covered_settle_retry:${String(error)}`));
       await this.sendPending().catch(error => this.logger.warn(`stock_offer_email_retry:${String(error)}`));
       await this.sendInstallerNotices().catch(error => this.logger.warn(`stock_installation_notices_retry:${String(error)}`));
       await this.assignPending();

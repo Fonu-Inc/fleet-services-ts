@@ -42,6 +42,8 @@ export class PaymentBreakdownSchema {
   @ApiProperty() deviceCount!: number;
   @ApiProperty() perDeviceNgn!: number;
   @ApiProperty() devicesNgn!: number;
+  @ApiProperty({ description: 'One-time price of each tracking device; 0 on orders priced before devices were sold.' }) trackingDevicePerDeviceNgn!: number;
+  @ApiProperty() trackingDevicesNgn!: number;
   @ApiProperty() installationPerDeviceNgn!: number;
   @ApiProperty() installationNgn!: number;
   @ApiProperty() telecomMasterSimNgn!: number;

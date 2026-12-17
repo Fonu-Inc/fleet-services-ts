@@ -19,7 +19,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { addDaysToDate, lagosDate } from '@auth/onboarding/domain/invoice-dates';
 import { toKobo } from '@auth/onboarding/domain/onboarding-order';
 import { standingTerms, storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
-import { loadInstallationFees, requiredInstallationFee } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { installationFeesFrom, requiredInstallationFee, requiredTrackingDevicePrice } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { methodFromChannel } from '@auth/onboarding/domain/payment-method';
 import { INVOICE_NUMBER_ALLOCATOR, type InvoiceNumberAllocator } from '@auth/onboarding/domain/ports/invoice-number.port';
 import { DeviceSetupPricingRepository } from '../../infrastructure/persistence/device-setup-pricing.repository';
@@ -61,11 +61,6 @@ export class DeviceSetupRequestPricingService {
     @Inject(DeviceSetupPricingRepository) private readonly records: DeviceSetupPricingRepository,
   ) {}
 
-  /** A tenant on an active subscription gets requested devices at no charge. */
-  async coveredBySubscription(tenantId: string) {
-    return Boolean(await this.periods.findActiveByTenant(tenantId, lagosDate(new Date())));
-  }
-
   async chargesFor(
     tenantId: string, quantity: number, tx?: EntityManager, confirmedPlanCode?: string,
   ): Promise<DeviceSetupRequestCharges> {
@@ -77,10 +72,10 @@ export class DeviceSetupRequestPricingService {
     }
     if (!planCode) throw new DeviceSetupRequestUnpricedError('the tenant has no active licence plan');
 
-    const [plan, facts, fees] = await Promise.all([
+    const [plan, facts, stored] = await Promise.all([
       this.plans.findByCode(planCode),
       period ? this.facts.facts(tenantId, period.applicationId) : null,
-      loadInstallationFees(this.settings),
+      this.settings.getAll(),
     ]);
     const customerType = facts?.customerType ?? first?.customer_type;
     if (!plan || (!period && (!plan.isActive || plan.validityDays <= 0))) throw new DeviceSetupRequestUnpricedError(`licence plan ${planCode} is unavailable`);
@@ -91,7 +86,8 @@ export class DeviceSetupRequestPricingService {
       planName: plan.name,
       quantity,
       licenceKobo: period ? 0 : toKobo(standingTerms(plan, storedBillingCycle(first?.billing_cycle)).firstPerDeviceNgn),
-      installationPerDeviceKobo: toKobo(requiredInstallationFee(customerType, fees)),
+      devicePerDeviceKobo: toKobo(requiredTrackingDevicePrice(stored)),
+      installationPerDeviceKobo: toKobo(requiredInstallationFee(customerType, installationFeesFrom(stored))),
     });
     if (!(charges.totalKobo > 0)) throw new DeviceSetupRequestUnpricedError('the prices come to nothing');
     return charges;
@@ -129,14 +125,17 @@ export class DeviceSetupRequestPricingService {
     const validityDays = plan ? standingTerms(plan, storedBillingCycle(facts?.billingCycle ?? first?.billing_cycle)).validityDays : null;
     const licence = charges.lines.find((l) => l.kind === 'licence');
     const planLine = { kind: 'plan', planCode: charges.planCode, name: charges.planName, quantity: 1, validityDays };
+    const device = { kind: 'tracking_device', planCode: null, name: 'Tracking device', validityDays: null };
     const installation = { kind: 'installation', planCode: null, name: 'Installation', validityDays: null };
+    const unit = (kind: string) => charges.lines.find((l) => l.kind === kind)?.unitPriceKobo ?? 0;
     // The price can move between approval and payment; the invoice states what was paid.
     const lines = charges.totalKobo === p.amountKobo
       ? [
         ...(licence ? [{ ...planLine, unitKobo: licence.unitPriceKobo }] : []),
-        { ...installation, quantity: p.quantity, unitKobo: charges.lines.find((l) => l.kind === 'installation')?.unitPriceKobo ?? 0 },
+        ...(unit('device') > 0 ? [{ ...device, quantity: p.quantity, unitKobo: unit('device') }] : []),
+        { ...installation, quantity: p.quantity, unitKobo: unit('installation') },
       ]
-      : [licence ? { ...planLine, unitKobo: p.amountKobo } : { ...installation, quantity: 1, unitKobo: p.amountKobo }];
+      : [licence ? { ...planLine, unitKobo: p.amountKobo } : { ...device, name: 'Tracking devices and installation', quantity: 1, unitKobo: p.amountKobo }];
     const number = await this.numbers.next(p.paidAt);
     const invoiceId = randomUUID();
     const email = facts?.billingEmail ?? p.email;

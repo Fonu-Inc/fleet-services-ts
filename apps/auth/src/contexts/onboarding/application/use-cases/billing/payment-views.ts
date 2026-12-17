@@ -32,6 +32,8 @@ function toBreakdownView(row: PaymentHistoryRow) {
     deviceCount: order.deviceCount,
     perDeviceNgn: order.perDeviceNgn,
     devicesNgn: order.devicesNgn,
+    trackingDevicePerDeviceNgn: order.trackingDevicePerDeviceNgn ?? 0,
+    trackingDevicesNgn: order.trackingDevicesNgn ?? 0,
     installationPerDeviceNgn: order.installationPerDeviceNgn,
     installationNgn: order.installationNgn,
     telecomMasterSimNgn: order.telecomMasterSimNgn ?? 0,

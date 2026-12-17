@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
-import { DeviceStockPurchaseService } from './device-stock-purchase.service';
-import { DeviceStockWaitlistRepository, type StockTx } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockCheckoutRepository } from '../../infrastructure/persistence/device-stock-checkout.repository';
 
 /** Holds stock for a tenant's device setup request on approval, or a tenant's own activation request. */
@@ -13,7 +12,6 @@ export class DeviceSetupStockApprovalService {
     @Inject(DeviceStockWaitlistRepository) private readonly repo: DeviceStockWaitlistRepository,
     @Inject(DeviceStockCheckoutRepository) private readonly checkouts: DeviceStockCheckoutRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly tenantPricing: DeviceSetupRequestPricingService,
-    @Inject(DeviceStockPurchaseService) private readonly purchases: DeviceStockPurchaseService,
   ) {}
   get enabled() { return this.repo.enabled; }
   /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
@@ -33,9 +31,8 @@ export class DeviceSetupStockApprovalService {
         plan = { model_id: model.id, reviewed_mix: [{ modelId: model.id, quantity: request.quantity, replacement: false }], wait_for_remainder: false };
       }
       if (!request.requestingEmail) throw new ConflictException('The customer needs a valid email to receive stock offers.');
-      const covered = await this.tenantPricing.coveredBySubscription(request.tenantId);
       // Priced even when all of it is waitlisted: stock that cannot be paid for is never reserved.
-      if (!covered) await this.tenantPricing.chargesFor(request.tenantId, 1, tx, confirmedPlanCode);
+      await this.tenantPricing.chargesFor(request.tenantId, 1, tx, confirmedPlanCode);
       await this.repo.allocate(tx);
       const base = {
         tenant_id: request.tenantId, application_id: null, reference: request.referenceNumber,
@@ -56,7 +53,7 @@ export class DeviceSetupStockApprovalService {
       }
       if (reserved < request.quantity && !plan.wait_for_remainder)
         throw new ConflictException('Stock changed since the customer reviewed it. Do not approve this quantity; ask the customer to review and submit again.');
-      const charges = reserved && !covered ? await this.tenantPricing.chargesFor(request.tenantId, reserved, tx) : null;
+      const charges = reserved ? await this.tenantPricing.chargesFor(request.tenantId, reserved, tx) : null;
       if (charges) {
         await this.checkouts.priceHeldSetupOffers(tx, request.id, charges.totalKobo / reserved);
       }
@@ -66,29 +63,8 @@ export class DeviceSetupStockApprovalService {
       // Last before commit, so a fleet refusal rolls back the holds and offers made above.
       await this.repo.setupRequests.decide({ id: request.id, tenantId: request.tenantId },
         { status: 'awaiting_payment', decidedBy: actorId, reason: note, charges, note: decisionNote });
-      if (covered && reserved) await this.settleCovered(request.id, tx);
       return true;
     });
-  }
-  /** Units the waitlist later holds for a subscribed tenant's request are free too. */
-  async settleCoveredWaitlist() {
-    const requests = await this.repo.atomic(tx => this.checkouts.heldTenantSetupRequests(tx));
-    for (const { id, tenant_id } of requests) {
-      if (!(await this.tenantPricing.coveredBySubscription(tenant_id))) continue;
-      await this.repo.atomic(tx => this.settleCovered(id, tx));
-    }
-  }
-  /** The subscription pays: held units settle as a payment would, with no checkout or offer email. */
-  private async settleCovered(requestId: string, tx: StockTx) {
-    const offers = await this.checkouts.heldSetupOffers(tx, requestId);
-    for (const offerId of offers) {
-      await this.repo.markPaid(offerId, tx);
-      // Covered units join the licence, so they show as covered and renew with it.
-      const paid = await this.checkouts.paidSetupOffer(tx, offerId);
-      if (paid) await this.tenantPricing.activateFirstStockPurchase(tx, paid.tenant_id, paid.quantity, new Date(paid.paid_at));
-    }
-    await this.checkouts.dropOfferEmails(tx, offers);
-    await this.purchases.syncPaidSetup(requestId, tx, 'Covered by subscription');
   }
   async tenantActivationRequest(tenantId: string, email: string, catalogId: string, quantity: number) {
     return this.repo.atomic(async tx => {

@@ -89,7 +89,7 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     fleetRequests = new FleetRequests(settings as never, sqlAuthDeviceStock(authRun));
     submit = new CreateDeviceSetupRequestUseCase(fleetRequests,{ generateId: randomUUID } as never,{} as never);
     const mockPricing = { chargesFor:async (_tenant:string, quantity:number)=>buildSetupRequestCharges({
-      quantity,planCode:'TEST',planName:'Test',licenceKobo:30000,installationPerDeviceKobo:20000,
+      quantity,planCode:'TEST',planName:'Test',licenceKobo:30000,devicePerDeviceKobo:0,installationPerDeviceKobo:20000,
     }), activateFirstStockPurchase:vi.fn(), recordStockPurchase:vi.fn() };
     const createService = (gateway: unknown, pricing: unknown = mockPricing) => deviceStockServices(repo, {
       fleet: sqlFleetStock(authRun), config: settings, gateway, pricing,

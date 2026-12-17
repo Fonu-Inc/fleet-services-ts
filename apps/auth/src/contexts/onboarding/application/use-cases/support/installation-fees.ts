@@ -51,6 +51,17 @@ export function telecomMasterSimNgnFrom(
   return stored[BILLING_SETTING_KEYS.telecomMasterSim]?.value ?? null;
 }
 
+export function trackingDeviceNgnFrom(
+  stored: Record<string, StoredBillingSetting>,
+): number | null {
+  return stored[BILLING_SETTING_KEYS.trackingDevice]?.value ?? null;
+}
+
+/** The one-time price of each tracking device; refuses when it isn't set. */
+export function requiredTrackingDevicePrice(stored: Record<string, StoredBillingSetting>): number {
+  return requirePrice(trackingDeviceNgnFrom(stored), 'The tracking device price');
+}
+
 export async function loadTelecomMasterSimNgn(
   settings: BillingSettingsRepository,
 ): Promise<number | null> {

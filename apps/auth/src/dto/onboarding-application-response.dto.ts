@@ -305,6 +305,9 @@ export class OnboardingOrderSchema {
   @ApiProperty() devicesNgn!: number;
   @ApiProperty() installationNgn!: number;
   @ApiProperty() installationPerDeviceNgn!: number;
+  @ApiPropertyOptional({ description: 'One-time price of each tracking device; absent on orders priced before devices were sold.' })
+  trackingDevicePerDeviceNgn?: number;
+  @ApiPropertyOptional() trackingDevicesNgn?: number;
   @ApiPropertyOptional({ description: 'Telecom Master SIM charge; 0 unless a new number was requested.' })
   telecomMasterSimNgn?: number;
   @ApiProperty() totalNgn!: number;

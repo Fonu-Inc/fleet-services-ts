@@ -6,7 +6,7 @@ import { ONBOARDING_APPLICATION_REPOSITORY, type OnboardingApplicationRepository
 import { M2M_LICENSE_PLAN_REPOSITORY, type M2mLicensePlanRepository } from '@auth/onboarding/domain/m2m-license-plan.repository';
 import { BILLING_SETTINGS_REPOSITORY, type BillingSettingsRepository } from '@auth/onboarding/domain/billing-settings.repository';
 import { buildOrderSummary, toKobo } from '@auth/onboarding/domain/onboarding-order';
-import { loadInstallationFees, requiredInstallationFee } from '@auth/onboarding/application/use-cases/support/installation-fees';
+import { installationFeesFrom, requiredInstallationFee, requiredTrackingDevicePrice } from '@auth/onboarding/application/use-cases/support/installation-fees';
 import { loadTaxRateBp } from '@auth/onboarding/application/use-cases/support/billing-terms';
 import { ONBOARDING_PAYMENT_REPOSITORY, type OnboardingPaymentRepository } from '@auth/onboarding/domain/onboarding-payment.repository';
 import { OrderQuotationService } from '@auth/onboarding/application/services/order-quotation.service';
@@ -81,10 +81,13 @@ export class DeviceStockOfferCheckoutService {
     const application = await this.applications.findById(applicationId);
     const plan = application?.m2mPlanCode && await this.plans.findByCode(application.m2mPlanCode);
     if (!application || !plan || !cycleTerms(plan, application.billingCycle)) throw new ConflictException('Pricing for this request is unavailable');
-    const [fees, tax, paid] = await Promise.all([
-      loadInstallationFees(this.settings), loadTaxRateBp(this.settings), this.onboardingPayments.findPaidForApplication(application.id),
+    const [stored, tax, paid] = await Promise.all([
+      this.settings.getAll(), loadTaxRateBp(this.settings), this.onboardingPayments.findPaidForApplication(application.id),
     ]);
-    return buildOrderSummary(plan, quantity, requiredInstallationFee(application.applicantType, fees), tax, 0, application.billingCycle, !paid);
+    return buildOrderSummary(
+      plan, quantity, requiredInstallationFee(application.applicantType, installationFeesFrom(stored)), requiredTrackingDevicePrice(stored),
+      tax, 0, application.billingCycle, !paid,
+    );
   }
   async checkout(id: string, offerId: string, token: unknown, reviewedAmount: unknown) {
     this.links.authenticate(id, token);

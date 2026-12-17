@@ -8,6 +8,7 @@ export const ADMIN_PRICES = {
   installationEnterpriseNgn: 15_000,
   installationOwnerOperatorNgn: 15_000,
   telecomMasterSimNgn: 700,
+  trackingDeviceNgn: 40_000,
 } as const;
 
 export const ADMIN_PLANS = [
@@ -20,6 +21,7 @@ export async function seedAdminPrices(settings: BillingSettingsRepository): Prom
     { key: 'installation_fee_enterprise_ngn', value: ADMIN_PRICES.installationEnterpriseNgn },
     { key: 'installation_fee_owner_operator_ngn', value: ADMIN_PRICES.installationOwnerOperatorNgn },
     { key: 'telecom_master_sim_ngn', value: ADMIN_PRICES.telecomMasterSimNgn },
+    { key: 'tracking_device_ngn', value: ADMIN_PRICES.trackingDeviceNgn },
   ], 'admin', []);
 }
 
