@@ -48,14 +48,14 @@ describe('seeding plan entitlements', () => {
   it('runs twice without duplicating or overwriting', async () => {
     await service.seed();
     await repository.save(
-      { ...(await repository.findByPlanCode('plan_starter_abc'))!, trialDays: 99 },
+      { ...(await repository.findByPlanCode('plan_starter_abc'))!, availableFor: ['enterprise'] },
     );
 
     const second = await service.seed();
 
     expect(second.seeded).toBe(0);
     // An operator's edit survives a restart.
-    expect((await repository.findByPlanCode('plan_starter_abc'))?.trialDays).toBe(99);
+    expect((await repository.findByPlanCode('plan_starter_abc'))?.availableFor).toEqual(['enterprise']);
   });
 
   it('skips a tier with no plan in this deployment', async () => {
@@ -84,7 +84,6 @@ describe('what the seeds actually entitle', () => {
     const starter = await service.effectiveFor('plan_starter_abc');
 
     expect(starter.quotas.vehicles).toBe(25);
-    expect(starter.trialDays).toBe(14);
   });
 
   it('gives Enterprise unlimited rather than a large number', async () => {

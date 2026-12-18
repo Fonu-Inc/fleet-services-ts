@@ -6,6 +6,7 @@ import { AUDIT_VERBS, auditVerbOf, type AuditVerb } from './audit-verb';
 import { USER_REPOSITORY } from './contexts/auth/session';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { csvDateTime, csvTable, humanize } from './readable-csv';
+import { describeUserAgent } from './user-agent-label';
 
 const MAX_PAGE_SIZE = 100;
 
@@ -24,6 +25,16 @@ export function entityLabelOf(entry: Pick<ActivityLogEntry, 'metadata'>): string
   return null;
 }
 const REPORT_MAX_ROWS = 5000;
+
+/** Where the action came from, when the producer recorded it. */
+export function accessOf(entry: Pick<ActivityLogEntry, 'metadata'>): { ipAddress: string | null; device: string | null } {
+  const ip = entry.metadata?.['ipAddress'];
+  const agent = entry.metadata?.['userAgent'];
+  return {
+    ipAddress: typeof ip === 'string' && ip.trim() ? ip : null,
+    device: typeof agent === 'string' && agent.trim() ? describeUserAgent(agent) : null,
+  };
+}
 
 /** The tenant audit screen's filters. The tenant always comes from the caller, never the query. */
 export type TenantAuditFilters = Pick<AuditLogQuery, 'search' | 'verb' | 'entityType' | 'from' | 'to'>;
@@ -56,7 +67,7 @@ export class TenantAuditLogUseCases {
       status: true,
       message: 'success',
       data: {
-        items: items.map((entry) => ({ ...entry, verb: auditVerbOf(entry.action), entityLabel: entityLabelOf(entry) })),
+        items: items.map((entry) => ({ ...entry, verb: auditVerbOf(entry.action), entityLabel: entityLabelOf(entry), ...accessOf(entry) })),
         total,
         page,
         limit,

@@ -265,6 +265,9 @@ export class NotificationPreferencesSchema {
 
   @ApiProperty()
   deviceInsights!: boolean;
+
+  @ApiProperty({ enum: ["off", "daily", "weekly", "monthly"], default: "weekly" })
+  drivingInsightsFrequency!: "off" | "daily" | "weekly" | "monthly";
 }
 
 export class NotificationPreferencesDataSchema {
@@ -986,9 +989,6 @@ export class SystemSubscriptionPlanSchema {
 
   @ApiProperty()
   customPricing!: boolean;
-
-  @ApiProperty({ nullable: true, type: Number })
-  trialDays!: number | null;
 
   @ApiProperty({ nullable: true })
   badge!: string | null;

@@ -154,6 +154,7 @@ export class DriverBehaviorController extends DriversControllerBase {
     await this.assertDriverInScope(tenantId, req, payload.driverId);
     if (payload.vehicleId) this.assertAmongOwned(await this.ownedVehicleIdsFor(this.vehicleRepository, tenantId, req), [payload.vehicleId]);
     const data = await this.driverBehaviorUseCase.recordEvent(tenantId, payload);
+    if (!data) return { status: true, message: "Not recorded: no active violation rule covers this event type", data: null };
     await this.violations.onHarshEvent({
       tenantId,
       type: payload.type as ViolationType,

@@ -9,6 +9,7 @@ import {
   UseGuards,
   Post,
   Query,
+  Body,
 } from "@nestjs/common";
 import {
   ApiOperation,
@@ -26,11 +27,15 @@ import {
   ResolveAlertUseCase,
   AlertNotFoundError,
   GetAlertStatsUseCase,
+  AlertInboxUseCase,
 } from "./contexts/fleet/alerts";
 import { ALERT_STATUSES, Alert as FleetAlert, AlertStatus } from "./contexts/fleet/alerts/domain/alert.entity";
 import { AlertStatsResponse, AlertResponse, AlertListResponse } from "./dto/fleet.schema";
 import { TenantScoped } from "./tenant-scoped.decorator";
-import { Portals, OnResource } from "@shared/access";
+import { Portals, OnResource, Requires } from "@shared/access";
+import { alertPosition } from "./contexts/fleet/tracking/domain/alert-position";
+import { AlertDetailService } from "./alert-detail.service";
+import { AlertInboxActionDto } from "./dto/alert-inbox.dto";
 import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { on, rethrowAs } from "@shared/errors";
@@ -38,6 +43,7 @@ import { on, rethrowAs } from "@shared/errors";
 const alertRules = [on(AlertNotFoundError, (error) => new NotFoundException(error.message))];
 
 const MAX_ALERTS = 200;
+const INBOX_PAGE = 20;
 
 function alertTimeParam(name: string, value?: string): Date | undefined {
   if (!value) return undefined;
@@ -62,6 +68,8 @@ export class AlertsController extends BaseFleetController {
     @Inject(GetAlertStatsUseCase) private readonly getAlertStatsUseCase: GetAlertStatsUseCase,
     @Inject(ALERT_REPOSITORY) private readonly alerts: AlertRepository,
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
+    @Inject(AlertInboxUseCase) private readonly inbox: AlertInboxUseCase,
+    @Inject(AlertDetailService) private readonly detail: AlertDetailService,
   ) {
     super(auditLog, bus);
   }
@@ -109,6 +117,79 @@ export class AlertsController extends BaseFleetController {
     });
     const data = alerts.map((alert) => this.serializeAlert(alert));
     return { status: true, message: "success", data } as unknown as AlertListResponse;
+  }
+
+  @Get("inbox")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  @ApiOperation({
+    summary: "Notification bell",
+    description: "Unresolved alerts from the last 30 days that the caller has not cleared, newest first, with the caller's own read state.",
+  })
+  @ApiQuery({ name: "limit", required: false, type: Number, description: "Default 20, maximum 200" })
+  async listInbox(@Req() req: FleetRequestContext, @Query("limit") limit?: string) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const page = Math.min(Math.max(Math.floor(Number(limit)) || INBOX_PAGE, 1), MAX_ALERTS);
+    const { total, unread, items } = await this.inbox.list(tenantId, this.userIdOf(req), owned, page);
+    const data = {
+      total,
+      unread,
+      items: items.map(({ alert, read }) => ({
+        id: alert.id,
+        type: alert.type,
+        severity: alert.severity,
+        status: alert.status,
+        vehicleId: alert.vehicleId,
+        details: alert.details,
+        ...alertPosition(alert.details),
+        triggeredAt: alert.triggeredAt.toISOString(),
+        read,
+      })),
+    };
+    return { status: true, message: "success", data };
+  }
+
+  @Post("inbox/read")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  @Requires("tenant.alerts.read")
+  @ApiOperation({ summary: "Mark bell alerts seen", description: "Per person. Without alertIds, every alert in the caller's bell." })
+  async markInboxRead(@Body() body: AlertInboxActionDto, @Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const data = await this.inbox.markRead(tenantId, this.userIdOf(req), owned, body.alertIds);
+    return { status: true, message: "success", data };
+  }
+
+  @Post("inbox/clear")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  @Requires("tenant.alerts.read")
+  @ApiOperation({
+    summary: "Clear bell alerts",
+    description: "Removes alerts from the caller's bell only; the alert itself and colleagues' bells are untouched. Without alertIds, clears every alert in the bell.",
+  })
+  async clearInbox(@Body() body: AlertInboxActionDto, @Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const owned = await this.ownedVehicleIdsFor(this.vehicles, tenantId, req);
+    const data = await this.inbox.clear(tenantId, this.userIdOf(req), owned, body.alertIds);
+    return { status: true, message: "success", data };
+  }
+
+  @Get(":id")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER)
+  @ApiOperation({
+    summary: "Alert details",
+    description: "What happened, when, where and why: the vehicle, driver, zone or violation rule behind the alert, its position and a one-line reason.",
+  })
+  async getAlert(@Param("id") id: string, @Req() req: FleetRequestContext) {
+    const tenantId = this.tenantIdFromRequest(req);
+    await this.assertAlertInScope(tenantId, id, req);
+    const alert = await this.alerts.findById(tenantId, id);
+    if (!alert) throw new NotFoundException("Alert not found");
+    const [context, read] = await Promise.all([
+      this.detail.describe(alert),
+      this.inbox.isRead(tenantId, this.userIdOf(req), id),
+    ]);
+    return { status: true, message: "success", data: { ...this.serializeAlert(alert), ...context, read } };
   }
 
   @Post(":id/acknowledge")
@@ -184,7 +265,9 @@ export class AlertsController extends BaseFleetController {
     };
   }
 
-  /** Health check */
+  private userIdOf(req: FleetRequestContext): string {
+    return req.user?.userId ?? "system";
+  }
 
   /** An owner operator acts only on alerts raised on their own vehicles; any other reads as not found. */
   private async assertAlertInScope(tenantId: string, id: string, req: FleetRequestContext): Promise<void> {

@@ -43,9 +43,6 @@ function validatePatch(patch: UpdatePlanEntitlementsCommand['patch']): void {
   if (patch.paymentModel && !PAYMENT_MODELS.includes(patch.paymentModel)) {
     throw new InvalidPlanEntitlementsError('paymentModel is invalid');
   }
-  if (patch.trialDays !== undefined && (!Number.isInteger(patch.trialDays) || patch.trialDays < 0)) {
-    throw new InvalidPlanEntitlementsError('trialDays must be a non-negative integer');
-  }
   if (patch.availableFor && patch.availableFor.some((value) => !ORGANISATION_TYPES.includes(value))) {
     throw new InvalidPlanEntitlementsError('availableFor contains an invalid organisation type');
   }

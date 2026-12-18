@@ -9,7 +9,6 @@ const settings = (over: Partial<EnforcementSettings> = {}): EnforcementSettings 
   autoSuspendEnabled: true,
   autoSuspendCapPerRun: 10,
   paused: false,
-  onboardingTrialDaysOverride: null,
   updatedAt: null,
   updatedBy: null,
   ...over,

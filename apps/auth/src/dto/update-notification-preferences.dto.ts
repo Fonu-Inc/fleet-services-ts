@@ -1,4 +1,6 @@
-import { IsBoolean, IsOptional } from "class-validator";
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import { IsBoolean, IsIn, IsOptional } from "class-validator";
+import { DRIVING_INSIGHTS_FREQUENCIES, type DrivingInsightsFrequency } from "../contexts/auth/session/domain/ports/user-repository.port";
 
 export class UpdateNotificationPreferencesDto {
   @IsOptional()
@@ -40,4 +42,9 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   deviceInsights?: boolean;
+
+  @ApiPropertyOptional({ enum: DRIVING_INSIGHTS_FREQUENCIES, description: "How often the driving insights report is sent by email and in-app" })
+  @IsOptional()
+  @IsIn(DRIVING_INSIGHTS_FREQUENCIES)
+  drivingInsightsFrequency?: DrivingInsightsFrequency;
 }

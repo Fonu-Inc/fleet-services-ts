@@ -1,6 +1,6 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { errorMessage } from '@shared/errors';
-import { renderTemplate } from '@shared/mailer';
+import { MailerService, SUPPORT_EMAIL, renderTemplate } from '@shared/mailer';
 import {
   ONBOARDING_VERIFICATION_CODE_SUBJECT,
   ONBOARDING_VERIFICATION_CODE_TEMPLATE,
@@ -25,6 +25,7 @@ export class MailerOnboardingVerificationNotifier
 
   constructor(
     @Inject(NotificationSendClient) private readonly notifications: NotificationSendClient,
+    @Optional() @Inject(MailerService) private readonly mailer?: MailerService,
   ) {}
 
   async sendEmailCode(input: VerificationCodeMessage): Promise<void> {
@@ -38,6 +39,7 @@ export class MailerOnboardingVerificationNotifier
           organizationName: input.organizationName,
           expiry: expiryInWords(VERIFICATION_CODE_TTL_MS / 60_000),
           year: String(new Date().getFullYear()),
+          supportEmail: (await this.mailer?.supportEmail()) ?? SUPPORT_EMAIL,
         }),
         contentType: 'html',
         notificationType: 'onboarding_verification_code',

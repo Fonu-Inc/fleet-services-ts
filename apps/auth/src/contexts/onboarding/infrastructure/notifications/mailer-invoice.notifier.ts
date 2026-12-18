@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { errorMessage, orFallback } from '@shared/errors';
 import { MailerService, type MailAttachment } from '@shared/mailer';
 import { lagosDate } from '@auth/onboarding/domain/invoice-dates';
@@ -11,6 +11,7 @@ import type {
   InvoiceEmail,
   InvoiceNotifier,
 } from '@auth/onboarding/domain/ports/invoice-notifier.port';
+import { SupportContactProvider } from '../../../../support-contact.provider';
 
 const naira = new Intl.NumberFormat('en-NG', {
   style: 'currency',
@@ -25,7 +26,10 @@ function escapeHtml(value: string): string {
 export class MailerInvoiceNotifier implements InvoiceNotifier {
   private readonly logger = new Logger(MailerInvoiceNotifier.name);
 
-  constructor(@Inject(MailerService) private readonly mailer: MailerService) {}
+  constructor(
+    @Inject(MailerService) private readonly mailer: MailerService,
+    @Optional() @Inject(SupportContactProvider) private readonly support?: SupportContactProvider,
+  ) {}
 
   async sendInvoice(input: InvoiceEmail): Promise<void> {
     const attachments = await this.attachments(input);
@@ -53,7 +57,7 @@ export class MailerInvoiceNotifier implements InvoiceNotifier {
     if (!input.invoice) return undefined;
     const invoice = input.invoice;
     return orFallback(
-      async () => [await invoicePdfAttachment({ invoice, today: lagosDate(new Date()) })],
+      async () => [await invoicePdfAttachment({ invoice, today: lagosDate(new Date()), support: await this.support?.get() })],
       undefined,
       (error) => this.logger.warn(`invoice_pdf_failed:${input.invoiceNumber}:${errorMessage(error)}`),
     );

@@ -4,7 +4,7 @@ import { AppConfigService } from "@shared/config";
 import { type ServiceCaller, createServiceCaller } from "@shared/identity";
 import { errorMessage, orFallback } from "@shared/errors";
 
-export type NotificationRecipient = { id?: string; email?: string | null; role?: string; preferences?: Record<string, boolean> };
+export type NotificationRecipient = { id?: string; email?: string | null; role?: string; preferences?: Record<string, boolean>; drivingInsightsFrequency?: string };
 
 /** The tenant users' own notification switches, as auth holds them. */
 @Injectable()

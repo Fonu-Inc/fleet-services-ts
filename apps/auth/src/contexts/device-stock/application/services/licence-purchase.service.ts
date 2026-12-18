@@ -75,9 +75,9 @@ export class LicencePurchaseService {
         kind: 'plan', planCode: quote.planCode, name: quote.planName, quantity: 1, unitKobo: quote.amountKobo, validityDays: quote.validityDays,
       });
       await this.records.insertPaidPayment(tx, randomUUID(), {
-        applicationId: source.id, tenantId: actor.tenantId, reference: `LIC-${randomUUID()}`, provider: 'demo',
+        applicationId: source.id, tenantId: actor.tenantId, reference: `LIC-${number.year}-${String(number.sequence).padStart(4, '0')}`, provider: 'demo',
         amountKobo: quote.amountKobo, email, planCode: quote.planCode, quantity: quote.deviceCount, invoiceId, customerName,
-        paidAt: now, method: 'other', note: 'Licence payment',
+        paidAt: now, method: 'card', note: 'Licence payment',
       });
       const periodEnd = addDaysToDate(today, quote.validityDays);
       await this.records.insertPeriod(tx, {

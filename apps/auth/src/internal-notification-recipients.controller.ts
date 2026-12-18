@@ -12,6 +12,11 @@ function csv(value: string | undefined): Set<string> | null {
   return items.length ? new Set(items) : null;
 }
 
+/** Only the on/off switches: other services read preferences as a map of booleans. */
+function switchesOf(preferences: object | undefined): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(preferences ?? {}).filter(([, value]) => typeof value === 'boolean'));
+}
+
 /** Who in a tenant can be notified, for the notification and fleet services. Auth owns the users and their toggles. */
 @ApiExcludeController()
 @Portals('service')
@@ -57,7 +62,8 @@ export class InternalNotificationRecipientsController {
         phoneNumber: user.profile?.phoneNumber ?? null,
         role: user.role,
         organizationType,
-        preferences: user.notificationPreferences,
+        preferences: switchesOf(user.notificationPreferences),
+        drivingInsightsFrequency: user.notificationPreferences?.drivingInsightsFrequency ?? 'weekly',
         permissions: access.permissions,
       }];
     });

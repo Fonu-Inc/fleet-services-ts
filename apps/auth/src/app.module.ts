@@ -133,6 +133,7 @@ import { InvoiceSeriesInvoiceNumbers } from './invoice-number.allocator';
 import { SystemBillingInvoicesController } from './system-billing-invoices.controller';
 import { SystemBillingEnforcementController } from './system-billing-enforcement.controller';
 import { TenantBillingController } from './tenant-billing.controller';
+import { GetTenantBillingContactUseCase } from '@auth/onboarding/application/use-cases/billing/tenant-billing-contact.use-case';
 import { TenantSubscriptionController } from './tenant-subscription.controller';
 import {
   InMemorySubscriptionLifecycleRepository,
@@ -155,6 +156,7 @@ import {
   GetTenantBillingOverviewUseCase,
   ListTenantBillingActivityUseCase,
 } from '@auth/onboarding/application/use-cases/billing/tenant-billing-overview.use-cases';
+import { GetTenantSubscriptionActivityUseCase } from '@auth/onboarding/application/use-cases/billing/tenant-subscription-activity.use-case';
 import { RenewalSweepService } from './renewal-sweep.service';
 import { BundleExpirySweepService } from './bundle-expiry-sweep.service';
 import { CarrierUsageSyncService } from './carrier-usage-sync.service';
@@ -220,7 +222,6 @@ import {
 } from './in-memory-enforcement-automation.repositories';
 import { ENFORCEMENT_NOTIFIER } from './contexts/onboarding/domain/ports/enforcement-notifier.port';
 import { MailerEnforcementNotifier } from './contexts/onboarding/infrastructure/notifications/mailer-enforcement.notifier';
-import { TrialDaysResolver } from './trial-days.resolver';
 import { ENFORCEMENT_SETTINGS_REPOSITORY } from './enforcement-settings.repository';
 import { MikroEnforcementSettingsRepository } from './mikro-enforcement-settings.repository';
 import {
@@ -627,10 +628,6 @@ import { TENANT_QUOTA_OVERRIDES_REPOSITORY } from './tenant-quota-overrides.repo
 import { InMemoryTenantQuotaOverridesRepository } from './in-memory-tenant-quota-overrides.repository';
 import { MikroTenantQuotaOverridesRepository } from './mikro-tenant-quota-overrides.repository';
 import { UpdateTenantQuotasUseCase } from './update-tenant-quotas.use-case';
-import { TENANT_TRIAL_REPOSITORY } from './tenant-trial.repository';
-import { InMemoryTenantTrialRepository } from './in-memory-tenant-trial.repository';
-import { MikroTenantTrialRepository } from './mikro-tenant-trial.repository';
-import { ConvertTenantTrialUseCase, ExtendTenantTrialUseCase } from './tenant-trial.use-cases';
 import { TENANT_DATA_EXPORT_REPOSITORY } from './tenant-data-export.repository';
 import { InMemoryTenantDataExportRepository } from './in-memory-tenant-data-export.repository';
 import { MikroTenantDataExportRepository } from './mikro-tenant-data-export.repository';
@@ -718,6 +715,7 @@ import { ResendSystemAdminInviteUseCase } from './resend-system-admin-invite.use
 import { ResendSystemTenantInviteUseCase } from './resend-system-tenant-invite.use-case';
 import { SYSTEM_FEATURE_FLAG_REPOSITORY } from './system-feature-flag.repository';
 import { SYSTEM_SETTINGS_REPOSITORY } from './system-settings.repository';
+import { SupportContactProvider } from './support-contact.provider';
 import { UpdateSystemFeatureFlagUseCase } from './update-system-feature-flag.use-case';
 import { FeatureFlagHistoryUseCase } from './feature-flag-history.use-case';
 import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
@@ -1447,6 +1445,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
         config: AppConfigService,
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
+    SupportContactProvider,
 
     InMemorySystemFeatureFlagRepository,
     MikroSystemFeatureFlagRepository,
@@ -1641,7 +1640,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     CreateSystemAdminUseCase,
     CreateSystemAdminInviteUseCase,
     CreateSystemTenantUseCase,
-    TrialDaysResolver,
     CancelSystemAdminInviteUseCase,
     DeleteSystemTenantUseCase,
     ExportSystemDeviceInventoryUseCase,
@@ -1927,19 +1925,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
     UpdateTenantQuotasUseCase,
-    InMemoryTenantTrialRepository,
-    MikroTenantTrialRepository,
-    {
-      provide: TENANT_TRIAL_REPOSITORY,
-      inject: [InMemoryTenantTrialRepository, MikroTenantTrialRepository, AppConfigService],
-      useFactory: (
-        inMemory: InMemoryTenantTrialRepository,
-        mikro: MikroTenantTrialRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
-    },
-    ExtendTenantTrialUseCase,
-    ConvertTenantTrialUseCase,
     InMemoryTenantDataExportRepository,
     MikroTenantDataExportRepository,
     {
@@ -2205,12 +2190,14 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ListTenantInvoicesUseCase,
     GetTenantInvoiceUseCase,
     GetTenantLicenceUseCase,
+    GetTenantBillingContactUseCase,
     ListTenantQuotationsUseCase,
     GetTenantQuotationUseCase,
     ListTenantPaymentsUseCase,
     GetTenantPaymentUseCase,
     GetTenantBillingOverviewUseCase,
     ListTenantBillingActivityUseCase,
+    GetTenantSubscriptionActivityUseCase,
     PayRenewalFromWalletUseCase,
     PayRenewalByCardUseCase,
     GetEnforcementSettingsUseCase,

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { optionalFullAddressLine } from '@shared/nigeria';
 import { Role } from '@shared/rbac';
 import {
@@ -38,9 +38,6 @@ import {
 } from './tenant-onboarding.repository';
 import { validateTenantDeviceProvisioningSelection } from '@auth/device-catalog/domain/system-device-catalog.validation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { trialEndsAfter } from './tenant-trial';
-import { TrialDaysResolver } from './trial-days.resolver';
-import { TENANT_TRIAL_REPOSITORY, type TenantTrialRepository } from './tenant-trial.repository';
 import {
   ORGANIZATION_NAME_REGISTRY,
   type OrganizationNameRegistry,
@@ -115,11 +112,6 @@ export class CreateSystemTenantUseCase {
     private readonly tenantOnboardingRepository: TenantOnboardingRepository,
     @Inject(SUBSCRIPTION_PLAN_REPOSITORY)
     private readonly planRepository: SubscriptionPlanRepository,
-    @Inject(TrialDaysResolver)
-    private readonly trialDaysResolver: TrialDaysResolver,
-    @Optional()
-    @Inject(TENANT_TRIAL_REPOSITORY)
-    private readonly trials?: TenantTrialRepository,
     @Inject(ORGANIZATION_NAME_REGISTRY)
     private readonly organizationNames?: OrganizationNameRegistry,
   ) {}
@@ -244,10 +236,6 @@ export class CreateSystemTenantUseCase {
     } catch (error) {
       await this.organizationNames?.release(holder);
       throw error;
-    }
-    const trialDays = await this.trialDaysResolver.resolve(plan);
-    if (trialDays && trialDays > 0) {
-      await this.trials?.startIfAbsent(tenantId, now, trialEndsAfter(now, trialDays));
     }
     await this.inviteRepository.save({
       id: this.idGenerator.generate(),

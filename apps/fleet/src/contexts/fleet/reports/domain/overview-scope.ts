@@ -1,5 +1,5 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
-import { isOwnerOperatorLedOrganisation, Role } from "@shared/rbac";
+import { isOwnerOperatorLedOrganisation, normalizeRole, Role } from "@shared/rbac";
 
 /**
  * Who the overview is being built for. tenantId is the outer boundary; an owner
@@ -32,7 +32,7 @@ export function resolveOverviewScope(user?: OverviewRequestUser): OverviewScope 
     throw new UnauthorizedException("Tenant context is missing from the access token");
   }
 
-  const role = user?.role?.trim();
+  const role = normalizeRole(user?.role);
   if (!role || !OVERVIEW_ROLES.includes(role)) {
     throw new ForbiddenException("This overview is available to enterprise admins and owner operators only");
   }

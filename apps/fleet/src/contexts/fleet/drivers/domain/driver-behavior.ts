@@ -29,6 +29,7 @@ export type StoredBehaviorEvent = {
 export type BehaviorEventFilters = {
   driverId?: string;
   type?: BehaviorEventType;
+  types?: BehaviorEventType[];
   severity?: BehaviorSeverity;
   since?: Date;
   // null lifts the cap: scoring must see every event in the window.

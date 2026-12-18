@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { emailButton, emailList, emailParagraph, MailerService, SUPPORT_EMAIL } from '@shared/mailer';
+import { emailButton, emailList, emailParagraph, MailerService } from '@shared/mailer';
 import type {
   EnforcementEmail,
   EnforcementNotifier,
@@ -50,7 +50,6 @@ export class MailerEnforcementNotifier implements EnforcementNotifier {
         paragraphs: copy.paragraphs.map((text) => emailParagraph(fill(text, values))).join('\n'),
         itemsBlock: copy.showItems ? this.itemsBlock(email.items) : '',
         payBlock: email.kind === 'restored' ? '' : emailButton('Pay now', values.payUrl),
-        supportEmail: SUPPORT_EMAIL,
         year: String(new Date().getFullYear()),
       },
     });
@@ -67,7 +66,6 @@ export class MailerEnforcementNotifier implements EnforcementNotifier {
       graceDays: graceDaysText(email.graceDays),
       suspendOn: email.suspendOn,
       payUrl: new URL('/billing', this.config.app.tenantAppUrl).toString(),
-      supportEmail: SUPPORT_EMAIL,
     };
   }
 

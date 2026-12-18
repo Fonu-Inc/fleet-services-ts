@@ -112,6 +112,9 @@ export class ViolationSummaryQueryDto {
   @ApiPropertyOptional({ enum: VIOLATION_SEVERITIES, description: "Narrows items only" })
   @IsOptional() @IsString() severity?: string;
 
+  @ApiPropertyOptional({ enum: VIOLATION_TYPES, description: "Narrows items only" })
+  @IsOptional() @IsString() type?: string;
+
   @ApiPropertyOptional({ description: "Narrows items only: event id, rule name, driver name or plate" })
   @IsOptional() @IsString() search?: string;
 
@@ -210,6 +213,7 @@ export class ViolationSubjectSchema {
 export class ViolationSummarySchema {
   @ApiProperty() total!: number;
   @ApiProperty() criticalCount!: number;
+  @ApiProperty({ type: ViolationSeverityCountsSchema, description: "Violations per severity over the window" }) bySeverity!: ViolationSeverityCountsSchema;
   @ApiProperty() subjectsWithViolations!: number;
   @ApiProperty() repeatOffenders!: number;
   @ApiProperty({ type: [ViolationSubjectSchema] }) subjects!: ViolationSubjectSchema[];

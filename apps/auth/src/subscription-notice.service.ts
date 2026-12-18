@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
-import { emailButton, emailDetails, emailParagraph, MailerService, SUPPORT_EMAIL, type MailAttachment } from '@shared/mailer';
+import { emailButton, emailDetails, emailParagraph, MailerService, type MailAttachment } from '@shared/mailer';
 import {
   M2M_LICENSE_PLAN_REPOSITORY,
   type M2mLicensePlanRepository,
@@ -23,6 +23,7 @@ import {
 } from '@auth/onboarding/domain/subscription-lifecycle';
 import { ENFORCEMENT_PAGE_TEMPLATE } from '@auth/onboarding/infrastructure/notifications/enforcement-notice.templates';
 import { TenantNotificationPublisher } from './tenant-notification.publisher';
+import { SupportContactProvider } from './support-contact.provider';
 import {
   ENFORCEMENT_NOTICE_REPOSITORY,
   type EnforcementNoticeRepository,
@@ -83,6 +84,7 @@ export class SubscriptionNoticeService {
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
     @Optional() @Inject(TenantNotificationPublisher) private readonly sms?: TenantNotificationPublisher,
     @Optional() @Inject(INVOICE_REPOSITORY) private readonly invoices?: InvoiceRepository,
+    @Optional() @Inject(SupportContactProvider) private readonly support?: SupportContactProvider,
   ) {}
 
   async reminder(input: {
@@ -172,6 +174,7 @@ export class SubscriptionNoticeService {
           invoice,
           today: lagosDate(new Date()),
           periodEnd,
+          support: await this.support?.get(),
         }),
       ];
     }, undefined, (error) => {
@@ -276,7 +279,6 @@ export class SubscriptionNoticeService {
             paragraphs: greeting + mail.paragraphs.map(emailParagraph).join('\n'),
             itemsBlock: details,
             payBlock: mail.action ? emailButton(mail.action, billingUrl) : '',
-            supportEmail: SUPPORT_EMAIL,
             year: String(new Date().getFullYear()),
           },
           attachments: mail.attachments,

@@ -36,10 +36,12 @@ import { TenantScoped } from "./tenant-scoped.decorator";
 import {
   RULE_ENTITIES,
   VIOLATION_SEVERITIES,
+  VIOLATION_TYPES,
   ViolationRuleInputError,
   type RuleEntity,
   type ViolationSeverity,
   type ViolationStatus,
+  type ViolationType,
 } from "./violations.domain";
 import { ViolationNotFoundError, ViolationRuleNotFoundError, ViolationsService, type Owned } from "./violations.service";
 import { on, rethrowAs } from "@shared/errors";
@@ -194,6 +196,9 @@ export class ViolationsController extends BaseFleetController {
     if (q.severity !== undefined && !(VIOLATION_SEVERITIES as readonly string[]).includes(q.severity)) {
       throw new BadRequestException({ message: `severity must be one of ${VIOLATION_SEVERITIES.join(", ")}`, field: "severity" });
     }
+    if (q.type !== undefined && !(VIOLATION_TYPES as readonly string[]).includes(q.type)) {
+      throw new BadRequestException({ message: `type must be one of ${VIOLATION_TYPES.join(", ")}`, field: "type" });
+    }
     const data = await this.violations.summary(
       tenantId,
       {
@@ -203,6 +208,7 @@ export class ViolationsController extends BaseFleetController {
         vehicleId: q.vehicle_id || undefined,
         driverId: q.driver_id || undefined,
         severity: q.severity as ViolationSeverity | undefined,
+        type: q.type as ViolationType | undefined,
         search: q.search?.slice(0, 100),
         page,
         limit,

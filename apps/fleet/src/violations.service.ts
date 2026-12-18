@@ -88,6 +88,7 @@ export type ViolationSummaryQuery = {
   driverId?: string;
   /** Narrow the items page only; the totals and subjects cover every severity. */
   severity?: ViolationSeverity;
+  type?: ViolationType;
   search?: string;
   page: number;
   limit: number;
@@ -228,7 +229,7 @@ export class ViolationsService {
       this.repo.subjectTotals(tenantId, scope, subject),
       this.repo.ruleUse(tenantId, scope, subject, starts),
       this.repo.listRules(tenantId, query.entity),
-      this.repo.pageViolations(tenantId, { ...scope, severity: query.severity, search: query.search, offset: (query.page - 1) * query.limit, limit: query.limit }),
+      this.repo.pageViolations(tenantId, { ...scope, severity: query.severity, type: query.type, search: query.search, offset: (query.page - 1) * query.limit, limit: query.limit }),
     ]);
     const ruleById = new Map(rules.map((r) => [r.id, r]));
     // Uses of a rule in its own quota period (day, week or month), per subject.
@@ -268,6 +269,10 @@ export class ViolationsService {
     return {
       total: totals.reduce((n, t) => n + t.total, 0),
       criticalCount: totals.reduce((n, t) => n + t.bySeverity.critical, 0),
+      bySeverity: totals.reduce(
+        (acc, t) => ({ low: acc.low + t.bySeverity.low, medium: acc.medium + t.bySeverity.medium, high: acc.high + t.bySeverity.high, critical: acc.critical + t.bySeverity.critical }),
+        { low: 0, medium: 0, high: 0, critical: 0 },
+      ),
       subjectsWithViolations: subjects.length,
       repeatOffenders: subjects.filter((s) => s.repeatOffender).length,
       subjects,

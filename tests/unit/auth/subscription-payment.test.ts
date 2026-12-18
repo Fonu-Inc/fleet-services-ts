@@ -26,7 +26,6 @@ function plan(overrides: Partial<StoredSubscriptionPlan> = {}): StoredSubscripti
     maxActiveVehicles: null,
     maxUsers: null,
     customPricing: false,
-    trialDays: null,
     badge: null,
     ctaLabel: "Choose",
     features: [],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EMAIL_ASSET_BASE_URL, emailCode, emailLayout, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
+import { DEFAULT_EMAIL_ASSET_BASE_URL, emailCode, emailLayout, MailerService, renderTemplate, SUPPORT_EMAIL } from '@shared/mailer';
 import { BILLING_INVOICE_TEMPLATE } from '../../../apps/auth/src/templates/billing-invoice.template';
 import { FORGOT_PASSWORD_EMAIL_TEMPLATE } from '../../../apps/auth/src/templates/forgot-password.template';
 import { INVITE_USER_TEMPLATE } from '../../../apps/auth/src/templates/invite-user.template';
@@ -56,6 +56,24 @@ describe('email layout', () => {
     expect(html).toContain('Need Help?');
     expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
     expect(html).not.toMatch(/\{\{/);
+  });
+
+  it('uses the admin-set support email in the layout at send time', async () => {
+    const sent: Array<{ body: string }> = [];
+    const mailer = new MailerService({ send: async (m: { body: string }) => { sent.push(m); } } as never);
+    mailer.useSupportContacts({ supportEmail: async () => 'help@ops.test' });
+    await mailer.send({ to: 'a@b.test', subject: 'S', template: APPLICATION_REJECTED_TEMPLATE, variables: { organizationName: 'Acme', reference: 'APP-1', reason: 'r', applyLink: 'https://app.test/apply', ...year } });
+    expect(sent[0].body).toContain('mailto:help@ops.test');
+    expect(sent[0].body).not.toContain(SUPPORT_EMAIL);
+    expect(sent[0].body).not.toMatch(/\{\{/);
+  });
+
+  it('falls back to the default support email when the admin one cannot be read', async () => {
+    const sent: Array<{ body: string }> = [];
+    const mailer = new MailerService({ send: async (m: { body: string }) => { sent.push(m); } } as never);
+    mailer.useSupportContacts({ supportEmail: async () => { throw new Error('down'); } });
+    await mailer.send({ to: 'a@b.test', subject: 'S', template: emailLayout({ title: 'T', body: 'B' }) });
+    expect(sent[0].body).toContain(`mailto:${SUPPORT_EMAIL}`);
   });
 
   it('drops the sign-off for internal mail', () => {

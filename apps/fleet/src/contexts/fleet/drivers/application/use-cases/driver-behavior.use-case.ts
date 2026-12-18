@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import {
   BEHAVIOR_EVENT_REPOSITORY,
@@ -19,6 +19,7 @@ import {
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../domain/repositories/driver.repository";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../../alerts/domain/alert.repository";
 import { regionForPosition, UNKNOWN_REGION } from "../../../reports/domain/region-from-position";
+import { EnabledBehaviorTypes } from "../../../../../behavior-event-gate";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GEOFENCE_ALERT_TYPES = ["geofence_entry", "geofence_exit", "geofence_dwell", "geofence_speeding"];
@@ -30,6 +31,7 @@ export class DriverBehaviorUseCase {
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
     @Inject(ALERT_REPOSITORY) private readonly alerts: AlertRepository,
     @Inject(GEOFENCE_ALERT_READ_REPOSITORY) private readonly reads: GeofenceAlertReadRepository,
+    @Optional() @Inject(EnabledBehaviorTypes) private readonly enabled?: Pick<EnabledBehaviorTypes, "isEnabled">,
   ) {}
 
   async summary(
@@ -220,7 +222,7 @@ export class DriverBehaviorUseCase {
     return { markedRead: permitted.length, ignored: alertIds.length - permitted.length };
   }
 
-  /** Ingest point for telemetry-derived events. */
+  /** Ingest point for telemetry-derived events. Null when the account has no active rule for the type, so nothing is recorded. */
   async recordEvent(
     tenantId: string,
     input: {
@@ -245,6 +247,7 @@ export class DriverBehaviorUseCase {
     if (Number.isNaN(occurredAt.getTime())) {
       throw new BadRequestException("occurredAt must be a valid timestamp");
     }
+    if (this.enabled && !(await this.enabled.isEnabled(tenantId, input.type))) return null;
 
     const event: StoredBehaviorEvent = {
       id: randomUUID(),

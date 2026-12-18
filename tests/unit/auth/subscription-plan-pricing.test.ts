@@ -37,7 +37,6 @@ function seedPlan(overrides: Partial<StoredSubscriptionPlan> = {}): StoredSubscr
     maxActiveVehicles: null,
     maxUsers: null,
     customPricing: false,
-    trialDays: null,
     badge: null,
     ctaLabel: "Choose plan",
     features: [],

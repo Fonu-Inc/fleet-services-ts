@@ -121,9 +121,9 @@ export class RecordedBehaviorEventSchema {
   occurredAt!: string;
 }
 
-export class RecordedBehaviorEventResponse extends StandardApiResponse<RecordedBehaviorEventSchema> {
-  @ApiProperty({ type: RecordedBehaviorEventSchema })
-  data!: RecordedBehaviorEventSchema;
+export class RecordedBehaviorEventResponse extends StandardApiResponse<RecordedBehaviorEventSchema | null> {
+  @ApiProperty({ type: RecordedBehaviorEventSchema, nullable: true, description: "Null when no active violation rule covers the type, so the event was not recorded" })
+  data!: RecordedBehaviorEventSchema | null;
 }
 
 export class DeletedBehaviorEventSchema {

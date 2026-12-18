@@ -41,6 +41,7 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuthResponse, DispatcherPreferencesResponse, NotificationPreferencesResponse, ProfileResponse } from './dto/auth.schema';
 import { UpdateDispatcherPreferencesDto } from './dto/update-dispatcher-preferences.dto';
 import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
+import { DRIVING_INSIGHTS_FREQUENCIES } from './contexts/auth/session/domain/ports/user-repository.port';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { Portals, Requires, SignedIn } from '@shared/access';
 import { on, rethrowAs } from '@shared/errors';
@@ -208,6 +209,9 @@ export class ProfileController extends BaseAuthController {
     @Headers('authorization') authorization?: string,
   ) {
     const accessToken = this.requireAccessToken(authorization);
+    if (payload.drivingInsightsFrequency !== undefined && !(DRIVING_INSIGHTS_FREQUENCIES as readonly unknown[]).includes(payload.drivingInsightsFrequency)) {
+      throw new BadRequestException(`drivingInsightsFrequency must be one of: ${DRIVING_INSIGHTS_FREQUENCIES.join(', ')}`);
+    }
 
     return rethrowAs(async () => {
       const result = await this.updateNotificationPreferencesUseCase.execute({
@@ -222,6 +226,7 @@ export class ProfileController extends BaseAuthController {
         geofenceAlerts: payload.geofenceAlerts,
         emailDigest: payload.emailDigest,
         deviceInsights: payload.deviceInsights,
+        drivingInsightsFrequency: payload.drivingInsightsFrequency,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',

@@ -62,16 +62,6 @@ import { sendWithRotatedToken } from '../services/send-with-rotated-token';
 import { ApplicationPaymentNoticeService } from '../services/application-payment-notice.service';
 import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
 import { ApplicationDeviceAllocationService } from '../services/application-device-allocation.service';
-import {
-  SUBSCRIPTION_PLAN_REPOSITORY,
-  type SubscriptionPlanRepository,
-} from '../../../../subscription-plan.repository';
-import {
-  TENANT_TRIAL_REPOSITORY,
-  type TenantTrialRepository,
-} from '../../../../tenant-trial.repository';
-import { trialEndsAfter } from '../../../../tenant-trial';
-import { TrialDaysResolver } from '../../../../trial-days.resolver';
 import { ApplicationTelecomMasterUseCases } from '@auth/sims/application/use-cases/telecom-master.use-cases';
 
 // Matches the existing tenant bootstrap invite window.
@@ -164,12 +154,6 @@ export class ApproveOnboardingApplicationUseCase {
     @Inject(ID_GENERATOR) private readonly idGenerator: IdGenerator,
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory: OnboardingDeviceInventoryService,
-    @Inject(SUBSCRIPTION_PLAN_REPOSITORY)
-    private readonly subscriptionPlans: SubscriptionPlanRepository,
-    @Inject(TENANT_TRIAL_REPOSITORY)
-    private readonly trials: TenantTrialRepository,
-    @Inject(TrialDaysResolver)
-    private readonly trialDaysResolver: TrialDaysResolver,
     @Inject(ApplicationPaymentNoticeService)
     private readonly paymentNotices: ApplicationPaymentNoticeService,
     @Inject(ApplicationTelecomMasterUseCases)
@@ -243,13 +227,10 @@ export class ApproveOnboardingApplicationUseCase {
         throw error;
       },
     );
-    await Promise.all([
-      this.organizationNames?.transfer(
-        { kind: 'application', id: application.id },
-        { kind: 'tenant', id: approved.tenantId! },
-      ),
-      this.startTrial(approved.tenantId!, now),
-    ]);
+    await this.organizationNames?.transfer(
+      { kind: 'application', id: application.id },
+      { kind: 'tenant', id: approved.tenantId! },
+    );
     const reserved = await this.stockWaitlist?.onboardingApproval(approved, deviceRequests);
     if (reserved == null) await this.deviceAllocation.allocate(approved, stock.tracked ? target : requested);
     const billable = reserved ?? (stock.tracked
@@ -359,14 +340,6 @@ export class ApproveOnboardingApplicationUseCase {
     };
     await this.applications.save(approved);
     return approved;
-  }
-
-  /** Self-serve tenants get the starter plan trial an admin-created tenant gets; see TrialDaysResolver. */
-  private async startTrial(tenantId: string, now: Date): Promise<void> {
-    const starter = await this.subscriptionPlans.findByTier('starter');
-    const trialDays = await this.trialDaysResolver.resolve(starter);
-    if (!trialDays || trialDays <= 0) return;
-    await this.trials.startIfAbsent(tenantId, now, trialEndsAfter(now, trialDays));
   }
 
   private assertDocumentsSettled(

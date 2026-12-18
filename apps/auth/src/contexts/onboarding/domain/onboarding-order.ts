@@ -39,6 +39,8 @@ export type OnboardingOrderSummary = {
   /** Zero unless a new Telecom Master number was requested; absent on older paid orders. */
   telecomMasterSimNgn?: number;
   subtotalNgn: number;
+  /** Absent on orders priced before discounts were reported. */
+  discountNgn?: number;
   taxRateBp: number;
   taxNgn: number;
   totalNgn: number;
@@ -88,6 +90,7 @@ export function buildOrderSummary(
     trackingDevicesNgn: trackingDevicePerDeviceNgn * deviceCount,
     telecomMasterSimNgn,
     subtotalNgn: koboToNgn(totals.subtotalKobo),
+    discountNgn: koboToNgn(totals.discountKobo),
     taxRateBp,
     taxNgn: koboToNgn(totals.taxKobo),
     totalNgn: koboToNgn(totals.totalKobo),

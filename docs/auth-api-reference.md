@@ -2951,7 +2951,6 @@ Returns the hardcoded subscription plan catalog used by the system admin and sup
             maxActiveVehicles: number | null
             maxUsers: number | null
             customPricing: boolean
-            trialDays: number | null
             badge: string | null
             ctaLabel: string
             features: string[]
@@ -5203,7 +5202,6 @@ Returns all active subscription plans with NGN prices and limits.
             maxActiveVehicles: number | null
             maxUsers: number | null
             customPricing: boolean
-            trialDays: number | null
             badge: string | null
             ctaLabel: string
             features: string[]

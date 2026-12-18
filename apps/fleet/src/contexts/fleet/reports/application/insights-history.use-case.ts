@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import {
   BEHAVIOR_EVENT_REPOSITORY,
   type BehaviorEventRepository,
@@ -8,6 +8,7 @@ import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/r
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { type DailyDriving, type DailyDrivingRows, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
 import { SharedRead } from "../../../../utils/shared-read";
+import { EnabledBehaviorTypes } from "../../../../behavior-event-gate";
 import { VIOLATIONS_REPOSITORY, type ViolationDayCount, type ViolationsRepository } from "../../../../violations.repository";
 
 export type InsightDay = {
@@ -106,6 +107,7 @@ export class InsightsHistoryUseCase {
     @Inject(BEHAVIOR_EVENT_REPOSITORY) private readonly events: BehaviorEventRepository,
     @Inject(HttpDailyDrivingReader) private readonly driving: HttpDailyDrivingReader,
     @Inject(VIOLATIONS_REPOSITORY) private readonly violations: Pick<ViolationsRepository, "dailyCounts">,
+    @Optional() @Inject(EnabledBehaviorTypes) private readonly enabled?: Pick<EnabledBehaviorTypes, "forTenant">,
   ) {}
 
   async forVehicles(tenantId: string, days: number, ownedVehicleIds: ReadonlySet<string> | null): Promise<InsightSubjectView[]> {
@@ -154,12 +156,14 @@ export class InsightsHistoryUseCase {
   private snapshot(tenantId: string, days: number): Promise<Snapshot> {
     return this.snapshots.get(`${tenantId}:${days}`, async () => {
       const since = this.since(days);
-      const [vehicles, drivers, events, violations] = await Promise.all([
+      const [vehicles, drivers, events, counts, enabled] = await Promise.all([
         this.vehicles.findAll({ tenantId }),
         this.drivers.findAll({ tenantId }),
         this.events.findAll(tenantId, { since, limit: null }),
         this.violations.dailyCounts(tenantId, since, new Date(Date.now() + 60_000), INSIGHTS_TIME_ZONE),
+        this.enabled?.forTenant(tenantId),
       ]);
+      const violations = enabled ? counts.filter((v) => enabled.has(v.type as StoredBehaviorEvent["type"])) : counts;
       const driving = await this.driving.read(tenantId, vehicles.map((v) => v.id), days);
       return { vehicles, drivers, driving, events, violations };
     });

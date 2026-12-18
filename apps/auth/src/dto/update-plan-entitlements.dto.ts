@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsIn, IsObject, IsOptional, IsString } from 'class-validator';
 import { LIMIT_BEHAVIOURS, ORGANISATION_TYPES, PAYMENT_MODELS, USAGE_ITEMS, type UsageItem } from '../plan-entitlements';
 
 export class UpdatePlanEntitlementsDto {
@@ -33,10 +33,4 @@ export class UpdatePlanEntitlementsDto {
   @IsArray()
   @IsString({ each: true })
   availableFor?: Array<(typeof ORGANISATION_TYPES)[number]>;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  trialDays?: number;
 }

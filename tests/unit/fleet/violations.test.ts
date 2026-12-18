@@ -203,6 +203,7 @@ describe("Violation engine", () => {
     expect(lastYear.items).toHaveLength(20);
     expect(lastYear.items[0]).toMatchObject({ placeName: "Lagos" });
     expect(lastYear.subjects[0]).toMatchObject({ total: 260, bySeverity: { high: 260, critical: 0 } });
+    expect(lastYear.bySeverity).toMatchObject({ high: 520, critical: 0 });
 
     const oneVehicle = await service.summary("t1", { to: now, vehicleId: "v1", severity: "critical", page: 1, limit: 500 }, null, now);
     expect(oneVehicle).toMatchObject({ total: 261, subjectsWithViolations: 1, itemsMeta: { total: 0 } });

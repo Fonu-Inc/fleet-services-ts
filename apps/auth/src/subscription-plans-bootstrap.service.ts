@@ -57,7 +57,6 @@ export class SubscriptionPlansBootstrapService
         maxActiveVehicles: seed.maxActiveVehicles,
         maxUsers: seed.maxUsers,
         customPricing: seed.customPricing,
-        trialDays: seed.trialDays,
         badge: seed.badge,
         ctaLabel: seed.ctaLabel,
         features: [...seed.features],

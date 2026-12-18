@@ -10,21 +10,25 @@ import {
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import { billingPeriodLabel } from '@auth/onboarding/application/use-cases/billing/tenant-invoice-views';
 
-// Mirrors the web app's jsPDF invoice (apps/main/src/lib/receiptPdf.ts), laid out in millimetres.
+import { SUPPORT_EMAIL } from '@shared/mailer';
+
+// Same layout as the web app's invoice and receipt (apps/main/src/lib/receiptPdf.ts), in millimetres.
 const MM = 72 / 25.4;
 const PAGE_W = 210;
 const PAGE_H = 297;
-const MARGIN = 15;
+const MARGIN = 16;
 const RIGHT = PAGE_W - MARGIN;
-const TABLE_BOTTOM = PAGE_H - 32;
+const CONTENT_W = PAGE_W - 2 * MARGIN;
+const FOOTER_TOP = PAGE_H - 24;
+const TABLE_BOTTOM = FOOTER_TOP - 6;
 
 const YELLOW = rgb(1, 204 / 255, 0);
-const DARK = rgb(20 / 255, 20 / 255, 20 / 255);
-const MUTED = rgb(120 / 255, 120 / 255, 120 / 255);
-const GREEN = rgb(34 / 255, 197 / 255, 94 / 255);
-const GRID = rgb(200 / 255, 200 / 255, 200 / 255);
-const DIVIDER = rgb(220 / 255, 220 / 255, 220 / 255);
-const FOOTER_LINE = rgb(230 / 255, 230 / 255, 230 / 255);
+const YELLOW_SOFT = rgb(1, 247 / 255, 214 / 255);
+const INK = rgb(17 / 255, 17 / 255, 17 / 255);
+const MUTED = rgb(110 / 255, 110 / 255, 110 / 255);
+const LINE = rgb(228 / 255, 228 / 255, 228 / 255);
+const ROW_ALT = rgb(250 / 255, 250 / 255, 250 / 255);
+const FOOTER_TEXT = rgb(200 / 255, 200 / 255, 200 / 255);
 const WHITE = rgb(1, 1, 1);
 
 const STATUS_LABEL: Record<InvoiceStatus, string> = {
@@ -36,12 +40,23 @@ const STATUS_LABEL: Record<InvoiceStatus, string> = {
   cancelled: 'Cancelled',
 };
 
+const STATUS_TONE: Record<InvoiceStatus, { fill: RGB; text: RGB }> = {
+  paid: { fill: rgb(220 / 255, 252 / 255, 231 / 255), text: rgb(21 / 255, 128 / 255, 61 / 255) },
+  issued: { fill: rgb(254 / 255, 243 / 255, 199 / 255), text: rgb(180 / 255, 83 / 255, 9 / 255) },
+  partially_paid: { fill: rgb(254 / 255, 243 / 255, 199 / 255), text: rgb(180 / 255, 83 / 255, 9 / 255) },
+  overdue: { fill: rgb(254 / 255, 226 / 255, 226 / 255), text: rgb(185 / 255, 28 / 255, 28 / 255) },
+  draft: { fill: rgb(241 / 255, 241 / 255, 241 / 255), text: rgb(82 / 255, 82 / 255, 82 / 255) },
+  cancelled: { fill: rgb(241 / 255, 241 / 255, 241 / 255), text: rgb(82 / 255, 82 / 255, 82 / 255) },
+};
+
 const amount = new Intl.NumberFormat('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // The standard fonts have no naira glyph, so amounts carry the currency code, as on the web.
 const ngn = (kobo: number) => `NGN ${amount.format(koboToNgn(kobo))}`;
-const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const formatLongDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
-const generated = new Intl.DateTimeFormat('en-NG', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Africa/Lagos' });
+const dayLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const formatDay = (date: string) => dayLabel.format(new Date(`${date}T12:00:00Z`));
+const generated = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Lagos',
+});
 
 export type InvoicePdfInput = {
   invoice: InvoiceWithLines;
@@ -50,6 +65,8 @@ export type InvoicePdfInput = {
   /** End of the licence a renewal invoice extends, as the web invoice view gets it. */
   periodEnd?: string | null;
   generatedAt?: Date;
+  /** Admin Support Preferences contact; the platform default when omitted. */
+  support?: { email: string; phone?: string | null };
 };
 
 export function invoicePdfFilename(invoiceNumber: string): string {
@@ -71,41 +88,74 @@ export async function renderInvoicePdf(input: InvoicePdfInput): Promise<Buffer> 
   pdf.setProducer('FleetPro');
   const canvas = new Canvas(pdf, await pdf.embedFont(StandardFonts.Helvetica), await pdf.embedFont(StandardFonts.HelveticaBold));
 
-  canvas.rect(0, 0, PAGE_W, 28, { fill: YELLOW });
-  canvas.text('FleetPro', MARGIN, 14, { size: 18, bold: true });
-  canvas.text('Powered by MTN Nigeria', MARGIN, 20, { size: 9 });
-  canvas.text('INVOICE', RIGHT, 16, { size: 20, bold: true, align: 'right' });
-  canvas.text(`#${invoice.number}`, RIGHT, 22, { size: 9, align: 'right' });
+  canvas.rect(0, 0, PAGE_W, 36, { fill: YELLOW });
+  canvas.fillRoundedRect(MARGIN, 11, 11, 11, 2, INK);
+  canvas.text('F', MARGIN + 5.5, 18.8, { size: 13, bold: true, color: YELLOW, align: 'center' });
+  canvas.text('FleetPro', MARGIN + 15, 18.5, { size: 20, bold: true });
+  canvas.text('Fleet management, powered by MTN Nigeria', MARGIN + 15, 24, { size: 8.5 });
+  canvas.text('INVOICE', RIGHT, 18.5, { size: 22, bold: true, align: 'right' });
+  canvas.text(invoice.number, RIGHT, 25, { size: 10, align: 'right' });
 
-  const stamp = STATUS_LABEL[effectiveInvoiceStatus(invoice, input.today)].toUpperCase();
-  const stampWidth = Math.max(38, canvas.width(stamp, 14, true) + 6);
-  canvas.roundedRect(RIGHT - stampWidth, 36, stampWidth, 12, 2, GREEN, 1.2);
-  canvas.text(stamp, RIGHT - stampWidth / 2, 44, { size: 14, bold: true, color: GREEN, align: 'center' });
+  const colW = (CONTENT_W - 12) / 3;
+  const cols = [MARGIN, MARGIN + colW + 6, MARGIN + (colW + 6) * 2];
+  const top = 50;
+  const block = (x: number, label: string, lines: Array<{ text: string; bold?: boolean }>) => {
+    canvas.text(label, x, top, { size: 7.5, bold: true, color: MUTED });
+    let y = top + 6;
+    for (const line of lines) {
+      const size = line.bold ? 10.5 : 9;
+      for (const part of canvas.wrapText(line.text, colW, size, line.bold)) {
+        canvas.text(part, x, y, { size, bold: line.bold });
+        y += line.bold ? 5 : 4.4;
+      }
+    }
+    return y;
+  };
+  const supportEmail = input.support?.email || SUPPORT_EMAIL;
+  const supportPhone = input.support?.phone || null;
+  const fromEnd = block(cols[0], 'FROM', [
+    { text: 'FleetPro', bold: true },
+    { text: 'Lagos, Nigeria' },
+    { text: supportEmail },
+    ...(supportPhone ? [{ text: supportPhone }] : []),
+  ]);
+  const billedEnd = block(cols[1], 'BILLED TO', [{ text: invoice.customerName, bold: true }, { text: invoice.billingEmail }]);
 
+  const status = effectiveInvoiceStatus(invoice, input.today);
+  canvas.text('DETAILS', cols[2], top, { size: 7.5, bold: true, color: MUTED });
+  let detailY = top + 6;
+  for (const [label, value] of [
+    ['Invoice no.', invoice.number],
+    ['Issue date', formatDay(invoice.issueDate)],
+    ['Due date', formatDay(invoice.dueDate)],
+  ]) {
+    canvas.text(label, cols[2], detailY, { size: 8, color: MUTED });
+    canvas.text(value, cols[2] + colW, detailY, { size: 8.5, bold: true, align: 'right' });
+    detailY += 4.6;
+  }
+  const tone = STATUS_TONE[status];
+  const stamp = STATUS_LABEL[status].toUpperCase();
+  const stampW = canvas.width(stamp, 8, true) + 8;
+  canvas.fillRoundedRect(cols[2] + colW - stampW, detailY - 1, stampW, 6.5, 3.2, tone.fill);
+  canvas.text(stamp, cols[2] + colW - stampW / 2, detailY + 3.3, { size: 8, bold: true, color: tone.text, align: 'center' });
+  canvas.text('Status', cols[2], detailY + 3.3, { size: 8, color: MUTED });
+  detailY += 8;
+
+  let y = Math.max(fromEnd, billedEnd, detailY) + 6;
   const plan = planFactsOf(invoice.lines);
   const isRenewal = invoice.lines.some((line) => line.isRenewal);
   const period = billingPeriodLabel(invoice, { isRenewal, periodEnd: input.periodEnd ?? null, plan });
-  const y = 42;
-  canvas.text('BILLED TO', MARGIN, y, { size: 9, bold: true, color: MUTED });
-  const metaX = RIGHT - 70;
-  const billToWidth = metaX - MARGIN - 4;
-  canvas.text(canvas.fit(invoice.customerName, 11, billToWidth, true), MARGIN, y + 6, { size: 11, bold: true });
-  canvas.text(canvas.fit(invoice.billingEmail, 9, billToWidth), MARGIN, y + 11, { size: 9 });
-  const planLine = [plan?.name && `${plan.name} Plan`, period].filter(Boolean).join(' · ');
-  canvas.text(canvas.fit(planLine, 9, billToWidth), MARGIN, y + 16, { size: 9, color: MUTED });
-
-  let metaY = y + 14;
-  for (const [label, value] of [
-    ['Issue date', formatLongDate(invoice.issueDate)],
-    ['Due date', formatLongDate(invoice.dueDate)],
-  ]) {
-    canvas.text(label, metaX, metaY, { size: 8, color: MUTED });
-    canvas.text(value, RIGHT, metaY, { size: 9, bold: true, align: 'right' });
-    metaY += 5;
-  }
+  const paid = status === 'paid';
+  canvas.fillRoundedRect(MARGIN, y, CONTENT_W, 20, 3, YELLOW_SOFT);
+  canvas.rect(MARGIN, y, 1.6, 20, { fill: YELLOW });
+  canvas.text(paid ? 'TOTAL' : 'AMOUNT DUE', MARGIN + 7, y + 7.5, { size: 8, bold: true, color: MUTED });
+  canvas.text(ngn(paid ? invoice.totalKobo : outstandingKobo(invoice)), MARGIN + 7, y + 15.5, { size: 17, bold: true });
+  const summary = [plan?.name && `${plan.name} plan`, period].filter(Boolean).join(' - ');
+  if (summary) canvas.text(canvas.fit(summary, 9, CONTENT_W * 0.55), RIGHT - 6, y + 11.5, { size: 9, align: 'right' });
+  y += 28;
 
   let ty = canvas.table(
-    Math.max(y + 24, metaY + 4),
+    y,
     invoice.lines.map((line) => [
       line.name,
       String(line.quantity),
@@ -114,32 +164,50 @@ export async function renderInvoicePdf(input: InvoicePdfInput): Promise<Buffer> 
     ]),
   ) + 8;
 
-  if (ty + 50 > TABLE_BOTTOM) {
+  if (ty + 60 > TABLE_BOTTOM) {
     canvas.addPage();
     ty = MARGIN + 8;
   }
-  const totalsX = RIGHT - 70;
-  const totalsRow = (label: string, value: string, bold = false) => {
-    canvas.text(label, totalsX, ty, { size: 9, color: MUTED });
-    canvas.text(value, RIGHT, ty, { size: bold ? 12 : 9, bold, align: 'right' });
-    ty += bold ? 8 : 6;
+  const totalsX = RIGHT - 80;
+  const totalsRow = (label: string, value: string, strong = false) => {
+    if (strong) {
+      canvas.line(totalsX, ty - 3.2, RIGHT, ty - 3.2, LINE, 0.3);
+      ty += 1.5;
+    }
+    canvas.text(label, totalsX, ty, { size: strong ? 10 : 9, bold: strong, color: strong ? INK : MUTED });
+    canvas.text(value, RIGHT, ty, { size: strong ? 11 : 9, bold: strong, align: 'right' });
+    ty += strong ? 8 : 6.5;
   };
   totalsRow('Subtotal', ngn(invoice.subtotalKobo));
   if (invoice.discountKobo) totalsRow('Discount', `-${ngn(invoice.discountKobo)}`);
-  if (invoice.taxKobo) totalsRow(`Tax (VAT ${(invoice.taxRateBp / 100).toFixed(1)}%)`, ngn(invoice.taxKobo));
-  canvas.line(totalsX, ty - 2, RIGHT, ty - 2, DIVIDER, 0.2);
-  ty += 2;
-  totalsRow('TOTAL', ngn(invoice.totalKobo), true);
+  if (invoice.taxKobo) totalsRow(`VAT (${(invoice.taxRateBp / 100).toFixed(1)}%)`, ngn(invoice.taxKobo));
+  totalsRow('Total', ngn(invoice.totalKobo), true);
   totalsRow('Paid', ngn(invoice.amountPaidKobo));
   totalsRow('Outstanding', ngn(outstandingKobo(invoice)));
 
-  const generatedAt = generated.format(input.generatedAt ?? new Date());
-  for (const page of canvas.pages) {
-    const footerY = PAGE_H - 20;
-    canvas.on(page).line(MARGIN, footerY - 6, RIGHT, footerY - 6, FOOTER_LINE, 0.2);
-    canvas.text('Thank you for your business. This invoice is electronically generated and is valid without signature.', MARGIN, footerY, { size: 8, color: MUTED });
-    canvas.text(`Generated ${generatedAt}`, RIGHT, footerY, { size: 8, color: MUTED, align: 'right' });
+  const note = outstandingKobo(invoice) > 0
+    ? `Please pay ${ngn(outstandingKobo(invoice))} by ${formatDay(invoice.dueDate)} from Billing > Invoices in your FleetPro account.`
+    : 'Paid in full. Thank you.';
+  const noteLines = canvas.wrapText(note, CONTENT_W - 12, 9);
+  const noteY = ty + 4;
+  const noteH = noteLines.length * 4.6 + 14;
+  if (noteY + noteH <= FOOTER_TOP - 6) {
+    canvas.strokeRoundedRect(MARGIN, noteY, CONTENT_W, noteH, 3, LINE, 0.3);
+    canvas.text('NOTES', MARGIN + 6, noteY + 7, { size: 7.5, bold: true, color: MUTED });
+    noteLines.forEach((text, i) => canvas.text(text, MARGIN + 6, noteY + 12.5 + i * 4.6, { size: 9 }));
   }
+
+  const generatedAt = `${generated.format(input.generatedAt ?? new Date())} WAT`;
+  canvas.pages.forEach((page, i) => {
+    canvas.on(page).rect(0, FOOTER_TOP, PAGE_W, PAGE_H - FOOTER_TOP, { fill: INK });
+    canvas.rect(0, FOOTER_TOP, PAGE_W, 1.2, { fill: YELLOW });
+    canvas.text('Need help?', MARGIN, FOOTER_TOP + 8.5, { size: 9, bold: true, color: WHITE });
+    const help = supportPhone ? `Email ${supportEmail} or call ${supportPhone}` : `Email ${supportEmail}`;
+    canvas.text(`${help} and quote ${invoice.number}.`, MARGIN, FOOTER_TOP + 13.5, { size: 8, color: FOOTER_TEXT });
+    canvas.text('This invoice is electronically generated and is valid without a signature.', MARGIN, FOOTER_TOP + 18, { size: 8, color: FOOTER_TEXT });
+    canvas.text(`Generated ${generatedAt}`, RIGHT, FOOTER_TOP + 8.5, { size: 8, color: FOOTER_TEXT, align: 'right' });
+    canvas.text(`Page ${i + 1} of ${canvas.pages.length}`, RIGHT, FOOTER_TOP + 13.5, { size: 8, color: FOOTER_TEXT, align: 'right' });
+  });
 
   return Buffer.from(await pdf.save());
 }
@@ -191,7 +259,7 @@ class Canvas {
       y: (PAGE_H - y) * MM,
       size: options.size,
       font: options.bold ? this.bold : this.regular,
-      color: options.color ?? DARK,
+      color: options.color ?? INK,
     });
   }
 
@@ -207,12 +275,23 @@ class Canvas {
     });
   }
 
-  roundedRect(x: number, y: number, w: number, h: number, r: number, color: RGB, lineWidth: number): void {
+  private roundedPath(x: number, y: number, w: number, h: number, r: number): string {
     const [l, t, rt, b] = [x * MM, y * MM, (x + w) * MM, (y + h) * MM];
     const k = r * MM;
-    const path = `M ${l + k} ${t} L ${rt - k} ${t} Q ${rt} ${t} ${rt} ${t + k} L ${rt} ${b - k} Q ${rt} ${b} ${rt - k} ${b} `
+    return `M ${l + k} ${t} L ${rt - k} ${t} Q ${rt} ${t} ${rt} ${t + k} L ${rt} ${b - k} Q ${rt} ${b} ${rt - k} ${b} `
       + `L ${l + k} ${b} Q ${l} ${b} ${l} ${b - k} L ${l} ${t + k} Q ${l} ${t} ${l + k} ${t} Z`;
-    this.page.drawSvgPath(path, { x: 0, y: PAGE_H * MM, borderColor: color, borderWidth: lineWidth * MM });
+  }
+
+  strokeRoundedRect(x: number, y: number, w: number, h: number, r: number, color: RGB, lineWidth: number): void {
+    this.page.drawSvgPath(this.roundedPath(x, y, w, h, r), { x: 0, y: PAGE_H * MM, borderColor: color, borderWidth: lineWidth * MM });
+  }
+
+  fillRoundedRect(x: number, y: number, w: number, h: number, r: number, color: RGB): void {
+    this.page.drawSvgPath(this.roundedPath(x, y, w, h, r), { x: 0, y: PAGE_H * MM, color });
+  }
+
+  wrapText(value: string, maxWidth: number, size: number, bold = false): string[] {
+    return this.wrap(value, maxWidth, size, bold);
   }
 
   line(x1: number, y1: number, x2: number, y2: number, color: RGB, thickness: number): void {
@@ -226,13 +305,14 @@ class Canvas {
 
   /** A grid table like jspdf-autotable's: dark header, wrapped descriptions. Returns the y below it. */
   table(startY: number, rows: string[][]): number {
-    const head = ['Description', 'Qty', 'Unit Price', 'Amount'];
-    const widths = [PAGE_W - 2 * MARGIN - 18 - 35 - 35, 18, 35, 35];
+    const head = ['Description', 'Qty', 'Unit price', 'Amount'];
+    const widths = [CONTENT_W - 16 - 36 - 36, 16, 36, 36];
     const aligns: Array<TextOptions['align']> = ['left', 'center', 'right', 'right'];
-    const pad = 1.76;
+    const pad = 3;
     const size = 9;
     const lineHeight = (size * 1.15) / MM;
     let y = startY;
+    let row = 0;
 
     const drawRow = (cells: string[], header: boolean) => {
       const wrapped = cells.map((cell, i) => (i === 0 ? this.wrap(cell, widths[i] - 2 * pad, size, header) : [cell]));
@@ -242,13 +322,14 @@ class Canvas {
         y = MARGIN;
         drawRow(head, true);
       }
+      if (header) this.rect(MARGIN, y, CONTENT_W, height, { fill: INK });
+      else if (row++ % 2 === 1) this.rect(MARGIN, y, CONTENT_W, height, { fill: ROW_ALT });
       let x = MARGIN;
       wrapped.forEach((lines, i) => {
-        this.rect(x, y, widths[i], height, header ? { fill: DARK, border: DARK } : { border: GRID });
         lines.forEach((text, n) => {
           const tx = aligns[i] === 'right' ? x + widths[i] - pad : aligns[i] === 'center' ? x + widths[i] / 2 : x + pad;
           const ty = y + pad + lineHeight * n + (size / MM) * 0.85;
-          this.text(text, tx, ty, { size, bold: header, color: header ? WHITE : DARK, align: header && i === 0 ? 'left' : aligns[i] });
+          this.text(text, tx, ty, { size: header ? 8.5 : size, bold: header, color: header ? WHITE : INK, align: aligns[i] });
         });
         x += widths[i];
       });

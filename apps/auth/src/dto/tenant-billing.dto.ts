@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, MaxLength, Max, Min } from 'class-validator';
 import { StandardApiResponse } from '@shared/openapi';
 import { QuotationLineSchema } from './billing-quotations.dto';
 
@@ -119,6 +119,18 @@ export class TenantInvoicesPageResponse extends StandardApiResponse<TenantInvoic
 
 export class TenantInvoiceDetailResponse extends StandardApiResponse<TenantInvoiceDetailSchema> {
   @ApiProperty({ type: TenantInvoiceDetailSchema }) data!: TenantInvoiceDetailSchema;
+}
+
+export class TenantBillingContactSchema {
+  @ApiProperty({ type: String, nullable: true, description: 'The person for an owner operator, the organization otherwise' }) name!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Contact person inside an organization; null for an owner operator' }) attention!: string | null;
+  @ApiProperty({ type: String, nullable: true }) email!: string | null;
+  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
+  @ApiProperty({ type: String, nullable: true }) address!: string | null;
+}
+
+export class TenantBillingContactResponse extends StandardApiResponse<TenantBillingContactSchema> {
+  @ApiProperty({ type: TenantBillingContactSchema }) data!: TenantBillingContactSchema;
 }
 
 export class TenantLicenceResponse extends StandardApiResponse<TenantLicenceSchema | null> {
@@ -302,4 +314,41 @@ export class TenantBillingOverviewResponse extends StandardApiResponse<TenantBil
 
 export class TenantActivityPageResponse extends StandardApiResponse<TenantActivityPageSchema> {
   @ApiProperty({ type: TenantActivityPageSchema }) data!: TenantActivityPageSchema;
+}
+
+const ACTIVITY_KINDS = [
+  'plan_started', 'plan_changed', 'renewed', 'licence_ended', 'invoice_issued', 'payment_received', 'suspended',
+] as const;
+
+export class TenantSubscriptionActivityQueryDto {
+  @ApiProperty({ example: '2026-12-14T23:00:00.000Z', description: 'Window start, inclusive.' })
+  @IsISO8601() from!: string;
+  @ApiProperty({ example: '2026-12-21T22:59:59.999Z', description: 'Window end, inclusive; at most 400 days after from.' })
+  @IsISO8601() to!: string;
+}
+
+export class TenantSubscriptionActivityEventSchema {
+  @ApiProperty() at!: string;
+  @ApiProperty({ enum: ACTIVITY_KINDS }) kind!: (typeof ACTIVITY_KINDS)[number];
+  @ApiProperty({ type: String, nullable: true }) planCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) previousPlanCode!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Invoice number or payment reference.' }) reference!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) amountNgn!: number | null;
+}
+
+export class TenantSubscriptionActivitySchema {
+  @ApiProperty() from!: string;
+  @ApiProperty() to!: string;
+  @ApiProperty({ description: 'Plan starts and plan changes in the window.' }) planChanges!: number;
+  @ApiProperty() renewals!: number;
+  @ApiProperty() licencesEnded!: number;
+  @ApiProperty() invoicesIssued!: number;
+  @ApiProperty() paymentsReceived!: number;
+  @ApiProperty() paidNgn!: number;
+  @ApiProperty({ description: 'Whether the account is suspended now.' }) suspended!: boolean;
+  @ApiProperty({ type: [TenantSubscriptionActivityEventSchema] }) events!: TenantSubscriptionActivityEventSchema[];
+}
+
+export class TenantSubscriptionActivityResponse extends StandardApiResponse<TenantSubscriptionActivitySchema> {
+  @ApiProperty({ type: TenantSubscriptionActivitySchema }) data!: TenantSubscriptionActivitySchema;
 }

@@ -5,6 +5,7 @@ import {
 } from "../../domain/ports/token-service.port";
 import {
   USER_REPOSITORY,
+  type DrivingInsightsFrequency,
   type NotificationPreferences,
   type UserRepository,
 } from "../../domain/ports/user-repository.port";
@@ -22,6 +23,7 @@ export type UpdateNotificationPreferencesCommand = {
   geofenceAlerts?: boolean;
   emailDigest?: boolean;
   deviceInsights?: boolean;
+  drivingInsightsFrequency?: DrivingInsightsFrequency;
 };
 
 @Injectable()
@@ -48,6 +50,7 @@ export class UpdateNotificationPreferencesUseCase {
       geofenceAlerts: command.geofenceAlerts ?? current.geofenceAlerts,
       emailDigest: command.emailDigest ?? current.emailDigest,
       deviceInsights: command.deviceInsights ?? current.deviceInsights,
+      drivingInsightsFrequency: command.drivingInsightsFrequency ?? current.drivingInsightsFrequency,
     };
 
     await this.userRepo.updateNotificationPreferences(actor.id, merged);

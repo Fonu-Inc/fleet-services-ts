@@ -27,6 +27,7 @@ export class InMemoryBehaviorEventRepository implements BehaviorEventRepository 
         if (event.tenantId !== tenantId) return false;
         if (filters?.driverId && event.driverId !== filters.driverId) return false;
         if (filters?.type && event.type !== filters.type) return false;
+        if (filters?.types && !filters.types.includes(event.type)) return false;
         if (filters?.severity && event.severity !== filters.severity) return false;
         if (filters?.since && event.occurredAt < filters.since) return false;
         return true;

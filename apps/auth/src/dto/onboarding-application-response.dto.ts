@@ -316,6 +316,11 @@ export class OnboardingOrderSchema {
   @ApiPropertyOptional() trackingDevicesNgn?: number;
   @ApiPropertyOptional({ description: 'Telecom Master SIM charge; 0 unless a new number was requested.' })
   telecomMasterSimNgn?: number;
+  @ApiProperty() subtotalNgn!: number;
+  @ApiPropertyOptional({ description: 'Subtotal - discount + tax = total. Absent on orders priced before it was reported.' })
+  discountNgn?: number;
+  @ApiProperty({ description: 'VAT on the subtotal after discount.' }) taxNgn!: number;
+  @ApiProperty({ description: 'VAT rate in basis points from billing settings, 750 is 7.5%.' }) taxRateBp!: number;
   @ApiProperty() totalNgn!: number;
   @ApiProperty() renewalPerDeviceNgn!: number;
 }

@@ -41,6 +41,8 @@ describe("Order summary", () => {
 
     expect(summary).toMatchObject({ devicesNgn: 124_000, trackingDevicePerDeviceNgn: 45_000, trackingDevicesNgn: 180_000, installationNgn: 60_000 });
     expect(summary.subtotalNgn).toBe(364_000);
+    expect(summary.discountNgn).toBe(0);
+    expect(summary.taxRateBp).toBe(750);
     expect(summary.taxNgn).toBe(27_300);
     expect(summary.totalNgn).toBe(391_300);
   });

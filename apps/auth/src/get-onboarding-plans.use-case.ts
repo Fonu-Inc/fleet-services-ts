@@ -31,7 +31,6 @@ export class GetOnboardingPlansUseCase {
             maxActiveVehicles: p.maxActiveVehicles,
             maxUsers: p.maxUsers,
             customPricing: p.customPricing,
-            trialDays: p.trialDays,
             badge: p.badge,
             ctaLabel: p.ctaLabel,
             features: [...p.features],

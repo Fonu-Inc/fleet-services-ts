@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { EVENT_BUS, signNotification, type EventBus } from '@shared/eventbus';
 import { errorMessage, orFallback } from '@shared/errors';
+import { MailerService, SUPPORT_EMAIL, SUPPORT_EMAIL_PLACEHOLDER } from '@shared/mailer';
 
 export type TenantNotification = {
   tenantId: string;
@@ -30,6 +31,7 @@ export class TenantNotificationPublisher {
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(MailerService) private readonly mailer?: MailerService,
   ) {}
 
   async notify(notification: TenantNotification): Promise<void> {
@@ -53,7 +55,7 @@ export class TenantNotificationPublisher {
       data: {
         recipient: notification.recipient,
         channel: notification.channel,
-        content: notification.content,
+        content: await this.withSupportEmail(notification.content),
         notification_type: notification.notificationType,
         ...(notification.contentType && { content_type: notification.contentType }),
         ...(notification.imageUrl && { image_url: notification.imageUrl }),
@@ -63,5 +65,10 @@ export class TenantNotificationPublisher {
     const signed = signNotification(secret, envelope);
     if (eventId) await this.bus.publish(subject, signed, { requireAck: true });
     else await this.bus.publish(subject, signed);
+  }
+
+  private async withSupportEmail(content: string): Promise<string> {
+    if (!content.includes(SUPPORT_EMAIL_PLACEHOLDER)) return content;
+    return content.replaceAll(SUPPORT_EMAIL_PLACEHOLDER, (await this.mailer?.supportEmail()) ?? SUPPORT_EMAIL);
   }
 }

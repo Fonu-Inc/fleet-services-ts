@@ -153,7 +153,7 @@ export type SystemSettings = {
 export function buildDefaultSystemSettings(): SystemSettings {
   return {
     id: SYSTEM_SETTINGS_ID,
-    platformName: 'Truckmoov',
+    platformName: 'FleetPro',
     supportEmail: 'support@truckmoov.com',
     profile: { contactPhone: '', contactAddress: '', logoUrl: null },
     support: { phone: '', responseTimeHours: 24 },

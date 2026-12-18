@@ -18,7 +18,6 @@ export type SubscriptionPlanSeed = {
   maxActiveVehicles: number | null;
   maxUsers: number | null;
   customPricing: boolean;
-  trialDays: number | null;
   badge: string | null;
   ctaLabel: string;
   features: string[];
@@ -35,7 +34,6 @@ export const SUBSCRIPTION_PLAN_SEEDS: SubscriptionPlanSeed[] = [
     maxActiveVehicles: 25,
     maxUsers: 2,
     customPricing: false,
-    trialDays: null,
     badge: null,
     ctaLabel: 'Select Plan',
     features: [
@@ -56,7 +54,6 @@ export const SUBSCRIPTION_PLAN_SEEDS: SubscriptionPlanSeed[] = [
     maxActiveVehicles: 100,
     maxUsers: 10,
     customPricing: false,
-    trialDays: null,
     badge: 'Recommended',
     ctaLabel: 'Select Plan',
     features: [
@@ -78,7 +75,6 @@ export const SUBSCRIPTION_PLAN_SEEDS: SubscriptionPlanSeed[] = [
     maxActiveVehicles: null,
     maxUsers: null,
     customPricing: true,
-    trialDays: null,
     badge: null,
     ctaLabel: 'Select Plan',
     features: [

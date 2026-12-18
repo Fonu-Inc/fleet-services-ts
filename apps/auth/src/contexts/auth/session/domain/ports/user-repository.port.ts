@@ -6,6 +6,13 @@ export type UserProfile = {
   profilePictureUrl: string | null;
 };
 
+export const DRIVING_INSIGHTS_FREQUENCIES = ["off", "daily", "weekly", "monthly"] as const;
+export type DrivingInsightsFrequency = (typeof DRIVING_INSIGHTS_FREQUENCIES)[number];
+
+export function drivingInsightsFrequencyOf(value: unknown): DrivingInsightsFrequency {
+  return (DRIVING_INSIGHTS_FREQUENCIES as readonly unknown[]).includes(value) ? (value as DrivingInsightsFrequency) : "weekly";
+}
+
 export type NotificationPreferences = {
   smsAlerts: boolean;
   pushAlerts: boolean;
@@ -17,6 +24,8 @@ export type NotificationPreferences = {
   geofenceAlerts: boolean;
   emailDigest: boolean;
   deviceInsights: boolean;
+  /** How often the driving insights report goes out by email and in-app. */
+  drivingInsightsFrequency: DrivingInsightsFrequency;
 };
 
 export type DispatcherPreferences = {
@@ -64,6 +73,7 @@ export function defaultNotificationPreferences(): NotificationPreferences {
     geofenceAlerts: true,
     emailDigest: false,
     deviceInsights: true,
+    drivingInsightsFrequency: "weekly",
   };
 }
 
@@ -93,6 +103,7 @@ export function normalizeStoredUser(user: StoredUser): StoredUser {
       geofenceAlerts: (raw.geofenceAlerts as boolean) ?? true,
       emailDigest: (raw.emailDigest as boolean) ?? (raw.emailAlerts as boolean) ?? false,
       deviceInsights: (raw.deviceInsights as boolean) ?? true,
+      drivingInsightsFrequency: drivingInsightsFrequencyOf(raw.drivingInsightsFrequency),
     };
   }
   return {

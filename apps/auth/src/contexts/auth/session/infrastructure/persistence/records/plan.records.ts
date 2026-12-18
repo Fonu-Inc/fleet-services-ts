@@ -37,7 +37,6 @@ export class PlanEntitlementRecord {
   features!: unknown[];
   allowances!: unknown[];
   availableFor!: unknown[];
-  trialDays!: number;
   updatedAt!: Date;
   updatedBy!: string | null;
 }
@@ -54,7 +53,6 @@ export const PlanEntitlementRecordSchema = new EntitySchema<PlanEntitlementRecor
     features: { type: 'json', defaultRaw: "'[]'" },
     allowances: { type: 'json', defaultRaw: "'[]'" },
     availableFor: { fieldName: 'available_for', type: 'json', defaultRaw: "'[]'" },
-    trialDays: { fieldName: 'trial_days', type: 'number', defaultRaw: '0' },
     updatedAt: { fieldName: 'updated_at', type: 'datetime', onUpdate: () => new Date(), defaultRaw: 'now()' },
     updatedBy: { fieldName: 'updated_by', type: 'string', length: 128, nullable: true },
   },
@@ -151,7 +149,6 @@ export class SystemSubscriptionPlanRecord {
   maxActiveVehicles!: number | null;
   maxUsers!: number | null;
   customPricing!: boolean;
-  trialDays!: number | null;
   badge!: string | null;
   ctaLabel!: string;
   features!: string[];
@@ -200,7 +197,6 @@ export const SystemSubscriptionPlanRecordSchema =
         type: 'boolean',
         default: false,
       },
-      trialDays: { fieldName: 'trial_days', type: 'number', nullable: true },
       badge: { type: 'string', length: 64, nullable: true },
       ctaLabel: { fieldName: 'cta_label', type: 'string', length: 120 },
       features: { type: 'json', defaultRaw: "'[]'" },

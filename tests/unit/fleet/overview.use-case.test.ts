@@ -326,4 +326,23 @@ describe("OverviewUseCase report period", () => {
 
     expect(result.vehiclesInOperation.items).toEqual([expect.objectContaining({ vehicleId: "348", source: "tracking", jobStatus: null })]);
   });
+
+  it("counts an individual's parked but reporting vehicles, driving first, and skips offline ones", async () => {
+    const stale = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const useCase = buildUseCase({
+      vehicles: [makeVehicle("771"), makeVehicle("348"), makeVehicle("900")],
+      positions: [
+        { vehicleId: "771", latitude: 6.5, longitude: 3.4, speedKph: 0, recordedAt: new Date().toISOString() },
+        { vehicleId: "348", latitude: 6.5, longitude: 3.4, speedKph: 48, recordedAt: new Date().toISOString() },
+        { vehicleId: "900", latitude: 6.5, longitude: 3.4, speedKph: 0, recordedAt: stale },
+      ],
+    });
+
+    const result = await useCase.execute(ownerOperator, {}, { individual: true });
+
+    expect(result.vehiclesInOperation.items).toEqual([
+      expect.objectContaining({ vehicleId: "348", motion: "driving" }),
+      expect.objectContaining({ vehicleId: "771", motion: "idle" }),
+    ]);
+  });
 });

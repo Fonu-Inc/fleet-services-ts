@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Get, Inject, Query, Req, UseGuards } f
 import { ApiBearerAuth, ApiForbiddenResponse, ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiTags } from "@nestjs/swagger";
 import { IsOptional, IsString } from "class-validator";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
-import { Role, Roles, RolesGuard } from "@shared/rbac";
+import { normalizeRole, Role, Roles, RolesGuard } from "@shared/rbac";
 import { AuditLogService } from "./audit-log.service";
 import { BaseFleetController, type FleetRequestContext } from "./base.controller";
 import { TenantScoped } from "./tenant-scoped.decorator";
@@ -57,7 +57,8 @@ export class OverviewController extends BaseFleetController {
     const from = isoParam(query.from, "from");
     const to = isoParam(query.to, "to");
     if (from && to && from >= to) throw new BadRequestException({ message: "from must be before to", field: "from" });
-    const data = await this.overviewUseCase.execute(scope, { from, to });
+    const individual = normalizeRole(req.user?.role) === Role.OWNER_OPERATOR;
+    const data = await this.overviewUseCase.execute(scope, { from, to }, { individual });
     return { status: true, message: "success", data };
   }
 }

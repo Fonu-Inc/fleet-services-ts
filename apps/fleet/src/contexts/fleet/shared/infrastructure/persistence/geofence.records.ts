@@ -82,6 +82,7 @@ export class GeofenceAlertReadRecord {
   alertId!: string;
   readBy!: string;
   readAt!: Date;
+  clearedAt?: Date | null;
 }
 
 export const GeofenceAlertReadRecordSchema = new EntitySchema<GeofenceAlertReadRecord>({
@@ -93,6 +94,7 @@ export const GeofenceAlertReadRecordSchema = new EntitySchema<GeofenceAlertReadR
     alertId: { fieldName: "alert_id", type: "string", length: 64, index: true },
     readBy: { fieldName: "read_by", type: "string", length: 64 },
     readAt: { fieldName: "read_at", type: "datetime", defaultRaw: "now()" },
+    clearedAt: { fieldName: "cleared_at", type: "datetime", nullable: true },
   },
 });
 

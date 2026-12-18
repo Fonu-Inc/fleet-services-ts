@@ -53,6 +53,7 @@ export class MikroBehaviorEventRepository implements BehaviorEventRepository {
     const where: Record<string, unknown> = { tenantId };
     if (filters?.driverId) where.driverId = filters.driverId;
     if (filters?.type) where.type = filters.type;
+    else if (filters?.types) where.type = { $in: filters.types };
     if (filters?.severity) where.severity = filters.severity;
     if (filters?.since) where.occurredAt = { $gte: filters.since };
 

@@ -54,7 +54,6 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'sim_connectivity', includedPerMonth: 0 },
     ],
     availableFor: ['enterprise', 'owner_operator'],
-    trialDays: 14,
   },
   {
     tier: 'professional',
@@ -88,7 +87,6 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'ai_requests', includedPerMonth: 500 },
     ],
     availableFor: ['enterprise', 'owner_operator'],
-    trialDays: 14,
   },
   {
     tier: 'enterprise',
@@ -118,6 +116,5 @@ export const PLAN_ENTITLEMENT_SEEDS: PlanEntitlementSeed[] = [
       { item: 'ai_requests', includedPerMonth: 5_000 },
     ],
     availableFor: ['enterprise', 'owner_operator'],
-    trialDays: 30,
   },
 ];

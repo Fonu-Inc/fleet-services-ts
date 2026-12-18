@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from "@nestjs/common";
 import { TenantFeaturesReader } from "./tenant-features-reader.service";
+import { SupportContactReader } from "./support-contact.reader";
 import { APP_FILTER, APP_GUARD, DiscoveryModule, HttpAdapterHost } from "@nestjs/core";
 import { SentryExceptionFilter, systemErrorAlerts } from "@shared/observability";
 import { ConfigModule, AppConfigService } from "@shared/config";
@@ -200,6 +201,8 @@ import { DriverDetailUseCase } from "./contexts/fleet/drivers/application/use-ca
 import { DriverBehaviorUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-behavior.use-case";
 import { DriverFatigueUseCase } from "./contexts/fleet/drivers/application/use-cases/driver-fatigue.use-case";
 import { BEHAVIOR_EVENT_REPOSITORY } from "./contexts/fleet/drivers/domain/driver-behavior";
+import { EnabledBehaviorEventRepository, EnabledBehaviorTypes } from "./behavior-event-gate";
+import { DrivingReportScheduleService } from "./driving-report-schedule.service";
 import { FATIGUE_ANALYSIS_REPOSITORY } from "./contexts/fleet/drivers/domain/driver-fatigue";
 import { GEOFENCE_ALERT_READ_REPOSITORY } from "./contexts/fleet/drivers/domain/geofence-alert-read.repository";
 import {
@@ -278,15 +281,20 @@ import {
 import { AlertDetectionListener } from "./alert-detection.listener";
 import { AlertEscalationService } from "./alert-escalation.service";
 import {
+  ALERT_INBOX_REPOSITORY,
   ALERT_REPOSITORY,
   AcknowledgeAlertUseCase,
+  AlertInboxUseCase,
   GetAlertStatsUseCase,
+  InMemoryAlertInboxRepository,
   InMemoryAlertRepository,
   ListAlertsUseCase,
+  MikroAlertInboxRepository,
   MikroAlertRepository,
   ResolveAlertUseCase,
   TriggerAlertUseCase,
 } from "./contexts/fleet/alerts";
+import { AlertDetailService } from "./alert-detail.service";
 import {
   ActivityTrendUseCase,
   DashboardUseCase,
@@ -463,6 +471,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     GeofenceEvaluatorService,
     GeofenceDwellSweepService,
     TenantFeaturesReader,
+    SupportContactReader,
     ShareVehicleLocationUseCase,
     ViewSharedLocationUseCase,
     ShareLinkLifecycleService,
@@ -544,12 +553,13 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     InMemoryGeofenceAlertReadRepository,
     {
       provide: BEHAVIOR_EVENT_REPOSITORY,
-      inject: [InMemoryBehaviorEventRepository, MikroBehaviorEventRepository, AppConfigService],
+      inject: [InMemoryBehaviorEventRepository, MikroBehaviorEventRepository, AppConfigService, EnabledBehaviorTypes],
       useFactory: (
         inMemory: InMemoryBehaviorEventRepository,
         mikro: MikroBehaviorEventRepository,
         config: AppConfigService,
-      ) => (config.persistence.backend === "in-memory" ? inMemory : mikro),
+        enabled: EnabledBehaviorTypes,
+      ) => new EnabledBehaviorEventRepository(config.persistence.backend === "in-memory" ? inMemory : mikro, enabled),
     },
     {
       provide: FATIGUE_ANALYSIS_REPOSITORY,
@@ -660,6 +670,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
         (config.persistence.backend === "in-memory" ? inMemory : mikro),
     },
     ViolationsService,
+    EnabledBehaviorTypes,
     MikroMaintenanceRecordRepository,
     { provide: MAINTENANCE_RECORD_REPOSITORY, useExisting: MikroMaintenanceRecordRepository },
     MaintenanceRecordsUseCase,
@@ -670,6 +681,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     DeviceInsightsContextReader,
     DeviceInsightsDigestService,
     WeeklyDrivingReportService,
+    DrivingReportScheduleService,
     ComplianceReminderSendService,
     ComplianceDocumentsUseCase,
     HttpDispatchJobsReader,
@@ -783,6 +795,19 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     ResolveAlertUseCase,
     ListAlertsUseCase,
     GetAlertStatsUseCase,
+    InMemoryAlertInboxRepository,
+    MikroAlertInboxRepository,
+    {
+      provide: ALERT_INBOX_REPOSITORY,
+      inject: [InMemoryAlertInboxRepository, MikroAlertInboxRepository, AppConfigService],
+      useFactory: (
+        inMemory: InMemoryAlertInboxRepository,
+        mikro: MikroAlertInboxRepository,
+        config: AppConfigService,
+      ) => (config.persistence.backend === "in-memory" ? inMemory : mikro),
+    },
+    AlertInboxUseCase,
+    AlertDetailService,
     DefaultFleetRuntime,
     {
       provide: FLEET_RUNTIME,

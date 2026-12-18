@@ -143,9 +143,6 @@ describe("Organisation name registry", () => {
         {} as never,
         { generate: () => `id-${++ids}` },
         { availability: async () => ({ tracked: false, availableQuantity: 0 }) } as never,
-        { findByTier: async () => null } as never,
-        { startIfAbsent: async () => undefined } as never,
-        { resolve: async () => null } as never,
         { paymentOpened: async () => undefined } as never,
         {} as never,
         { allocate: async () => undefined } as never,
@@ -204,8 +201,6 @@ describe("Organisation name registry", () => {
         {} as never,
         { save: saves.onboarding } as never,
         { findByCode: async () => ({ code: "pro" }) } as never,
-        { resolve: async () => null } as never,
-        undefined,
         names,
       );
 

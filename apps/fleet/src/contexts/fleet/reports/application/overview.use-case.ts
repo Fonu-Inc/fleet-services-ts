@@ -62,6 +62,9 @@ type OperationalJob = {
 /** Jobs and activity are narrowed to [from, to); counts of vehicles, drivers and devices stay current. */
 export type OverviewWindow = { from?: Date; to?: Date };
 
+/** An individual owner operator runs no jobs, so every reporting vehicle counts as in operation. */
+export type OverviewOptions = { individual?: boolean };
+
 type ActivityItem = {
   id: string;
   action: string;
@@ -88,14 +91,14 @@ export class OverviewUseCase {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  async execute(scope: OverviewScope, window: OverviewWindow = {}) {
-    const key = `${scope.tenantId}:${scope.ownerOperatorId ?? "*"}:${window.from?.toISOString() ?? ""}:${window.to?.toISOString() ?? ""}`;
+  async execute(scope: OverviewScope, window: OverviewWindow = {}, options: OverviewOptions = {}) {
+    const key = `${scope.tenantId}:${scope.ownerOperatorId ?? "*"}:${options.individual ? "i" : ""}:${window.from?.toISOString() ?? ""}:${window.to?.toISOString() ?? ""}`;
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value as Awaited<ReturnType<OverviewUseCase["build"]>>;
     }
 
-    const value = await this.build(scope, window);
+    const value = await this.build(scope, window, options);
     this.cache.set(key, {
       value,
       expiresAt: Date.now() + this.config.overview.cacheTtlSeconds * 1000,
@@ -103,7 +106,7 @@ export class OverviewUseCase {
     return value;
   }
 
-  private async build(scope: OverviewScope, window: OverviewWindow) {
+  private async build(scope: OverviewScope, window: OverviewWindow, options: OverviewOptions = {}) {
     const created = { createdFrom: window.from?.toISOString(), createdTo: window.to?.toISOString() };
     const [vehicles, drivers, jobs, alerts, positions, chats, activity, activeJobsMap, jobsPage] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId: scope.tenantId }),
@@ -180,6 +183,7 @@ export class OverviewUseCase {
         ownedJobs,
         ownedMap,
         ownedPositions,
+        options.individual === true,
       ),
       drivers: {
         total: ownedDrivers.length,
@@ -277,7 +281,8 @@ export class OverviewUseCase {
 
   /**
    * Vehicles running an active job, with the driver and route, then vehicles
-   * with no job that live tracking shows driving (owner operators have no jobs).
+   * with no job that live tracking shows driving. For an individual owner
+   * operator, who has no jobs, a parked vehicle whose tracker is reporting counts too.
    * Dispatch's map is the freshest source for a job's waypoints; the jobs list
    * covers the in-progress statuses the map does not carry.
    */
@@ -287,6 +292,7 @@ export class OverviewUseCase {
     jobs: DispatchJob[],
     activeJobsMap: DispatchActiveJobsMap,
     positions: VehiclePosition[],
+    individual = false,
   ) {
     const jobByVehicle = new Map<string, OperationalJob>();
 
@@ -322,22 +328,23 @@ export class OverviewUseCase {
     }
 
     const offlineAfterMs = this.config.liveTracking.offlineAfterMinutes * 60 * 1000;
-    const moving = new Set(
-      positions
-        .filter((p) => Date.now() - Date.parse(p.recordedAt) <= offlineAfterMs && (p.speedKph ?? 0) > MOVING_SPEED_KPH)
-        .map((p) => p.vehicleId),
-    );
+    const reporting = positions.filter((p) => Date.now() - Date.parse(p.recordedAt) <= offlineAfterMs);
+    const moving = new Set(reporting.filter((p) => (p.speedKph ?? 0) > MOVING_SPEED_KPH).map((p) => p.vehicleId));
+    const tracked = individual ? new Set(reporting.map((p) => p.vehicleId)) : moving;
 
     const driverById = new Map(drivers.map((driver) => [driver.id, driver]));
     const items = vehicles
-      .filter((vehicle) => jobByVehicle.has(vehicle.id) || moving.has(vehicle.id))
-      .sort((a, b) => Number(jobByVehicle.has(b.id)) - Number(jobByVehicle.has(a.id)))
+      .filter((vehicle) => jobByVehicle.has(vehicle.id) || tracked.has(vehicle.id))
+      .sort((a, b) =>
+        Number(jobByVehicle.has(b.id)) - Number(jobByVehicle.has(a.id))
+        || Number(moving.has(b.id)) - Number(moving.has(a.id)))
       .map((vehicle) => {
         const job = jobByVehicle.get(vehicle.id);
         const driverId = job?.driverId ?? vehicle.assignedDriverId;
         return {
           source: job ? ("job" as const) : ("tracking" as const),
           jobStatus: job?.status ?? null,
+          motion: moving.has(vehicle.id) ? ("driving" as const) : tracked.has(vehicle.id) ? ("idle" as const) : null,
           vehicleId: vehicle.id,
           plateNumber: vehicle.plateNumber,
           driverId,

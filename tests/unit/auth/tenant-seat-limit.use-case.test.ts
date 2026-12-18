@@ -27,7 +27,6 @@ function buildPlan(maxUsers: number | null): StoredSubscriptionPlan {
     maxActiveVehicles: 25,
     maxUsers,
     customPricing: false,
-    trialDays: null,
     badge: null,
     ctaLabel: 'Select Plan',
     features: [],

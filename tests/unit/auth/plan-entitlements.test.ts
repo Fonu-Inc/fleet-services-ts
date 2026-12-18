@@ -22,7 +22,6 @@ function plan(overrides: Partial<PlanEntitlements> = {}): PlanEntitlements {
     features: [{ key: 'gps_tracking', label: 'Real-time GPS tracking', enabled: true, limit: null }],
     allowances: [{ item: 'messages', includedPerMonth: 1_000 }],
     availableFor: ['owner_operator'],
-    trialDays: 14,
     ...overrides,
   };
 }

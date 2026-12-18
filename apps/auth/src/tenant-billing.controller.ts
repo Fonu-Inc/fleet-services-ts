@@ -32,6 +32,7 @@ import {
   ListTenantPaymentsUseCase,
   ListTenantQuotationsUseCase,
 } from '@auth/onboarding/application/use-cases/billing/tenant-document-queries.use-cases';
+import { GetTenantBillingContactUseCase } from '@auth/onboarding/application/use-cases/billing/tenant-billing-contact.use-case';
 import {
   GetTenantBillingOverviewUseCase,
   ListTenantBillingActivityUseCase,
@@ -58,6 +59,7 @@ import {
   PayRenewalCardResponse,
   PayRenewalWalletResponse,
   TenantActivityPageResponse,
+  TenantBillingContactResponse,
   TenantBillingOverviewResponse,
   TenantInvoiceDetailResponse,
   TenantInvoicesPageResponse,
@@ -66,8 +68,14 @@ import {
   TenantPaymentsPageResponse,
   TenantQuotationDetailResponse,
   TenantQuotationsPageResponse,
+  TenantSubscriptionActivityQueryDto,
+  TenantSubscriptionActivityResponse,
 } from './dto/tenant-billing.dto';
 import { OnboardingSettledGuard } from './onboarding-gate';
+import {
+  GetTenantSubscriptionActivityUseCase,
+  InvalidActivityWindowError,
+} from '@auth/onboarding/application/use-cases/billing/tenant-subscription-activity.use-case';
 
 function mapPaymentErrors(error: unknown): never {
   if (error instanceof RenewalNotPayableError) {
@@ -80,6 +88,7 @@ function mapPaymentErrors(error: unknown): never {
       shortfallNgn: koboToNgn(error.shortfallKobo),
     });
   }
+  if (error instanceof InvalidActivityWindowError) throw new BadRequestException(error.message);
   if (error instanceof RenewalAmountTooLargeError) throw new UnprocessableEntityException(error.message);
   if (error instanceof PaymentProviderUnavailableError) throw new ServiceUnavailableException(error.message);
   if (error instanceof ChargeRefusedError) throw new HttpException(error.message, HttpStatus.PAYMENT_REQUIRED);
@@ -105,7 +114,17 @@ export class TenantBillingController {
     @Inject(ListTenantBillingActivityUseCase) private readonly listActivity: ListTenantBillingActivityUseCase,
     @Inject(PayRenewalFromWalletUseCase) private readonly payFromWallet: PayRenewalFromWalletUseCase,
     @Inject(PayRenewalByCardUseCase) private readonly payByCard: PayRenewalByCardUseCase,
+    @Inject(GetTenantBillingContactUseCase) private readonly getContact: GetTenantBillingContactUseCase,
+    @Inject(GetTenantSubscriptionActivityUseCase)
+    private readonly subscriptionActivityUseCase: GetTenantSubscriptionActivityUseCase,
   ) {}
+
+  @Get('contact')
+  @ApiOperation({ summary: 'Who your invoices and receipts are billed to: name, email, phone and address' })
+  @ApiOkResponse({ type: TenantBillingContactResponse })
+  contact(@Headers('authorization') authorization?: string) {
+    return this.run(authorization, (tenantId) => this.getContact.execute(tenantId));
+  }
 
   @Get('invoices')
   @ApiOperation({ summary: 'Your invoices, first purchase and licence renewals' })
@@ -168,6 +187,18 @@ export class TenantBillingController {
   @ApiOkResponse({ type: TenantActivityPageResponse })
   activity(@Query() query: ListTenantActivityQueryDto, @Headers('authorization') authorization?: string) {
     return this.run(authorization, (tenantId) => this.listActivity.execute(tenantId, query));
+  }
+
+  @Get('subscription-activity')
+  @ApiOperation({ summary: 'Plan starts and changes, renewals, invoices, payments and suspension within a time window' })
+  @ApiOkResponse({ type: TenantSubscriptionActivityResponse })
+  subscriptionActivity(
+    @Query() query: TenantSubscriptionActivityQueryDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.run(authorization, (tenantId) =>
+      this.subscriptionActivityUseCase.execute(tenantId, new Date(query.from), new Date(query.to)),
+    );
   }
 
   @UseGuards(OnboardingSettledGuard)

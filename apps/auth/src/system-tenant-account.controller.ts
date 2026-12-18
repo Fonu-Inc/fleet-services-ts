@@ -30,15 +30,7 @@ import { EmailTakenError, UserNotFoundError } from './contexts/auth/session';
 import { SystemTenantDetailResponse, SystemTenantInviteActionResponse } from './dto/auth.schema';
 import { UpdateSystemTenantStatusDto } from './dto/update-system-tenant-status.dto';
 import { UpdateSystemTenantDto } from './dto/update-system-tenant.dto';
-import { ConvertTenantTrialDto, ExtendTenantTrialDto } from './dto/tenant-trial.dto';
 import { UpdateTenantQuotasDto } from './dto/update-tenant-quotas.dto';
-import {
-  ConvertTenantTrialUseCase,
-  ExtendTenantTrialUseCase,
-  InvalidTenantTrialError,
-  TenantTrialNotFoundError,
-  TenantTrialStateError,
-} from './tenant-trial.use-cases';
 import { InvalidTenantQuotasError, UpdateTenantQuotasUseCase } from './update-tenant-quotas.use-case';
 import { GetSystemTenantUseCase, SystemTenantNotFoundError } from './get-system-tenant.use-case';
 import { GetSystemTenantBillingUseCase } from './get-system-tenant-billing.use-case';
@@ -59,14 +51,6 @@ const tenantAndUserNotFoundRules = [
   on(UserNotFoundError, (e) => new NotFoundException(e.message)),
 ];
 
-const trialRules = [
-  ...accessTokenRules,
-  on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
-  on(TenantTrialNotFoundError, (e) => new NotFoundException(e.message)),
-  on(InvalidTenantTrialError, (e) => new BadRequestException(e.message)),
-  on(TenantTrialStateError, (e) => new ConflictException(e.message)),
-];
-
 @ApiTags('System Tenants')
 @Portals('admin')
 @OnResource('admin.tenants')
@@ -79,8 +63,6 @@ export class SystemTenantAccountController extends BaseAuthController {
     @Inject(UpdateSystemTenantStatusUseCase) private readonly updateSystemTenantStatusUseCase: UpdateSystemTenantStatusUseCase,
     @Inject(UpdateSystemTenantUseCase) private readonly updateSystemTenantUseCase: UpdateSystemTenantUseCase,
     @Inject(UpdateTenantQuotasUseCase) private readonly updateTenantQuotasUseCase: UpdateTenantQuotasUseCase,
-    @Inject(ExtendTenantTrialUseCase) private readonly extendTenantTrialUseCase: ExtendTenantTrialUseCase,
-    @Inject(ConvertTenantTrialUseCase) private readonly convertTenantTrialUseCase: ConvertTenantTrialUseCase,
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
   ) {
     super(activityLogService);
@@ -340,74 +322,5 @@ export class SystemTenantAccountController extends BaseAuthController {
       on(SystemTenantNotFoundError, (e) => new NotFoundException(e.message)),
       on(InvalidTenantQuotasError, (e) => new BadRequestException(e.message)),
     ]);
-  }
-
-  @Post(':tenantId/trial/extend')
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Extend a tenant trial',
-    description: 'Adds 1 to 365 days to the trial end, counted from today when the trial already ended.',
-  })
-  @ApiOkResponse({ description: 'The trial after the change' })
-  @ApiNotFoundResponse({ description: 'Tenant or trial not found' })
-  @ApiConflictResponse({ description: 'The trial was already converted' })
-  async extendTenantTrial(
-    @Param('tenantId') tenantId: string,
-    @Body(BodyOrDataPipe) payload: ExtendTenantTrialDto,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const accessToken = this.requireAccessToken(authorization);
-
-    return rethrowAs(async () => {
-      const { audit, ...result } = await this.extendTenantTrialUseCase.execute({
-        accessToken,
-        tenantId,
-        days: payload.days,
-        reason: payload.reason,
-      });
-      await this.tryRecordActivityFromAccessToken(accessToken, {
-        service: 'auth',
-        action: 'system.tenant.trial_extended',
-        entityType: 'tenant',
-        entityId: tenantId,
-        summary: `Trial extended by ${audit.days} days`,
-        metadata: audit,
-      });
-      return result;
-    }, trialRules);
-  }
-
-  @Post(':tenantId/trial/convert')
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Convert a tenant trial to paid',
-    description: 'Marks the trial converted and records the plan the tenant is on. Needs a plan assigned.',
-  })
-  @ApiOkResponse({ description: 'The trial after the change' })
-  @ApiNotFoundResponse({ description: 'Tenant or trial not found' })
-  @ApiConflictResponse({ description: 'Already converted, or no plan assigned' })
-  async convertTenantTrial(
-    @Param('tenantId') tenantId: string,
-    @Body(BodyOrDataPipe) payload: ConvertTenantTrialDto,
-    @Headers('authorization') authorization?: string,
-  ) {
-    const accessToken = this.requireAccessToken(authorization);
-
-    return rethrowAs(async () => {
-      const { audit, ...result } = await this.convertTenantTrialUseCase.execute({
-        accessToken,
-        tenantId,
-        reason: payload?.reason,
-      });
-      await this.tryRecordActivityFromAccessToken(accessToken, {
-        service: 'auth',
-        action: 'system.tenant.trial_converted',
-        entityType: 'tenant',
-        entityId: tenantId,
-        summary: 'Trial converted to paid',
-        metadata: audit,
-      });
-      return result;
-    }, trialRules);
   }
 }

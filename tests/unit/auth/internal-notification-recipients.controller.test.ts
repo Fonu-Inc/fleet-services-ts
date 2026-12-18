@@ -50,7 +50,7 @@ describe("notification recipients route", () => {
     expect(response).toEqual({
       status: true,
       message: "success",
-      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "owner_operator", preferences: DEFAULTS, permissions: ["perm-u1"] }],
+      data: [{ id: "u1", email: "u1@a.com", phoneNumber: null, role: "DISPATCHER", organizationType: "owner_operator", preferences: DEFAULTS, drivingInsightsFrequency: "weekly", permissions: ["perm-u1"] }],
     });
   });
 
@@ -90,6 +90,19 @@ describe("notification recipients route", () => {
       jobCompletion: false,
       emailDigest: true,
     });
+  });
+
+  it("keeps the preferences map to switches and sends the driving insights frequency beside it", async () => {
+    const { controller } = harness([
+      user("m", "OWNER_OPERATOR", { notificationPreferences: { drivingInsightsFrequency: "monthly" } }),
+      user("x", "OWNER_OPERATOR", { notificationPreferences: { drivingInsightsFrequency: "hourly" } }),
+    ]);
+
+    const [monthly, unknown] = (await controller.recipients({})).data;
+
+    expect(monthly.preferences).toEqual(DEFAULTS);
+    expect(monthly.drivingInsightsFrequency).toBe("monthly");
+    expect(unknown.drivingInsightsFrequency).toBe("weekly");
   });
 
   it("sends what auth resolved and leaves out anyone resolved with no access", async () => {

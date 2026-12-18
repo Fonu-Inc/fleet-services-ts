@@ -12,7 +12,6 @@ export type StoredSubscriptionPlan = {
   maxActiveVehicles: number | null;
   maxUsers: number | null;
   customPricing: boolean;
-  trialDays: number | null;
   badge: string | null;
   ctaLabel: string;
   features: string[];

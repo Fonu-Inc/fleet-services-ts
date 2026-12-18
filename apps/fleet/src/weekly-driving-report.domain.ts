@@ -16,7 +16,19 @@ type Totals = {
 
 export type WeekWindow = { from: string; to: string; previousFrom: string; previousTo: string };
 
+export type ReportPeriod = "day" | "week" | "month";
+
+type PeriodWords = { current: string; previous: string; previousShort: string; noun: string; adjective: string; coverage: string };
+
+const WORDS: Record<ReportPeriod, PeriodWords> = {
+  day: { current: "today", previous: "yesterday", previousShort: "yesterday", noun: "day", adjective: "daily", coverage: "Figures cover today Lagos time, against yesterday." },
+  week: { current: "this week", previous: "last week", previousShort: "last", noun: "week", adjective: "weekly", coverage: "Figures cover Monday to today Lagos time, against the same days last week." },
+  month: { current: "this month", previous: "last month", previousShort: "last", noun: "month", adjective: "monthly", coverage: "Figures cover the 1st to today Lagos time, against the same days last month." },
+};
+
 export type WeeklyDrivingFigures = WeekWindow & {
+  /** The span the figures cover; week when absent. */
+  period?: ReportPeriod;
   /** False when the tracking read failed, so distance and score are unknown. */
   drivingKnown: boolean;
   distanceKm: number | null;
@@ -58,6 +70,19 @@ export function weekWindow(now: Date, timeZone: string): WeekWindow {
   return { from, to, previousFrom, previousTo: shiftDay(previousFrom, (Date.parse(to) - Date.parse(from)) / 864e5) };
 }
 
+/** The period up to and including today against the same days of the one before: today, Monday on, or the 1st on. */
+export function periodWindow(period: ReportPeriod, now: Date, timeZone: string): WeekWindow {
+  if (period === "week") return weekWindow(now, timeZone);
+  const today = localClock(now, timeZone).day;
+  const to = shiftDay(today, 1);
+  if (period === "day") return { from: today, to, previousFrom: shiftDay(today, -1), previousTo: today };
+  const from = `${today.slice(0, 8)}01`;
+  const previousFrom = `${shiftDay(from, -1).slice(0, 8)}01`;
+  const span = (Date.parse(to) - Date.parse(from)) / 864e5;
+  const previousTo = shiftDay(previousFrom, span) < from ? shiftDay(previousFrom, span) : from;
+  return { from, to, previousFrom, previousTo };
+}
+
 /** Sums every vehicle's history over the local days in [from, to). */
 export function tally(histories: InsightDay[][], from: string, to: string): Totals {
   const t: Totals = { distanceKm: 0, trips: 0, harshBraking: 0, harshAcceleration: 0, harshCornering: 0, overspeeding: 0 };
@@ -87,7 +112,7 @@ export function habitScores(t: Totals): HabitScores | null {
   return { braking, acceleration, cornering, speeding, overall: Math.round(braking * 0.3 + acceleration * 0.2 + cornering * 0.2 + speeding * 0.3) };
 }
 
-export function weeklyFigures(histories: InsightDay[][], window: WeekWindow, drivingKnown: boolean): WeeklyDrivingFigures {
+export function weeklyFigures(histories: InsightDay[][], window: WeekWindow, drivingKnown: boolean, period: ReportPeriod = "week"): WeeklyDrivingFigures {
   const current = tally(histories, window.from, window.to);
   const previous = tally(histories, window.previousFrom, window.previousTo);
   const habits = drivingKnown ? habitScores(current) : null;
@@ -96,6 +121,7 @@ export function weeklyFigures(histories: InsightDay[][], window: WeekWindow, dri
   const previousScore = previousHabits?.overall ?? null;
   return {
     ...window,
+    period,
     drivingKnown,
     distanceKm: drivingKnown ? Math.round(current.distanceKm) : null,
     trips: drivingKnown ? current.trips : null,
@@ -115,36 +141,37 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The personalised note: the first rule that applies, most urgent first. */
 export function drivingInsight(f: WeeklyDrivingFigures): string {
+  const w = WORDS[f.period ?? "week"];
   if (!f.drivingKnown) {
-    return "We couldn't load all of this week's driving, so some figures are missing. Your next report will have the full picture.";
+    return `We couldn't load all of ${w.current}'s driving, so some figures are missing. Your next report will have the full picture.`;
   }
   if (!f.trips) {
-    return "No driving was recorded this week. Your report will fill in once your vehicle is back on the road.";
+    return `No driving was recorded ${w.current}. Your report will fill in once your vehicle is back on the road.`;
   }
   if (!f.previousDrove) {
-    if (f.overspeeding > 0) return `You had ${plural(f.overspeeding, "overspeeding event")} this week. ${HABIT_TIP.speeding}`;
-    if (f.harshBraking > 0) return `You had ${plural(f.harshBraking, "harsh braking event")} this week. ${HABIT_TIP.braking}`;
+    if (f.overspeeding > 0) return `You had ${plural(f.overspeeding, "overspeeding event")} ${w.current}. ${HABIT_TIP.speeding}`;
+    if (f.harshBraking > 0) return `You had ${plural(f.harshBraking, "harsh braking event")} ${w.current}. ${HABIT_TIP.braking}`;
   }
   if (f.overspeeding > f.previousOverspeeding) {
-    return `Overspeeding went up from ${f.previousOverspeeding} to ${f.overspeeding} this week. ${HABIT_TIP.speeding}`;
+    return `Overspeeding went up from ${f.previousOverspeeding} to ${f.overspeeding} ${w.current}. ${HABIT_TIP.speeding}`;
   }
   if (f.harshBraking > f.previousHarshBraking) {
-    return `Harsh braking went up from ${f.previousHarshBraking} to ${f.harshBraking} this week. ${HABIT_TIP.braking}`;
+    return `Harsh braking went up from ${f.previousHarshBraking} to ${f.harshBraking} ${w.current}. ${HABIT_TIP.braking}`;
   }
   if (f.harshBraking < f.previousHarshBraking) {
-    return "Great progress this week! Your harsh braking events have reduced significantly. Maintain a safe following distance and avoid sudden acceleration to further improve your driving score.";
+    return `Great progress ${w.current}! Your harsh braking events have reduced significantly. Maintain a safe following distance and avoid sudden acceleration to further improve your driving score.`;
   }
   if (f.overspeeding < f.previousOverspeeding) {
-    return `Well done: overspeeding fell from ${f.previousOverspeeding} to ${f.overspeeding} this week. Keep to the posted limits to hold on to it.`;
+    return `Well done: overspeeding fell from ${f.previousOverspeeding} to ${f.overspeeding} ${w.current}. Keep to the posted limits to hold on to it.`;
   }
   if (f.scoreChange !== null && f.scoreChange <= -3) {
-    return `Your score dropped ${plural(-f.scoreChange, "point")} this week. ${HABIT_TIP[weakestHabit(f.habits)]}`;
+    return `Your score dropped ${plural(-f.scoreChange, "point")} ${w.current}. ${HABIT_TIP[weakestHabit(f.habits)]}`;
   }
   if (f.harshBraking === 0 && f.overspeeding === 0 && f.score === 100) {
-    return "A clean week with no harsh driving or overspeeding recorded. Keep driving the way you did.";
+    return `A clean ${w.noun} with no harsh driving or overspeeding recorded. Keep driving the way you did.`;
   }
   if (f.scoreChange !== null && f.scoreChange >= 3) {
-    return `Your score rose ${plural(f.scoreChange, "point")} this week. Keep it up: ${HABIT_TIP[weakestHabit(f.habits)].charAt(0).toLowerCase()}${HABIT_TIP[weakestHabit(f.habits)].slice(1)}`;
+    return `Your score rose ${plural(f.scoreChange, "point")} ${w.current}. Keep it up: ${HABIT_TIP[weakestHabit(f.habits)].charAt(0).toLowerCase()}${HABIT_TIP[weakestHabit(f.habits)].slice(1)}`;
   }
   return HABIT_TIP[weakestHabit(f.habits)];
 }
@@ -155,6 +182,11 @@ function weakestHabit(habits: HabitScores | null): Habit {
 }
 
 export type WeeklyDrivingView = {
+  /** daily, weekly or monthly */
+  adjective: string;
+  /** today, this week or this month */
+  current: string;
+  coverage: string;
   range: string;
   score: string;
   scoreColor: string;
@@ -174,19 +206,21 @@ const POOR = "#C62828";
 const DASH = "-";
 
 function scoreNote(f: WeeklyDrivingFigures): string {
+  const w = WORDS[f.period ?? "week"];
   if (f.score === null) return f.drivingKnown ? "Not enough driving to score" : DASH;
-  if (f.scoreChange === null) return f.previousDrove ? "No score last week" : "No driving last week";
-  if (f.scoreChange > 0) return `&#8593; ${plural(f.scoreChange, "point")} from last week`;
-  if (f.scoreChange < 0) return `&#8595; ${plural(-f.scoreChange, "point")} from last week`;
-  return "Same as last week";
+  if (f.scoreChange === null) return f.previousDrove ? `No score ${w.previous}` : `No driving ${w.previous}`;
+  if (f.scoreChange > 0) return `&#8593; ${plural(f.scoreChange, "point")} from ${w.previous}`;
+  if (f.scoreChange < 0) return `&#8595; ${plural(-f.scoreChange, "point")} from ${w.previous}`;
+  return `Same as ${w.previous}`;
 }
 
-export function countNote(current: number, previous: number, previousDrove = true): string {
-  if (!previousDrove) return "No driving last week";
-  if (current === 0 && previous === 0) return "None this week or last";
-  if (current < previous) return `Down from ${previous} last week`;
-  if (current > previous) return `Up from ${previous} last week`;
-  return "Same as last week";
+export function countNote(current: number, previous: number, previousDrove = true, period: ReportPeriod = "week"): string {
+  const w = WORDS[period];
+  if (!previousDrove) return `No driving ${w.previous}`;
+  if (current === 0 && previous === 0) return `None ${w.current} or ${w.previousShort}`;
+  if (current < previous) return `Down from ${previous} ${w.previous}`;
+  if (current > previous) return `Up from ${previous} ${w.previous}`;
+  return `Same as ${w.previous}`;
 }
 
 function shortDate(day: string, withYear: boolean): string {
@@ -199,17 +233,22 @@ export function weekRange(from: string, toExclusive: string): string {
 }
 
 export function weeklyDrivingView(f: WeeklyDrivingFigures): WeeklyDrivingView {
+  const period = f.period ?? "week";
+  const w = WORDS[period];
   return {
+    adjective: w.adjective,
+    current: w.current,
+    coverage: w.coverage,
     range: weekRange(f.from, f.to),
     score: f.score === null ? DASH : `${f.score}/100`,
     scoreColor: f.score === null ? "#111111" : f.score >= 80 ? GOOD : f.score >= 60 ? FAIR : POOR,
     scoreNote: scoreNote(f),
     distance: f.distanceKm === null ? DASH : `${f.distanceKm.toLocaleString("en-NG")} km`,
-    distanceNote: f.distanceKm === null ? DASH : "This week",
+    distanceNote: f.distanceKm === null ? DASH : w.current.charAt(0).toUpperCase() + w.current.slice(1),
     harshBraking: String(f.harshBraking),
-    harshBrakingNote: countNote(f.harshBraking, f.previousHarshBraking, f.previousDrove),
+    harshBrakingNote: countNote(f.harshBraking, f.previousHarshBraking, f.previousDrove, period),
     overspeeding: String(f.overspeeding),
-    overspeedingNote: countNote(f.overspeeding, f.previousOverspeeding, f.previousDrove),
+    overspeedingNote: countNote(f.overspeeding, f.previousOverspeeding, f.previousDrove, period),
     insight: drivingInsight(f),
   };
 }
@@ -228,9 +267,9 @@ function stat(label: string, value: string, note: string, color = "#000000"): st
 }
 
 export const WEEKLY_DRIVING_REPORT_TEMPLATE = emailLayout({
-  title: "Your weekly driving report",
+  title: "Your {{adjective}} driving report",
   subtitle: "{{range}}",
-  preheader: "Driving score {{score}}, {{distance}} this week",
+  preheader: "Driving score {{score}}, {{distance}} {{current}}",
   body: [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;">`,
     `<tr>${stat("Driving score", "{{score}}", "{{scoreNote}}", "{{scoreColor}}")}${stat("Distance travelled", "{{distance}}", "{{distanceNote}}")}</tr>`,
@@ -240,5 +279,5 @@ export const WEEKLY_DRIVING_REPORT_TEMPLATE = emailLayout({
     emailButton("View your insights", "{{link}}"),
   ].join("\n"),
   support: false,
-  note: "Figures cover Monday to today Lagos time, against the same days last week.",
+  note: "{{coverage}} Change how often you get this under Settings → Notifications → Driving insights.",
 });

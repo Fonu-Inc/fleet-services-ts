@@ -63,7 +63,6 @@ export class GetSystemSubscriptionPlansUseCase {
             maxActiveVehicles: plan.maxActiveVehicles,
             maxUsers: plan.maxUsers,
             customPricing: plan.customPricing,
-            trialDays: plan.trialDays,
             badge: plan.badge,
             ctaLabel: plan.ctaLabel,
             features: [...plan.features],

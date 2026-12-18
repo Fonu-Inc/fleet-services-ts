@@ -33,7 +33,6 @@ function bareEntitlements(): PlanEntitlements {
     features: [],
     allowances: [],
     availableFor: [],
-    trialDays: 0,
   };
 }
 

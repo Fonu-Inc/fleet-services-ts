@@ -633,7 +633,7 @@ describe('Auth HTTP contract', () => {
 
     expect(getSettingsRes.status).toBe(200);
     expect(getSettingsRes.body.status).toBe(true);
-    expect(getSettingsRes.body.data.platformName).toBe('Truckmoov');
+    expect(getSettingsRes.body.data.platformName).toBe('FleetPro');
     expect(getSettingsRes.body.data.supportEmail).toBe('support@truckmoov.com');
     expect(getSettingsRes.body.data.defaults.timezone).toBe('Africa/Lagos');
 
@@ -2498,6 +2498,34 @@ describe('Auth HTTP contract', () => {
     expect(getRes.status).toBe(200);
     expect(getRes.body.notificationPreferences.emailDigest).toBe(true);
     expect(getRes.body.notificationPreferences.jobAssignment).toBe(false);
+  });
+
+  it('PATCH /profile/preferences/notifications stores how often driving insights are sent', async () => {
+    const regRes = await seedEnterpriseAdmin('insights-frequency@contract.com');
+    const accessToken = regRes.body.accessToken as string;
+
+    const before = await request(app.getHttpServer())
+      .get('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(before.body.notificationPreferences.drivingInsightsFrequency).toBe('weekly');
+
+    const bad = await request(app.getHttpServer())
+      .patch('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ drivingInsightsFrequency: 'hourly' });
+    expect(bad.status).toBe(400);
+
+    const patchRes = await request(app.getHttpServer())
+      .patch('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ drivingInsightsFrequency: 'monthly' });
+    expect(patchRes.status).toBe(200);
+
+    const getRes = await request(app.getHttpServer())
+      .get('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(getRes.body.notificationPreferences.drivingInsightsFrequency).toBe('monthly');
+    expect(getRes.body.notificationPreferences.pushAlerts).toBe(true);
   });
 
   it('PATCH /profile/preferences/dispatch allows dispatcher to set working hours/timezone', async () => {

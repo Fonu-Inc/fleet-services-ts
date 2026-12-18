@@ -84,7 +84,8 @@ export class DeviceSetupPricingRepository {
 
   async customerContact(tx: EntityManager, tenantId: string) {
     const [row] = await tx.execute<{ name: string | null; email: string | null }[]>(`select
-      coalesce((select nullif(organization_name, '') from onboarding_applications where tenant_id=? order by created_at desc limit 1),
+      coalesce((select nullif(case when applicant_type = 'owner_operator' then contact_full_name else organization_name end, '')
+                  from onboarding_applications where tenant_id=? order by created_at desc limit 1),
                (select nullif(company->>'companyName', '') from system_tenant_onboardings where tenant_id=? order by created_at desc limit 1)) as name,
       coalesce((select coalesce(billing_email, business_email) from onboarding_applications where tenant_id=? order by created_at desc limit 1),
                (select invited_email from system_tenant_onboardings where tenant_id=? order by created_at desc limit 1)) as email`,

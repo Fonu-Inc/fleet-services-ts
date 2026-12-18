@@ -107,9 +107,11 @@ describe("tenant billing routes", () => {
         { method: "GET", path: "payments/:id" },
         { method: "GET", path: "overview" },
         { method: "GET", path: "activity" },
+        { method: "GET", path: "contact" },
+        { method: "GET", path: "subscription-activity" },
       ]),
     );
-    expect(routes).toHaveLength(11);
+    expect(routes).toHaveLength(13);
   });
 
   it("serves only the tenant portal and needs the wallet top-up permission to pay", () => {

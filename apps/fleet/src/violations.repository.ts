@@ -37,7 +37,7 @@ export type RuleUse = { subjectId: string; ruleId: string; counts: number[] };
 
 export type ViolationListRow = Violation & { driverName: string | null; vehiclePlate: string | null; vehicleName: string | null };
 
-export type ViolationPageQuery = ViolationScope & { severity?: ViolationSeverity; search?: string; offset: number; limit: number };
+export type ViolationPageQuery = ViolationScope & { severity?: ViolationSeverity; type?: ViolationType; search?: string; offset: number; limit: number };
 
 /** Violations per vehicle, driver, local day and type; `day` is YYYY-MM-DD in the zone asked for. */
 export type ViolationDayCount = { vehicleId: string | null; driverId: string | null; day: string; type: ViolationType; count: number };
@@ -275,6 +275,10 @@ export class MikroViolationsRepository implements ViolationsRepository {
       clauses.push("v.severity = ?");
       params.push(q.severity);
     }
+    if (q.type) {
+      clauses.push("v.type = ?");
+      params.push(q.type);
+    }
     const search = q.search?.trim();
     if (search) {
       const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -447,7 +451,7 @@ export class InMemoryViolationsRepository implements ViolationsRepository {
   async pageViolations(tenantId: string, q: ViolationPageQuery): Promise<{ items: ViolationListRow[]; total: number }> {
     const search = q.search?.trim().toLowerCase();
     const matches = this.newest(tenantId, q).filter(
-      (v) => (!q.severity || v.severity === q.severity) && (!search || [v.id, v.ruleName].some((f) => f.toLowerCase().includes(search))),
+      (v) => (!q.severity || v.severity === q.severity) && (!q.type || v.type === q.type) && (!search || [v.id, v.ruleName].some((f) => f.toLowerCase().includes(search))),
     );
     return {
       items: matches.slice(q.offset, q.offset + q.limit).map((v) => ({ ...v, driverName: null, vehiclePlate: null, vehicleName: null })),

@@ -25,7 +25,6 @@ async function build(storageGb: number | 'unlimited' | null = 10) {
       features: [],
       allowances: [],
       availableFor: ['owner_operator'],
-      trialDays: 14,
     },
   );
 

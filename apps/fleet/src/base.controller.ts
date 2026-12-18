@@ -165,7 +165,9 @@ export abstract class BaseFleetController {
       const actorRole = req.user?.role ?? "system";
       const occurredAt = activity.occurredAt ?? new Date().toISOString();
       const ipAddress = this.clientIp(req);
-      const metadata = { ...(activity.metadata ?? {}), ...(ipAddress ? { ipAddress } : {}) };
+      const agent = req.headers?.["user-agent"];
+      const userAgent = typeof agent === "string" && agent.trim() ? agent.slice(0, 300) : null;
+      const metadata = { ...(activity.metadata ?? {}), ...(ipAddress ? { ipAddress } : {}), ...(userAgent ? { userAgent } : {}) };
 
       await this.auditLog.record({
         tenantId,

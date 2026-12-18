@@ -1,6 +1,9 @@
 import { preheader } from './preheader';
 
+/** Used only when the admin Support Preferences email is not available. */
 export const SUPPORT_EMAIL = 'support@truckmoov.com';
+/** Filled at send time with the admin-set support email. */
+export const SUPPORT_EMAIL_PLACEHOLDER = '{{supportEmail}}';
 
 const FONT = "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif";
 const YELLOW = '#F5C518';
@@ -105,7 +108,7 @@ export function emailTableRow(cells: string[], rightAlignLast = false): string {
     .join('')}</tr>`;
 }
 
-export function supportLink(email: string = SUPPORT_EMAIL): string {
+export function supportLink(email: string = SUPPORT_EMAIL_PLACEHOLDER): string {
   return `<a href="mailto:${email}" style="color:${LINK};">${email}</a>`;
 }
 
@@ -157,7 +160,7 @@ ${options.note ? emailMeta(options.note) : ''}
 <td valign="middle" style="padding-left:20px;border-left:1px solid #333333;font-family:${FONT};font-size:12px;line-height:18px;color:#FFFFFF;">
 <p style="margin:0 0 2px;font-size:14px;font-weight:700;color:#FFFFFF;">Need Help?</p>
 <p style="margin:0 0 10px;color:#BDBDBD;">Our Support team is here for you</p>
-<p style="margin:0;">&#9993;&nbsp; <a href="mailto:${SUPPORT_EMAIL}" style="color:#FFFFFF;text-decoration:none;">${SUPPORT_EMAIL}</a></p>
+<p style="margin:0;">&#9993;&nbsp; <a href="mailto:${SUPPORT_EMAIL_PLACEHOLDER}" style="color:#FFFFFF;text-decoration:none;">${SUPPORT_EMAIL_PLACEHOLDER}</a></p>
 </td>
 </tr></table>
 </td></tr>

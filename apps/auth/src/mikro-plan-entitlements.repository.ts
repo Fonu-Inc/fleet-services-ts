@@ -33,7 +33,6 @@ function toEntitlements(record: PlanEntitlementRecord): PlanEntitlements {
       (type): type is OrganisationType =>
         (ORGANISATION_TYPES as readonly string[]).includes(type),
     ),
-    trialDays: record.trialDays,
   };
 }
 
@@ -71,7 +70,6 @@ export class MikroPlanEntitlementsRepository implements PlanEntitlementsReposito
       features: entitlements.features,
       allowances: entitlements.allowances,
       availableFor: entitlements.availableFor,
-      trialDays: entitlements.trialDays,
       updatedAt: new Date(),
       updatedBy,
     });

@@ -44,6 +44,7 @@ import {
 } from "./dto/vehicle.dto";
 import { MaintenanceRecordsUseCase } from "./maintenance-records.use-case";
 import { TenantScoped } from "./tenant-scoped.decorator";
+import { changedFields, fieldLabel } from "./audit-changes";
 import {
   VEHICLE_POSITION_REPOSITORY,
   type VehiclePositionRepository,
@@ -116,15 +117,21 @@ export class VehicleRecordController extends VehiclesControllerBase {
   ): Promise<VehicleResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
+    const before = await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId)).catch(() => null);
     const result = await this.runFleetUseCase(() =>
       this.updateVehicleUseCase.execute({ id, ...payload, tenantId }),
     ) as unknown as VehicleResponse;
+    const changes = changedFields(before as Record<string, unknown> | null, payload as Record<string, unknown>);
     await this.recordActivity(req, {
       entityType: "vehicle",
       entityId: id,
       action: "vehicle.updated",
-      summary: "Vehicle updated",
-      metadata: payload as Record<string, unknown>,
+      summary: Object.keys(changes).length ? `Vehicle updated: ${Object.keys(changes).map(fieldLabel).join(", ")}` : "Vehicle updated",
+      metadata: {
+        ...(payload as Record<string, unknown>),
+        plateNumber: (before as { plateNumber?: string } | null)?.plateNumber ?? (payload as { plateNumber?: string }).plateNumber,
+        changes,
+      },
     });
     return result;
   }

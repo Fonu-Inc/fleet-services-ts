@@ -5,6 +5,7 @@ import {
   countNote,
   drivingInsight,
   habitScores,
+  periodWindow,
   weekRange,
   weeklyDrivingView,
   weeklyFigures,
@@ -138,5 +139,34 @@ describe("weekly driving report email", () => {
     expect(html).toContain("Your weekly driving report");
     expect(html).toContain("Your personalised driving insight");
     expect(html).not.toContain("TruckMoov");
+  });
+});
+
+describe("daily and monthly driving reports", () => {
+  it("compares today with yesterday", () => {
+    expect(periodWindow("day", new Date("2026-12-17T19:00:00Z"), "Africa/Lagos"))
+      .toEqual({ from: "2026-12-17", to: "2026-12-18", previousFrom: "2026-12-16", previousTo: "2026-12-17" });
+  });
+
+  it("compares the month so far with the same days last month, never running into this month", () => {
+    expect(periodWindow("month", new Date("2026-12-17T19:00:00Z"), "Africa/Lagos"))
+      .toEqual({ from: "2026-12-01", to: "2026-12-18", previousFrom: "2026-11-01", previousTo: "2026-11-18" });
+    expect(periodWindow("month", new Date("2027-03-31T19:00:00Z"), "Africa/Lagos"))
+      .toEqual({ from: "2027-03-01", to: "2027-04-01", previousFrom: "2027-02-01", previousTo: "2027-03-01" });
+  });
+
+  it("words a monthly report for the month", () => {
+    const f = figures({ period: "month", harshBraking: 5, previousHarshBraking: 2 });
+    const v = weeklyDrivingView(f);
+    expect(v).toMatchObject({ adjective: "monthly", distanceNote: "This month", harshBrakingNote: "Up from 2 last month" });
+    expect(drivingInsight(f)).toMatch(/^Harsh braking went up from 2 to 5 this month\./);
+    const html = renderTemplate(WEEKLY_DRIVING_REPORT_TEMPLATE, { ...v, link: "https://example.test" });
+    expect(html).toContain("Your monthly driving report");
+    expect(html).not.toMatch(/\{\{\w+\}\}/);
+  });
+
+  it("words a daily report for today", () => {
+    expect(countNote(0, 0, true, "day")).toBe("None today or yesterday");
+    expect(weeklyDrivingView(figures({ period: "day", previousScore: null, scoreChange: null })).scoreNote).toBe("No score yesterday");
   });
 });

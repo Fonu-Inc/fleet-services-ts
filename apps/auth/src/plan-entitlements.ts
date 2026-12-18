@@ -82,7 +82,6 @@ export type PlanEntitlements = {
   features: FeatureEntitlement[];
   allowances: UsageAllowance[];
   availableFor: OrganisationType[];
-  trialDays: number;
 };
 
 /**
