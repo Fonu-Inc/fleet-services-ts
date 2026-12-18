@@ -36,6 +36,11 @@ function authToken(role: string, tenantId = "default") {
 
 describe("Fleet HTTP contract", () => {
   let app: INestApplication;
+  const enableRule = (tenant: string, type: string) =>
+    request(app.getHttpServer())
+      .post("/fleet/violation-rules")
+      .set("Authorization", authToken("admin", tenant))
+      .send({ entity: "drivers", name: type, type, scope: "all_drivers", severity: "high" });
   const registerTracker = vi.fn(async ({ imei }: { imei: string }) =>
     imei === INSTALL_TEST_IMEI ? { traccarDeviceId: "732" } : null,
   );
@@ -568,6 +573,7 @@ describe("Fleet HTTP contract", () => {
     expect(john.status).toBe(201);
     expect(jane.status).toBe(201);
 
+    expect((await enableRule(tenant, "harsh_cornering")).status).toBe(201);
     const recorded = await http()
       .post("/fleet/drivers/behavior/events")
       .set("Authorization", authToken("admin", tenant))
@@ -609,6 +615,7 @@ describe("Fleet HTTP contract", () => {
   it("deletes a behaviour event recorded by mistake, only inside the tenant", async () => {
     const tenant = "tenant-behavior-delete";
     const http = () => request(app.getHttpServer());
+    expect((await enableRule(tenant, "harsh_braking")).status).toBe(201);
     const recorded = await http()
       .post("/fleet/drivers/behavior/events")
       .set("Authorization", authToken("admin", tenant))

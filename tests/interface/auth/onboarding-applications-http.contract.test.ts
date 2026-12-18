@@ -116,6 +116,10 @@ describe('Onboarding applications HTTP contract', () => {
     // real; only the transports they reach are recorded.
     sentEmails = [];
     const mailerStub = {
+      useSupportContacts() {},
+      async supportEmail() {
+        return "support@example.com";
+      },
       async send(input: {
         to: string;
         subject: string;

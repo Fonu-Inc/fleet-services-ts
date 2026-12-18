@@ -93,7 +93,7 @@ describe('Portal enforcement over HTTP (auth)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.length).toBeGreaterThan(0);
       for (const recipient of res.body.data) {
-        expect(Object.keys(recipient).sort()).toEqual(['email', 'id', 'organizationType', 'permissions', 'phoneNumber', 'preferences', 'role']);
+        expect(Object.keys(recipient).sort()).toEqual(['drivingInsightsFrequency', 'email', 'id', 'organizationType', 'permissions', 'phoneNumber', 'preferences', 'role']);
         expect(['PLATFORM_ADMIN', 'SUPER_ADMIN']).toContain(recipient.role);
         expect(recipient.preferences.pushAlerts).toBe(true);
       }
