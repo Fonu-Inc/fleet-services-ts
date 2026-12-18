@@ -93,6 +93,7 @@ function buildUseCase(data: {
   alerts?: Alert[];
   jobsPage?: { jobs: DispatchJob[]; total: number } | null;
   positions?: Array<{ vehicleId: string; latitude: number; longitude: number; speedKph: number | null; recordedAt: string }>;
+  devices?: Array<{ vehicleId: string; lastSeen: string }>;
 }) {
   const vehicleRepo = { findAll: vi.fn().mockResolvedValue(data.vehicles ?? []) };
   const driverRepo = { findAll: vi.fn().mockResolvedValue(data.drivers ?? []) };
@@ -127,6 +128,7 @@ function buildUseCase(data: {
     chats as never,
     auditLog as never,
     config as never,
+    { findAll: vi.fn().mockResolvedValue(data.devices ?? []) } as never,
   );
 }
 
@@ -384,5 +386,18 @@ describe("OverviewUseCase report period", () => {
       expect.objectContaining({ vehicleId: "348", motion: "driving" }),
       expect.objectContaining({ vehicleId: "771", motion: "idle" }),
     ]);
+  });
+
+  it("keeps a parked vehicle whose tracker checks in without a GPS fix", async () => {
+    const stale = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const useCase = buildUseCase({
+      vehicles: [makeVehicle("771")],
+      positions: [{ vehicleId: "771", latitude: 6.5, longitude: 3.4, speedKph: 40, recordedAt: stale }],
+      devices: [{ vehicleId: "771", lastSeen: new Date().toISOString() }],
+    });
+
+    const result = await useCase.execute(ownerOperator, {}, { individual: true });
+
+    expect(result.vehiclesInOperation.items).toEqual([expect.objectContaining({ vehicleId: "771", motion: "idle" })]);
   });
 });

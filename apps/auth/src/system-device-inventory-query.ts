@@ -134,11 +134,16 @@ const BUCKET_SQL = `case
 
 // The one status the Assigned Devices badge, filter and cards share; each device lands in exactly one.
 // Reads base columns, so it is valid inside `flagged` and the queries over it.
-export const ASSIGNED_STATUS_SQL = `case
+// A fitted tracker is Active while it is in contact (any report, fix or not) inside the offline window.
+export function assignedStatusSql(onlineSeconds: number): string {
+  const window = Math.max(1, Math.floor(onlineSeconds));
+  return `case
   when status = 'suspended' or lifecycle_status = 'suspended' then 'suspended'
   when provision_status = 'failed' and coalesce(lifecycle_status, '') <> 'decommissioned' then 'failed'
   when bucket = 'active' then 'active'
+  when vehicle_id is not null and last_seen >= now() - interval '${window} seconds' then 'active'
   else 'inactive' end`;
+}
 
 const TENANT_NAME_SQL = `case when d.tenant_id = ? then '${PLATFORM_STOCK_LABEL}'
   else coalesce(nullif(trim(os.branding->>'organizationName'), ''), nullif(trim(ob.company->>'companyName'), ''), 'Unknown tenant') end`;
@@ -154,7 +159,8 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
  * scope (what the stat cards count); `flagged` adds `matched` for the filters.
  * Every user value is a bound parameter.
  */
-export function buildInventoryCte(filters: DeviceInventoryFilters) {
+export function buildInventoryCte(filters: DeviceInventoryFilters, onlineSeconds = 600) {
+  const assignedStatus = assignedStatusSql(onlineSeconds);
   const baseWhere: string[] = [];
   const baseParams: unknown[] = [];
   if (filters.scope === 'assigned') {
@@ -197,7 +203,7 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
     matchParams.push(filters.bucket);
   }
   if (filters.assignedStatus) {
-    match.push(`(${ASSIGNED_STATUS_SQL}) = ?`);
+    match.push(`(${assignedStatus}) = ?`);
     matchParams.push(filters.assignedStatus);
   }
   if (filters.manufacturer) {
@@ -240,7 +246,7 @@ export function buildInventoryCte(filters: DeviceInventoryFilters) {
       left join system_tenant_onboardings ob on ob.tenant_id = d.tenant_id
       ${baseWhere.length ? `where ${baseWhere.join(' and ')}` : ''}
     ), flagged as (
-      select base.*, ${ASSIGNED_STATUS_SQL} as assigned_status, ${match.length ? match.join(' and ') : 'true'} as matched from base
+      select base.*, ${assignedStatus} as assigned_status, ${match.length ? match.join(' and ') : 'true'} as matched from base
     )`;
 
   return { sql, params: [SYSTEM_TENANT_ID, ...baseParams, ...matchParams] };

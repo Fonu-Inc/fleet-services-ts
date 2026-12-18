@@ -93,6 +93,8 @@ export function alertReason(
         return rule ? `Violation rule "${rule}" fired.` : null;
       }
       return `Rule "${violation.ruleName}"${sameLabel(violation.ruleName, violation.ruleTypeLabel) ? "" : ` (${violation.ruleTypeLabel})`} is set to ${violation.threshold}; the vehicle recorded ${violation.recordedValue}.`;
+    case "tracker_offline":
+      return "Nothing has arrived from the tracker since its last contact: no position and no status report.";
     case "vehicle_document_expired": {
       const name = text(d["document_name"]) ?? text(d["document_type"]) ?? "A vehicle document";
       const expiry = text(d["expiry_date"]);

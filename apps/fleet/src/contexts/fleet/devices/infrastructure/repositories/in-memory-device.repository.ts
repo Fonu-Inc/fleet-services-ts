@@ -254,6 +254,18 @@ export class InMemoryDeviceRepository implements DeviceRepository {
     );
   }
 
+  async findFallenSilent(after: Date, upTo: Date, limit: number): Promise<Device[]> {
+    const exempt = ["suspended", "decommissioned"];
+    return Array.from(this.data.values())
+      .filter((device) => {
+        const seen = Date.parse(device.lastSeen ?? "");
+        return seen > after.getTime() && seen <= upTo.getTime() && Boolean(device.vehicleId)
+          && device.tenantId !== SYSTEM_TENANT_ID && !exempt.includes(device.lifecycleStatus) && !exempt.includes(device.status);
+      })
+      .sort((left, right) => Date.parse(left.lastSeen ?? "") - Date.parse(right.lastSeen ?? ""))
+      .slice(0, limit);
+  }
+
   async findAwaitingVerificationPastDeadline(now: Date, limit: number): Promise<Device[]> {
     return Array.from(this.data.values())
       .filter((device) => device.hasVerificationExpired(now.toISOString()))

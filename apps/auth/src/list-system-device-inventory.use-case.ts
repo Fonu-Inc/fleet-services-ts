@@ -174,7 +174,7 @@ export class ListSystemDeviceInventoryUseCase {
       return empty;
     }
 
-    const cte = buildInventoryCte(filters);
+    const cte = buildInventoryCte(filters, this.config.fleet.deviceOnlineThresholdSeconds);
     const pageSql = paging ? 'limit ? offset ?' : '';
     const pageParams = paging
       ? [paging.limit, (paging.page - 1) * paging.limit]

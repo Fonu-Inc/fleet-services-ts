@@ -90,6 +90,11 @@ export interface DeviceRepository {
    */
   findAwaitingVerificationPastDeadline(now: Date, limit: number): Promise<Device[]>;
   /**
+   * Fitted, in-service trackers whose last contact falls in (after, upTo], across tenants but
+   * the platform's own stock. Only the silent-tracker sweep calls this.
+   */
+  findFallenSilent(after: Date, upTo: Date, limit: number): Promise<Device[]>;
+  /**
    * Devices awaiting initial Traccar registration or a retry that is due,
    * across every tenant. Decommissioned devices are left out.
    */

@@ -1,7 +1,9 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
+import { DEVICE_REPOSITORY, type DeviceRepository } from "../../devices/domain/repositories/device.repository";
+import { trackerContactByVehicle } from "../../tracking/application/live-tracking.use-case";
 import {
   DISPATCH_JOBS_READER,
   type DispatchActiveJobsMap,
@@ -102,6 +104,7 @@ export class OverviewUseCase {
     @Inject(RECENT_CHATS_READER) private readonly chats: RecentChatsReader,
     @Inject(AuditLogService) private readonly auditLog: AuditLogService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(DEVICE_REPOSITORY) private readonly devices?: DeviceRepository,
   ) {}
 
   async execute(scope: OverviewScope, window: OverviewWindow = {}, options: OverviewOptions = {}) {
@@ -121,7 +124,7 @@ export class OverviewUseCase {
 
   private async build(scope: OverviewScope, window: OverviewWindow, options: OverviewOptions = {}) {
     const created = { createdFrom: window.from?.toISOString(), createdTo: window.to?.toISOString() };
-    const [vehicles, drivers, jobs, alerts, positions, chats, activity, activeJobsMap, jobsPage] = await Promise.all([
+    const [vehicles, drivers, jobs, alerts, positions, chats, activity, activeJobsMap, jobsPage, lastSeen] = await Promise.all([
       this.vehicleRepo.findAll({ tenantId: scope.tenantId }),
       this.driverRepo.findAll({ tenantId: scope.tenantId }),
       this.dispatchJobs.listJobs(scope.tenantId),
@@ -132,6 +135,7 @@ export class OverviewUseCase {
       this.dispatchJobs.listActiveJobsMap(scope.tenantId),
       // Dispatch counts every matching job itself, so the total is not limited to the jobs list read above.
       this.dispatchJobs.pageJobs(scope.tenantId, created, JOB_LIST_LIMIT),
+      this.devices ? trackerContactByVehicle(this.devices, scope.tenantId).catch(() => new Map<string, string>()) : new Map<string, string>(),
     ]);
 
     // Owner operators are pinned to their own records before anything is
@@ -196,6 +200,7 @@ export class OverviewUseCase {
         ownedJobs,
         ownedMap,
         ownedPositions,
+        lastSeen,
         options.individual === true,
       ),
       drivers: {
@@ -209,7 +214,7 @@ export class OverviewUseCase {
           performanceScore: driver.performanceScore ?? null,
         })),
       },
-      fleetUtilization: this.fleetUtilization(ownedVehicles, ownedPositions),
+      fleetUtilization: this.fleetUtilization(ownedVehicles, ownedPositions, lastSeen),
       alerts: this.recentAlerts(ownedAlerts),
       recentActivity: this.recentActivity(activity, {
         scope,
@@ -306,6 +311,7 @@ export class OverviewUseCase {
     jobs: DispatchJob[],
     activeJobsMap: DispatchActiveJobsMap,
     positions: VehiclePosition[],
+    lastSeen: Map<string, string>,
     individual = false,
   ) {
     const jobByVehicle = new Map<string, OperationalJob>();
@@ -342,8 +348,10 @@ export class OverviewUseCase {
     }
 
     const offlineAfterMs = this.config.liveTracking.offlineAfterMinutes * 60 * 1000;
-    const reporting = positions.filter((p) => Date.now() - Date.parse(p.recordedAt) <= offlineAfterMs);
-    const moving = new Set(reporting.filter((p) => (p.speedKph ?? 0) > MOVING_SPEED_KPH).map((p) => p.vehicleId));
+    const fresh = (at: string | undefined) => Date.now() - Date.parse(at ?? "") <= offlineAfterMs;
+    // A tracker checking in without a fix is still connected; it just is not counted as moving.
+    const reporting = positions.filter((p) => fresh(p.recordedAt) || fresh(lastSeen.get(p.vehicleId)));
+    const moving = new Set(reporting.filter((p) => fresh(p.recordedAt) && (p.speedKph ?? 0) > MOVING_SPEED_KPH).map((p) => p.vehicleId));
     const tracked = individual ? new Set(reporting.map((p) => p.vehicleId)) : moving;
 
     const driverById = new Map(drivers.map((driver) => [driver.id, driver]));
@@ -620,6 +628,7 @@ export class OverviewUseCase {
   private fleetUtilization(
     vehicles: Awaited<ReturnType<VehicleRepository["findAll"]>>,
     positions: VehiclePosition[],
+    lastSeen: Map<string, string>,
   ) {
     const freshnessMs = this.config.overview.positionFreshnessMinutes * 60 * 1000;
     const cutoff = Date.now() - freshnessMs;
@@ -630,7 +639,8 @@ export class OverviewUseCase {
     const byRegion = new Map<string, { region: string; inUse: number; idle: number }>();
     for (const vehicle of vehicles) {
       const position = positionByVehicle.get(vehicle.id);
-      const fresh = position !== undefined && Date.parse(position.recordedAt) >= cutoff;
+      const fresh = position !== undefined
+        && (Date.parse(position.recordedAt) >= cutoff || Date.parse(lastSeen.get(vehicle.id) ?? "") >= cutoff);
       const region = fresh ? regionForPosition(position.latitude, position.longitude) : "Unknown";
       const inUse = fresh && ACTIVE_VEHICLE_STATUSES.has(vehicle.status);
 
@@ -707,6 +717,7 @@ export function alertActivityText(
     return { title: `${vehicle} ${ZONE_VERBS[alert.type]} ${zone ?? "a zone"}`, description: zone ? `Zone ${zone}` : null };
   }
   if (alert.type === "route_deviation") return { title: `${vehicle} is off its route`, description: null };
+  if (alert.type === "tracker_offline") return { title: `${vehicle} stopped reporting`, description: "Nothing received from its tracker" };
   if (alert.type === "vehicle_document_expired") {
     const name = detailText(d["document_name"]) ?? detailText(d["document_type"]);
     return { title: name ? `${vehicle}: ${name} expired` : `${vehicle}: a vehicle document expired`, description: null };

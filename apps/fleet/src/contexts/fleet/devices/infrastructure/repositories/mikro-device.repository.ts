@@ -15,6 +15,9 @@ import { UNHEALTHY_LIFECYCLE } from "../../domain/platform-stock";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
 import { DeviceRecord, getFleetOrm } from "../../../shared/infrastructure/persistence/fleet-orm";
 
+/** A suspended or retired tracker is expected to be silent. */
+const SILENCE_EXEMPT = ["suspended", "decommissioned"];
+
 @Injectable()
 export class MikroDeviceRepository implements DeviceRepository {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
@@ -268,6 +271,22 @@ export class MikroDeviceRepository implements DeviceRepository {
     const em = orm.em.fork();
     const record = await em.findOne(DeviceRecord, { vehicleId, tenantId });
     return record ? this.toDomain(record) : null;
+  }
+
+  async findFallenSilent(after: Date, upTo: Date, limit: number): Promise<Device[]> {
+    const orm = await getFleetOrm(this.config.db);
+    const records = await orm.em.fork().find(
+      DeviceRecord,
+      {
+        lastSeen: { $gt: after, $lte: upTo },
+        vehicleId: { $ne: null },
+        tenantId: { $ne: SYSTEM_TENANT_ID },
+        lifecycleStatus: { $nin: SILENCE_EXEMPT },
+        status: { $nin: SILENCE_EXEMPT },
+      },
+      { orderBy: { lastSeen: "asc" }, limit },
+    );
+    return records.map((record) => this.toDomain(record));
   }
 
   async findAwaitingVerificationPastDeadline(now: Date, limit: number): Promise<Device[]> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { refusalReason } from "../../../apps/fleet/src/contexts/fleet/devices/infrastructure/traccar/traccar-command.gateway";
+import { gpsFixOf, refusalReason } from "../../../apps/fleet/src/contexts/fleet/devices/infrastructure/traccar/traccar-command.gateway";
 
 describe("refusalReason", () => {
   it("says when the Traccar account may not send commands", () => {
@@ -18,5 +18,14 @@ describe("refusalReason", () => {
     expect(refusalReason(400, "Unsupported command\nstack")).toBe("The tracking server refused the command (400: Unsupported command)");
     expect(refusalReason(500, undefined)).toBe("The tracking server refused the command (500)");
     expect(refusalReason(400, { message: "bad" })).toBe('The tracking server refused the command (400: {"message":"bad"})');
+  });
+});
+
+describe("gpsFixOf", () => {
+  it("does not call a parked tracker without a fix a GPS fault", () => {
+    expect(gpsFixOf(true, {})).toBe(true);
+    expect(gpsFixOf(false, { ignition: false, motion: false })).toBeNull();
+    expect(gpsFixOf(false, { ignition: true })).toBe(false);
+    expect(gpsFixOf(false, { motion: true })).toBe(false);
   });
 });

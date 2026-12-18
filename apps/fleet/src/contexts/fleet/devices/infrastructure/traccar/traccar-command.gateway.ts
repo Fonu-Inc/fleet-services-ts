@@ -25,6 +25,12 @@ export type TraccarPositionFact = {
   network: Record<string, unknown> | null;
 };
 
+/** A parked vehicle reporting without a fix is not a fault: only a running or moving one reads false. */
+export function gpsFixOf(valid: unknown, attributes: Record<string, unknown>): boolean | null {
+  if (valid === true) return true;
+  return valid === false && (attributes.ignition === true || attributes.motion === true) ? false : null;
+}
+
 export type TraccarTelemetry = {
   configured: boolean;
   known: boolean;
@@ -123,7 +129,9 @@ export class TraccarCommandGateway {
     return (await this.powerAndFix(imei)).externalPower;
   }
 
-  /** Vehicle power as externalPower reads it, and whether the latest report had a satellite fix; nulls when unknown. */
+  /**
+   * Vehicle power as externalPower reads it, and whether the latest report had a satellite fix (see gpsFixOf); nulls when unknown.
+   */
   async powerAndFix(imei: string): Promise<{ externalPower: boolean | null; gpsFix: boolean | null }> {
     const unknown = { externalPower: null, gpsFix: null };
     if (!this.configured) return unknown;
@@ -135,7 +143,7 @@ export class TraccarCommandGateway {
     const externalPower = typeof attributes.charge === "boolean"
       ? attributes.charge
       : typeof attributes.power === "number" ? attributes.power > 0 : null;
-    return { externalPower, gpsFix: typeof position.valid === "boolean" ? position.valid : null };
+    return { externalPower, gpsFix: gpsFixOf(position.valid, attributes) };
   }
 
   async send(imei: string, data: string): Promise<TraccarCommandOutcome> {

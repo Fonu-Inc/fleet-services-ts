@@ -93,6 +93,13 @@ describe('buildInventoryCte', () => {
 });
 
 describe('assignedStatus', () => {
+  it('reads a fitted tracker in contact inside the window as active, not inactive', () => {
+    const { sql } = buildInventoryCte(parseDeviceInventoryQuery({}).filters, 600);
+    const contact = sql.indexOf("when vehicle_id is not null and last_seen >= now() - interval '600 seconds' then 'active'");
+    expect(contact).toBeGreaterThan(sql.indexOf("then 'failed'"));
+    expect(contact).toBeLessThan(sql.indexOf("else 'inactive' end"));
+  });
+
   it('filters on the same expression the cards count, ordered suspended, failed, active, inactive', () => {
     const { filters } = parseDeviceInventoryQuery({ scope: 'assigned', assignedStatus: 'failed' });
     const { sql, params } = buildInventoryCte(filters);

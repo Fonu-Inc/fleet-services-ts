@@ -249,6 +249,7 @@ import { InMemoryViolationsRepository, MikroViolationsRepository, VIOLATIONS_REP
 import { ViolationsService } from "./violations.service";
 import { LiveTrackingCountsService } from "./live-tracking-counts.service";
 import { GeofenceDwellSweepService } from "./geofence-dwell-sweep.service";
+import { TrackerSilenceSweepService } from "./tracker-silence-sweep.service";
 import { GeofenceEvaluatorService } from "./contexts/fleet/tracking/application/geofence-evaluator.service";
 import { ZONE_OCCUPANCY_REPOSITORY } from "./contexts/fleet/tracking/domain/zone-occupancy.repository";
 import { MikroZoneOccupancyRepository } from "./contexts/fleet/tracking/infrastructure/mikro-zone-occupancy.repository";
@@ -470,6 +471,7 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
     LiveTrackingUseCase,
     GeofenceEvaluatorService,
     GeofenceDwellSweepService,
+    TrackerSilenceSweepService,
     TenantFeaturesReader,
     SupportContactReader,
     ShareVehicleLocationUseCase,
