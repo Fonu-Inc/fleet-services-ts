@@ -416,6 +416,9 @@ import {
   VerifyAuditChainsUseCase,
 } from './audit-log.use-cases';
 import { TwoFactorController } from './two-factor.controller';
+import { PinController } from './pin.controller';
+import { InMemoryPinRepository, MikroPinRepository, PIN_REPOSITORY } from './pin.repository';
+import { PinUseCases } from './pin.use-cases';
 import { TWO_FACTOR_REPOSITORY } from './two-factor.repository';
 import {
   InMemoryTwoFactorRepository,
@@ -1093,6 +1096,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemAuditController,
     TenantAuditLogController,
     TwoFactorController,
+    PinController,
     CommunicationRatesController,
     OrganisationUpgradesController,
     InternalUsageController,
@@ -1239,6 +1243,15 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     ConfirmTwoFactorEnrolmentUseCase,
     DisableTwoFactorUseCase,
     GetTwoFactorStatusUseCase,
+    PinUseCases,
+    InMemoryPinRepository,
+    MikroPinRepository,
+    {
+      provide: PIN_REPOSITORY,
+      inject: [InMemoryPinRepository, MikroPinRepository, AppConfigService],
+      useFactory: (inMemory: InMemoryPinRepository, mikro: MikroPinRepository, config: AppConfigService) =>
+        config.persistence.backend === 'in-memory' ? inMemory : mikro,
+    },
     InMemoryTwoFactorRepository,
     MikroTwoFactorRepository,
     {

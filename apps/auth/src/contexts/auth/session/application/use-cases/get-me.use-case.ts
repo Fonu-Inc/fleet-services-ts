@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
+import { PIN_REPOSITORY, type PinRepository } from "../../../../../pin.repository";
 import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 import { InvalidAccessTokenError } from "../../domain/errors/invalid-access-token.error";
 import {
@@ -21,6 +22,9 @@ export class GetMeUseCase {
     @Optional()
     @Inject(TenantOrganizationTypeReader)
     private readonly organizationTypes?: TenantOrganizationTypeReader,
+    @Optional()
+    @Inject(PIN_REPOSITORY)
+    private readonly pins?: PinRepository,
   ) {}
 
   async execute(authorizationHeader?: string) {
@@ -38,6 +42,7 @@ export class GetMeUseCase {
       tenantId: actor.tenantId,
       organizationType: (await this.organizationTypes?.of(actor.tenantId)) ?? null,
       accountStatus: actor.accountStatus,
+      hasPin: this.pins ? (await this.pins.findHash(actor.id)) !== null : false,
       tokenPreview: authorizationHeader?.slice(0, 18) ?? null,
     };
   }

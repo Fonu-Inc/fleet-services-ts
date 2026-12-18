@@ -414,6 +414,8 @@ export class AppConfigService {
       installerAppUrl: this.config.get<string>("INSTALLER_APP_URL", frontendUrl),
       emailVerificationPath: this.config.get<string>("EMAIL_VERIFICATION_PATH", "/auth/verify-email"),
       inviteAcceptPath: this.config.get<string>("INVITE_ACCEPT_PATH", "/auth/invite"),
+      /** Where the PIN reset email points; the app opens it and reads the token query parameter. */
+      pinResetLink: this.config.get<string>("PIN_RESET_LINK", "fleetpro://reset-pin"),
       env: this.config.get<NodeEnv>("NODE_ENV", NodeEnv.Development),
     };
   }
