@@ -266,6 +266,7 @@ import { InMemoryPlannedRouteRepository } from "./contexts/fleet/tracking/infras
 import { RoadSpeedEvaluatorService } from "./contexts/fleet/tracking/application/road-speed-evaluator.service";
 import { RouteDeviationService } from "./contexts/fleet/tracking/application/route-deviation.service";
 import { RoadMatchListener } from "./road-match.listener";
+import { MikroSpeedingTripGate, NoSpeedingTripGate, SPEEDING_TRIP_GATE } from "./speeding-trip-gate";
 import { CorneringListener } from "./cornering.listener";
 import { PlannedRouteListener } from "./planned-route.listener";
 import { LiveTrackingUseCase } from "./contexts/fleet/tracking/application/live-tracking.use-case";
@@ -509,6 +510,14 @@ import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/
         mikro: MikroVehiclePositionRepository,
         config: AppConfigService,
       ) => (config.persistence.backend === "in-memory" ? inMemory : mikro),
+    },
+    NoSpeedingTripGate,
+    MikroSpeedingTripGate,
+    {
+      provide: SPEEDING_TRIP_GATE,
+      inject: [NoSpeedingTripGate, MikroSpeedingTripGate, AppConfigService],
+      useFactory: (none: NoSpeedingTripGate, mikro: MikroSpeedingTripGate, config: AppConfigService) =>
+        config.persistence.backend === "in-memory" ? none : mikro,
     },
     InMemoryRoadSpeedRepository,
     MikroRoadSpeedRepository,

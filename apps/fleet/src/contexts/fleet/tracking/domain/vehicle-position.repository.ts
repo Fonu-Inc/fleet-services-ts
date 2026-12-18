@@ -9,7 +9,11 @@ export type PositionFix = {
   /** Only when the tracker reported one; a fix without it keeps the last known value. */
   fuelLevelPercent?: number | null;
   odometerKm?: number | null;
+  /** Driving at this fix. Moving again after TRIP_GAP_MINUTES standing still starts a new trip. */
+  moving?: boolean;
 };
+
+export const TRIP_GAP_MINUTES = 15;
 
 export type VehiclePosition = {
   vehicleId: string;

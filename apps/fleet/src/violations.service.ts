@@ -38,6 +38,7 @@ import {
   type ViolationsRepository,
 } from "./violations.repository";
 import { ViolationAlertMailer } from "./violation-alert.mailer";
+import { SPEEDING_ALERT_TYPES, SPEEDING_TRIP_GATE, speedingAlertNotifies, type SpeedingTripGate } from "./speeding-trip-gate";
 import { errorMessage, orFallback } from "@shared/errors";
 
 export class ViolationRuleNotFoundError extends Error {
@@ -168,6 +169,7 @@ export class ViolationsService {
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Optional() @Inject(ViolationAlertMailer) private readonly mailer?: ViolationAlertMailer,
     @Optional() @Inject(AppConfigService) private readonly config?: Pick<AppConfigService, "valhallaCorneringEnabled">,
+    @Optional() @Inject(SPEEDING_TRIP_GATE) private readonly speedingTrips?: SpeedingTripGate,
   ) {}
 
   async listRules(tenantId: string, entity?: RuleEntity, owned: Owned = null) {
@@ -429,10 +431,13 @@ export class ViolationsService {
     };
     if (!(await this.repo.insertViolation(violation, dedupeKey))) return false;
     if (!rule.notify) return true;
+    const alertId = randomUUID();
+    if (SPEEDING_ALERT_TYPES.has(rule.type)
+      && !(await speedingAlertNotifies(this.speedingTrips, this.logger, { tenantId: rule.tenantId, vehicleId: subject.vehicleId, alertId }))) return true;
     await this.mailer?.send(rule, violation);
     await orFallback(async () => {
       await this.bus.publish(`tm.${rule.tenantId}.alert.triggered`, {
-        id: randomUUID(),
+        id: alertId,
         type: "alert.triggered",
         version: 1,
         occurred_at: new Date().toISOString(),

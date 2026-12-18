@@ -1,11 +1,12 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { getFleetOrm } from "../../shared/infrastructure/persistence/fleet-orm";
-import type {
-  GeoPoint,
-  PositionFix,
-  VehiclePosition,
-  VehiclePositionRepository,
+import {
+  TRIP_GAP_MINUTES,
+  type GeoPoint,
+  type PositionFix,
+  type VehiclePosition,
+  type VehiclePositionRepository,
 } from "../domain/vehicle-position.repository";
 
 type PositionRow = {
@@ -45,10 +46,16 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
     // vehicle id lands in the writer's own tenant and touches nothing else.
     const rows = await this.query(
       `insert into fleet_vehicle_last_positions as p
-         (vehicle_id, tenant_id, device_id, geom, recorded_at, fuel_level_percent, odometer_km, updated_at)
-       values (?, ?, ?, ${POINT}, ?, ?, ?, now())
+         (vehicle_id, tenant_id, device_id, geom, recorded_at, fuel_level_percent, odometer_km, moving_at, trip_started_at, updated_at)
+       values (?, ?, ?, ${POINT}, ?, ?, ?, ?, ?, now())
        on conflict (tenant_id, vehicle_id) do update set
          device_id = coalesce(excluded.device_id, p.device_id),
+         trip_started_at = case
+           when excluded.moving_at is null then p.trip_started_at
+           when p.moving_at is null or p.trip_started_at is null
+             or excluded.moving_at - p.moving_at > interval '${TRIP_GAP_MINUTES} minutes' then excluded.moving_at
+           else p.trip_started_at end,
+         moving_at = coalesce(excluded.moving_at, p.moving_at),
          geom = coalesce(excluded.geom, p.geom),
          fuel_level_percent = coalesce(excluded.fuel_level_percent, p.fuel_level_percent),
          odometer_km = coalesce(excluded.odometer_km, p.odometer_km),
@@ -65,6 +72,8 @@ export class MikroVehiclePositionRepository implements VehiclePositionRepository
         fix.recordedAt,
         fix.fuelLevelPercent ?? null,
         fix.odometerKm ?? null,
+        fix.moving ? fix.recordedAt : null,
+        fix.moving ? fix.recordedAt : null,
       ],
     );
     return rows.length > 0;

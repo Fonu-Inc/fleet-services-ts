@@ -105,6 +105,24 @@ describe("Violation engine", () => {
     expect(published).toHaveLength(2);
   });
 
+  it("notifies the first speeding run of a trip and only counts the rest", async () => {
+    const claims: string[] = [];
+    const gate = { claim: async (_t: string, _v: string, alertId: string) => (claims.push(alertId), { first: claims.length === 1, occurrences: claims.length }) };
+    const bus = { publish: async (_s: string, e: unknown) => void published.push(e) } as never;
+    const behavior = { recordEvent: async () => ({ id: "e", occurredAt: new Date().toISOString() }) } as never;
+    service = new ViolationsService(repo, { findById: async (id: string) => ({ id }) } as never, behavior, bus, undefined, undefined, gate);
+    await service.createRule("t1", { entity: "vehicles", name: "Speed", type: "overspeeding", trigger: { speedKph: 100 }, scope: "all_vehicles", severity: "high" });
+
+    for (const [at, speed] of [["10:00:00", 120], ["10:01:00", 80], ["10:02:00", 120], ["10:03:00", 80], ["10:04:00", 120]] as const) {
+      await fix(`2026-11-23T${at}`, speed);
+    }
+
+    expect(repo.violations).toHaveLength(3);
+    expect(claims).toHaveLength(3);
+    expect(published).toHaveLength(1);
+    expect(published[0]).toMatchObject({ id: claims[0] });
+  });
+
   it("raises restricted-hours driving once per vehicle per day, and not while parked", async () => {
     await service.createRule("t1", { entity: "drivers", name: "Night", type: "restricted_hours", trigger: { restrictedStart: "22:00", restrictedEnd: "05:00" }, scope: "all_drivers", severity: "medium", notify: false });
 

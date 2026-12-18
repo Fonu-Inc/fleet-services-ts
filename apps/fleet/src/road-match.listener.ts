@@ -1,9 +1,10 @@
-import { Inject, Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Inject, Injectable, Logger, OnApplicationBootstrap, Optional } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus } from "@shared/eventbus";
 import { RoadSpeedEvaluatorService } from "./contexts/fleet/tracking/application/road-speed-evaluator.service";
 import { RouteDeviationService } from "./contexts/fleet/tracking/application/route-deviation.service";
 import type { RoadMatchedFix } from "./contexts/fleet/tracking/domain/road-matched-fix";
+import { SPEEDING_ALERT_TYPES, SPEEDING_TRIP_GATE, speedingAlertNotifies, type SpeedingTripGate } from "./speeding-trip-gate";
 import { busVerifier } from "./verified-bus-handler";
 import { errorMessage, orFallback } from "@shared/errors";
 
@@ -22,6 +23,7 @@ export class RoadMatchListener implements OnApplicationBootstrap {
     @Inject(RoadSpeedEvaluatorService) private readonly roadSpeed: RoadSpeedEvaluatorService,
     @Inject(RouteDeviationService) private readonly routeDeviation: RouteDeviationService,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(SPEEDING_TRIP_GATE) private readonly speedingTrips?: SpeedingTripGate,
   ) {}
 
   async onApplicationBootstrap() {
@@ -41,8 +43,10 @@ export class RoadMatchListener implements OnApplicationBootstrap {
   }
 
   private async publish(fix: RoadMatchedFix, alert: Alert): Promise<void> {
+    const id = crypto.randomUUID();
+    if (SPEEDING_ALERT_TYPES.has(alert.type) && !(await speedingAlertNotifies(this.speedingTrips, this.logger, { tenantId: fix.tenantId, vehicleId: fix.vehicleId, alertId: id }))) return;
     await this.bus.publish(`tm.${fix.tenantId}.alert.triggered`, {
-      id: crypto.randomUUID(),
+      id,
       type: "alert.triggered",
       version: 1,
       occurred_at: new Date().toISOString(),

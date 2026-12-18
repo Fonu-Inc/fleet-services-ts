@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Inject, Injectable, Logger, OnApplicationBootstrap, Optional } from "@nestjs/common";
 import { AppConfigService } from "@shared/config";
 import { EVENT_BUS, type EventBus, type EventEnvelope } from "@shared/eventbus";
 import { GeofenceEvaluatorService } from "./contexts/fleet/tracking/application/geofence-evaluator.service";
@@ -7,6 +7,8 @@ import { LiveTrackingCountsService } from "./live-tracking-counts.service";
 import { busVerifier } from "./verified-bus-handler";
 import { ViolationsService } from "./violations.service";
 import { FuelMonitorService } from "./fuel-monitor.service";
+import { SPEEDING_ALERT_TYPES, SPEEDING_TRIP_GATE, speedingAlertNotifies, type SpeedingTripGate } from "./speeding-trip-gate";
+import { DRIVING_SPEED_KPH } from "./violations.domain";
 import {
   VEHICLE_POSITION_REPOSITORY,
   type GeoPoint,
@@ -27,6 +29,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ViolationsService) private readonly violations: ViolationsService,
     @Inject(FuelMonitorService) private readonly fuel: FuelMonitorService,
+    @Optional() @Inject(SPEEDING_TRIP_GATE) private readonly speedingTrips?: SpeedingTripGate,
   ) {}
 
   async onApplicationBootstrap() {
@@ -42,7 +45,8 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       const speedKph = (envelope.data["speed_kph"] as number | null | undefined) ?? null;
 
       const point = lat != null && lng != null ? { lat, lng } : null;
-      const latest = await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, readingsOf(envelope));
+      const moving = speedKph !== null && speedKph >= DRIVING_SPEED_KPH;
+      const latest = await this.recordPosition(envelope.tenant_id, vehicleId, deviceId, point, ts, { ...readingsOf(envelope), moving });
       if (point && latest) await this.evaluateZones(envelope.tenant_id, vehicleId, point, speedKph, ts);
       const heading = (envelope.data["heading"] as number | null | undefined) ?? null;
       await this.evaluateViolations(envelope.tenant_id, vehicleId, point, speedKph, heading, ts, envelope.data["alarm"]);
@@ -131,7 +135,7 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
     deviceId: string | null,
     point: GeoPoint | null,
     timestamp: number,
-    readings: { fuelLevelPercent: number | null; odometerKm: number | null },
+    readings: { fuelLevelPercent: number | null; odometerKm: number | null; moving: boolean },
   ): Promise<boolean> {
     return orFallback(async () => {
       const recordedAt = new Date(Number.isFinite(timestamp) ? timestamp : Date.now());
@@ -159,8 +163,10 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
       if (alerts.length && !(await this.features.isOn(tenantId, "geofences"))) return;
 
       for (const alert of alerts) {
+        const id = crypto.randomUUID();
+        if (SPEEDING_ALERT_TYPES.has(alert.type) && !(await speedingAlertNotifies(this.speedingTrips, this.logger, { tenantId, vehicleId, alertId: id }))) continue;
         await this.bus.publish(`tm.${tenantId}.alert.triggered`, {
-          id: crypto.randomUUID(),
+          id,
           type: "alert.triggered",
           version: 1,
           occurred_at: new Date().toISOString(),
