@@ -171,6 +171,18 @@ describe("RecordDeviceTelemetryUseCase last-seen debounce", () => {
     expect((await devices.findById("dev-1", TENANT))?.lastSeen).toBe(at(30));
   });
 
+  it("moves lastSeen on a heartbeat whose id is the IMEI, and not on one whose IMEI belongs to another device", async () => {
+    const devices = new InMemoryDeviceRepository();
+    await devices.save(makeDevice({ verificationStatus: "verified", lastSeen: at(0) }));
+    const useCase = new RecordDeviceTelemetryUseCase(devices, events);
+
+    await useCase.execute({ tenantId: TENANT, deviceId: "359779090012345", imei: "359779090012345", reportedAt: at(180), heartbeat: true });
+    expect((await devices.findById("dev-1", TENANT))?.lastSeen).toBe(at(180));
+
+    await useCase.execute({ tenantId: TENANT, deviceId: "dev-1", imei: "359779090099999", reportedAt: at(360), heartbeat: true });
+    expect((await devices.findById("dev-1", TENANT))?.lastSeen).toBe(at(180));
+  });
+
   it("never debounces first telemetry", async () => {
     const devices = new InMemoryDeviceRepository();
     await devices.save(makeDevice({ lastSeen: at(0) }));

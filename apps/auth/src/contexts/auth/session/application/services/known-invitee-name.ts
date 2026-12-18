@@ -15,11 +15,17 @@ export async function knownInviteeName(
   installers?: InstallerAccounts,
   applications?: OnboardingApplicationRepository,
 ): Promise<string | null> {
-  if (invite.fullName?.trim()) return invite.fullName.trim();
+  if (realName(invite.fullName)) return realName(invite.fullName);
   if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return (await installers?.invited(invite.email, invite.role))?.fullName ?? null;
   const application = await applications?.findLatestByTenantId(invite.tenantId);
   if (!application || !isApplicant(application, invite)) return null;
-  return application.contactFullName.trim() || null;
+  return realName(application.contactFullName);
+}
+
+/** "Owner Operator" is the account type, never a person's name. */
+function realName(name: string | null | undefined): string | null {
+  const trimmed = name?.trim();
+  return trimmed && trimmed.toLowerCase() !== "owner operator" ? trimmed : null;
 }
 
 /** The applicant's phone from the onboarding application, so alerts reach them without asking for it again. */

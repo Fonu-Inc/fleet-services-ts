@@ -119,8 +119,9 @@ export class RecordDeviceTelemetryUseCase {
   private async resolveDevice(command: RecordDeviceTelemetryCommand): Promise<Device | null> {
     if (command.deviceId?.trim()) {
       const byId = await this.devices.findById(command.deviceId.trim(), command.tenantId);
-      if (command.heartbeat) return byId && byId.imei === command.imei?.trim() ? byId : null;
-      if (byId) return byId;
+      if (byId && (!command.heartbeat || byId.imei === command.imei?.trim())) return byId;
+      // A heartbeat's id must match its IMEI; tracking sends the IMEI as the id until its cache warms.
+      if (byId) return null;
     }
     if (command.imei?.trim()) {
       return this.devices.findByImei(command.imei.trim(), command.tenantId);
