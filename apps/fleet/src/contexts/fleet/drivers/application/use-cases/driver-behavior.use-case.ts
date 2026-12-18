@@ -5,10 +5,13 @@ import {
   BEHAVIOR_EVENT_TYPES,
   BEHAVIOR_SEVERITIES,
   BEHAVIOR_WINDOW_DAYS,
+  dimensionWeightPercents,
   rankDrivers,
+  scoredDimensions,
   scoreBehaviorEvents,
   scoreDrivers,
   type BehaviorEventRepository,
+  type BehaviorEventType,
   type BehaviorScores,
   type StoredBehaviorEvent,
 } from "../../domain/driver-behavior";
@@ -31,7 +34,7 @@ export class DriverBehaviorUseCase {
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
     @Inject(ALERT_REPOSITORY) private readonly alerts: AlertRepository,
     @Inject(GEOFENCE_ALERT_READ_REPOSITORY) private readonly reads: GeofenceAlertReadRepository,
-    @Optional() @Inject(EnabledBehaviorTypes) private readonly enabled?: Pick<EnabledBehaviorTypes, "isEnabled">,
+    @Optional() @Inject(EnabledBehaviorTypes) private readonly enabled?: Pick<EnabledBehaviorTypes, "isEnabled" | "forTenant">,
   ) {}
 
   async summary(
@@ -44,11 +47,12 @@ export class DriverBehaviorUseCase {
     const since = new Date(Date.now() - periodDays * DAY_MS);
     const last24h = new Date(Date.now() - DAY_MS);
 
-    const [events, drivers, alerts, readIds] = await Promise.all([
+    const [events, drivers, alerts, readIds, enabled] = await Promise.all([
       this.scoringEvents(tenantId, since),
       this.drivers.findAll({ tenantId }),
       this.alerts.findAll(tenantId),
       this.reads.findReadAlertIds(tenantId, userId),
+      this.enabledTypes(tenantId),
     ]);
 
     const scopedDrivers = drivers.filter(
@@ -61,6 +65,7 @@ export class DriverBehaviorUseCase {
     const ranking = rankDrivers(
       scopedDrivers.map((driver) => ({ id: driver.id, name: driver.name })),
       scopedEvents,
+      enabled,
     );
     const scored = ranking
       .map((entry) => entry.scores.overall)
@@ -89,19 +94,22 @@ export class DriverBehaviorUseCase {
 
   async ranking(tenantId: string, periodDays: number, ownedDriverIds: Set<string> | null = null) {
     const since = new Date(Date.now() - periodDays * DAY_MS);
-    const [events, drivers] = await Promise.all([
+    const [events, drivers, enabled] = await Promise.all([
       this.scoringEvents(tenantId, since),
       this.drivers.findAll({ tenantId }),
+      this.enabledTypes(tenantId),
     ]);
+    const weights = dimensionWeightPercents(scoredDimensions(enabled));
 
     return {
       periodDays,
-      weights: { braking: 30, speeding: 30, acceleration: 20, cornering: 20 },
+      weights: { braking: weights.braking, speeding: weights.speed, acceleration: weights.acceleration, cornering: weights.cornering },
       items: rankDrivers(
         drivers
           .filter((driver) => ownedDriverIds === null || ownedDriverIds.has(driver.id))
           .map((driver) => ({ id: driver.id, name: driver.name })),
         events.filter((event) => ownedDriverIds === null || (event.driverId !== null && ownedDriverIds.has(event.driverId))),
+        enabled,
       ),
     };
   }
@@ -145,12 +153,15 @@ export class DriverBehaviorUseCase {
 
   async driverBehavior(tenantId: string, driverId: string, periodDays: number) {
     const since = new Date(Date.now() - periodDays * DAY_MS);
-    const events = await this.scoringEvents(tenantId, since, driverId);
+    const [events, enabled] = await Promise.all([
+      this.scoringEvents(tenantId, since, driverId),
+      this.enabledTypes(tenantId),
+    ]);
 
     return {
       periodDays,
       eventsRecorded: events.length,
-      scores: scoreBehaviorEvents(events),
+      scores: scoreBehaviorEvents(events, enabled),
       recentEvents: events.slice(0, 20).map((event) => ({
         id: event.id,
         type: event.type,
@@ -166,7 +177,11 @@ export class DriverBehaviorUseCase {
     if (driverIds.length === 0) return new Map();
     const since = new Date(Date.now() - BEHAVIOR_WINDOW_DAYS * DAY_MS);
     const driverId = driverIds.length === 1 ? driverIds[0] : undefined;
-    return scoreDrivers(driverIds, await this.scoringEvents(tenantId, since, driverId));
+    const [events, enabled] = await Promise.all([
+      this.scoringEvents(tenantId, since, driverId),
+      this.enabledTypes(tenantId),
+    ]);
+    return scoreDrivers(driverIds, events, enabled);
   }
 
   async geofenceAlertFeed(
@@ -281,6 +296,11 @@ export class DriverBehaviorUseCase {
     }
     await this.events.delete(tenantId, eventId);
     return event;
+  }
+
+  /** Undefined when no gate is wired, which counts every habit. */
+  private async enabledTypes(tenantId: string): Promise<ReadonlySet<BehaviorEventType> | undefined> {
+    return this.enabled?.forTenant(tenantId);
   }
 
   private scoringEvents(tenantId: string, since: Date, driverId?: string) {

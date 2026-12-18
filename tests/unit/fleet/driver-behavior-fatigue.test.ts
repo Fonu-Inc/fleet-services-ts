@@ -58,6 +58,20 @@ describe("Behaviour scoring", () => {
     expect(scores.overall).toBe(97);
   });
 
+  it("counts only the habits switched on, sharing the weights among them", () => {
+    const speedOnly = scoreBehaviorEvents([event({ type: "overspeeding", severity: "critical" })], new Set(["overspeeding"]));
+    expect(speedOnly.dimensions).toEqual(["speed"]);
+    expect(speedOnly.overall).toBe(85);
+
+    const brakingAndSpeed = scoreBehaviorEvents([event({ type: "overspeeding", severity: "critical" })], new Set(["overspeeding", "harsh_braking"]));
+    // Speed 85 and braking 100, both at weight 0.3.
+    expect(brakingAndSpeed.overall).toBe(93);
+  });
+
+  it("gives no overall when no habit is switched on", () => {
+    expect(scoreBehaviorEvents([event({ type: "overspeeding" })], new Set()).overall).toBeNull();
+  });
+
   it("never drops a dimension below zero", () => {
     const events = Array.from({ length: 20 }, () => event({ severity: "critical" }));
     expect(scoreBehaviorEvents(events).braking).toBe(0);

@@ -58,6 +58,7 @@ import {
   type OrganizationNameRegistry,
 } from '@auth/onboarding/domain/organization-name-registry';
 import { requestedDeviceCount } from '@auth/onboarding/domain/onboarding-application.support';
+import { indemnityPartyName } from '@auth/onboarding/domain/company-name-match';
 import { sendWithRotatedToken } from '../services/send-with-rotated-token';
 import { ApplicationPaymentNoticeService } from '../services/application-payment-notice.service';
 import { OnboardingDeviceInventoryService } from '../services/onboarding-device-inventory.service';
@@ -283,7 +284,8 @@ export class ApproveOnboardingApplicationUseCase {
     const bootstrapRole = ORG_TYPE_TO_BOOTSTRAP_ROLE[application.applicantType];
 
     const settings = buildDefaultOrganizationSettings(tenantId);
-    settings.branding.organizationName = application.organizationName;
+    const accountName = indemnityPartyName(application).trim() || application.organizationName;
+    settings.branding.organizationName = accountName;
     settings.branding.contactEmail = application.businessEmail;
     settings.branding.phoneNumber = application.organizationPhone;
     settings.branding.address = `${application.streetAddress}, ${application.city}, ${application.state}`;
@@ -297,7 +299,7 @@ export class ApproveOnboardingApplicationUseCase {
       bootstrapRole,
       status: 'pending_activation',
       company: {
-        companyName: application.organizationName,
+        companyName: accountName,
         contactName: application.contactFullName,
         email: application.businessEmail,
         phoneNumber: application.organizationPhone,

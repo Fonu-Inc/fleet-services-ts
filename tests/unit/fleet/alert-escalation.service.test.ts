@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AlertEscalationService } from "../../../apps/fleet/src/alert-escalation.service";
 import { Alert } from "../../../apps/fleet/src/contexts/fleet/alerts/domain/alert.entity";
 import { InMemoryAlertRepository } from "../../../apps/fleet/src/contexts/fleet/alerts/infrastructure/in-memory-alert.repository";
@@ -30,6 +30,27 @@ describe("AlertEscalationService", () => {
     expect((await repo.findById("globex", "a2"))?.status).toBe("escalated");
     expect((await repo.findById("acme", "a3"))?.status).toBe("open");
     expect((await repo.findById("acme", "a4"))?.status).toBe("acknowledged");
+  });
+
+  it("skips owner operator tenants and holds tenants whose account type is unknown", async () => {
+    const repo = new InMemoryAlertRepository();
+    await repo.save(alert("a1", "acme", minutesAgo(45)));
+    await repo.save(alert("a2", "solo", minutesAgo(45)));
+    await repo.save(alert("a3", "solo", minutesAgo(50)));
+    await repo.save(alert("a4", "unknown", minutesAgo(45)));
+    const types: Record<string, string | undefined> = { acme: "enterprise", solo: "owner_operator" };
+    const organizationType = vi.fn(async (tenantId: string) => types[tenantId]);
+    const sweep = new AlertEscalationService(repo, { fleet: { alertEscalationMinutes: 30 } } as never, { organizationType });
+
+    expect(await sweep.escalateStale(NOW)).toBe(1);
+    expect((await repo.findById("acme", "a1"))?.status).toBe("escalated");
+    expect((await repo.findById("solo", "a2"))?.status).toBe("open");
+    expect((await repo.findById("solo", "a3"))?.status).toBe("open");
+    expect((await repo.findById("unknown", "a4"))?.status).toBe("open");
+    expect(organizationType.mock.calls.filter(([tenantId]) => tenantId === "solo")).toHaveLength(1);
+
+    await sweep.escalateStale(NOW);
+    expect(organizationType.mock.calls.filter(([tenantId]) => tenantId === "solo")).toHaveLength(1);
   });
 
   it("does nothing when no alert is stale", async () => {

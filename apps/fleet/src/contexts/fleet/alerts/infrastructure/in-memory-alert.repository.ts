@@ -56,9 +56,9 @@ export class InMemoryAlertRepository implements AlertRepository {
     return durations.length ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length : null;
   }
 
-  async findOpenTriggeredBefore(cutoff: Date, limit: number): Promise<Alert[]> {
+  async findOpenTriggeredBefore(cutoff: Date, limit: number, excludeTenantIds: readonly string[] = []): Promise<Alert[]> {
     return Array.from(this.store.values())
-      .filter((a) => a.status === "open" && a.triggeredAt.getTime() < cutoff.getTime())
+      .filter((a) => a.status === "open" && a.triggeredAt.getTime() < cutoff.getTime() && !excludeTenantIds.includes(a.tenantId))
       .sort((a, b) => a.triggeredAt.getTime() - b.triggeredAt.getTime())
       .slice(0, limit);
   }

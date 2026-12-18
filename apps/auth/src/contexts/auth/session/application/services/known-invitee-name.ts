@@ -1,4 +1,5 @@
 import { INSTALLER_PORTAL_ROLES } from "@shared/identity";
+import { Role } from "@shared/rbac";
 import type { OnboardingApplicationRepository } from "@auth/onboarding/domain/onboarding-application.repository";
 import type { InstallerAccounts } from "../../domain/ports/installer-accounts.port";
 import type { StoredInvite } from "../../domain/ports/invite-repository.port";
@@ -17,7 +18,7 @@ export async function knownInviteeName(
   if (invite.fullName?.trim()) return invite.fullName.trim();
   if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return (await installers?.invited(invite.email, invite.role))?.fullName ?? null;
   const application = await applications?.findLatestByTenantId(invite.tenantId);
-  if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
+  if (!application || !isApplicant(application, invite)) return null;
   return application.contactFullName.trim() || null;
 }
 
@@ -28,6 +29,15 @@ export async function knownInviteePhone(
 ): Promise<string | null> {
   if (INSTALLER_PORTAL_ROLES.includes(invite.role)) return null;
   const application = await applications?.findLatestByTenantId(invite.tenantId);
-  if (!application || application.businessEmail.toLowerCase() !== invite.email.toLowerCase()) return null;
+  if (!application || !isApplicant(application, invite)) return null;
   return application.organizationPhone?.trim() || null;
+}
+
+/** An owner operator account belongs to the one applicant, whichever email the setup link went to. */
+function isApplicant(
+  application: { businessEmail: string; applicantType: string },
+  invite: Pick<StoredInvite, "role" | "email">,
+): boolean {
+  if (application.applicantType === "owner_operator" && invite.role === Role.OWNER_OPERATOR) return true;
+  return application.businessEmail.toLowerCase() === invite.email.toLowerCase();
 }

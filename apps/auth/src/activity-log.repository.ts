@@ -27,7 +27,7 @@ export interface ActivityLogRepository {
   /** Distinct values behind the filter dropdowns. */
   filterOptions(): Promise<AuditFilterOptions>;
   /** The distinct entity types one tenant's log holds: the tenant audit screen's Category filter. */
-  entityTypesForTenant(tenantId: string): Promise<string[]>;
+  entityTypesForTenant(tenantId: string, excludeActions?: string[]): Promise<string[]>;
   /** Every tenant that has written an audit entry, for chain verification. */
   listChainTenantIds(): Promise<string[]>;
 }

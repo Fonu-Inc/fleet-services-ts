@@ -187,11 +187,12 @@ export class MikroActivityLogRepository implements ActivityLogRepository {
     };
   }
 
-  async entityTypesForTenant(tenantId: string): Promise<string[]> {
+  async entityTypesForTenant(tenantId: string, excludeActions: string[] = []): Promise<string[]> {
     const connection = (await this.orm()).em.getConnection();
+    const excluded = excludeActions.length ? ` and action not in (${excludeActions.map(() => '?').join(', ')})` : '';
     const rows = await connection.execute<Array<{ entity_type: string }>>(
-      `select distinct entity_type from activity_logs where tenant_id = ? order by entity_type`,
-      [tenantId],
+      `select distinct entity_type from activity_logs where tenant_id = ?${excluded} order by entity_type`,
+      [tenantId, ...excludeActions],
     );
     return rows.map((row) => row.entity_type);
   }
@@ -281,6 +282,7 @@ function buildAcrossTenantsWhere(filters: AuditLogQuery): FilterQuery<ActivityLo
   if (filters.id) where.id = filters.id;
   if (filters.tenantId !== undefined) where.tenantId = filters.tenantId;
   if (filters.action) where.action = filters.action;
+  else if (filters.excludeActions?.length) where.action = { $nin: filters.excludeActions };
   if (filters.entityType) where.entityType = filters.entityType;
   if (filters.entityId) where.entityId = filters.entityId;
   if (filters.service) where.service = filters.service;

@@ -62,13 +62,32 @@ const DIMENSION_BY_TYPE: Record<BehaviorEventType, "braking" | "acceleration" | 
   overspeeding: "speed",
 };
 
-// The ranking weights on the Behaviour tab.
+// The ranking weights on the Behaviour tab, before habits the account has not switched on are dropped.
 const DIMENSION_WEIGHT = { braking: 0.3, speed: 0.3, acceleration: 0.2, cornering: 0.2 } as const;
+export type ScoreDimension = keyof typeof DIMENSION_WEIGHT;
+const SCORE_DIMENSIONS: readonly ScoreDimension[] = ["braking", "speed", "acceleration", "cornering"];
+
+/** The habits that count: those whose violation type is switched on. Undefined means every habit. */
+export function scoredDimensions(enabled?: ReadonlySet<BehaviorEventType>): ScoreDimension[] {
+  if (!enabled) return [...SCORE_DIMENSIONS];
+  return SCORE_DIMENSIONS.filter((dimension) =>
+    BEHAVIOR_EVENT_TYPES.some((type) => DIMENSION_BY_TYPE[type] === dimension && enabled.has(type)));
+}
+
+/** Each counted habit's share of the overall, in whole percent; 0 for a habit left out. */
+export function dimensionWeightPercents(dimensions: readonly ScoreDimension[]): Record<ScoreDimension, number> {
+  const total = dimensions.reduce((sum, d) => sum + DIMENSION_WEIGHT[d], 0);
+  const out = { braking: 0, speed: 0, acceleration: 0, cornering: 0 };
+  for (const d of dimensions) out[d] = Math.round((DIMENSION_WEIGHT[d] / total) * 100);
+  return out;
+}
 
 export const BEHAVIOR_WINDOW_DAYS = 30;
 
 export type BehaviorScores = {
   overall: number | null;
+  /** The habits behind overall; the others are not switched on and do not count. */
+  dimensions: ScoreDimension[];
   braking: number;
   acceleration: number;
   cornering: number;
@@ -84,7 +103,8 @@ export type BehaviorScores = {
 };
 
 /** The one behaviour scoring rule. Every route that shows a behaviour score goes through here. */
-export function scoreBehaviorEvents(events: StoredBehaviorEvent[]): BehaviorScores {
+export function scoreBehaviorEvents(events: StoredBehaviorEvent[], enabled?: ReadonlySet<BehaviorEventType>): BehaviorScores {
+  const counted = scoredDimensions(enabled);
   const dimensions = { braking: 100, acceleration: 100, cornering: 100, speed: 100 };
   const counts = { hardBrake: 0, hardAccel: 0, sharpTurn: 0, speeding: 0, total: 0, critical: 0 };
 
@@ -101,7 +121,8 @@ export function scoreBehaviorEvents(events: StoredBehaviorEvent[]): BehaviorScor
   }
 
   return {
-    overall: events.length > 0 ? weightedOverall(dimensions) : null,
+    overall: events.length > 0 && counted.length > 0 ? weightedOverall(dimensions, counted) : null,
+    dimensions: counted,
     braking: Math.round(dimensions.braking),
     acceleration: Math.round(dimensions.acceleration),
     cornering: Math.round(dimensions.cornering),
@@ -110,26 +131,23 @@ export function scoreBehaviorEvents(events: StoredBehaviorEvent[]): BehaviorScor
   };
 }
 
-function weightedOverall(dimensions: Record<keyof typeof DIMENSION_WEIGHT, number>): number {
-  return Math.round(
-    dimensions.braking * DIMENSION_WEIGHT.braking +
-      dimensions.speed * DIMENSION_WEIGHT.speed +
-      dimensions.acceleration * DIMENSION_WEIGHT.acceleration +
-      dimensions.cornering * DIMENSION_WEIGHT.cornering,
-  );
+function weightedOverall(dimensions: Record<ScoreDimension, number>, counted: readonly ScoreDimension[]): number {
+  const total = counted.reduce((sum, d) => sum + DIMENSION_WEIGHT[d], 0);
+  return Math.round(counted.reduce((sum, d) => sum + dimensions[d] * DIMENSION_WEIGHT[d], 0) / total);
 }
 
 /** Scores many drivers from one tenant-wide event read, so a roster is one query, not one per driver. */
 export function scoreDrivers(
   driverIds: Iterable<string>,
   events: StoredBehaviorEvent[],
+  enabled?: ReadonlySet<BehaviorEventType>,
 ): Map<string, BehaviorScores> {
   const byDriver = new Map<string, StoredBehaviorEvent[]>();
   for (const id of driverIds) byDriver.set(id, []);
   for (const event of events) if (event.driverId) byDriver.get(event.driverId)?.push(event);
 
   const scores = new Map<string, BehaviorScores>();
-  for (const [id, own] of byDriver) scores.set(id, scoreBehaviorEvents(own));
+  for (const [id, own] of byDriver) scores.set(id, scoreBehaviorEvents(own, enabled));
   return scores;
 }
 
@@ -147,10 +165,12 @@ export type DriverRanking = {
 export function rankDrivers(
   drivers: Array<{ id: string; name: string }>,
   events: StoredBehaviorEvent[],
+  enabled?: ReadonlySet<BehaviorEventType>,
 ): DriverRanking[] {
   const scores = scoreDrivers(
     drivers.map((driver) => driver.id),
     events,
+    enabled,
   );
 
   const entries = drivers.map((driver) => {

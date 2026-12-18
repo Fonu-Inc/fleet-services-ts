@@ -7,6 +7,7 @@ import type {
   DispatchJob,
 } from "../../../apps/fleet/src/contexts/fleet/dispatch/domain/ports/dispatch-jobs-reader.port";
 import type { AuditEntry } from "../../../apps/fleet/src/audit-log.service";
+import { Alert } from "../../../apps/fleet/src/contexts/fleet/alerts/domain/alert.entity";
 
 const NOW = "2026-11-22T12:00:00.000Z";
 
@@ -89,6 +90,7 @@ function buildUseCase(data: {
   jobs?: DispatchJob[];
   activeJobsMap?: DispatchActiveJobsMap;
   audit?: AuditEntry[];
+  alerts?: Alert[];
   jobsPage?: { jobs: DispatchJob[]; total: number } | null;
   positions?: Array<{ vehicleId: string; latitude: number; longitude: number; speedKph: number | null; recordedAt: string }>;
 }) {
@@ -103,7 +105,7 @@ function buildUseCase(data: {
         : { jobs: [...(data.jobs ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 8), total: (data.jobs ?? []).length },
     ),
   };
-  const alertRepo = { findAll: vi.fn().mockResolvedValue([]) };
+  const alertRepo = { findAll: vi.fn().mockResolvedValue(data.alerts ?? []) };
   const positions = { listLatestPositions: vi.fn().mockResolvedValue(data.positions ?? []) };
   const chats = { listRecentChats: vi.fn().mockResolvedValue([]) };
   const auditLog = { query: vi.fn().mockResolvedValue(data.audit ?? []) };
@@ -268,6 +270,44 @@ describe("OverviewUseCase recent activity", () => {
     expect(ids).toContain("348");
     expect(result.recentActivity.find((item) => item.entityId === "348")?.title)
       .toBe("LAG-348 is active");
+  });
+
+  it("says what an alert was about and carries it for the details dialog", async () => {
+    const alert = Alert.create({
+      id: "a1",
+      tenantId: "t1",
+      type: "violation",
+      severity: "high",
+      status: "escalated",
+      vehicleId: "348",
+      jobId: null,
+      details: { violation_type: "overspeeding", rule_name: "Overspeeding", recorded_value: "39 km/h", threshold: "30 km/h" },
+      triggeredAt: new Date(NOW),
+      acknowledgedAt: null,
+      resolvedAt: null,
+      escalatedAt: null,
+      acknowledgedBy: null,
+      resolvedBy: null,
+    });
+    const useCase = buildUseCase({
+      vehicles: [makeVehicle("348"), makeVehicle("999", { ownerOperatorId: "op-2" })],
+      alerts: [alert],
+      audit: [
+        makeAuditEntry({ id: "e1", entityType: "alert", entityId: "a1", action: "alert.triggered", actorId: "system" }),
+        makeAuditEntry({ id: "e2", entityType: "alert", entityId: "a2", action: "alert.triggered", metadata: { vehicleId: "999" } }),
+      ],
+    });
+
+    const result = await useCase.execute(ownerOperator);
+    const item = result.recentActivity.find((row) => row.entityType === "alert");
+
+    expect(result.recentActivity.filter((row) => row.entityType === "alert")).toHaveLength(1);
+    expect(item).toMatchObject({
+      title: "Mercedes-Benz Actros LAG-348 was speeding at 39 km/h",
+      description: "Rule \"Overspeeding\" · limit 30 km/h",
+      alert: { id: "a1", type: "violation", vehicleId: "348" },
+      vehicle: { id: "348", plateNumber: "LAG-348" },
+    });
   });
 
   it("builds a feed from current records when the audit log is empty", async () => {

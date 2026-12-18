@@ -84,6 +84,7 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     if (filters.id) results = results.filter((e) => e.id === filters.id);
     if (filters.tenantId !== undefined) results = results.filter((e) => e.tenantId === filters.tenantId);
     if (filters.action) results = results.filter((e) => e.action === filters.action);
+    if (filters.excludeActions?.length) results = results.filter((e) => !filters.excludeActions!.includes(e.action));
     if (filters.entityType) results = results.filter((e) => e.entityType === filters.entityType);
     if (filters.entityId) results = results.filter((e) => e.entityId === filters.entityId);
     if (filters.service) results = results.filter((e) => e.service === filters.service);
@@ -129,8 +130,10 @@ export class InMemoryActivityLogRepository implements ActivityLogRepository {
     return results;
   }
 
-  async entityTypesForTenant(tenantId: string): Promise<string[]> {
-    return [...new Set(this.all().filter((e) => e.tenantId === tenantId).map((e) => e.entityType))].sort();
+  async entityTypesForTenant(tenantId: string, excludeActions: string[] = []): Promise<string[]> {
+    return [...new Set(this.all()
+      .filter((e) => e.tenantId === tenantId && !excludeActions.includes(e.action))
+      .map((e) => e.entityType))].sort();
   }
 
   async filterOptions(): Promise<AuditFilterOptions> {

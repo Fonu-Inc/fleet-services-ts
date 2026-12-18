@@ -48,6 +48,8 @@ export type AuditLogQuery = {
   /** Matches an actor id, name or email — the screen offers one box for all three. */
   actor?: string;
   action?: string;
+  /** Actions left out, such as delivery bookkeeping a tenant never did itself. */
+  excludeActions?: string[];
   entityType?: string;
   /** One record's own history, for a detail screen's timeline. */
   entityId?: string;

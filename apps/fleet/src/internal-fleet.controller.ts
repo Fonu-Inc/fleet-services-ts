@@ -1,10 +1,15 @@
-import { Get, NotFoundException, Param, Req } from "@nestjs/common";
+import { Get, NotFoundException, Param, Query, Req } from "@nestjs/common";
 import { isOwnerOperatorLedOrganisation, Roles, Role } from "@shared/rbac";
 import { FleetRequestContext } from "./base.controller";
 import { Portals } from "@shared/access";
 import { InternalFleetControllerBase } from "./internal-fleet-base.controller";
 
 const LIVE_SCOPE_CALLERS = new Set(["realtime", "notification", "tracking"]);
+const MAX_LABEL_IDS = 200;
+
+function idList(raw: string | undefined): string[] {
+  return [...new Set((raw ?? "").split(",").map((id) => id.trim()).filter(Boolean))].slice(0, MAX_LABEL_IDS);
+}
 
 export class InternalFleetController extends InternalFleetControllerBase {
   /**
@@ -64,6 +69,33 @@ export class InternalFleetController extends InternalFleetControllerBase {
       status: true,
       message: "success",
       data: { tenantId, vehicleCount: activeVehicles.length, driverCount },
+    };
+  }
+
+  /** Readable names for vehicles and drivers by id, for auth's audit log. Ids outside the tenant are left out. */
+  @Portals("service")
+  @Get("record-labels")
+  @Roles(Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER)
+  async recordLabels(
+    @Req() req: FleetRequestContext,
+    @Query("vehicleIds") vehicleIds?: string,
+    @Query("driverIds") driverIds?: string,
+  ) {
+    const tenantId = this.tenantIdFromRequest(req);
+    const [vehicles, drivers] = await Promise.all([
+      idList(vehicleIds).length ? this.vehicles.findByIds(idList(vehicleIds), tenantId) : Promise.resolve([]),
+      idList(driverIds).length ? this.drivers.findByIds(idList(driverIds), tenantId) : Promise.resolve([]),
+    ]);
+    return {
+      status: true,
+      message: "success",
+      data: {
+        vehicles: Object.fromEntries(vehicles.map((vehicle) => [
+          vehicle.id,
+          [vehicle.make, vehicle.model, vehicle.plateNumber].filter(Boolean).join(" "),
+        ])),
+        drivers: Object.fromEntries(drivers.map((driver) => [driver.id, driver.name])),
+      },
     };
   }
 }

@@ -9,6 +9,7 @@ import {
   type DispatchJobsReader,
 } from "../../dispatch/domain/ports/dispatch-jobs-reader.port";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../alerts/domain/alert.repository";
+import type { Alert } from "../../alerts/domain/alert.entity";
 import {
   VEHICLE_POSITIONS_READER,
   type VehiclePosition,
@@ -74,6 +75,18 @@ type ActivityItem = {
   occurredAt: string;
   title: string;
   description: string | null;
+  /** Alert rows only: the alert, so the client can word it and open its details. */
+  alert?: {
+    id: string;
+    type: string;
+    severity: string;
+    status: string;
+    vehicleId: string | null;
+    details: Record<string, unknown>;
+    triggeredAt: string;
+  };
+  /** The vehicle the row is about, when it is one of the caller's. */
+  vehicle?: { id: string; label: string; plateNumber: string };
 };
 
 @Injectable()
@@ -204,6 +217,7 @@ export class OverviewUseCase {
         jobs: ownedJobs,
         vehicles: ownedVehicles,
         drivers: ownedDrivers,
+        alerts: ownedAlerts,
         ownedVehicleIds,
       }),
       // Chats are the organisation's inbox, not tied to a vehicle, so a guest owner operator gets none.
@@ -374,12 +388,14 @@ export class OverviewUseCase {
       jobs: DispatchJob[];
       vehicles: OverviewVehicle[];
       drivers: OverviewDriver[];
+      alerts: Alert[];
       ownedVehicleIds: Set<string>;
     },
   ): ActivityItem[] {
     const jobById = new Map(context.jobs.map((job) => [job.id, job]));
     const vehicleById = new Map(context.vehicles.map((vehicle) => [vehicle.id, vehicle]));
     const driverById = new Map(context.drivers.map((driver) => [driver.id, driver]));
+    const alertById = new Map(context.alerts.map((alert) => [alert.id, alert]));
 
     const visible = entries.filter((entry) => {
       if (entry.entityType === "job") return jobById.has(entry.entityId);
@@ -388,7 +404,9 @@ export class OverviewUseCase {
       if (context.scope.ownerOperatorId === null) return true;
 
       if (entry.entityType === "alert") {
-        const vehicleId = typeof entry.metadata?.vehicleId === "string" ? entry.metadata.vehicleId : null;
+        const vehicleId = typeof entry.metadata?.vehicleId === "string"
+          ? entry.metadata.vehicleId
+          : alertById.get(entry.entityId)?.vehicleId ?? null;
         return vehicleId !== null && context.ownedVehicleIds.has(vehicleId);
       }
 
@@ -397,7 +415,7 @@ export class OverviewUseCase {
       return false;
     });
 
-    const mapped = visible.map((entry) => this.describeActivity(entry, jobById, vehicleById, driverById));
+    const mapped = visible.map((entry) => this.describeActivity(entry, jobById, vehicleById, driverById, alertById));
     const seen = new Set(mapped.map((item) => `${item.entityType}:${item.entityId}`));
     const snapshot = this.snapshotActivity(context.jobs, context.vehicles, context.drivers)
       .filter((item) => !seen.has(`${item.entityType}:${item.entityId}`) && context.inWindow(item.occurredAt));
@@ -412,6 +430,7 @@ export class OverviewUseCase {
     jobById: Map<string, DispatchJob>,
     vehicleById: Map<string, OverviewVehicle>,
     driverById: Map<string, OverviewDriver>,
+    alertById: Map<string, Alert>,
   ): ActivityItem {
     const job = jobById.get(entry.entityId);
     if (job) {
@@ -421,11 +440,14 @@ export class OverviewUseCase {
 
     const vehicle = vehicleById.get(entry.entityId);
     if (vehicle) {
-      return this.activityItem(
-        entry,
-        `${vehicle.plateNumber} is ${this.statusLabel(vehicle.status)}`,
-        [vehicle.make, vehicle.model].filter(Boolean).join(" ") || null,
-      );
+      return {
+        ...this.activityItem(
+          entry,
+          `${vehicle.plateNumber} is ${this.statusLabel(vehicle.status)}`,
+          [vehicle.make, vehicle.model].filter(Boolean).join(" ") || null,
+        ),
+        vehicle: this.vehicleRef(vehicle),
+      };
     }
 
     const driver = driverById.get(entry.entityId);
@@ -438,7 +460,24 @@ export class OverviewUseCase {
     }
 
     if (entry.entityType === "alert") {
-      return this.activityItem(entry, "Fleet alert triggered", "Review the alert for details");
+      const alert = alertById.get(entry.entityId);
+      if (!alert) return this.activityItem(entry, this.alertActionPrefix(entry.action) ?? "Fleet alert triggered", null);
+      const alertVehicle = alert.vehicleId ? vehicleById.get(alert.vehicleId) : undefined;
+      const text = alertActivityText(alert, alertVehicle ? this.vehicleLabel(alertVehicle) : null);
+      const prefix = this.alertActionPrefix(entry.action);
+      return {
+        ...this.activityItem(entry, prefix ? `${prefix}: ${text.title}` : text.title, text.description),
+        alert: {
+          id: alert.id,
+          type: alert.type,
+          severity: alert.severity,
+          status: alert.status,
+          vehicleId: alert.vehicleId,
+          details: alert.details,
+          triggeredAt: alert.triggeredAt.toISOString(),
+        },
+        ...(alertVehicle ? { vehicle: this.vehicleRef(alertVehicle) } : {}),
+      };
     }
 
     return this.activityItem(entry, this.actionLabel(entry.action), null);
@@ -474,6 +513,7 @@ export class OverviewUseCase {
         occurredAt: vehicle.createdAt ?? now,
         title: `${vehicle.plateNumber} added`,
         description: [vehicle.make, vehicle.model].filter(Boolean).join(" ") || null,
+        vehicle: this.vehicleRef(vehicle),
       }));
     const driverItems = [...drivers]
       .sort((a, b) => Date.parse(b.updatedAt ?? now) - Date.parse(a.updatedAt ?? now))
@@ -502,6 +542,20 @@ export class OverviewUseCase {
       title,
       description,
     };
+  }
+
+  private vehicleLabel(vehicle: OverviewVehicle): string {
+    return [vehicle.make, vehicle.model, vehicle.plateNumber].filter(Boolean).join(" ");
+  }
+
+  private vehicleRef(vehicle: OverviewVehicle) {
+    return { id: vehicle.id, label: this.vehicleLabel(vehicle), plateNumber: vehicle.plateNumber };
+  }
+
+  private alertActionPrefix(action: string): string | null {
+    if (action === "alert.acknowledged") return "Acknowledged";
+    if (action === "alert.resolved") return "Resolved";
+    return null;
   }
 
   private entryStatus(entry: OverviewAuditEntry): string | null {
@@ -597,4 +651,69 @@ export class OverviewUseCase {
       })
       .sort((a, b) => b.total - a.total || a.region.localeCompare(b.region));
   }
+}
+
+const ZONE_VERBS: Record<string, string> = {
+  geofence_entry: "entered",
+  geofence_exit: "left",
+  geofence_dwell: "stayed too long in",
+};
+
+const VIOLATION_VERBS: Record<string, string> = {
+  harsh_braking: "braked harshly",
+  harsh_acceleration: "accelerated harshly",
+  harsh_cornering: "cornered harshly",
+  restricted_hours: "was driven in restricted hours",
+};
+
+function detailText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function detailSpeed(value: unknown): string | null {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? `${Math.round(n)} km/h` : null;
+}
+
+/** What an alert says happened, worded like the notification bell. */
+export function alertActivityText(
+  alert: Pick<Alert, "type" | "details">,
+  vehicleLabel: string | null,
+): { title: string; description: string | null } {
+  const d = alert.details ?? {};
+  const vehicle = vehicleLabel || "A vehicle";
+  const zone = detailText(d["zoneName"]) ?? detailText(d["zone_name"]) ?? detailText(d["geofence_name"]);
+
+  if (alert.type === "violation") {
+    const rule = detailText(d["rule_name"]);
+    const recorded = detailText(d["recorded_value"]);
+    const limit = detailText(d["threshold"]);
+    const kind = detailText(d["violation_type"]) ?? "";
+    const title = kind === "overspeeding"
+      ? `${vehicle} was speeding${recorded ? ` at ${recorded}` : ""}`
+      : VIOLATION_VERBS[kind]
+        ? `${vehicle} ${VIOLATION_VERBS[kind]}`
+        : `${vehicle} broke ${rule ?? "a violation rule"}${recorded ? ` (${recorded})` : ""}`;
+    return { title, description: rule ? `Rule "${rule}"${limit ? ` · limit ${limit}` : ""}` : null };
+  }
+  if (alert.type === "geofence_speeding" || alert.type === "road_speeding") {
+    const at = detailSpeed(d["speedKph"]);
+    const road = detailText(d["roadName"]);
+    const where = alert.type === "geofence_speeding" ? ` in ${zone ?? "a zone"}` : road ? ` on ${road}` : "";
+    const limit = detailSpeed(d["limitKph"]);
+    return { title: `${vehicle} was speeding${at ? ` at ${at}` : ""}${where}`, description: limit ? `Limit ${limit}` : null };
+  }
+  if (ZONE_VERBS[alert.type]) {
+    return { title: `${vehicle} ${ZONE_VERBS[alert.type]} ${zone ?? "a zone"}`, description: zone ? `Zone ${zone}` : null };
+  }
+  if (alert.type === "route_deviation") return { title: `${vehicle} is off its route`, description: null };
+  if (alert.type === "vehicle_document_expired") {
+    const name = detailText(d["document_name"]) ?? detailText(d["document_type"]);
+    return { title: name ? `${vehicle}: ${name} expired` : `${vehicle}: a vehicle document expired`, description: null };
+  }
+  const message = detailText(d["message"]);
+  const words = alert.type.replace(/[_.]+/g, " ").trim();
+  const kind = words ? words.charAt(0).toUpperCase() + words.slice(1) : "Alert";
+  if (message) return { title: `${vehicle}: ${message}`, description: null };
+  return { title: vehicleLabel ? `${kind} on ${vehicleLabel}` : kind, description: null };
 }

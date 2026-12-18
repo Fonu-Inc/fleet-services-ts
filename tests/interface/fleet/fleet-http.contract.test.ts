@@ -591,22 +591,28 @@ describe("Fleet HTTP contract", () => {
     const unscoredFilter = await get("/fleet/drivers?scoreBand=unscored");
 
     const detailScore = detail.body.data.header.behaviorScore;
-    expect(detailScore).toBe(97);
-    expect(detail.body.data.scoreBreakdown.overall).toBe(97);
+    // Only cornering is switched on, so it alone makes the overall.
+    expect(detailScore).toBe(85);
+    expect(detail.body.data.scoreBreakdown.overall).toBe(85);
+    expect(detail.body.data.scoreBreakdown.dimensions).toEqual([
+      expect.objectContaining({ key: "cornering", weightPercent: 100, score: 85 }),
+    ]);
+    expect(behavior.body.data.scores.dimensions).toEqual(["cornering"]);
     expect(behavior.body.data.scores.overall).toBe(detailScore);
 
     const rosterJohn = roster.body.data.find((row: { id: string }) => row.id === john.body.id);
     const rosterJane = roster.body.data.find((row: { id: string }) => row.id === jane.body.id);
-    expect(rosterJohn).toMatchObject({ behaviorScore: detailScore, scoreBand: "excellent", performanceScore: null });
+    expect(rosterJohn).toMatchObject({ behaviorScore: detailScore, scoreBand: "strong", performanceScore: null });
     expect(rosterJane).toMatchObject({ behaviorScore: null, scoreBand: "unscored" });
-    expect(single.body).toMatchObject({ behaviorScore: detailScore, scoreBand: "excellent", performanceScore: null });
+    expect(single.body).toMatchObject({ behaviorScore: detailScore, scoreBand: "strong", performanceScore: null });
     expect(unscoredFilter.body.data.map((row: { id: string }) => row.id)).toEqual([jane.body.id]);
 
     expect(unscoredBehavior.body.data.scores.overall).toBeNull();
     expect(ranking.body.data.items.map((item: Record<string, unknown>) => [item.driverId, item.rank, item.band])).toEqual([
-      [john.body.id, 1, "excellent"],
+      [john.body.id, 1, "strong"],
       [jane.body.id, null, "unscored"],
     ]);
+    expect(ranking.body.data.weights).toEqual({ braking: 0, speeding: 0, acceleration: 0, cornering: 100 });
     expect(ranking.body.data.items[0].scores.overall).toBe(detailScore);
     expect(ranking.body.data.items[1].scores.overall).toBeNull();
     expect(summary.body.data).toMatchObject({ driversScored: 1, driversTotal: 2, averageScore: detailScore });

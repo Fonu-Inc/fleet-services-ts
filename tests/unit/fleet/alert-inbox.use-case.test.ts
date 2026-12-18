@@ -75,4 +75,11 @@ describe("alertReason", () => {
       ruleDescription: null, threshold: "80 km/h", recordedValue: "95 km/h", occurredAt: NOW.toISOString(), status: "open",
     })).toBe("Rule \"test pilots\" (Overspeeding) is set to 80 km/h; the vehicle recorded 95 km/h.");
   });
+
+  it("does not repeat the rule type when the rule is named after it", () => {
+    expect(alertReason({ type: "violation", details: {} }, null, {
+      id: "x", ruleId: "r", ruleName: "Overspeeding", ruleType: "overspeeding", ruleTypeLabel: "Overspeeding",
+      ruleDescription: null, threshold: "30 km/h", recordedValue: "39 km/h", occurredAt: NOW.toISOString(), status: "open",
+    })).toBe("Rule \"Overspeeding\" is set to 30 km/h; the vehicle recorded 39 km/h.");
+  });
 });

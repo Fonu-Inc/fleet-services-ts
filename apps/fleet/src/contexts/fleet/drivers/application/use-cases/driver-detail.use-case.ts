@@ -1,7 +1,8 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import {
   BEHAVIOR_EVENT_REPOSITORY,
   BEHAVIOR_WINDOW_DAYS,
+  dimensionWeightPercents,
   scoreBehaviorEvents,
   type BehaviorEventRepository,
 } from "../../domain/driver-behavior";
@@ -22,6 +23,7 @@ import {
 } from "../../../dispatch/domain/ports/dispatch-jobs-reader.port";
 import { ALERT_REPOSITORY, type AlertRepository } from "../../../alerts/domain/alert.repository";
 import { LICENCE_EXPIRING_WITHIN_DAYS, type LicenceState } from "../../domain/driver-roster";
+import { EnabledBehaviorTypes } from "../../../../../behavior-event-gate";
 
 const TRIP_HISTORY_LIMIT = 20;
 const RECENT_EVENT_LIMIT = 20;
@@ -36,6 +38,7 @@ export class DriverDetailUseCase {
     @Inject(DRIVER_CONSENT_REPOSITORY) private readonly consents: DriverConsentRepository,
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
     @Inject(ALERT_REPOSITORY) private readonly alerts: AlertRepository,
+    @Optional() @Inject(EnabledBehaviorTypes) private readonly enabled?: Pick<EnabledBehaviorTypes, "forTenant">,
   ) {}
 
   async execute(tenantId: string, driverId: string) {
@@ -43,15 +46,17 @@ export class DriverDetailUseCase {
     if (!driver) throw new NotFoundException("Driver not found");
 
     const since = new Date(Date.now() - BEHAVIOR_WINDOW_DAYS * DAY_MS);
-    const [events, latestFatigue, consents, jobs, alerts] = await Promise.all([
+    const [events, latestFatigue, consents, jobs, alerts, enabled] = await Promise.all([
       this.events.findAll(tenantId, { driverId, since, limit: null }),
       this.fatigue.findLatestForDriver(tenantId, driverId),
       this.consents.findAllForDriver(tenantId, driverId),
       this.dispatchJobs.listJobs(tenantId),
       this.alerts.findAll(tenantId),
+      this.enabled?.forTenant(tenantId),
     ]);
 
-    const scores = scoreBehaviorEvents(events);
+    const scores = scoreBehaviorEvents(events, enabled);
+    const weights = dimensionWeightPercents(scores.dimensions);
     // A dimension with no events behind it is unknown, not a clean 100.
     const dimension = (score: number) => (events.length > 0 ? score : null);
     const driverJobs = jobs.filter((job) => job.assignedDriverId === driverId);
@@ -89,12 +94,13 @@ export class DriverDetailUseCase {
         overall: scores.overall,
         eventsRecorded: events.length,
         windowDays: BEHAVIOR_WINDOW_DAYS,
-        dimensions: [
-          { key: "braking", label: "Braking", weightPercent: 30, score: dimension(scores.braking), events: scores.counts.hardBrake },
-          { key: "speed", label: "Speed control", weightPercent: 30, score: dimension(scores.speed), events: scores.counts.speeding },
-          { key: "acceleration", label: "Acceleration", weightPercent: 20, score: dimension(scores.acceleration), events: scores.counts.hardAccel },
-          { key: "cornering", label: "Cornering", weightPercent: 20, score: dimension(scores.cornering), events: scores.counts.sharpTurn },
-        ],
+        // Only habits whose violation type is switched on; the weights are shared out among them.
+        dimensions: ([
+          { key: "braking", label: "Braking", weightPercent: weights.braking, score: dimension(scores.braking), events: scores.counts.hardBrake },
+          { key: "speed", label: "Speed control", weightPercent: weights.speed, score: dimension(scores.speed), events: scores.counts.speeding },
+          { key: "acceleration", label: "Acceleration", weightPercent: weights.acceleration, score: dimension(scores.acceleration), events: scores.counts.hardAccel },
+          { key: "cornering", label: "Cornering", weightPercent: weights.cornering, score: dimension(scores.cornering), events: scores.counts.sharpTurn },
+        ] as const).filter((row) => scores.dimensions.includes(row.key)),
       },
       recentEvents: events.slice(0, RECENT_EVENT_LIMIT).map((event) => ({
         id: event.id,

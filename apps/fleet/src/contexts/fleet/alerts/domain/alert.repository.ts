@@ -25,8 +25,8 @@ export interface AlertRepository {
   countBy(tenantId: string, vehicleIds?: readonly string[]): Promise<AlertCount[]>;
   /** Mean trigger-to-resolve time over resolved alerts; null when none are resolved. */
   meanTimeToResolveMs(tenantId: string, vehicleIds?: readonly string[]): Promise<number | null>;
-  /** Open alerts raised before the cutoff, across every tenant. Only the escalation sweep calls this. */
-  findOpenTriggeredBefore(cutoff: Date, limit: number): Promise<Alert[]>;
+  /** Open alerts raised before the cutoff, across every tenant but the excluded ones. Only the escalation sweep calls this. */
+  findOpenTriggeredBefore(cutoff: Date, limit: number, excludeTenantIds?: readonly string[]): Promise<Alert[]>;
   /** Escalates only if still open, so a concurrent acknowledgement wins; true when this call changed it. */
   escalateIfOpen(tenantId: string, id: string, at: Date): Promise<boolean>;
 }

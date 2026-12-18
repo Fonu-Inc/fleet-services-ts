@@ -706,6 +706,36 @@ export class FleetFactsService {
     });
   }
 
+  /** Current names of a tenant's vehicles and drivers by id. Empty maps when fleet is unreachable: callers fall back to ids. */
+  async recordLabels(
+    tenantId: string,
+    ids: { vehicleIds: string[]; driverIds: string[] },
+  ): Promise<{ vehicles: Map<string, string>; drivers: Map<string, string> }> {
+    const empty = { vehicles: new Map<string, string>(), drivers: new Map<string, string>() };
+    const vehicleIds = ids.vehicleIds.filter(isSafePathId);
+    const driverIds = ids.driverIds.filter(isSafePathId);
+    if (vehicleIds.length === 0 && driverIds.length === 0) return empty;
+    const headers = this.caller.headers('fleet', { tenantId, legacyRole: 'OWNER_OPERATOR' });
+    if (!headers) return empty;
+
+    return this.orWarn(`fleet_record_labels_failed:${tenantId}`, empty, async () => {
+      const response = await axios.get<{ data?: { vehicles?: Record<string, string>; drivers?: Record<string, string> } }>(
+        `${this.config.auth.fleetServiceUrl}/fleet/internal/record-labels`,
+        {
+          headers,
+          params: { vehicleIds: vehicleIds.join(','), driverIds: driverIds.join(',') },
+          timeout: 3000,
+          validateStatus: () => true,
+        },
+      );
+      if (response.status !== 200) return empty;
+      return {
+        vehicles: new Map(Object.entries(response.data?.data?.vehicles ?? {})),
+        drivers: new Map(Object.entries(response.data?.data?.drivers ?? {})),
+      };
+    });
+  }
+
   private orWarn<T, F>(label: string, fallback: F, work: () => Promise<T>): Promise<T | F> {
     return orFallback(work, fallback, (error) => this.logger.warn(`${label}:${errorMessage(error)}`));
   }

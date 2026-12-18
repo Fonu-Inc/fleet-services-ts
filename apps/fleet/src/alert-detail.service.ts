@@ -1,6 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
+import { AppConfigService } from "@shared/config";
 import type { Alert } from "./contexts/fleet/alerts/domain/alert.entity";
 import { alertPosition } from "./contexts/fleet/tracking/domain/alert-position";
+import { regionForPosition, UNKNOWN_REGION } from "./contexts/fleet/reports/domain/region-from-position";
 import { DRIVER_REPOSITORY, type DriverRepository } from "./contexts/fleet/drivers/domain/repositories/driver.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "./contexts/fleet/vehicles/domain/repositories/vehicle.repository";
 import { GEOFENCE_ZONE_REPOSITORY, type GeofenceZoneRepository, type StoredGeofenceZone } from "./geofence-zone.repository";
@@ -47,6 +49,10 @@ function num(value: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
 
+function sameLabel(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 /** Why the alert fired, in one sentence, from the rule or zone settings that raised it. */
 export function alertReason(
   alert: Pick<Alert, "type" | "details">,
@@ -86,7 +92,7 @@ export function alertReason(
         const rule = text(d["rule_name"]);
         return rule ? `Violation rule "${rule}" fired.` : null;
       }
-      return `Rule "${violation.ruleName}" (${violation.ruleTypeLabel}) is set to ${violation.threshold}; the vehicle recorded ${violation.recordedValue}.`;
+      return `Rule "${violation.ruleName}"${sameLabel(violation.ruleName, violation.ruleTypeLabel) ? "" : ` (${violation.ruleTypeLabel})`} is set to ${violation.threshold}; the vehicle recorded ${violation.recordedValue}.`;
     case "vehicle_document_expired": {
       const name = text(d["document_name"]) ?? text(d["document_type"]) ?? "A vehicle document";
       const expiry = text(d["expiry_date"]);
@@ -105,6 +111,7 @@ export class AlertDetailService {
     @Inject(DRIVER_REPOSITORY) private readonly drivers: DriverRepository,
     @Inject(GEOFENCE_ZONE_REPOSITORY) private readonly zones: GeofenceZoneRepository,
     @Inject(VIOLATIONS_REPOSITORY) private readonly violations: ViolationsRepository,
+    @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
   async describe(alert: Alert) {
@@ -122,6 +129,9 @@ export class AlertDetailService {
     const zoneView = zone ? toZone(zone) : null;
     const violationView = violation ? toViolation(violation, rule) : null;
     const position = alertPosition(d);
+    const latitude = position.latitude ?? violation?.latitude ?? null;
+    const longitude = position.longitude ?? violation?.longitude ?? null;
+    const region = regionForPosition(latitude, longitude);
     return {
       vehicle: vehicle
         ? {
@@ -135,8 +145,10 @@ export class AlertDetailService {
       driver: driver ? { id: driver.id, name: driver.name } : null,
       zone: zoneView,
       violation: violationView,
-      latitude: position.latitude ?? violation?.latitude ?? null,
-      longitude: position.longitude ?? violation?.longitude ?? null,
+      latitude,
+      longitude,
+      placeName: region === UNKNOWN_REGION ? null : region,
+      escalateAfterMinutes: this.config.fleet.alertEscalationMinutes,
       occurredAt: text(d["at"]) ?? violation?.occurredAt.toISOString() ?? alert.triggeredAt.toISOString(),
       reason: alertReason(alert, zoneView, violationView),
     };

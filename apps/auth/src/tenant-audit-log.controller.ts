@@ -67,7 +67,7 @@ export class TenantAuditLogController extends BaseAuthController {
   @FilterQueries()
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Up to 100; 20 by default' })
-  @ApiOkResponse({ description: '{ items, total, page, limit, counts: { create, update, delete }, categories }. Each item carries verb, entityLabel (a readable record name from its metadata or null), ipAddress and device (from the recorded user agent), both null when not recorded.' })
+  @ApiOkResponse({ description: '{ items, total, page, limit, counts: { create, update, delete }, categories }. Each item carries verb, entityLabel (a readable record name from its metadata or null), recordLabel (the record\'s current name: vehicle make, model and plate, driver or person name, an alert by its vehicle; else entityLabel), references (metadata keys holding another record\'s id, each { type: vehicle | driver | user, id, label }), systemActor (true when the platform recorded it with no person behind it), ipAddress and device (from the recorded user agent), both null when not recorded. Message delivery bookkeeping is left out of items, totals, counts and categories.' })
   @ApiBadRequestResponse({ description: 'An unknown verb or a date that does not parse' })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to view activity logs' })

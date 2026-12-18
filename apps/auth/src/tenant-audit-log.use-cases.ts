@@ -5,6 +5,7 @@ import type { ActivityLogEntry, AuditLogQuery } from './activity-log.types';
 import { AUDIT_VERBS, auditVerbOf, type AuditVerb } from './audit-verb';
 import { USER_REPOSITORY } from './contexts/auth/session';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
+import { FleetFactsService } from './fleet-facts.service';
 import { csvDateTime, csvTable, humanize } from './readable-csv';
 import { describeUserAgent } from './user-agent-label';
 
@@ -26,6 +27,58 @@ export function entityLabelOf(entry: Pick<ActivityLogEntry, 'metadata'>): string
 }
 const REPORT_MAX_ROWS = 5000;
 
+export const SYSTEM_ACTOR_NAME = 'FleetPro (automatic)';
+
+/** Entries the platform recorded on its own, with no person behind them. */
+export function isSystemActor(entry: Pick<ActivityLogEntry, 'actorId' | 'actorRole'>): boolean {
+  return !entry.actorId || entry.actorId === 'system' || entry.actorRole === 'system';
+}
+
+/** Delivery bookkeeping the platform records for itself; nobody in the tenant did it. */
+export const TENANT_HIDDEN_ACTIONS = ['message.delivery.updated'];
+
+export type RecordReferenceType = 'vehicle' | 'driver' | 'user';
+export type RecordReference = { type: RecordReferenceType; id: string; label: string | null };
+
+/** Metadata keys that hold another record's id, and what kind of record. */
+const REFERENCE_KEYS: Record<string, RecordReferenceType> = {
+  vehicleId: 'vehicle',
+  assignedVehicleId: 'vehicle',
+  driverId: 'driver',
+  assignedDriverId: 'driver',
+  userId: 'user',
+  targetUserId: 'user',
+  invitedBy: 'user',
+};
+
+const ENTITY_REFERENCE_TYPES: Record<string, RecordReferenceType> = {
+  vehicle: 'vehicle',
+  driver: 'driver',
+  user: 'user',
+};
+
+type ReferenceLabels = Record<RecordReferenceType, Map<string, string>>;
+
+function metadataReferences(entry: Pick<ActivityLogEntry, 'metadata'>): Array<[string, RecordReferenceType, string]> {
+  return Object.entries(REFERENCE_KEYS).flatMap(([key, type]) => {
+    const value = entry.metadata?.[key];
+    return typeof value === 'string' && value.trim() ? [[key, type, value.trim()] as [string, RecordReferenceType, string]] : [];
+  });
+}
+
+/** The record's current name: vehicles and drivers from fleet, people from auth, an alert by its vehicle. */
+export function recordLabelOf(entry: ActivityLogEntry, labels: ReferenceLabels): string | null {
+  const own = ENTITY_REFERENCE_TYPES[entry.entityType];
+  const current = own ? labels[own].get(entry.entityId) : undefined;
+  if (current) return current;
+  if (entry.entityType === 'alert') {
+    const vehicleId = entry.metadata?.['vehicleId'];
+    const vehicle = typeof vehicleId === 'string' ? labels.vehicle.get(vehicleId) : undefined;
+    if (vehicle) return vehicle;
+  }
+  return entityLabelOf(entry);
+}
+
 /** Where the action came from, when the producer recorded it. */
 export function accessOf(entry: Pick<ActivityLogEntry, 'metadata'>): { ipAddress: string | null; device: string | null } {
   const ip = entry.metadata?.['ipAddress'];
@@ -45,29 +98,43 @@ export class TenantAuditLogUseCases {
     @Inject(ActivityLogService) private readonly activityLog: ActivityLogService,
     @Inject(ACTIVITY_LOG_REPOSITORY) private readonly repository: ActivityLogRepository,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
+    @Inject(FleetFactsService) private readonly fleetFacts: FleetFactsService,
   ) {}
 
   /** One page of events, and the totals for the same filters over every page. */
   async list(accessToken: string, filters: TenantAuditFilters, paging: { page?: number; limit?: number }) {
     const { tenantId } = await this.activityLog.tenantViewerForAccessToken(accessToken);
-    const scoped: AuditLogQuery = { ...filters, tenantId };
+    const scoped: AuditLogQuery = { ...filters, tenantId, excludeActions: TENANT_HIDDEN_ACTIONS };
     const page = Math.max(1, Math.floor(paging.page ?? 1));
     const limit = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.floor(paging.limit ?? 20)));
 
     const [items, total, categories, ...verbCounts] = await Promise.all([
       this.repository.queryAcrossTenants({ ...scoped, limit, offset: (page - 1) * limit }),
       this.repository.countAcrossTenants(scoped),
-      this.repository.entityTypesForTenant(tenantId),
+      this.repository.entityTypesForTenant(tenantId, TENANT_HIDDEN_ACTIONS),
       ...AUDIT_VERBS.map((verb) =>
         filters.verb && filters.verb !== verb ? Promise.resolve(0) : this.repository.countAcrossTenants({ ...scoped, verb }),
       ),
     ]);
 
+    const labels = await this.referenceLabels(tenantId, items);
+
     return {
       status: true,
       message: 'success',
       data: {
-        items: items.map((entry) => ({ ...entry, verb: auditVerbOf(entry.action), entityLabel: entityLabelOf(entry), ...accessOf(entry) })),
+        items: items.map((entry) => ({
+          ...entry,
+          verb: auditVerbOf(entry.action),
+          entityLabel: entityLabelOf(entry),
+          recordLabel: recordLabelOf(entry, labels),
+          systemActor: isSystemActor(entry),
+          references: Object.fromEntries(metadataReferences(entry).map(([key, type, id]): [string, RecordReference] => [
+            key,
+            { type, id, label: labels[type].get(id) ?? null },
+          ])),
+          ...accessOf(entry),
+        })),
         total,
         page,
         limit,
@@ -80,7 +147,9 @@ export class TenantAuditLogUseCases {
   /** The filtered events as a CSV people can read: names, labels and local times rather than ids and ISO stamps. */
   async report(accessToken: string, filters: TenantAuditFilters, timeZone: string): Promise<{ csv: string; rows: number }> {
     const { tenantId } = await this.activityLog.tenantViewerForAccessToken(accessToken);
-    const entries = await this.repository.queryAcrossTenants({ ...filters, tenantId, limit: REPORT_MAX_ROWS });
+    const entries = await this.repository.queryAcrossTenants({
+      ...filters, tenantId, excludeActions: TENANT_HIDDEN_ACTIONS, limit: REPORT_MAX_ROWS,
+    });
     const names = await this.actorNames(entries);
 
     const csv = csvTable(
@@ -90,7 +159,7 @@ export class TenantAuditLogUseCases {
         const verb = auditVerbOf(entry.action);
         return [
           csvDateTime(entry.occurredAt, timeZone),
-          entry.actorName || actor?.name || (entry.actorId ? 'Unknown user' : 'System'),
+          isSystemActor(entry) ? SYSTEM_ACTOR_NAME : entry.actorName || actor?.name || 'Unknown user',
           entry.actorEmail || actor?.email || '',
           entry.actorRole ? humanize(entry.actorRole) : '',
           verb ? humanize(verb) : 'Other',
@@ -104,9 +173,27 @@ export class TenantAuditLogUseCases {
     return { csv, rows: entries.length };
   }
 
+  /** Current names of every vehicle, driver and person the page mentions: one fleet call and one user query. */
+  private async referenceLabels(tenantId: string, entries: ActivityLogEntry[]): Promise<ReferenceLabels> {
+    const ids: Record<RecordReferenceType, Set<string>> = { vehicle: new Set(), driver: new Set(), user: new Set() };
+    for (const entry of entries) {
+      const own = ENTITY_REFERENCE_TYPES[entry.entityType];
+      if (own) ids[own].add(entry.entityId);
+      for (const [, type, id] of metadataReferences(entry)) ids[type].add(id);
+    }
+    const [fleet, users] = await Promise.all([
+      this.fleetFacts.recordLabels(tenantId, { vehicleIds: [...ids.vehicle], driverIds: [...ids.driver] }),
+      ids.user.size ? this.users.findAllByTenant(tenantId).catch(() => []) : Promise.resolve([]),
+    ]);
+    const people = new Map(users
+      .filter((user) => ids.user.has(user.id))
+      .map((user) => [user.id, user.profile?.fullName?.trim() || user.email]));
+    return { vehicle: fleet.vehicles, driver: fleet.drivers, user: people };
+  }
+
   /** Current names for actors whose entry predates name capture. One lookup per distinct actor. */
   private async actorNames(entries: ActivityLogEntry[]) {
-    const ids = [...new Set(entries.filter((e) => e.actorId && !e.actorName).map((e) => e.actorId as string))];
+    const ids = [...new Set(entries.filter((e) => e.actorId && !e.actorName && !isSystemActor(e)).map((e) => e.actorId as string))];
     const found = await Promise.all(ids.map((id) => this.users.findById(id).catch(() => null)));
     return new Map(
       ids.map((id, i) => [id, { name: found[i]?.profile?.fullName?.trim() || null, email: found[i]?.email ?? null }]),

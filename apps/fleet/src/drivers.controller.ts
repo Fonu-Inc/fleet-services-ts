@@ -126,7 +126,7 @@ export class DriversController extends DriversControllerBase {
 
   @Get("insights")
   @Roles(Role.ENTERPRISE_ADMIN, Role.OPERATIONS_MANAGER)
-  @ApiOperation({ summary: "Driver Insights", description: "Per driver, per Lagos day: distance, driving and idle minutes, trips and night trips of the vehicle assigned to them, and their harsh-driving and speeding events." })
+  @ApiOperation({ summary: "Driver Insights", description: "Per driver, per Lagos day: distance, driving and idle minutes, trips and night trips of the vehicle assigned to them, and their harsh-driving and speeding events. behaviorTypes lists the behaviour types with an active violation rule: the habits that are scored." })
   @ApiQuery({ name: "days", required: false, type: Number })
   async getDriverInsights(@Query("days") days: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
@@ -136,7 +136,7 @@ export class DriversController extends DriversControllerBase {
       await this.ownedDriverIds(tenantId, req),
       await this.ownedVehicleIds(tenantId, req),
     );
-    return { status: true, message: "success", data };
+    return { status: true, message: "success", data, behaviorTypes: await this.insights.enabledBehaviorTypes(tenantId) };
   }
 
   @Get("summary")

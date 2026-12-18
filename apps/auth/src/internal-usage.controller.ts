@@ -98,7 +98,11 @@ export class InternalUsageController extends BaseAuthController {
       onboarding?.organizationType ?? null,
       onboarding?.subscription?.planCode || null,
     );
-    return { status: true, message: 'success', data: { features } };
+    return {
+      status: true,
+      message: 'success',
+      data: { features, organizationType: onboarding?.organizationType ?? null },
+    };
   }
 
   @Get('entitlements')

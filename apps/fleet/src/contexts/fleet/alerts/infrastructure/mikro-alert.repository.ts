@@ -111,11 +111,19 @@ export class MikroAlertRepository implements AlertRepository {
     return row?.mean_ms == null ? null : Number(row.mean_ms);
   }
 
-  async findOpenTriggeredBefore(cutoff: Date, limit: number): Promise<Alert[]> {
+  async findOpenTriggeredBefore(cutoff: Date, limit: number, excludeTenantIds: readonly string[] = []): Promise<Alert[]> {
     const orm = await getFleetOrm(this.config.db);
     const records = await orm.em
       .fork()
-      .find(AlertRecord, { status: "open", triggeredAt: { $lt: cutoff } }, { orderBy: { triggeredAt: "asc" }, limit });
+      .find(
+        AlertRecord,
+        {
+          status: "open",
+          triggeredAt: { $lt: cutoff },
+          ...(excludeTenantIds.length ? { tenantId: { $nin: [...excludeTenantIds] } } : {}),
+        },
+        { orderBy: { triggeredAt: "asc" }, limit },
+      );
     return records.map(toDomain);
   }
 

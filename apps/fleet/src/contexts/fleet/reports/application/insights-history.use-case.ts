@@ -1,7 +1,9 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import {
   BEHAVIOR_EVENT_REPOSITORY,
+  BEHAVIOR_EVENT_TYPES,
   type BehaviorEventRepository,
+  type BehaviorEventType,
   type StoredBehaviorEvent,
 } from "../../drivers/domain/driver-behavior";
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
@@ -151,6 +153,12 @@ export class InsightsHistoryUseCase {
         history: buildHistory(vehicleId ? drivingOf.get(vehicleId) ?? [] : [], eventsOf.get(d.id) ?? [], violationsOf.get(d.id) ?? []),
       };
     });
+  }
+
+  /** The behaviour types with an active violation rule: the habits Insights scores. Every type when no gate is wired. */
+  async enabledBehaviorTypes(tenantId: string): Promise<BehaviorEventType[]> {
+    const enabled = await this.enabled?.forTenant(tenantId);
+    return BEHAVIOR_EVENT_TYPES.filter((type) => !enabled || enabled.has(type));
   }
 
   private snapshot(tenantId: string, days: number): Promise<Snapshot> {
