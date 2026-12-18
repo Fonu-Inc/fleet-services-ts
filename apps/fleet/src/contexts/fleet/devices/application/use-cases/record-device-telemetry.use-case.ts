@@ -11,6 +11,9 @@ import {
 
 /** A verified device's lastSeen is only rewritten when it moves by at least this much. */
 export const LAST_SEEN_DEBOUNCE_MS = 30_000;
+const RECENTLY_SEEN_LIMIT = 50_000;
+
+type SeenDevice = { lastSeen: number; imei: string; protocol: string | null };
 
 export type RecordDeviceTelemetryCommand = {
   tenantId: string;
@@ -37,6 +40,8 @@ export type RecordDeviceTelemetryCommand = {
 @Injectable()
 export class RecordDeviceTelemetryUseCase {
   private readonly logger = new Logger(RecordDeviceTelemetryUseCase.name);
+  // Verified devices touched inside the debounce window, so a fix that would change nothing skips the device lookup.
+  private readonly recentlySeen = new Map<string, SeenDevice>();
 
   constructor(
     @Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository,
@@ -46,6 +51,7 @@ export class RecordDeviceTelemetryUseCase {
   async execute(command: RecordDeviceTelemetryCommand): Promise<Device | null> {
     const receivedAt = Date.parse(command.reportedAt);
     if (!Number.isFinite(receivedAt) || receivedAt > Date.now() + 60_000) return null;
+    if (this.withinDebounce(command, receivedAt)) return null;
     const device = await this.resolveDevice(command);
     if (!device) return null;
 
@@ -81,14 +87,33 @@ export class RecordDeviceTelemetryUseCase {
   }
 
   private async touch(device: Device, command: RecordDeviceTelemetryCommand): Promise<Device> {
-    if ((device.lastSeen && Date.parse(command.reportedAt) <= Date.parse(device.lastSeen)) || isDebounced(device, command)) return device;
+    if ((device.lastSeen && Date.parse(command.reportedAt) <= Date.parse(device.lastSeen)) || isDebounced(device, command)) {
+      this.remember(device, command);
+      return device;
+    }
     const touched = device.update({
       lastSeen: command.reportedAt,
       reportedProtocol: command.reportedProtocol,
       signalStrength: command.signalStrength,
       batteryLevel: command.batteryLevel,
     });
-    return await this.devices.saveTelemetry(touched) ? touched : device;
+    const saved = await this.devices.saveTelemetry(touched) ? touched : device;
+    this.remember(saved, command);
+    return saved;
+  }
+
+  private withinDebounce(command: RecordDeviceTelemetryCommand, receivedAt: number): boolean {
+    const seen = this.recentlySeen.get(seenKey(command));
+    if (!seen || receivedAt - seen.lastSeen >= LAST_SEEN_DEBOUNCE_MS) return false;
+    if (command.reportedProtocol && command.reportedProtocol !== seen.protocol) return false;
+    return !command.heartbeat || command.imei?.trim() === seen.imei;
+  }
+
+  private remember(device: Device, command: RecordDeviceTelemetryCommand): void {
+    const lastSeen = Date.parse(device.lastSeen ?? "");
+    if (device.verificationStatus !== "verified" || !Number.isFinite(lastSeen)) return;
+    if (this.recentlySeen.size >= RECENTLY_SEEN_LIMIT) this.recentlySeen.clear();
+    this.recentlySeen.set(seenKey(command), { lastSeen, imei: device.imei, protocol: device.reportedProtocol ?? null });
   }
 
   private async resolveDevice(command: RecordDeviceTelemetryCommand): Promise<Device | null> {
@@ -102,6 +127,10 @@ export class RecordDeviceTelemetryUseCase {
     }
     return null;
   }
+}
+
+function seenKey(command: RecordDeviceTelemetryCommand): string {
+  return `${command.tenantId}|${command.deviceId?.trim() || command.imei?.trim()}`;
 }
 
 function isDebounced(device: Device, command: RecordDeviceTelemetryCommand): boolean {

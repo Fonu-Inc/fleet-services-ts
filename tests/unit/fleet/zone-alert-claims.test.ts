@@ -26,7 +26,7 @@ const fix = { tenantId: "tenant-a", vehicleId: "v1", point: { lat: 6.44, lng: 3.
 describe("Zone alerts fire once across replicas", () => {
   // Two replicas handling the same crossing both see "not inside yet"; only the one whose insert lands alerts.
   it("raises one entry alert when the same fix is evaluated twice at once", async () => {
-    const zones = { findForPosition: async () => [{ zone: depot, inside: true }] };
+    const zones = { findAllByTenant: async () => [depot], findForPosition: async () => [{ zone: depot, inside: true }] };
     const evaluator = new GeofenceEvaluatorService(zones as never, new InMemoryZoneOccupancyRepository());
 
     const results = await Promise.all([evaluator.evaluate(fix), evaluator.evaluate(fix)]);

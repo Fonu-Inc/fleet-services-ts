@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GeofenceEvaluatorService } from "../../../apps/fleet/src/contexts/fleet/tracking/application/geofence-evaluator.service";
 import { InMemoryZoneOccupancyRepository } from "../../../apps/fleet/src/contexts/fleet/tracking/infrastructure/in-memory-zone-occupancy.repository";
 import { haversineKm } from "../../../apps/fleet/src/utils/haversine";
@@ -49,6 +49,7 @@ function covers(zone: StoredGeofenceZone, point: { lat: number; lng: number }): 
 function buildEvaluator(zones: StoredGeofenceZone[]) {
   const occupancy = new InMemoryZoneOccupancyRepository();
   const zoneRepo = {
+    findAllByTenant: async () => zones.filter((zone) => zone.status === "ACTIVE"),
     findForPosition: async (_tenantId: string, point: { lat: number; lng: number }, held: readonly string[]) =>
       zones
         .filter((zone) => zone.status === "ACTIVE")
@@ -251,5 +252,19 @@ describe("Zone speed limits", () => {
     await evaluator.evaluate(at(45));
     await evaluator.evaluate({ ...at(45), point: LEKKI });
     expect((await evaluator.evaluate(at(45))).map((a) => a.type)).toEqual(["geofence_speeding"]);
+  });
+});
+
+describe("Tenants without active zones", () => {
+  it("skips the zone lookups on every fix", async () => {
+    const zones = { findAllByTenant: vi.fn().mockResolvedValue([]), findForPosition: vi.fn() };
+    const evaluator = new GeofenceEvaluatorService(zones as never, new InMemoryZoneOccupancyRepository());
+    const fix = { tenantId: "tenant-a", vehicleId: "v1", point: { lat: 6.44, lng: 3.36 } };
+
+    expect(await evaluator.evaluate(fix)).toEqual([]);
+    expect(await evaluator.evaluate(fix)).toEqual([]);
+
+    expect(zones.findAllByTenant).toHaveBeenCalledTimes(1);
+    expect(zones.findForPosition).not.toHaveBeenCalled();
   });
 });

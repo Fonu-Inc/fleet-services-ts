@@ -32,6 +32,9 @@ export type GeofenceAlert = {
   details: Record<string, unknown>;
 };
 
+// shortcut: "no active zones" is cached per pod for 30s, so a tenant's first zone starts alerting up to 30s late (an entry still fires on the next fix). Move to a bus-invalidated cache if that matters.
+const NO_ZONES_CACHE_MS = 30_000;
+
 const ALERT_TYPE = {
   entered: "geofence_entry",
   exited: "geofence_exit",
@@ -49,6 +52,8 @@ const ALERT_TYPE = {
  */
 @Injectable()
 export class GeofenceEvaluatorService {
+  private readonly zonelessUntil = new Map<string, number>();
+
   constructor(
     @Inject(GEOFENCE_ZONE_REPOSITORY) private readonly zones: GeofenceZoneRepository,
     @Inject(ZONE_OCCUPANCY_REPOSITORY) private readonly occupancy: ZoneOccupancyRepository,
@@ -70,6 +75,8 @@ export class GeofenceEvaluatorService {
     at?: Date;
   }): Promise<GeofenceAlert[]> {
     const at = input.at ?? new Date();
+    // Only active zones can match, so a tenant without one needs no lookups on every fix.
+    if (!(await this.hasActiveZones(input.tenantId))) return [];
     const previous = await this.occupancy.findByVehicle(input.tenantId, input.vehicleId);
     const positioned = await this.zones.findForPosition(
       input.tenantId,
@@ -205,6 +212,14 @@ export class GeofenceEvaluatorService {
     }
 
     return alerts;
+  }
+
+  private async hasActiveZones(tenantId: string): Promise<boolean> {
+    if ((this.zonelessUntil.get(tenantId) ?? 0) > Date.now()) return false;
+    const active = (await this.zones.findAllByTenant(tenantId, { status: "ACTIVE" })).length > 0;
+    if (active) this.zonelessUntil.delete(tenantId);
+    else this.zonelessUntil.set(tenantId, Date.now() + NO_ZONES_CACHE_MS);
+    return active;
   }
 }
 

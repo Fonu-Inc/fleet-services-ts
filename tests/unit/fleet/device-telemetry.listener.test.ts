@@ -180,3 +180,21 @@ describe("RecordDeviceTelemetryUseCase last-seen debounce", () => {
     expect((await devices.findById("dev-1", TENANT))?.verificationStatus).toBe("verified");
   });
 });
+
+describe("RecordDeviceTelemetryUseCase debounce", () => {
+  it("skips the device lookup for a verified device heard from inside the debounce window", async () => {
+    const devices = new InMemoryDeviceRepository();
+    await devices.save(makeDevice({ verificationStatus: "verified", lastSeen: "2026-08-25T09:00:00.000Z" }));
+    const findById = vi.spyOn(devices, "findById");
+    const useCase = new RecordDeviceTelemetryUseCase(devices, { verified: async () => {}, failed: async () => {} });
+    const fix = (at: string) => useCase.execute({ tenantId: TENANT, deviceId: "dev-1", imei: "359779090012345", reportedAt: at });
+
+    await fix("2026-08-25T10:00:00.000Z");
+    await fix("2026-08-25T10:00:10.000Z");
+    expect(findById).toHaveBeenCalledTimes(1);
+
+    await fix("2026-08-25T10:00:40.000Z");
+    expect(findById).toHaveBeenCalledTimes(2);
+    expect((await devices.findById("dev-1", TENANT))?.lastSeen).toBe("2026-08-25T10:00:40.000Z");
+  });
+});
