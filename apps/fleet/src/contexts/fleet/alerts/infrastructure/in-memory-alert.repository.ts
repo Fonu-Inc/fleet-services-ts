@@ -18,6 +18,10 @@ export class InMemoryAlertRepository implements AlertRepository {
     return this.store.get(this.key(tenantId, id)) ?? null;
   }
 
+  async findByIds(tenantId: string, ids: readonly string[]): Promise<Alert[]> {
+    return ids.flatMap((id) => this.store.get(this.key(tenantId, id)) ?? []);
+  }
+
   async findAll(tenantId: string, filters?: AlertFilters): Promise<Alert[]> {
     return Array.from(this.store.values())
       .filter((a) => {

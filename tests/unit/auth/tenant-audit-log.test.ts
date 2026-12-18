@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryActivityLogRepository } from '../../../apps/auth/src/in-memory-activity-log.repository';
-import { TenantAuditLogUseCases } from '../../../apps/auth/src/tenant-audit-log.use-cases';
+import { summaryOf, TenantAuditLogUseCases } from '../../../apps/auth/src/tenant-audit-log.use-cases';
 import type { ActivityLogEntry } from '../../../apps/auth/src/activity-log.types';
 
 function entry(overrides: Partial<ActivityLogEntry>): ActivityLogEntry {
@@ -68,7 +68,7 @@ describe('Tenant audit log', () => {
     expect(alert.systemActor).toBe(true);
     expect(vehicle.systemActor).toBe(false);
     expect(fleetFacts.recordLabels).toHaveBeenCalledTimes(1);
-    expect(fleetFacts.recordLabels).toHaveBeenCalledWith('t1', { vehicleIds: ['veh-1'], driverIds: [] });
+    expect(fleetFacts.recordLabels).toHaveBeenCalledWith('t1', { vehicleIds: ['veh-1'], driverIds: [], alertIds: ['alert-1'] });
   });
 
   it('names the platform as the actor in the report', async () => {
@@ -76,5 +76,24 @@ describe('Tenant audit log', () => {
     const { csv } = await useCases.report('token', {}, 'Africa/Lagos');
     expect(csv).toContain('FleetPro (automatic)');
     expect(csv).not.toContain('Message Delivery');
+  });
+});
+
+describe('summaryOf', () => {
+  const labels = {
+    vehicle: new Map(), driver: new Map(), user: new Map(),
+    alert: new Map([['a1', 'Lexus RX350 APP178JS was speeding at 56 km/h']]),
+  };
+
+  it('reads an alert as its headline, with the action in front when it is not the trigger', () => {
+    expect(summaryOf(entry({ entityType: 'alert', entityId: 'a1', action: 'alert.triggered', summary: 'Fleet alert triggered' }), labels))
+      .toBe('Lexus RX350 APP178JS was speeding at 56 km/h');
+    expect(summaryOf(entry({ entityType: 'alert', entityId: 'a1', action: 'alert.resolved', summary: 'Alert resolved' }), labels))
+      .toBe('Resolved: Lexus RX350 APP178JS was speeding at 56 km/h');
+  });
+
+  it('keeps the stored summary when fleet gave no headline', () => {
+    expect(summaryOf(entry({ entityType: 'alert', entityId: 'a2', action: 'alert.triggered', summary: 'Fleet alert triggered' }), labels))
+      .toBe('Fleet alert triggered');
   });
 });

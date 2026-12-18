@@ -32,7 +32,8 @@ const day = (column: string) => `to_char(${column} at time zone '${INSTALLATION_
 
 const vehicleGroups = (filter: string, dateColumn: string) => `
   select ${day(dateColumn)} as day, max(${dateColumn}) as occurred_at,
-         coalesce(nullif(type, ''), 'vehicle') as label, count(*)::int as count, max(plate_number) as sample
+         coalesce(nullif(type, ''), 'vehicle') as label, count(*)::int as count,
+         max(trim(concat_ws(' ', nullif(make, ''), nullif(model, ''), plate_number))) as sample
     from fleet_vehicles
    where tenant_id = ? and ${filter}
    group by 1, 3 order by 2 desc limit ?`;
@@ -65,7 +66,7 @@ const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 
 const vehicleResource = (group: DayGroup) => {
   const type = capitalised(group.label);
-  return group.count === 1 && group.sample ? `${type} ${group.sample}` : `${group.count} × ${type}`;
+  return group.count === 1 && group.sample ? group.sample : `${group.count} × ${type}`;
 };
 
 const deviceResource = (group: DayGroup) =>

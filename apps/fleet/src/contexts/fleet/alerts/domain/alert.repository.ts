@@ -19,6 +19,7 @@ export type AlertCount = { status: AlertStatus; type: string; severity: AlertSev
 export interface AlertRepository {
   save(alert: Alert): Promise<void>;
   findById(tenantId: string, id: string): Promise<Alert | null>;
+  findByIds(tenantId: string, ids: readonly string[]): Promise<Alert[]>;
   /** Newest first by trigger time. */
   findAll(tenantId: string, filters?: AlertFilters): Promise<Alert[]>;
   /** With vehicleIds, only alerts on those vehicles; an empty list counts nothing. */

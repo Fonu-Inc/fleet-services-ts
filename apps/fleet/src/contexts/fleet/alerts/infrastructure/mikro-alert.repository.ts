@@ -74,6 +74,13 @@ export class MikroAlertRepository implements AlertRepository {
     return record ? toDomain(record) : null;
   }
 
+  async findByIds(tenantId: string, ids: readonly string[]): Promise<Alert[]> {
+    if (ids.length === 0) return [];
+    const orm = await getFleetOrm(this.config.db);
+    const records = await orm.em.fork().find(AlertRecord, { tenantId, id: { $in: [...ids] } });
+    return records.map(toDomain);
+  }
+
   async findAll(tenantId: string, filters?: AlertFilters): Promise<Alert[]> {
     const orm = await getFleetOrm(this.config.db);
     const records = await orm.em

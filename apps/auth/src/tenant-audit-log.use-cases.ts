@@ -57,7 +57,20 @@ const ENTITY_REFERENCE_TYPES: Record<string, RecordReferenceType> = {
   user: 'user',
 };
 
-type ReferenceLabels = Record<RecordReferenceType, Map<string, string>>;
+type ReferenceLabels = Record<RecordReferenceType, Map<string, string>> & { alert?: Map<string, string> };
+
+const ALERT_ACTION_PREFIX: Record<string, string> = {
+  'alert.acknowledged': 'Acknowledged',
+  'alert.resolved': 'Resolved',
+};
+
+/** What happened, in words: an alert reads as its headline ("Lexus RX350 APP178JS was speeding at 56 km/h"). */
+export function summaryOf(entry: ActivityLogEntry, labels: ReferenceLabels): string {
+  const headline = entry.entityType === 'alert' ? labels.alert?.get(entry.entityId) : undefined;
+  if (!headline) return entry.summary;
+  const prefix = ALERT_ACTION_PREFIX[entry.action];
+  return prefix ? `${prefix}: ${headline}` : headline;
+}
 
 function metadataReferences(entry: Pick<ActivityLogEntry, 'metadata'>): Array<[string, RecordReferenceType, string]> {
   return Object.entries(REFERENCE_KEYS).flatMap(([key, type]) => {
@@ -125,6 +138,7 @@ export class TenantAuditLogUseCases {
       data: {
         items: items.map((entry) => ({
           ...entry,
+          summary: summaryOf(entry, labels),
           verb: auditVerbOf(entry.action),
           entityLabel: entityLabelOf(entry),
           recordLabel: recordLabelOf(entry, labels),
@@ -176,19 +190,21 @@ export class TenantAuditLogUseCases {
   /** Current names of every vehicle, driver and person the page mentions: one fleet call and one user query. */
   private async referenceLabels(tenantId: string, entries: ActivityLogEntry[]): Promise<ReferenceLabels> {
     const ids: Record<RecordReferenceType, Set<string>> = { vehicle: new Set(), driver: new Set(), user: new Set() };
+    const alertIds = new Set<string>();
     for (const entry of entries) {
+      if (entry.entityType === 'alert') alertIds.add(entry.entityId);
       const own = ENTITY_REFERENCE_TYPES[entry.entityType];
       if (own) ids[own].add(entry.entityId);
       for (const [, type, id] of metadataReferences(entry)) ids[type].add(id);
     }
     const [fleet, users] = await Promise.all([
-      this.fleetFacts.recordLabels(tenantId, { vehicleIds: [...ids.vehicle], driverIds: [...ids.driver] }),
+      this.fleetFacts.recordLabels(tenantId, { vehicleIds: [...ids.vehicle], driverIds: [...ids.driver], alertIds: [...alertIds] }),
       ids.user.size ? this.users.findAllByTenant(tenantId).catch(() => []) : Promise.resolve([]),
     ]);
     const people = new Map(users
       .filter((user) => ids.user.has(user.id))
       .map((user) => [user.id, user.profile?.fullName?.trim() || user.email]));
-    return { vehicle: fleet.vehicles, driver: fleet.drivers, user: people };
+    return { vehicle: fleet.vehicles, driver: fleet.drivers, user: people, alert: fleet.alerts };
   }
 
   /** Current names for actors whose entry predates name capture. One lookup per distinct actor. */

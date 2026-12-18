@@ -3,6 +3,7 @@ import { isOwnerOperatorLedOrganisation, Roles, Role } from "@shared/rbac";
 import { FleetRequestContext } from "./base.controller";
 import { Portals } from "@shared/access";
 import { InternalFleetControllerBase } from "./internal-fleet-base.controller";
+import { alertActivityText } from "./contexts/fleet/reports/application/overview.use-case";
 
 const LIVE_SCOPE_CALLERS = new Set(["realtime", "notification", "tracking"]);
 const MAX_LABEL_IDS = 200;
@@ -80,12 +81,20 @@ export class InternalFleetController extends InternalFleetControllerBase {
     @Req() req: FleetRequestContext,
     @Query("vehicleIds") vehicleIds?: string,
     @Query("driverIds") driverIds?: string,
+    @Query("alertIds") alertIds?: string,
   ) {
     const tenantId = this.tenantIdFromRequest(req);
-    const [vehicles, drivers] = await Promise.all([
+    const [vehicles, drivers, alerts] = await Promise.all([
       idList(vehicleIds).length ? this.vehicles.findByIds(idList(vehicleIds), tenantId) : Promise.resolve([]),
       idList(driverIds).length ? this.drivers.findByIds(idList(driverIds), tenantId) : Promise.resolve([]),
+      idList(alertIds).length && this.alerts ? this.alerts.findByIds(tenantId, idList(alertIds)) : Promise.resolve([]),
     ]);
+    const alertVehicleIds = [...new Set(alerts.map((alert) => alert.vehicleId).filter((id): id is string => !!id))]
+      .filter((id) => !vehicles.some((vehicle) => vehicle.id === id));
+    const alertVehicles = alertVehicleIds.length ? await this.vehicles.findByIds(alertVehicleIds, tenantId) : [];
+    const vehicleLabel = (vehicle: { make?: string | null; model?: string | null; plateNumber?: string | null }) =>
+      [vehicle.make, vehicle.model, vehicle.plateNumber].filter(Boolean).join(" ");
+    const labelByVehicle = new Map([...vehicles, ...alertVehicles].map((vehicle) => [vehicle.id, vehicleLabel(vehicle)]));
     return {
       status: true,
       message: "success",
@@ -95,6 +104,10 @@ export class InternalFleetController extends InternalFleetControllerBase {
           [vehicle.make, vehicle.model, vehicle.plateNumber].filter(Boolean).join(" "),
         ])),
         drivers: Object.fromEntries(drivers.map((driver) => [driver.id, driver.name])),
+        alerts: Object.fromEntries(alerts.map((alert) => [
+          alert.id,
+          alertActivityText(alert, alert.vehicleId ? labelByVehicle.get(alert.vehicleId) ?? null : null).title,
+        ])),
       },
     };
   }

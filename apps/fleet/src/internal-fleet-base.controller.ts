@@ -35,6 +35,7 @@ import {
   InstallationHandoverUseCases,
 } from "./contexts/fleet/devices/application/use-cases/installation-handover.use-cases";
 import { AccessClient, Portals, OnResource } from "@shared/access";
+import { ALERT_REPOSITORY, type AlertRepository } from "./contexts/fleet/alerts/domain/alert.repository";
 import { AppConfigService } from "@shared/config";
 
 /**
@@ -74,6 +75,7 @@ export abstract class InternalFleetControllerBase extends BaseFleetController {
     @Optional() @Inject(StockOfferHoldUseCases) protected readonly stockOffers?: StockOfferHoldUseCases,
     @Optional() @Inject(DeviceCountsUseCases) protected readonly deviceCounts?: DeviceCountsUseCases,
     @Optional() @Inject(PlatformSetupRequestStatusUseCases) protected readonly setupRequests?: PlatformSetupRequestStatusUseCases,
+    @Optional() @Inject(ALERT_REPOSITORY) protected readonly alerts?: AlertRepository,
   ) {
     super(auditLog, bus);
   }
