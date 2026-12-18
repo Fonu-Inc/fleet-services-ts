@@ -12,7 +12,7 @@ FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af
 WORKDIR /app
 ENV NODE_ENV=production
 # The runtime only runs node; npm's bundled deps carry CVEs the app never loads.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --from=base /app/node_modules ./node_modules
 COPY --from=base /app/dist ./dist
