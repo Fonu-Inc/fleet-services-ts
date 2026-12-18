@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { optionalFullAddressLine } from "@shared/nigeria";
+import { optionalFullAddressLine, requireCity, requireState } from "@shared/nigeria";
 import { Role } from "@shared/rbac";
 import { ForbiddenError } from "../../domain/errors/forbidden.error";
 import {
@@ -96,6 +96,7 @@ export class UpdateOrganizationSettingsUseCase {
           command.branding?.address === undefined
             ? current.branding.address
             : optionalFullAddressLine(command.branding.address, "address", current.branding.address),
+        ...placeOf(command.branding, current.branding),
         logoUrl:
           command.branding?.logoUrl === undefined
             ? current.branding.logoUrl
@@ -174,4 +175,16 @@ export class UpdateOrganizationSettingsUseCase {
     if (renamed) await this.organizationNames?.syncTenant(actor.tenantId);
     return merged;
   }
+}
+
+/** State and city change together: a new state drops a city that was only checked against the old one. */
+function placeOf(
+  input: Partial<OrganizationBranding> | undefined,
+  current: OrganizationBranding,
+): Pick<OrganizationBranding, "state" | "city"> {
+  const stateGiven = input?.state !== undefined;
+  const state = stateGiven ? (input.state ? requireState(input.state) : null) : (current.state ?? null);
+  if (input?.city !== undefined) return { state, city: input.city ? requireCity(input.city, state, false) : null };
+  const city = stateGiven && state !== (current.state ?? null) ? null : (current.city ?? null);
+  return { state, city };
 }

@@ -288,7 +288,13 @@ export class ApproveOnboardingApplicationUseCase {
     settings.branding.organizationName = accountName;
     settings.branding.contactEmail = application.businessEmail;
     settings.branding.phoneNumber = application.organizationPhone;
-    settings.branding.address = `${application.streetAddress}, ${application.city}, ${application.state}`;
+    const individual = application.applicantType === 'owner_operator';
+    // An owner operator's profile shows state and city in their own fields.
+    settings.branding.address = individual
+      ? application.streetAddress
+      : `${application.streetAddress}, ${application.city}, ${application.state}`;
+    settings.branding.state = application.state;
+    settings.branding.city = application.city;
     await this.organizations.save(settings);
 
     await this.tenantOnboarding.save({
@@ -304,7 +310,7 @@ export class ApproveOnboardingApplicationUseCase {
         email: application.businessEmail,
         phoneNumber: application.organizationPhone,
         billingEmail: null,
-        businessAddress: settings.branding.address,
+        businessAddress: `${application.streetAddress}, ${application.city}, ${application.state}`,
         organizationType: application.applicantType,
       },
       // Empty on purpose: the applicant picks and pays for a plan after setting their password.

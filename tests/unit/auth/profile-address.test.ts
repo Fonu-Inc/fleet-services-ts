@@ -60,6 +60,16 @@ describe("organisation settings address", () => {
     await expect(useCase.execute({ accessToken: "t", branding: { address: "5555" } })).rejects.toBeInstanceOf(NigerianAddressError);
     expect(repo.save).toHaveBeenCalledTimes(1);
   });
+
+  it("saves state and city, and drops the city when the state changes", async () => {
+    const { useCase, repo } = settings();
+    const saved = { tenantId: "t1", branding: { organizationName: "Ada", state: "Lagos", city: "Lekki" }, defaults: { timezone: "Africa/Lagos", language: "en" }, security: { sessionTimeoutMinutes: null } };
+    repo.findByTenantId.mockResolvedValue(saved as never);
+
+    await expect(useCase.execute({ accessToken: "t", branding: { state: "lagos state", city: " Lagos  Island " } })).resolves.toMatchObject({ branding: { state: "Lagos", city: "Lagos Island" } });
+    await expect(useCase.execute({ accessToken: "t", branding: { state: "Oyo" } })).resolves.toMatchObject({ branding: { state: "Oyo", city: null } });
+    await expect(useCase.execute({ accessToken: "t", branding: { state: "Texas" } })).rejects.toBeInstanceOf(NigerianAddressError);
+  });
 });
 
 describe("organisation user address", () => {

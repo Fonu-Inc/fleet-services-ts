@@ -48,6 +48,16 @@ class BrandingDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(80)
+  state?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  city?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(500)
   logoUrl?: string | null;
 

@@ -332,6 +332,12 @@ export class OrganizationBrandingSchema {
   address!: string | null;
 
   @ApiProperty({ nullable: true })
+  state!: string | null;
+
+  @ApiProperty({ nullable: true })
+  city!: string | null;
+
+  @ApiProperty({ nullable: true })
   logoUrl!: string | null;
 
   @ApiProperty({ nullable: true })

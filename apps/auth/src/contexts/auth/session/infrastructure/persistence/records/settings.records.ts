@@ -10,6 +10,8 @@ export class OrganizationSettingsRecord {
     billingEmail: string | null;
     phoneNumber: string | null;
     address: string | null;
+    state?: string | null;
+    city?: string | null;
     logoUrl: string | null;
     profilePictureUrl: string | null;
     primaryColor: ThemedColorRecord | null;

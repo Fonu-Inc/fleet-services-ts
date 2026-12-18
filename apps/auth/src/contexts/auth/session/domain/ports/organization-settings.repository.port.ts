@@ -9,6 +9,8 @@ export type OrganizationBranding = {
   billingEmail: string | null;
   phoneNumber: string | null;
   address: string | null;
+  state?: string | null;
+  city?: string | null;
   logoUrl: string | null;
   profilePictureUrl: string | null;
   primaryColor: ThemedColor | null;
@@ -53,6 +55,8 @@ export function buildDefaultOrganizationSettings(
       billingEmail: null,
       phoneNumber: null,
       address: null,
+      state: null,
+      city: null,
       logoUrl: null,
       profilePictureUrl: null,
       primaryColor: null,
