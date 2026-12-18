@@ -35,12 +35,14 @@ const FORWARDED_SUBJECTS = [
   'tm.*.support_ticket.*',
   // A fitted tracker started reporting after its installation.
   'tm.*.device.live',
+  // A tracker checked in without a GPS fix; keeps its vehicle from reading offline.
+  'tm.*.device.heartbeat.received',
 ] as const;
 
 const SUSPENDED_EVENT = 'tenant.suspended';
 const REINSTATED_EVENT = 'tenant.reinstated';
 /** Per-vehicle events besides positions; counts and mailbox stay whole-tenant. */
-const VEHICLE_EVENTS = new Set(['alert.triggered', 'tracking.vehicle_jobs']);
+const VEHICLE_EVENTS = new Set(['alert.triggered', 'tracking.vehicle_jobs', 'device.heartbeat.received']);
 const OWNER_COUNTS_EVENT = 'tracking.owner_counts';
 const OWNER_ASSIGNED_EVENT = 'vehicle.owner.assigned';
 

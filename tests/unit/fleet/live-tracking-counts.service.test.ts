@@ -71,6 +71,15 @@ describe("LiveTrackingCountsService in-progress count", () => {
     expect(service.countsFor("t1")).toEqual({ active: 1, in_progress: 0, idle: 1, offline: 3 });
   });
 
+  it("keeps a vehicle whose tracker checks in without a fix out of offline", async () => {
+    const stale = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const { service } = build([], ["v1", "v2"], [{ vehicleId: "v2", latitude: 1, longitude: 2, speedKph: 0, recordedAt: stale }]);
+    service.record(fix("v1"));
+    await vi.waitFor(() => expect(service.countsFor("t1").offline).toBe(1));
+    service.seen({ tenantId: "t1", vehicleId: "v2", seenAt: new Date().toISOString() });
+    expect(service.countsFor("t1")).toEqual({ active: 0, in_progress: 0, idle: 2, offline: 0 });
+  });
+
   it("retries seeding next cycle when positions are unreachable instead of seeding offline", async () => {
     const { service, positions } = build([], ["v1", "v2"], new Error("tracking down"));
     service.record(fix("v1"));

@@ -62,6 +62,18 @@ export class VehicleLocationListener implements OnApplicationBootstrap {
         speedKph: (envelope.data["speed_kph"] as number | null | undefined) ?? null,
       });
     }));
+
+    // Packets without a GPS fix arrive as heartbeats; they still prove the tracker is connected.
+    await this.bus.subscribeEveryInstance?.("tm.*.device.heartbeat.received", verified(async (envelope) => {
+      const vehicleId = envelope.data["vehicle_id"];
+      if (typeof vehicleId !== "string" || !vehicleId) return;
+      const seenAt = Date.parse(envelope.occurred_at);
+      this.liveCounts.seen({
+        tenantId: envelope.tenant_id,
+        vehicleId,
+        seenAt: new Date(Number.isFinite(seenAt) ? seenAt : Date.now()).toISOString(),
+      });
+    }));
   }
 
   /** Violation rules (TD-23); a failure here must not stop the position being recorded. */

@@ -66,6 +66,19 @@ describe("Live vehicle status", () => {
     ).toBe("offline");
   });
 
+  // A parked tracker that has lost its GPS lock still checks in; it is connected, not offline.
+  it("keeps a vehicle whose tracker checks in without a fix out of offline", () => {
+    expect(
+      liveStatusFor({ lastFixAt: minutesAgo(40), lastSeenAt: minutesAgo(2), speedKph: 50, hasActiveJob: false }, FIFTEEN_MINUTES, NOW),
+    ).toBe("idle");
+    expect(
+      liveStatusFor({ lastFixAt: minutesAgo(40), lastSeenAt: minutesAgo(2), speedKph: 0, hasActiveJob: true }, FIFTEEN_MINUTES, NOW),
+    ).toBe("in_progress");
+    expect(
+      liveStatusFor({ lastFixAt: minutesAgo(40), lastSeenAt: minutesAgo(30), speedKph: 0, hasActiveJob: false }, FIFTEEN_MINUTES, NOW),
+    ).toBe("offline");
+  });
+
   // GPS noise on a parked vehicle reads as a few kph.
   it("does not call a parked vehicle active on GPS jitter", () => {
     expect(

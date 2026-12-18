@@ -32,6 +32,8 @@ import {
   type LiveVehicleStatus,
 } from "./contexts/fleet/tracking/domain/live-status";
 import { errorMessage, orFallback } from "@shared/errors";
+import { DEVICE_REPOSITORY, type DeviceRepository } from "./contexts/fleet/devices/domain/repositories/device.repository";
+import { trackerContactByVehicle } from "./contexts/fleet/tracking/application/live-tracking.use-case";
 
 const ACTIVE_JOBS_REFRESH_MS = 30_000;
 const PUBLISHER_LEASE_KEY = "fleet:live-counts-publisher";
@@ -48,6 +50,7 @@ type TrackedVehicle = {
   lastFixAt: string | null;
   speedKph: number | null;
   hasActiveJob: boolean;
+  lastSeenAt: string | null;
   status: LiveVehicleStatus;
   /** Set for a vehicle an owner operator holds inside someone else's organisation. */
   ownerOperatorId: string | null;
@@ -94,6 +97,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
     @Inject(VEHICLE_REPOSITORY) private readonly vehicleList: VehicleRepository,
     @Inject(VEHICLE_POSITIONS_READER) private readonly positions: VehiclePositionsReader,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: LeaseRedis | null,
+    @Optional() @Inject(DEVICE_REPOSITORY) private readonly devices?: DeviceRepository,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -147,12 +151,25 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
       // setActiveJobs and otherwise held, so a fix does not silently move a
       // working vehicle out of "in progress".
       hasActiveJob: current?.hasActiveJob ?? false,
+      lastSeenAt: current?.lastSeenAt ?? null,
       status: current?.status ?? "offline",
       ownerOperatorId: current?.ownerOperatorId ?? null,
     });
 
     if (this.seeded.has(input.tenantId)) this.recheckTenant(input.tenantId);
     void this.refreshActiveJobs(input.tenantId);
+  }
+
+  /** A tracker checked in without a fix: it is connected, so its vehicle is not offline. */
+  seen(input: { tenantId: string; vehicleId: string; seenAt: string }): void {
+    const tracked = this.vehicles.get(input.tenantId)?.get(input.vehicleId);
+    if (!tracked) {
+      void this.refreshActiveJobs(input.tenantId);
+      return;
+    }
+    if (tracked.lastSeenAt && Date.parse(tracked.lastSeenAt) >= Date.parse(input.seenAt)) return;
+    tracked.lastSeenAt = input.seenAt;
+    if (this.seeded.has(input.tenantId)) this.recheckTenant(input.tenantId);
   }
 
   /**
@@ -198,7 +215,10 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
   }
 
   private async seedUnseen(tenantId: string, ids: string[]): Promise<void> {
-    const latest = await this.positions.listLatestPositions(tenantId);
+    const [latest, lastSeen] = await Promise.all([
+      this.positions.listLatestPositions(tenantId),
+      this.devices ? trackerContactByVehicle(this.devices, tenantId).catch(() => new Map<string, string>()) : new Map<string, string>(),
+    ]);
     const byVehicle = new Map(latest.map((position) => [String(position.vehicleId), position]));
     const tenantVehicles = this.vehiclesOf(tenantId);
     for (const id of ids) {
@@ -209,6 +229,7 @@ export class LiveTrackingCountsService implements OnApplicationBootstrap, OnAppl
         lastFixAt: fixedAt,
         speedKph: fixedAt && typeof position?.speedKph === "number" ? position.speedKph : null,
         hasActiveJob: false,
+        lastSeenAt: lastSeen.get(id) ?? null,
         status: "offline",
         ownerOperatorId: null,
       });

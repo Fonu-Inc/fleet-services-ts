@@ -1,9 +1,10 @@
 /**
  * The four buckets on the map legend and the bottom status bar.
  *
- * Order matters when a vehicle could qualify for two: a vehicle whose device
- * has gone quiet is offline whatever job it was carrying, because the platform
- * cannot say where it is. A vehicle on a job is "in progress" even when it is
+ * Order matters when a vehicle could qualify for two: a vehicle whose tracker
+ * has gone quiet is offline whatever job it was carrying. A tracker that still
+ * checks in without a GPS lock is connected, so its vehicle is not offline; it
+ * is held where it was last fixed and never counted as moving. A vehicle on a job is "in progress" even when it is
  * stationary at a stop, which is why idle is only ever a vehicle with no job.
  */
 export const LIVE_VEHICLE_STATUSES = ["active", "in_progress", "idle", "offline"] as const;
@@ -19,17 +20,20 @@ export type LiveStatusInput = {
   lastFixAt: string | null;
   speedKph: number | null;
   hasActiveJob: boolean;
+  /** Last contact from the tracker, fix or not. */
+  lastSeenAt?: string | null;
 };
 
 export function liveStatusFor(input: LiveStatusInput, offlineAfterMs: number, now = Date.now()): LiveVehicleStatus {
-  if (!isReporting(input.lastFixAt, offlineAfterMs, now)) return "offline";
+  const freshFix = isReporting(input.lastFixAt, offlineAfterMs, now);
+  if (!freshFix && !isReporting(input.lastSeenAt ?? null, offlineAfterMs, now)) return "offline";
   if (input.hasActiveJob) return "in_progress";
-  return (input.speedKph ?? 0) > MOVING_SPEED_KPH ? "active" : "idle";
+  return freshFix && (input.speedKph ?? 0) > MOVING_SPEED_KPH ? "active" : "idle";
 }
 
-function isReporting(lastFixAt: string | null, offlineAfterMs: number, now: number): boolean {
-  if (!lastFixAt) return false;
-  const fixedAt = Date.parse(lastFixAt);
+function isReporting(at: string | null, offlineAfterMs: number, now: number): boolean {
+  if (!at) return false;
+  const fixedAt = Date.parse(at);
   // An unreadable timestamp is not evidence the vehicle is reporting.
   if (Number.isNaN(fixedAt)) return false;
   return now - fixedAt <= offlineAfterMs;

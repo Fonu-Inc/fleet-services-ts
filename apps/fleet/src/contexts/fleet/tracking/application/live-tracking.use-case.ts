@@ -12,6 +12,7 @@ import {
   type VehiclePosition,
   type VehiclePositionsReader,
 } from "../../reports/domain/ports/vehicle-positions-reader.port";
+import { DEVICE_REPOSITORY, type DeviceRepository } from "../../devices/domain/repositories/device.repository";
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import {
@@ -22,6 +23,12 @@ import {
 import { ACTIVE_JOB_STATUSES, ACTIVE_JOBS_FILTER, activeJobByVehicle } from "../domain/active-jobs";
 import { applyVehicleSearch } from "../domain/vehicle-search";
 import { jobDestination } from "../domain/job-destination";
+
+/** When each fitted tracker last checked in, fix or not, by vehicle. */
+export async function trackerContactByVehicle(devices: DeviceRepository, tenantId: string): Promise<Map<string, string>> {
+  const fitted = await devices.findAll({ tenantId, assigned: true });
+  return new Map(fitted.flatMap((device) => (device.vehicleId && device.lastSeen ? [[device.vehicleId, device.lastSeen] as const] : [])));
+}
 
 export type LiveTrackingScope = {
   tenantId: string;
@@ -47,14 +54,16 @@ export class LiveTrackingUseCase {
     @Inject(VEHICLE_POSITIONS_READER) private readonly positions: VehiclePositionsReader,
     @Inject(DISPATCH_JOBS_READER) private readonly dispatchJobs: DispatchJobsReader,
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Inject(DEVICE_REPOSITORY) private readonly devices: DeviceRepository,
   ) {}
 
   async execute(scope: LiveTrackingScope) {
-    const [vehicles, drivers, positions, jobs] = await Promise.all([
+    const [vehicles, drivers, positions, jobs, lastSeenByVehicle] = await Promise.all([
       this.vehicles.findAll({ tenantId: scope.tenantId }),
       this.drivers.findAll({ tenantId: scope.tenantId }),
       this.positions.listLatestPositions(scope.tenantId).catch(() => [] as VehiclePosition[]),
       this.dispatchJobs.listJobs(scope.tenantId, ACTIVE_JOBS_FILTER).catch(() => [] as DispatchJob[]),
+      trackerContactByVehicle(this.devices, scope.tenantId).catch(() => new Map<string, string>()),
     ]);
     const jobsMap = jobs.length
       ? await this.dispatchJobs.listActiveJobsMap(scope.tenantId).catch((): DispatchActiveJobsMap => EMPTY_ACTIVE_JOBS_MAP)
@@ -81,12 +90,14 @@ export class LiveTrackingUseCase {
       const position = positionByVehicle.get(id) ?? null;
       const job = jobByVehicle.get(id) ?? null;
       const driver = driverByVehicle.get(id) ?? null;
+      const lastSeenAt = lastSeenByVehicle.get(id) ?? null;
 
       const status: LiveVehicleStatus = liveStatusFor(
         {
           lastFixAt: position?.recordedAt ?? null,
           speedKph: position?.speedKph ?? null,
           hasActiveJob: job !== null,
+          lastSeenAt,
         },
         offlineAfterMs,
         now,
@@ -101,6 +112,9 @@ export class LiveTrackingUseCase {
         make: vehicle["make"] ?? null,
         model: vehicle["model"] ?? null,
         status,
+        lastSeenAt,
+        /** False while the tracker checks in without a GPS lock: the position is where it was last fixed. */
+        gpsFix: position !== null && now - Date.parse(position.recordedAt) <= offlineAfterMs,
         driver: driver ? { id: String(driver["id"]), name: String(driver["name"] ?? "") } : null,
         driverId: driver ? String(driver["id"]) : null,
         driverPhone: driver ? String(driver["phone"] ?? "") || null : null,
