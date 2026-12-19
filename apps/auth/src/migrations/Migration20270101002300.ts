@@ -5,9 +5,10 @@ const OWNER_APPLICATION = `select distinct on (u."id") u."id" as user_id, u."ten
     btrim(a."contact_full_name") as name, btrim(a."organization_phone") as phone,
     btrim(a."street_address") as street, btrim(a."city") as city, btrim(a."state") as state
   from "auth_users" u
+  join "auth_roles" r on r."id" = u."role_id"
   join "onboarding_applications" a on a."applicant_type" = 'owner_operator'
     and (a."tenant_id" = u."tenant_id"::text or lower(a."business_email") = lower(u."email"))
-  where u."role" = 'OWNER_OPERATOR'
+  where r."name" = 'OWNER_OPERATOR'
   order by u."id", (a."tenant_id" = u."tenant_id"::text) desc, a."created_at" desc`;
 
 const blank = (path: string) => `lower(btrim(coalesce(${path}, ''))) in ('', 'owner operator')`;
