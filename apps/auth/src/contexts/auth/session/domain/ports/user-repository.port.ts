@@ -24,6 +24,9 @@ export type NotificationPreferences = {
   geofenceAlerts: boolean;
   emailDigest: boolean;
   deviceInsights: boolean;
+  deviceOffline: boolean;
+  vehicleMovement: boolean;
+  deviceBattery: boolean;
   /** How often the driving insights report goes out by email and in-app. */
   drivingInsightsFrequency: DrivingInsightsFrequency;
 };
@@ -73,6 +76,9 @@ export function defaultNotificationPreferences(): NotificationPreferences {
     geofenceAlerts: true,
     emailDigest: false,
     deviceInsights: true,
+    deviceOffline: true,
+    vehicleMovement: true,
+    deviceBattery: true,
     drivingInsightsFrequency: "weekly",
   };
 }
@@ -103,6 +109,9 @@ export function normalizeStoredUser(user: StoredUser): StoredUser {
       geofenceAlerts: (raw.geofenceAlerts as boolean) ?? true,
       emailDigest: (raw.emailDigest as boolean) ?? (raw.emailAlerts as boolean) ?? false,
       deviceInsights: (raw.deviceInsights as boolean) ?? true,
+      deviceOffline: (raw.deviceOffline as boolean) ?? true,
+      vehicleMovement: (raw.vehicleMovement as boolean) ?? true,
+      deviceBattery: (raw.deviceBattery as boolean) ?? true,
       drivingInsightsFrequency: drivingInsightsFrequencyOf(raw.drivingInsightsFrequency),
     };
   }

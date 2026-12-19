@@ -266,6 +266,15 @@ export class NotificationPreferencesSchema {
   @ApiProperty()
   deviceInsights!: boolean;
 
+  @ApiProperty()
+  deviceOffline!: boolean;
+
+  @ApiProperty()
+  vehicleMovement!: boolean;
+
+  @ApiProperty()
+  deviceBattery!: boolean;
+
   @ApiProperty({ enum: ["off", "daily", "weekly", "monthly"], default: "weekly" })
   drivingInsightsFrequency!: "off" | "daily" | "weekly" | "monthly";
 }

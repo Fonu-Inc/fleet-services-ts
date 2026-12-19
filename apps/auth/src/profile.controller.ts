@@ -226,6 +226,9 @@ export class ProfileController extends BaseAuthController {
         geofenceAlerts: payload.geofenceAlerts,
         emailDigest: payload.emailDigest,
         deviceInsights: payload.deviceInsights,
+        deviceOffline: payload.deviceOffline,
+        vehicleMovement: payload.vehicleMovement,
+        deviceBattery: payload.deviceBattery,
         drivingInsightsFrequency: payload.drivingInsightsFrequency,
       });
       await this.tryRecordActivityFromAccessToken(accessToken, {

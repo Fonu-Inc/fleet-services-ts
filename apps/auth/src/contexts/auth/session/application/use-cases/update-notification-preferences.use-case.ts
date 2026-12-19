@@ -23,6 +23,9 @@ export type UpdateNotificationPreferencesCommand = {
   geofenceAlerts?: boolean;
   emailDigest?: boolean;
   deviceInsights?: boolean;
+  deviceOffline?: boolean;
+  vehicleMovement?: boolean;
+  deviceBattery?: boolean;
   drivingInsightsFrequency?: DrivingInsightsFrequency;
 };
 
@@ -50,6 +53,9 @@ export class UpdateNotificationPreferencesUseCase {
       geofenceAlerts: command.geofenceAlerts ?? current.geofenceAlerts,
       emailDigest: command.emailDigest ?? current.emailDigest,
       deviceInsights: command.deviceInsights ?? current.deviceInsights,
+      deviceOffline: command.deviceOffline ?? current.deviceOffline,
+      vehicleMovement: command.vehicleMovement ?? current.vehicleMovement,
+      deviceBattery: command.deviceBattery ?? current.deviceBattery,
       drivingInsightsFrequency: command.drivingInsightsFrequency ?? current.drivingInsightsFrequency,
     };
 

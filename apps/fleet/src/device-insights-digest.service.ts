@@ -21,6 +21,7 @@ import {
   localHourToUtc,
   shiftDay,
   type DeviceInsightsDigest,
+  type DeviceIssueKind,
   type DigestEvents,
   type DigestTracker,
 } from "./device-insights.domain";
@@ -291,26 +292,35 @@ export class DeviceInsightsDigestService implements OnApplicationBootstrap, OnAp
       .filter((r) => r.email && r.preferences?.deviceInsights !== false);
     if (recipients.length === 0) return;
     const t = digest.totals;
-    const variables = {
-      day: digest.day,
-      headline: escapeHtml(digestHeadline(digest)),
-      issues: digest.issues.map((i) => emailTableRow([escapeHtml(i.vehicleLabel), escapeHtml(issueTitle(i.kind)), escapeHtml(i.detail)])).join(""),
-      trackers: `${t.online} of ${t.trackers} online`,
-      vehicles: `${t.vehiclesMoved} moved, ${t.vehiclesParked} parked`,
-      distance: `${t.distanceKm} km over ${t.trips} ${t.trips === 1 ? "trip" : "trips"}`,
-      link: `${this.config.app.tenantAppUrl.replace(/\/+$/, "")}${digestPath(digest.day)}`,
-    };
-    const results = await Promise.allSettled(recipients.map((r) => this.mailer.send({
-      to: r.email!,
-      kind: "device_insights_digest",
-      subject: `${digestHeadline(digest)} — FleetPro, ${digest.day}`,
-      template: DEVICE_INSIGHTS_TEMPLATE,
-      variables,
-      dedupeKey: `device-insights:${digestId}:${r.email}`,
-    })));
+    const results = await Promise.allSettled(recipients.map((r) => {
+      const own = { ...digest, issues: digest.issues.filter((i) => wantsIssue(r.preferences, i.kind)) };
+      return this.mailer.send({
+        to: r.email!,
+        kind: "device_insights_digest",
+        subject: `${digestHeadline(own)} — FleetPro, ${digest.day}`,
+        template: DEVICE_INSIGHTS_TEMPLATE,
+        variables: {
+          day: digest.day,
+          headline: escapeHtml(digestHeadline(own)),
+          issues: own.issues.map((i) => emailTableRow([escapeHtml(i.vehicleLabel), escapeHtml(issueTitle(i.kind)), escapeHtml(i.detail)])).join(""),
+          trackers: `${t.online} of ${t.trackers} online`,
+          vehicles: `${t.vehiclesMoved} moved, ${t.vehiclesParked} parked`,
+          distance: `${t.distanceKm} km over ${t.trips} ${t.trips === 1 ? "trip" : "trips"}`,
+          link: `${this.config.app.tenantAppUrl.replace(/\/+$/, "")}${digestPath(digest.day)}`,
+        },
+        dedupeKey: `device-insights:${digestId}:${r.email}`,
+      });
+    }));
     const failed = results.filter((r) => r.status === "rejected").length;
     if (failed > 0) throw new Error(`${failed} of ${recipients.length} digest emails failed`);
   }
+}
+
+/** Offline and low-battery rows follow the recipient's own alert switches. */
+export function wantsIssue(preferences: Record<string, boolean> | undefined, kind: DeviceIssueKind): boolean {
+  if (kind === "offline") return preferences?.deviceOffline !== false;
+  if (kind === "low_battery") return preferences?.deviceBattery !== false;
+  return true;
 }
 
 function escapeHtml(value: string): string {

@@ -2500,6 +2500,28 @@ describe('Auth HTTP contract', () => {
     expect(getRes.body.notificationPreferences.jobAssignment).toBe(false);
   });
 
+  it('PATCH /profile/preferences/notifications switches device offline, movement and battery alerts', async () => {
+    const regRes = await seedEnterpriseAdmin('device-alerts@contract.com');
+    const accessToken = regRes.body.accessToken as string;
+
+    const before = await request(app.getHttpServer())
+      .get('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(before.body.notificationPreferences).toMatchObject({ deviceOffline: true, vehicleMovement: true, deviceBattery: true });
+
+    const patchRes = await request(app.getHttpServer())
+      .patch('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ deviceOffline: false, deviceBattery: false });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.notificationPreferences).toMatchObject({ deviceOffline: false, vehicleMovement: true, deviceBattery: false });
+
+    const after = await request(app.getHttpServer())
+      .get('/auth/profile/preferences/notifications')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(after.body.notificationPreferences).toMatchObject({ deviceOffline: false, vehicleMovement: true, deviceBattery: false });
+  });
+
   it('PATCH /profile/preferences/notifications stores how often driving insights are sent', async () => {
     const regRes = await seedEnterpriseAdmin('insights-frequency@contract.com');
     const accessToken = regRes.body.accessToken as string;

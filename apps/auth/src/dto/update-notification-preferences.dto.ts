@@ -43,6 +43,21 @@ export class UpdateNotificationPreferencesDto {
   @IsBoolean()
   deviceInsights?: boolean;
 
+  @ApiPropertyOptional({ description: "Alerts when a tracker stops reporting" })
+  @IsOptional()
+  @IsBoolean()
+  deviceOffline?: boolean;
+
+  @ApiPropertyOptional({ description: "Alerts when a vehicle starts moving" })
+  @IsOptional()
+  @IsBoolean()
+  vehicleMovement?: boolean;
+
+  @ApiPropertyOptional({ description: "Alerts when a tracker's battery runs low" })
+  @IsOptional()
+  @IsBoolean()
+  deviceBattery?: boolean;
+
   @ApiPropertyOptional({ enum: DRIVING_INSIGHTS_FREQUENCIES, description: "How often the driving insights report is sent by email and in-app" })
   @IsOptional()
   @IsIn(DRIVING_INSIGHTS_FREQUENCIES)
