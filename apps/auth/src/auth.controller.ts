@@ -56,6 +56,7 @@ import { LoginTwoFactorDto } from './dto/two-factor.dto';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { TwoFactorLogin, challengeBody, type SecondFactor, type Session } from './two-factor-login.use-case';
 import { userRules } from './auth.shared';
+import { MinResponseTime } from './min-response-time.interceptor';
 
 const MEDIA_TYPES = {
   jpeg: { mimeType: 'image/jpeg', extension: '.jpg' },
@@ -156,6 +157,7 @@ export class AuthController extends BaseAuthController {
   // failures that trip auto-block — checking it first keeps that case a 429.
   @Portals('public')
   @Post('login')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiOperation({
     summary: 'Sign in to the tenant portal',
@@ -187,6 +189,7 @@ export class AuthController extends BaseAuthController {
 
   @Portals('public')
   @Post('login/two-factor')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiOperation({
     summary: 'Finish tenant sign-in with a code',

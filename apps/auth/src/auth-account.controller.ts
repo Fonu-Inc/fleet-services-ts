@@ -20,7 +20,7 @@ import {
   ApiBearerAuth,
   ApiOperation,
 } from '@nestjs/swagger';
-import { on, rethrowAs } from '@shared/errors';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController, invalidTokenRule } from './base.controller';
 import { bearerToken } from './billing-controller.support';
@@ -32,6 +32,7 @@ import {
   VerifyResetUseCase,
   EmailTakenError,
   ForgotPasswordUseCase,
+  PASSWORD_RESET_SENT,
   ResendVerificationUseCase,
   ForbiddenError,
   InviteNotFoundError,
@@ -57,6 +58,7 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 import { VerifyResetDto } from './dto/verify-reset.dto';
 import { GetTenantStatusUseCase } from './get-tenant-status.use-case';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
+import { MinResponseTime } from './min-response-time.interceptor';
 
 const inviteNotFoundRule = on(InviteNotFoundError, (e) => new NotFoundException(e.message));
 const invalidResetTokenRule = on(InvalidResetTokenError, (e) => new BadRequestException(e.message));
@@ -171,12 +173,13 @@ export class AuthAccountController extends BaseAuthController {
 
   @Portals('public')
   @Post('forgot-password')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard)
   @ApiOkResponse({ type: MessageResponse })
   async forgotPassword(@Body(BodyOrDataPipe) payload: ForgotPasswordDto) {
-    const result = await this.forgotPasswordUseCase.execute(payload);
-    for (const user of result.users) {
-      await this.tryRecordActivity({
+    // After the answer: sending mail only for a known account would make it seconds slower than an unknown one.
+    void this.forgotPasswordUseCase.execute(payload).then(async (result) => {
+      for (const user of result.users) await this.tryRecordActivity({
         tenantId: user.tenantId,
         service: 'auth',
         action: 'user.password_reset.requested',
@@ -185,8 +188,8 @@ export class AuthAccountController extends BaseAuthController {
         summary: 'Password reset requested',
         metadata: { email: user.email },
       });
-    }
-    return { message: result.message };
+    }).catch((error: unknown) => this.logger.warn(`password_reset_request_failed:${errorMessage(error)}`));
+    return { message: PASSWORD_RESET_SENT };
   }
 
   /**

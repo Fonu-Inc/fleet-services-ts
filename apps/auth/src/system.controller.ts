@@ -45,6 +45,7 @@ import { UpdateSystemSettingsUseCase } from './update-system-settings.use-case';
 import { UnsupportedPlatformCurrencyError } from './platform-currency.errors';
 import { on, rethrowAs } from '@shared/errors';
 import { userNotFoundRules } from './system.shared';
+import { MinResponseTime } from './min-response-time.interceptor';
 
 @ApiTags('System')
 @Portals('admin')
@@ -76,6 +77,7 @@ export class SystemController extends BaseAuthController {
 
   @Portals('public')
   @Post('login')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiAdminLoginResponse()
   @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
@@ -94,6 +96,7 @@ export class SystemController extends BaseAuthController {
 
   @Portals('public')
   @Post('login/two-factor')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiOperation({
     summary: 'Complete admin sign-in with a code',

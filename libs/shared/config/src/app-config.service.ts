@@ -469,6 +469,8 @@ export class AppConfigService {
       // Strict by default to throttle credential stuffing without per-deployment tuning.
       loginRateLimitRps: this.config.get<number>("LOGIN_RATE_LIMIT_RPS", 0.2),
       loginRateLimitBurst: this.config.get<number>("LOGIN_RATE_LIMIT_BURST", 10),
+      // Every sign-in answer waits this long, so its timing can't tell whether the account exists. Set above p95.
+      loginMinResponseMs: Number(this.config.get<string>("LOGIN_MIN_RESPONSE_MS", "500")),
       // Per IP: one applicant makes ~25 calls and a NAT puts several behind one address.
       onboardingRateLimitRps: this.config.get<number>("ONBOARDING_RATE_LIMIT_RPS", 2),
       onboardingRateLimitBurst: this.config.get<number>("ONBOARDING_RATE_LIMIT_BURST", 120),

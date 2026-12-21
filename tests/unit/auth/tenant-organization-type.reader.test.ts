@@ -18,4 +18,13 @@ describe("TenantOrganizationTypeReader", () => {
     expect(await reader.of("t-broken")).toBeNull();
     expect(await new TenantOrganizationTypeReader().of("t-oo")).toBeNull();
   });
+
+  it("reads a known type once per minute, so one sign-in doesn't ask three times", async () => {
+    let reads = 0;
+    const counting = { findByTenantId: async () => (reads++, { organizationType: "enterprise" }) } as never;
+    const reader = new TenantOrganizationTypeReader(counting);
+    await reader.of("t-1");
+    await reader.of("t-1");
+    expect(reads).toBe(1);
+  });
 });

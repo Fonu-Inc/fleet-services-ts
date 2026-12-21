@@ -11,7 +11,7 @@ export type ForgotPasswordCommand = {
   portal?: AccountScope;
 };
 
-const SENT = "If an account uses that email, a password reset link is on its way.";
+export const PASSWORD_RESET_SENT = "If an account uses that email, a password reset link is on its way.";
 
 @Injectable()
 export class ForgotPasswordUseCase {
@@ -31,7 +31,7 @@ export class ForgotPasswordUseCase {
     const found = await Promise.all((command.portal ? [command.portal] : ACCOUNT_SCOPES).map((p) => this.userRepo.findByEmail(command.identifier, p)));
     const users = found.filter((u): u is NonNullable<typeof u> => u !== null);
     for (const user of users) await this.sendReset(command.identifier, user);
-    return { message: SENT, users: users.map((u) => ({ id: u.id, tenantId: u.tenantId, email: u.email })) };
+    return { message: PASSWORD_RESET_SENT, users: users.map((u) => ({ id: u.id, tenantId: u.tenantId, email: u.email })) };
   }
 
   private async sendReset(email: string, user: StoredUser) {

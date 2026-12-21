@@ -15,6 +15,7 @@ import { IpBlockGuard } from './ip-block.guard';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { challengeBody, type SecondFactor, type Session } from './two-factor-login.use-case';
+import { MinResponseTime } from './min-response-time.interceptor';
 
 @ApiTags('Installer')
 @Portals('public')
@@ -30,6 +31,7 @@ export class InstallerAuthController extends BaseAuthController {
 
   // Rate limiter first, as on the tenant login: cheaper than the block guard's read.
   @Post('login')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiOperation({
     summary: 'Sign in to the installer portal',
@@ -60,6 +62,7 @@ export class InstallerAuthController extends BaseAuthController {
   }
 
   @Post('login/two-factor')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard, IpBlockGuard)
   @ApiOperation({
     summary: 'Finish installer sign-in with a code',

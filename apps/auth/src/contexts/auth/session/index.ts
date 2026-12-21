@@ -55,7 +55,7 @@ export { GetHealthUseCase } from "./application/use-cases/get-health.use-case";
 export { InviteUserUseCase } from "./application/use-cases/invite-user.use-case";
 export { ValidateInviteUseCase } from "./application/use-cases/validate-invite.use-case";
 export { RegisterInvitedUseCase } from "./application/use-cases/register-invited.use-case";
-export { ForgotPasswordUseCase } from "./application/use-cases/forgot-password.use-case";
+export { ForgotPasswordUseCase, PASSWORD_RESET_SENT } from "./application/use-cases/forgot-password.use-case";
 export { ResendVerificationUseCase } from "./application/use-cases/resend-verification.use-case";
 export { VerifyResetUseCase } from "./application/use-cases/verify-reset.use-case";
 export { VerifyEmailUseCase } from "./application/use-cases/verify-email.use-case";

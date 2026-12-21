@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional, Logger } from '@nestjs/common';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { FeatureFlagsService } from './feature-flags.service';
+import { TenantOrganizationTypeReader } from './tenant-organization-type.reader';
 import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
 import {
   ORGANIZATION_SETTINGS_REPOSITORY,
@@ -38,11 +39,13 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader, Registra
     private readonly organizations: OrganizationSettingsRepository,
     @Optional() @Inject(FeatureFlagsService) private readonly flags?: FeatureFlagsService,
     @Optional() @Inject(TENANT_ONBOARDING_REPOSITORY) private readonly onboarding?: TenantOnboardingRepository,
+    @Optional() @Inject(TenantOrganizationTypeReader) private readonly organizationTypes?: TenantOrganizationTypeReader,
   ) {}
 
   /** An unreadable organisation counts as open: the access check still refuses it on every request. */
   async accountTypeOpen(tenantId: string): Promise<boolean> {
     if (!this.flags || tenantId === SYSTEM_TENANT_ID) return true;
+    if (this.organizationTypes) return this.flags.accountTypeOpen(await this.organizationTypes.of(tenantId));
     const organizationType = await this.onboarding
       ?.findByTenantId(tenantId)
       .then((record) => record?.organizationType ?? null)

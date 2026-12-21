@@ -11,6 +11,8 @@ import {
 } from "../domain/ports/password-hasher.port";
 import { USER_REPOSITORY, type UserRepository } from "../domain/ports/user-repository.port";
 
+
+const UNKNOWN_ACCOUNT_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
 @Injectable()
 export class DbIdentityProvider implements IdentityProvider {
   constructor(
@@ -22,7 +24,11 @@ export class DbIdentityProvider implements IdentityProvider {
 
   async verifyCredentials(email: string, password: string, scope: AccountScope): Promise<AuthUser> {
     const stored = await this.userRepo.findByEmail(email, scope);
-    if (!stored) throw new InvalidCredentialsError();
+    if (!stored) {
+      // Same hashing cost as a real account, so timing doesn't reveal which emails exist.
+      await this.passwordHasher.verify(password, UNKNOWN_ACCOUNT_HASH);
+      throw new InvalidCredentialsError();
+    }
 
     const valid = await this.passwordHasher.verify(password, stored.passwordHash);
     if (!valid) throw new InvalidCredentialsError();

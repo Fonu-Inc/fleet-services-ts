@@ -44,7 +44,8 @@ export class LoginEvents {
     try {
       return await step();
     } catch (error) {
-      await this.failed(error, origin, email);
+      // Not awaited: ~10 DB trips would make a failure slower than a success. Never throws (orFallback).
+      void this.failed(error, origin, email);
       throw error;
     }
   }

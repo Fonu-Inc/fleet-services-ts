@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Portals, SignedIn } from '@shared/access';
-import { on, rethrowAs } from '@shared/errors';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { ActivityLogService } from './activity-log.service';
 import { actorRules, authRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
@@ -23,6 +23,7 @@ import { AuthResponse } from './dto/auth.schema';
 import { ForgotPinDto, ResetPinDto, SetPinDto, UnlockPinDto, VerifyPinDto } from './dto/pin.dto';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { InvalidPinResetTokenError, PinNotSetError, PinUseCases, WrongPinError } from './pin.use-cases';
+import { MinResponseTime } from './min-response-time.interceptor';
 
 const FORGOT_SENT = 'If an account uses that email and has a PIN, a reset link is on its way.';
 
@@ -126,6 +127,7 @@ export class PinController extends BaseAuthController {
 
   @Portals('public')
   @Post('forgot')
+  @MinResponseTime()
   @HttpCode(202)
   @UseGuards(LoginRateLimitGuard)
   @ApiOperation({ summary: 'Email a PIN reset link', description: 'Always 202, whether or not the account exists.' })
@@ -133,8 +135,9 @@ export class PinController extends BaseAuthController {
   @ApiErrorResponse(400, 'email is not an email address', ApiValidationErrorBody)
   @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
   async forgotPin(@Body(BodyOrDataPipe) payload: ForgotPinDto) {
-    const user = await this.pins.forgot(payload.email);
-    if (user) {
+    // After the answer: sending mail only for a known account would make it seconds slower than an unknown one.
+    void this.pins.forgot(payload.email).then(async (user) => {
+      if (!user) return;
       await this.tryRecordActivity({
         tenantId: user.tenantId,
         service: 'auth',
@@ -143,7 +146,7 @@ export class PinController extends BaseAuthController {
         entityId: user.id,
         summary: 'PIN reset requested',
       });
-    }
+    }).catch((error: unknown) => this.logger.warn(`pin_reset_request_failed:${errorMessage(error)}`));
     return { status: true, message: FORGOT_SENT, data: null };
   }
 
