@@ -177,6 +177,20 @@ describe("Auth use-cases", () => {
     expect(stored?.email).toBe("dev-admin");
   });
 
+  it("login carries the PIN state and mobile idle days, as GET /auth/me does", async () => {
+    const policy = { maintenanceMode: async () => false, mobileIdleTimeoutMinutes: async () => 60 * 24 * 60 };
+    const pins = { findHash: async () => "pin-hash" };
+    const withPin = new LoginUseCase(new FakeIdentityProvider(), new FakeTokenService(), new FakeSessionStore(), undefined, policy as never, pins as never);
+    const bare = new LoginUseCase(new FakeIdentityProvider(), new FakeTokenService(), new FakeSessionStore());
+
+    const signedIn = await withPin.execute({ email: "dev-admin", password: "StrongPass123!" });
+    expect(signedIn.user).toMatchObject({ hasPin: true, mobileSessionIdleDays: 60 });
+    expect((await bare.execute({ email: "dev-admin", password: "StrongPass123!" })).user).toMatchObject({
+      hasPin: false,
+      mobileSessionIdleDays: null,
+    });
+  });
+
   it("refresh rejects unknown refresh token", async () => {
     const useCase = new RefreshUseCase(
       new FakeSessionStore(),

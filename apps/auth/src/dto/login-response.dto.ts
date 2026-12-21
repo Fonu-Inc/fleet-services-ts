@@ -7,6 +7,10 @@ export class LoginSessionUserSchema {
   @ApiProperty() email!: string;
   @ApiProperty({ example: 'OWNER_OPERATOR' }) role!: string;
   @ApiProperty() tenantId!: string;
+  @ApiProperty({ nullable: true }) organizationType!: string | null;
+  @ApiProperty({ description: 'Whether a sign-in PIN is set, as on GET /auth/me.' }) hasPin!: boolean;
+  @ApiProperty({ nullable: true, description: 'Days the mobile app keeps an idle session, as on GET /auth/me.' })
+  mobileSessionIdleDays!: number | null;
 }
 
 export class LoginSessionSchema {

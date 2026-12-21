@@ -1,5 +1,6 @@
 import type { AccountScope } from '@shared/access';
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import { PIN_REPOSITORY, type PinRepository } from '../../../../../pin.repository';
 import { TenantOrganizationTypeReader } from '../../../../../tenant-organization-type.reader';
 import { AuthUser } from '../../domain/entities/auth-user.entity';
 import {
@@ -52,6 +53,9 @@ export class LoginUseCase {
     @Optional()
     @Inject(SESSION_POLICY_READER)
     private readonly policy?: SessionPolicyReader,
+    @Optional()
+    @Inject(PIN_REPOSITORY)
+    private readonly pins?: PinRepository,
   ) {}
 
   async execute(command: LoginCommand) {
@@ -111,13 +115,24 @@ export class LoginUseCase {
     const accessToken = this.tokenService.issueAccessToken(user);
     const refreshToken = this.tokenService.issueRefreshToken(user);
 
-    await this.sessionStore.save(refreshToken, user);
+    // Same as GET /auth/me, so the mobile app needn't call it after signing in.
+    const [, organizationType, pinHash, idleMinutes] = await Promise.all([
+      this.sessionStore.save(refreshToken, user),
+      this.organizationTypes?.of(user.tenantId),
+      this.pins?.findHash(user.id),
+      this.policy?.mobileIdleTimeoutMinutes?.(),
+    ]);
 
     return {
       accessToken,
       refreshToken,
       expiresIn: 3600,
-      user: { ...user.toPrimitives(), organizationType: (await this.organizationTypes?.of(user.tenantId)) ?? null },
+      user: {
+        ...user.toPrimitives(),
+        organizationType: organizationType ?? null,
+        hasPin: pinHash != null,
+        mobileSessionIdleDays: idleMinutes ? idleMinutes / (24 * 60) : null,
+      },
     };
   }
 }
