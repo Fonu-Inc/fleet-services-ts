@@ -2,7 +2,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppConfigService } from "@shared/config";
-import { createCorsOptions } from "@shared/http";
+import { createCorsOptions, outlastProxyKeepAlive } from "@shared/http";
 import { JsonLogger } from "@shared/logger";
 import { initializeSentry, registerSentryProcessHandlers } from "@shared/observability";
 import { setupSwagger, StandardApiResponse, TransformResponseInterceptor } from "@shared/openapi";
@@ -268,6 +268,7 @@ async function bootstrap() {
   }
 
   await app.listen(cfg.server.fleetPort);
+  outlastProxyKeepAlive(app.getHttpServer());
 }
 
 // A failed startup must exit so Kubernetes restarts it, instead of hanging without listening.

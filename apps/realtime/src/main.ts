@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { NestFactory } from "@nestjs/core";
 import { AppConfigService } from "@shared/config";
+import { outlastProxyKeepAlive } from "@shared/http";
 import { JsonLogger } from "@shared/logger";
 import { AppModule } from "./app.module";
 import { PlatformMessagingGateway } from "./platform-messaging/platform-messaging.gateway";
@@ -40,6 +41,7 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.listen(config.realtime.port);
+  outlastProxyKeepAlive(app.getHttpServer());
   logger.log(`realtime_listening:${config.realtime.port}`);
 }
 

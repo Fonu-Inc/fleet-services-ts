@@ -15,3 +15,4 @@ export { clientIpFrom, ipMatchesAny } from "./client-ip";
 export type { ClientIpOptions, IncomingLike } from "./client-ip";
 
 export { ONBOARDING_IN_PROGRESS } from "./onboarding-in-progress";
+export { UPSTREAM_KEEPALIVE_MS, outlastProxyKeepAlive } from "./upstream-keepalive";
