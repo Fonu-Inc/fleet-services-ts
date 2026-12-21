@@ -11,7 +11,7 @@ import { AppConfigService } from '@shared/config';
 import { RealtimeTokenService, type RealtimePrincipal } from './realtime-token.service';
 import { normalizeRole, Role } from '@shared/rbac';
 import { LiveScopeClient } from './live-scope.client';
-import { AppCheckVerifier } from './app-check.verifier';
+import { AppCheckVerifier } from '@shared/identity';
 import { NatsLink } from './nats-link.service';
 import { ownerRoomFor, roomFor, scopedRoomFor, vehicleRoomFor } from './tenant-subject';
 

@@ -265,10 +265,15 @@ export class AppConfigService {
       // Must stay under terminationGracePeriodSeconds.
       drainSeconds: this.config.get<number>("REALTIME_DRAIN_SECONDS", 10),
       // Sockets without an Origin (mobile) need an App Check token; unset refuses them all.
-      appCheck: {
-        projectNumber: this.config.get<string>("FIREBASE_PROJECT_NUMBER", "").trim(),
-        appIds: this.list("APP_CHECK_APP_IDS"),
-      },
+      appCheck: this.appCheck,
+    };
+  }
+
+  /** Firebase App Check for the mobile app; unset refuses every token. */
+  get appCheck() {
+    return {
+      projectNumber: this.config.get<string>("FIREBASE_PROJECT_NUMBER", "").trim(),
+      appIds: this.list("APP_CHECK_APP_IDS"),
     };
   }
 

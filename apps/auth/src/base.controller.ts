@@ -41,7 +41,7 @@ export const codeCooldownRule = on(
 );
 
 // A timed-out session carries a code so the client can say "signed out for inactivity".
-const authRules: readonly ErrorRule[] = [
+export const authRules: readonly ErrorRule[] = [
   codeCooldownRule,
   on(MaintenanceModeError, (e) => new ServiceUnavailableException({ message: e.message, code: e.code })),
   on(AccountTypeDisabledError, (e) => new ForbiddenException({ message: e.message, code: e.code })),

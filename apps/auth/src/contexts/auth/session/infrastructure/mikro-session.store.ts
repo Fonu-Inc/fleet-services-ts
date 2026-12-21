@@ -38,10 +38,10 @@ export class MikroSessionStore implements SessionStore {
   }
 
   async save(refreshToken: string, user: AuthUser): Promise<void> {
-    await this.write(refreshToken, user, randomUUID());
+    await this.write(refreshToken, user, randomUUID(), false);
   }
 
-  private async write(refreshToken: string, user: AuthUser, familyId: string): Promise<void> {
+  private async write(refreshToken: string, user: AuthUser, familyId: string, mobile: boolean): Promise<void> {
     await (await this.em()).upsert(AuthSessionRecord, {
       refreshToken: hashed(refreshToken),
       userId: user.id,
@@ -51,6 +51,7 @@ export class MikroSessionStore implements SessionStore {
       updatedAt: new Date(),
       familyId,
       spentAt: null,
+      mobile,
     });
   }
 
@@ -69,7 +70,7 @@ export class MikroSessionStore implements SessionStore {
       { spentAt: new Date(), familyId },
     );
     if (!spent) return false;
-    await this.write(newToken, user, familyId);
+    await this.write(newToken, user, familyId, old.mobile === true);
     return true;
   }
 
@@ -81,7 +82,7 @@ export class MikroSessionStore implements SessionStore {
   async branch(spentToken: string, newToken: string, user: AuthUser): Promise<boolean> {
     const record = await this.find(spentToken);
     if (!record?.spentAt || !record.familyId) return false;
-    await this.write(newToken, user, record.familyId);
+    await this.write(newToken, user, record.familyId, record.mobile === true);
     return true;
   }
 
@@ -95,6 +96,14 @@ export class MikroSessionStore implements SessionStore {
 
   async lastActiveAt(refreshToken: string): Promise<Date | null> {
     return (await this.find(refreshToken))?.updatedAt ?? null;
+  }
+
+  async markMobile(refreshToken: string): Promise<void> {
+    await (await this.em()).nativeUpdate(AuthSessionRecord, { refreshToken: hashed(refreshToken) }, { mobile: true });
+  }
+
+  async isMobile(refreshToken: string): Promise<boolean> {
+    return (await this.find(refreshToken))?.mobile === true;
   }
 
   async deleteByRefreshToken(refreshToken: string): Promise<void> {

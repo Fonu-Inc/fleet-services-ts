@@ -13,6 +13,7 @@ export class InMemorySessionStore implements SessionStore {
     updatedAt: Date;
     familyId: string;
     spentAt: Date | null;
+    mobile?: boolean;
   }>();
 
   async save(refreshToken: string, user: AuthUser): Promise<void> {
@@ -28,7 +29,7 @@ export class InMemorySessionStore implements SessionStore {
     const old = this.refreshToUser.get(oldToken);
     if (!old || old.spentAt) return false;
     this.refreshToUser.set(oldToken, { ...old, spentAt: new Date() });
-    this.refreshToUser.set(newToken, { user, updatedAt: new Date(), familyId: old.familyId, spentAt: null });
+    this.refreshToUser.set(newToken, { user, updatedAt: new Date(), familyId: old.familyId, spentAt: null, mobile: old.mobile });
     return true;
   }
 
@@ -40,7 +41,7 @@ export class InMemorySessionStore implements SessionStore {
   async branch(spentToken: string, newToken: string, user: AuthUser): Promise<boolean> {
     const spent = this.refreshToUser.get(spentToken);
     if (!spent?.spentAt) return false;
-    this.refreshToUser.set(newToken, { user, updatedAt: new Date(), familyId: spent.familyId, spentAt: null });
+    this.refreshToUser.set(newToken, { user, updatedAt: new Date(), familyId: spent.familyId, spentAt: null, mobile: spent.mobile });
     return true;
   }
 
@@ -54,6 +55,15 @@ export class InMemorySessionStore implements SessionStore {
 
   async lastActiveAt(refreshToken: string): Promise<Date | null> {
     return this.refreshToUser.get(refreshToken)?.updatedAt ?? null;
+  }
+
+  async markMobile(refreshToken: string): Promise<void> {
+    const session = this.refreshToUser.get(refreshToken);
+    if (session) session.mobile = true;
+  }
+
+  async isMobile(refreshToken: string): Promise<boolean> {
+    return this.refreshToUser.get(refreshToken)?.mobile === true;
   }
 
   async deleteByRefreshToken(refreshToken: string): Promise<void> {

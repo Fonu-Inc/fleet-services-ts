@@ -23,6 +23,7 @@ export class AuthSessionRecord {
   updatedAt!: Date;
   familyId?: string | null;
   spentAt?: Date | null;
+  mobile?: boolean;
 }
 
 export const AuthSessionRecordSchema = new EntitySchema<AuthSessionRecord>({
@@ -41,6 +42,7 @@ export const AuthSessionRecordSchema = new EntitySchema<AuthSessionRecord>({
     },
     familyId: { fieldName: 'family_id', type: 'string', length: 64, nullable: true },
     spentAt: { fieldName: 'spent_at', type: 'datetime', nullable: true },
+    mobile: { type: 'boolean', default: false },
   },
 });
 

@@ -112,8 +112,13 @@ export type SystemSettingsSecurity = {
   requireTwoFactor: boolean;
   /** Idle minutes before a session is refused and destroyed. */
   sessionTimeoutMinutes: number;
+  /** Idle days before a mobile app session (proven by App Check at sign-in) is refused; the app locks itself sooner. */
+  mobileSessionIdleDays: number;
   auditLogging: boolean;
 };
+
+export const DEFAULT_MOBILE_SESSION_IDLE_DAYS = 60;
+export const MAX_MOBILE_SESSION_IDLE_DAYS = 365;
 
 export const SESSION_TIMEOUT_OPTIONS = [15, 30, 60, 120, 240, 480] as const;
 
@@ -184,6 +189,7 @@ export function buildDefaultSystemSettings(): SystemSettings {
       // before anybody has enrolled.
       requireTwoFactor: false,
       sessionTimeoutMinutes: 30,
+      mobileSessionIdleDays: DEFAULT_MOBILE_SESSION_IDLE_DAYS,
       auditLogging: true,
     },
     updatedByUserId: null,
@@ -221,6 +227,7 @@ export function normalizeSystemSettings(settings: SystemSettings): SystemSetting
       // enforced, which would lock out an administrator who cannot enrol yet.
       requireTwoFactor: booleanOr(security.requireTwoFactor, false),
       sessionTimeoutMinutes: numberOr(security.sessionTimeoutMinutes, 30),
+      mobileSessionIdleDays: numberOr(security.mobileSessionIdleDays, DEFAULT_MOBILE_SESSION_IDLE_DAYS),
       auditLogging: booleanOr(security.auditLogging, true),
     },
     features: {

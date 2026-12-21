@@ -142,6 +142,7 @@ export class SystemSettingsRecord {
   security?: {
     requireTwoFactor: boolean;
     sessionTimeoutMinutes: number;
+    mobileSessionIdleDays?: number;
     auditLogging: boolean;
   } | null;
   updatedByUserId!: string | null;

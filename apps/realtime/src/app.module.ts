@@ -1,7 +1,7 @@
 import { Logger, Module } from '@nestjs/common';
 import { AccessClient } from '@shared/access';
 import { AppConfigService, ConfigModule } from '@shared/config';
-import { createServiceCaller } from '@shared/identity';
+import { AppCheckVerifier, createServiceCaller } from '@shared/identity';
 import { LoggerModule } from '@shared/logger';
 import { HealthController } from './health.controller';
 import { LiveScopeClient } from './live-scope.client';
@@ -13,7 +13,6 @@ import { PlatformMessagingGateway } from './platform-messaging/platform-messagin
 import { PlatformMessagingService } from './platform-messaging/platform-messaging.service';
 import { RealtimeGateway } from './realtime.gateway';
 import { RealtimeTokenService } from './realtime-token.service';
-import { AppCheckVerifier } from './app-check.verifier';
 
 /**
  * A service that holds connections and nothing else.
@@ -47,7 +46,7 @@ import { AppCheckVerifier } from './app-check.verifier';
     {
       provide: AppCheckVerifier,
       inject: [AppConfigService],
-      useFactory: (config: AppConfigService) => new AppCheckVerifier(config.realtime.appCheck),
+      useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck),
     },
     NatsFanoutBridge,
     PlatformMessagingCommands,

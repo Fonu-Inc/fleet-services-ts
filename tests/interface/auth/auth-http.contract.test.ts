@@ -1973,6 +1973,26 @@ describe('Auth HTTP contract', () => {
     expect(response.status).toBe(401);
   });
 
+  it('POST /auth/pin/unlock reopens a saved session with the PIN and rotates its tokens', async () => {
+    const login = await seedEnterpriseAdmin('pin-unlock@contract.com', { organizationName: 'Pin Unlock Org' });
+    const { accessToken, refreshToken } = login.body;
+    const setRes = await request(app.getHttpServer()).put('/auth/pin').set('Authorization', `Bearer ${accessToken}`).send({ pin: '1234' });
+    expect(setRes.status).toBe(204);
+
+    const wrong = await request(app.getHttpServer()).post('/auth/pin/unlock').send({ refreshToken, pin: '0000' });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toMatchObject({ message: 'Incorrect PIN', attemptsLeft: 4 });
+
+    const right = await request(app.getHttpServer()).post('/auth/pin/unlock').send({ refreshToken, pin: '1234' });
+    expect(right.status).toBe(200);
+    expect(right.body).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String), expiresIn: 3600 });
+    expect(right.body.refreshToken).not.toBe(refreshToken);
+
+    const unknown = await request(app.getHttpServer()).post('/auth/pin/unlock').send({ refreshToken: 'unknown-token-12345', pin: '1234' });
+    expect(unknown.status).toBe(401);
+    expect(unknown.body.attemptsLeft).toBeUndefined();
+  });
+
   // ── Invite flow ───────────────────────────────────────
 
   it('POST /auth/invite requires authorization', async () => {

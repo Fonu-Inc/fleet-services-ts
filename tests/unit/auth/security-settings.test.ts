@@ -7,8 +7,9 @@ import {
 } from '../../../apps/auth/src/system-settings.repository';
 import { ActivityLogService } from '../../../apps/auth/src/activity-log.service';
 
-function sessionStore(lastActiveAt: Date | null) {
+function sessionStore(lastActiveAt: Date | null, mobile = false) {
   return {
+    isMobile: vi.fn(async () => mobile),
     getByRefreshToken: vi.fn(async () => ({ id: 'user-1' })),
     lastActiveAt: vi.fn(async () => lastActiveAt),
     deleteByRefreshToken: vi.fn(async () => {}),
@@ -72,6 +73,18 @@ describe('Session idle timeout', () => {
     expect(store.deleteByRefreshToken).toHaveBeenCalledWith('refresh-1');
   });
 
+  it('gives a mobile app session the mobile limit instead of the web timeout', async () => {
+    const policy = { idleTimeoutMinutes: async () => 30, mobileIdleTimeoutMinutes: async () => 60 * 24 * 60, maintenanceMode: async () => false };
+    const fresh = new RefreshUseCase(sessionStore(minutesAgo(59 * 24 * 60), true) as never, tokens() as never, userRepo() as never, policy);
+    await expect(fresh.execute('refresh-1')).resolves.toMatchObject({ accessToken: 'access' });
+
+    const stale = new RefreshUseCase(sessionStore(minutesAgo(61 * 24 * 60), true) as never, tokens() as never, userRepo() as never, policy);
+    await expect(stale.execute('refresh-1')).rejects.toBeInstanceOf(SessionExpiredError);
+
+    const web = new RefreshUseCase(sessionStore(minutesAgo(45), false) as never, tokens() as never, userRepo() as never, policy);
+    await expect(web.execute('refresh-1')).rejects.toBeInstanceOf(SessionExpiredError);
+  });
+
   it('imposes nothing when no timeout is configured', async () => {
     const store = sessionStore(minutesAgo(60 * 24));
     const useCase = new RefreshUseCase(store as never, tokens() as never, userRepo() as never, {
@@ -114,6 +127,7 @@ describe('Security settings defaults', () => {
     expect(normalized.security).toEqual({
       requireTwoFactor: false,
       sessionTimeoutMinutes: 30,
+      mobileSessionIdleDays: 60,
       auditLogging: true,
     });
   });

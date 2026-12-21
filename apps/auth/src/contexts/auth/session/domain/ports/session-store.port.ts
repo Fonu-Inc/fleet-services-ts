@@ -21,6 +21,9 @@ export interface SessionStore {
   revokeFamily(refreshToken: string): Promise<void>;
   /** The previous refresh, since refresh rotates the token: how long the session has been idle. */
   lastActiveAt(refreshToken: string): Promise<Date | null>;
+  /** Marks a just-opened session as the mobile app's, proven by App Check; its tokens keep the mark. */
+  markMobile(refreshToken: string): Promise<void>;
+  isMobile(refreshToken: string): Promise<boolean>;
   deleteByRefreshToken(refreshToken: string): Promise<void>;
   deleteAllForUser(userId: string): Promise<void>;
   listUserActivity(userIds: string[]): Promise<UserSessionActivity[]>;

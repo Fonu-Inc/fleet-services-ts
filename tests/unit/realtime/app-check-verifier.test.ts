@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { AppCheckVerifier } from '../../../apps/realtime/src/app-check.verifier';
+import { AppCheckVerifier } from '@shared/identity';
 
 const PROJECT = '123456789';
 const APP = '1:123456789:ios:abc';

@@ -33,3 +33,4 @@ export {
   type ClusterKeySource,
   type ServiceIdentityConfig,
 } from "./service-token";
+export { APP_CHECK_HEADER, AppCheckVerifier, type AppCheckSettings } from "./app-check.verifier";

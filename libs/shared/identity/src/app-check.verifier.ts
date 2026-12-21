@@ -1,6 +1,9 @@
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';
 
 /** Firebase's App Check signing keys. Google rotates them; the docs say to cache for at most 6 h. */
+/** The HTTP header the mobile app sends its token in. */
+export const APP_CHECK_HEADER = 'x-firebase-appcheck';
+
 export const APP_CHECK_JWKS_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
 const JWKS_TTL_MS = 6 * 60 * 60 * 1000;
 // An unknown kid refetches the keys, but at most this often, so junk tokens cannot drive traffic to Google.

@@ -110,8 +110,11 @@ export class RefreshUseCase {
   }
 
   /** Measured from the previous refresh; a timed-out session is destroyed so its token cannot be retried. */
-  private async assertNotIdleTooLong(refreshToken: string, tenantId: string): Promise<void> {
-    const timeoutMinutes = await this.policy.idleTimeoutMinutes(tenantId);
+  async assertNotIdleTooLong(refreshToken: string, tenantId: string): Promise<void> {
+    const timeoutMinutes =
+      this.policy.mobileIdleTimeoutMinutes && (await this.sessionStore.isMobile(refreshToken))
+        ? await this.policy.mobileIdleTimeoutMinutes()
+        : await this.policy.idleTimeoutMinutes(tenantId);
     if (timeoutMinutes === null) return;
 
     const lastActiveAt = await this.sessionStore.lastActiveAt(refreshToken);

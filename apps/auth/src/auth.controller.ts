@@ -33,11 +33,13 @@ import {
 } from '@nestjs/swagger';
 import { errorMessage, on, rethrowAs } from '@shared/errors';
 import { ObjectStorageService } from '@shared/object-storage';
+import { APP_CHECK_HEADER, AppCheckVerifier } from '@shared/identity';
 import { ActivityLogService } from './activity-log.service';
 import { BaseAuthController } from './base.controller';
 import { bearerToken } from './billing-controller.support';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { RefreshUseCase, TOKEN_SERVICE, GetMeUseCase, GetHealthUseCase } from './contexts/auth/session';
+import { RefreshUseCase, SESSION_STORE, TOKEN_SERVICE, GetMeUseCase, GetHealthUseCase } from './contexts/auth/session';
+import type { SessionStore } from './contexts/auth/session/domain/ports/session-store.port';
 import { Portals, SignedIn } from '@shared/access';
 import { HealthResponse, MeResponse, AuthResponse, UploadedMediaResponse } from './dto/auth.schema';
 import { LoginDto } from './dto/login.dto';
@@ -78,8 +80,15 @@ export class AuthController extends BaseAuthController {
     @Inject(ActivityLogService) activityLogService: ActivityLogService,
     @Inject(ObjectStorageService) private readonly objectStorageService: ObjectStorageService,
     @Inject(RecordAuthEventUseCase) private readonly recordAuthEventUseCase: RecordAuthEventUseCase,
+    @Inject(AppCheckVerifier) private readonly appCheck: AppCheckVerifier,
+    @Inject(SESSION_STORE) private readonly sessionStore: SessionStore,
   ) {
     super(activityLogService);
+  }
+
+  /** A genuine mobile app build gets the mobile idle limit; a header alone could be forged. */
+  private async markMobile(session: { refreshToken: string }, appCheckToken?: string) {
+    if (await this.appCheck.verify(appCheckToken)) await this.sessionStore.markMobile(session.refreshToken);
   }
 
   @Portals('public')
@@ -164,12 +173,14 @@ export class AuthController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: LoginDto,
     @Req() req: { ip?: string },
     @Headers('user-agent') userAgent?: string,
+    @Headers(APP_CHECK_HEADER) appCheckToken?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
     const started = await this.runAuthUseCase(() =>
       this.loginEvents.recordingFailure(origin, payload.email, () => this.twoFactorLogin.start('tenant', payload)),
     );
     if (started.kind !== 'session') return challengeBody(started);
+    await this.markMobile(started.session, appCheckToken);
     this.recordSignInLater(started.session, origin);
     return started.session;
   }
@@ -194,6 +205,7 @@ export class AuthController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: LoginTwoFactorDto,
     @Req() req: { ip?: string },
     @Headers('user-agent') userAgent?: string,
+    @Headers(APP_CHECK_HEADER) appCheckToken?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
     const { session, secondFactor } = await this.runAuthUseCase(() =>
@@ -201,6 +213,7 @@ export class AuthController extends BaseAuthController {
         this.twoFactorLogin.complete('tenant', payload.challengeToken, payload.code),
       ),
     );
+    await this.markMobile(session, appCheckToken);
     this.recordSignInLater(session, origin, secondFactor);
     return session;
   }

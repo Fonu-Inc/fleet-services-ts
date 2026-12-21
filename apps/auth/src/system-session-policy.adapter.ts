@@ -9,6 +9,7 @@ import {
 import type { SessionPolicyReader } from './contexts/auth/session/domain/ports/session-policy.port';
 import type { RegistrationPolicy } from './contexts/onboarding/domain/ports/registration-policy.port';
 import {
+  DEFAULT_MOBILE_SESSION_IDLE_DAYS,
   SYSTEM_SETTINGS_REPOSITORY,
   type SystemSettingsRepository,
 } from './system-settings.repository';
@@ -28,7 +29,7 @@ const CACHE_TTL_MS = 10_000;
 export class SystemSessionPolicyAdapter implements SessionPolicyReader, RegistrationPolicy {
   private readonly logger = new Logger(SystemSessionPolicyAdapter.name);
 
-  private cached: { minutes: number | null; maintenance: boolean; registration: boolean; expiresAt: number } | null = null;
+  private cached: { minutes: number | null; mobileDays: number; maintenance: boolean; registration: boolean; expiresAt: number } | null = null;
 
   constructor(
     @Inject(SYSTEM_SETTINGS_REPOSITORY)
@@ -64,6 +65,10 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader, Registra
     return platform === null ? own : Math.min(platform, own);
   }
 
+  async mobileIdleTimeoutMinutes(): Promise<number> {
+    return ((await this.read())?.mobileDays ?? DEFAULT_MOBILE_SESSION_IDLE_DAYS) * 24 * 60;
+  }
+
   async maintenanceMode(): Promise<boolean> {
     return (await this.read())?.maintenance ?? false;
   }
@@ -80,8 +85,10 @@ export class SystemSessionPolicyAdapter implements SessionPolicyReader, Registra
       async () => {
         const settings = await this.settings.get();
         const minutes = settings?.security?.sessionTimeoutMinutes ?? null;
+        const mobileDays = settings?.security?.mobileSessionIdleDays;
         this.cached = {
           minutes: typeof minutes === 'number' && minutes > 0 ? minutes : null,
+          mobileDays: typeof mobileDays === 'number' && mobileDays > 0 ? mobileDays : DEFAULT_MOBILE_SESSION_IDLE_DAYS,
           maintenance: settings?.features?.maintenanceMode === true,
           registration: settings?.features?.allowNewTenantRegistration !== false,
           expiresAt: now + CACHE_TTL_MS,

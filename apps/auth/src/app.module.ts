@@ -8,6 +8,7 @@ import { APP_FILTER, HttpAdapterHost } from '@nestjs/core';
 import { SentryExceptionFilter, systemErrorAlerts } from '@shared/observability';
 import { CryptoModule } from "@shared/crypto";
 import { ConfigModule, AppConfigService } from '@shared/config';
+import { AppCheckVerifier } from '@shared/identity';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { IdempotencyGuard, REDIS_CLIENT, RedisClientProvider } from '@shared/rbac';
 import { CheckEmailAvailabilityUseCase } from './contexts/onboarding/email-availability/check-email-availability.use-case';
@@ -1244,6 +1245,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DisableTwoFactorUseCase,
     GetTwoFactorStatusUseCase,
     PinUseCases,
+    { provide: AppCheckVerifier, inject: [AppConfigService], useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck) },
     InMemoryPinRepository,
     MikroPinRepository,
     {

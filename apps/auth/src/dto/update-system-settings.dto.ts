@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { DEFAULT_TIME_RANGES, SESSION_TIMEOUT_OPTIONS } from '../system-settings.repository';
+import { DEFAULT_TIME_RANGES, MAX_MOBILE_SESSION_IDLE_DAYS, SESSION_TIMEOUT_OPTIONS } from '../system-settings.repository';
 import {
   IsBoolean,
   IsEmail,
@@ -148,6 +148,14 @@ export class SystemSettingsSecurityDto {
   @Type(() => Number)
   @IsIn(SESSION_TIMEOUT_OPTIONS as unknown as number[])
   sessionTimeoutMinutes?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: MAX_MOBILE_SESSION_IDLE_DAYS, example: 60, description: 'Idle days before the mobile app asks for the password again' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_MOBILE_SESSION_IDLE_DAYS)
+  mobileSessionIdleDays?: number;
 
   @ApiPropertyOptional({ description: 'Write an activity record for administrative actions' })
   @IsOptional()

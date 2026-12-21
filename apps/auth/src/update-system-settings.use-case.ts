@@ -18,6 +18,7 @@ import {
   TIME_FORMATS,
   isDefaultTimeRange,
   MAX_COMPLIANCE_REMINDER_DAYS,
+  MAX_MOBILE_SESSION_IDLE_DAYS,
   SESSION_TIMEOUT_OPTIONS,
   SYSTEM_SETTINGS_REPOSITORY,
   buildDefaultSystemSettings,
@@ -62,6 +63,7 @@ export type UpdateSystemSettingsCommand = {
   security?: {
     requireTwoFactor?: boolean;
     sessionTimeoutMinutes?: number;
+    mobileSessionIdleDays?: number;
     auditLogging?: boolean;
   };
   retention?: {
@@ -162,6 +164,8 @@ export class UpdateSystemSettingsUseCase {
           command.security?.requireTwoFactor ?? current.security.requireTwoFactor,
         sessionTimeoutMinutes:
           command.security?.sessionTimeoutMinutes ?? current.security.sessionTimeoutMinutes,
+        mobileSessionIdleDays:
+          command.security?.mobileSessionIdleDays ?? current.security.mobileSessionIdleDays,
         auditLogging: command.security?.auditLogging ?? current.security.auditLogging,
       },
       retention: {
@@ -184,6 +188,10 @@ export class UpdateSystemSettingsUseCase {
       throw new InvalidSettingsError(
         `sessionTimeoutMinutes must be one of: ${SESSION_TIMEOUT_OPTIONS.join(', ')}`,
       );
+    }
+    const mobileDays = merged.security.mobileSessionIdleDays;
+    if (!Number.isInteger(mobileDays) || mobileDays < 1 || mobileDays > MAX_MOBILE_SESSION_IDLE_DAYS) {
+      throw new InvalidSettingsError(`mobileSessionIdleDays must be a whole number from 1 to ${MAX_MOBILE_SESSION_IDLE_DAYS}`);
     }
     if (merged.retention.gpsDataRetentionDays < 1) {
       throw new InvalidSettingsError(

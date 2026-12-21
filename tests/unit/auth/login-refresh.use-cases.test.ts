@@ -126,6 +126,12 @@ class FakeSessionStore {
     return this.data.get(refreshToken)?.updatedAt ?? null;
   }
 
+  async markMobile() {}
+
+  async isMobile() {
+    return false;
+  }
+
   async deleteByRefreshToken(refreshToken: string) {
     this.data.delete(refreshToken);
   }
