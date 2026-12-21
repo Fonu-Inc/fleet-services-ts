@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { PIN_REPOSITORY, type PinRepository } from "../../../../../pin.repository";
 import { TenantOrganizationTypeReader } from "../../../../../tenant-organization-type.reader";
 import { InvalidAccessTokenError } from "../../domain/errors/invalid-access-token.error";
+import { SESSION_POLICY_READER, type SessionPolicyReader } from "../../domain/ports/session-policy.port";
 import {
   TOKEN_SERVICE,
   type TokenService,
@@ -25,6 +26,9 @@ export class GetMeUseCase {
     @Optional()
     @Inject(PIN_REPOSITORY)
     private readonly pins?: PinRepository,
+    @Optional()
+    @Inject(SESSION_POLICY_READER)
+    private readonly policy?: SessionPolicyReader,
   ) {}
 
   async execute(authorizationHeader?: string) {
@@ -43,6 +47,8 @@ export class GetMeUseCase {
       organizationType: (await this.organizationTypes?.of(actor.tenantId)) ?? null,
       accountStatus: actor.accountStatus,
       hasPin: this.pins ? (await this.pins.findHash(actor.id)) !== null : false,
+      // The mobile app signs out locally after this many idle days, matching the server.
+      mobileSessionIdleDays: this.policy?.mobileIdleTimeoutMinutes ? (await this.policy.mobileIdleTimeoutMinutes()) / (24 * 60) : null,
       tokenPreview: authorizationHeader?.slice(0, 18) ?? null,
     };
   }

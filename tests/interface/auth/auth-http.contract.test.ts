@@ -268,6 +268,7 @@ describe('Auth HTTP contract', () => {
     expect(meRes.status).toBe(200);
     expect(meRes.body.email).toBe('logintest@contract.com');
     expect(meRes.body.role).toBe('ENTERPRISE_ADMIN');
+    expect(meRes.body.mobileSessionIdleDays).toBe(60);
   });
 
   // Every auth controller relies on the global "auth" prefix, so one that
