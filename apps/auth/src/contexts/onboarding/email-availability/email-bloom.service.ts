@@ -1,74 +1,71 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { errorMessage, orFallback } from '@shared/errors';
 import { AppConfigService } from '@shared/config';
 import { EMAIL_BITSET, type EmailBitset } from './email-bitset';
-import { bloomPositions } from './email-bloom';
+import { BLOOM_BITS, bloomPositions } from './email-bloom';
 import { TAKEN_EMAIL_SOURCE, type TakenEmailSource } from './taken-email-source';
 
-const REFRESH_MS = 30_000;
-const OVERLAP_MS = 60_000;
-const FULL_RELOAD_MS = 10 * 60_000;
+// One bit past the filter, set once every email is in. It vanishes with the filter when Redis is emptied.
+const LOADED = BLOOM_BITS;
+const LOAD_BATCH = 500;
 
 /**
  * Prefilter for "is this email taken": "no" is certain, "yes" must be confirmed against the database.
- * It can trail a new account by up to the refresh interval, and any failure answers "maybe".
+ * Each email is added as it is saved; the database is read in full only when Redis holds no filter.
+ * Any failure answers "maybe".
  */
 @Injectable()
-export class EmailBloomService implements OnModuleInit, OnModuleDestroy {
+export class EmailBloomService implements OnModuleInit {
   private readonly logger = new Logger(EmailBloomService.name);
-  private readonly enabled: boolean;
-  private timer: NodeJS.Timeout | null = null;
-  private ready = false;
-  private loadedUntil: Date | null = null;
-  private lastFullLoad = 0;
+  private readonly bitset: EmailBitset | null;
+  private missedAdd = false;
 
   constructor(
-    @Inject(EMAIL_BITSET) private readonly bitset: EmailBitset,
+    @Optional() @Inject(EMAIL_BITSET) bitset: EmailBitset | null,
     @Inject(TAKEN_EMAIL_SOURCE) private readonly source: TakenEmailSource,
     @Inject(AppConfigService) config: AppConfigService,
   ) {
-    this.enabled = config.persistence.backend !== 'in-memory';
+    this.bitset = config.persistence.backend === 'in-memory' ? null : bitset;
   }
 
-  async onModuleInit(): Promise<void> {
-    if (!this.enabled) return;
-    await this.refresh();
-    this.timer = setInterval(() => void this.refresh(), REFRESH_MS);
-    this.timer.unref();
-  }
-
-  onModuleDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
+  /** Any read loads the filter when Redis has none. */
+  onModuleInit(): void {
+    void this.mightContain('');
   }
 
   async mightContain(email: string): Promise<boolean> {
-    if (!this.enabled || !this.ready) return true;
-    return orFallback(() => this.bitset.hasAll(bloomPositions(email)), true, (error) =>
-      this.logger.warn(`email_bloom_read_failed:${errorMessage(error)}`),
-    );
+    const { bitset } = this;
+    if (!bitset) return true;
+    return orFallback(async () => {
+      const [loaded, ...bits] = await bitset.read([LOADED, ...bloomPositions(email)]);
+      if (loaded && !this.missedAdd) return bits.every(Boolean);
+      void this.load(bitset);
+      return true;
+    }, true, (error) => this.logger.warn(`email_bloom_read_failed:${errorMessage(error)}`));
   }
 
+  /** Call before the email is saved: a crash in between then leaves a harmless "maybe", never a wrong "no". */
   async add(email: string): Promise<void> {
-    if (!this.enabled) return;
-    await orFallback(() => this.bitset.set(bloomPositions(email)), undefined, (error) =>
-      this.logger.warn(`email_bloom_write_failed:${errorMessage(error)}`),
-    );
+    if (!this.bitset) return;
+    await orFallback(() => this.bitset!.set(bloomPositions(email.trim().toLowerCase())), undefined, (error) => {
+      this.missedAdd = true;
+      this.logger.warn(`email_bloom_write_failed:${errorMessage(error)}`);
+    });
   }
 
-  async refresh(): Promise<void> {
-    const startedAt = new Date();
-    const full = this.loadedUntil === null || startedAt.getTime() - this.lastFullLoad >= FULL_RELOAD_MS;
-    await orFallback(
-      async () => {
-        const since = full ? null : new Date(this.loadedUntil!.getTime() - OVERLAP_MS);
-        const emails = await this.source.since(since);
-        for (const email of emails) await this.bitset.set(bloomPositions(email));
-        this.loadedUntil = startedAt;
-        if (full) this.lastFullLoad = startedAt.getTime();
-        this.ready = true;
-      },
-      undefined,
-      (error) => this.logger.warn(`email_bloom_refresh_failed:${errorMessage(error)}`),
-    );
+  private async load(bitset: EmailBitset): Promise<void> {
+    await orFallback(async () => {
+      if (!(await bitset.claimLoad())) return;
+      this.missedAdd = false;
+      const emails = await this.source.all();
+      for (let i = 0; i < emails.length; i += LOAD_BATCH) {
+        await bitset.set(emails.slice(i, i + LOAD_BATCH).flatMap((email) => bloomPositions(email)));
+      }
+      await bitset.set([LOADED]);
+      this.logger.log(`email_bloom_loaded:${emails.length}`);
+    }, undefined, (error) => {
+      this.missedAdd = true;
+      this.logger.warn(`email_bloom_load_failed:${errorMessage(error)}`);
+    });
   }
 }

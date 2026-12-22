@@ -239,7 +239,7 @@ export {
   SignIndemnityAgreementUseCase,
 } from "./application/use-cases/sign-indemnity-agreement.use-cases";
 export { GetOnboardingApplicationUseCase } from "./application/use-cases/get-onboarding-application.use-case";
-export { ResumeOnboardingApplicationUseCase } from "./application/use-cases/resume-onboarding-application.use-case";
+export { RESUME_REPLY, ResumeOnboardingApplicationUseCase } from "./application/use-cases/resume-onboarding-application.use-case";
 export {
   ApplicationDocumentLinkUnavailableError,
   ApplicationDocumentNotFoundError,
@@ -275,7 +275,7 @@ export { AbandonedApplicationSweepService } from "./infrastructure/retention/aba
 
 export { InMemoryVerificationResultRepository } from "./infrastructure/persistence/in-memory-verification-result.repository";
 export { MikroVerificationResultRepository } from "./infrastructure/persistence/mikro-verification-result.repository";
-export { OnboardingApplicationRateLimitGuard } from "./infrastructure/http/onboarding-application-rate-limit.guard";
+export { EmailCheckRateLimitGuard, OnboardingApplicationRateLimitGuard } from "./infrastructure/http/onboarding-application-rate-limit.guard";
 export { MailerOnboardingAdminNotifier } from "./infrastructure/notifications/mailer-onboarding-admin.notifier";
 export { MailerOnboardingDecisionNotifier } from "./infrastructure/notifications/mailer-onboarding-decision.notifier";
 export { MailerOnboardingVerificationNotifier } from "./infrastructure/notifications/mailer-onboarding-verification.notifier";

@@ -1724,7 +1724,10 @@ Landing-page onboarding. No account exists during these calls: `POST
 later call must carry it as the `X-Application-Token` header. A wrong or missing
 token is answered `404`, so application ids cannot be walked. All endpoints are
 rate limited per client IP (`ONBOARDING_RATE_LIMIT_RPS`,
-`ONBOARDING_RATE_LIMIT_BURST`).
+`ONBOARDING_RATE_LIMIT_BURST`). The calls whose answer says an email is taken
+(`POST /applications`, `PATCH /applications/:id` and `GET /applications/email-availability`)
+share a tighter limit, 60 per IP in 10 minutes (`EMAIL_CHECK_RATE_LIMIT_RPS`,
+`EMAIL_CHECK_RATE_LIMIT_BURST`).
 
 Validation is enforced in the use cases, not by DTO decorators. Phone numbers
 must be Nigerian mobile numbers and are normalised to E.164; a letter anywhere

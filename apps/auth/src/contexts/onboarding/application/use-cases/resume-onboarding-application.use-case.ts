@@ -14,8 +14,11 @@ import {
   type OnboardingDecisionNotifier,
 } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
 
-const GENERIC_REPLY =
-  'If an application is open for that address, we have emailed a link to continue it.';
+export const RESUME_REPLY = {
+  status: true,
+  message: 'If an application is open for that address, we have emailed a link to continue it.',
+  data: null,
+};
 
 @Injectable()
 export class ResumeOnboardingApplicationUseCase {
@@ -31,7 +34,7 @@ export class ResumeOnboardingApplicationUseCase {
   /**
    * Emails a fresh link into an open application, only to an address already verified on it.
    * The answer is the same whether or not an application exists, so this cannot reveal who applied.
-   * A failed send throws; the previous link stays valid until a new one has been mailed.
+   * The previous link stays valid until a new one has been mailed.
    */
   async execute(businessEmail: unknown) {
     const email = validateBusinessEmail(businessEmail);
@@ -59,6 +62,6 @@ export class ResumeOnboardingApplicationUseCase {
       this.logger.log(`Resume link sent for application ${application.reference}`);
     }
 
-    return { status: true, message: GENERIC_REPLY, data: null };
+    return RESUME_REPLY;
   }
 }

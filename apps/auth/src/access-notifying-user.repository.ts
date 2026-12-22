@@ -16,6 +16,7 @@ export class AccessNotifyingUserRepository implements UserRepository {
   constructor(
     private readonly inner: UserRepository,
     private readonly notifier: AccessChangeNotifier,
+    private readonly takenEmails?: { add(email: string): Promise<void> },
   ) {}
 
   findByEmail(email: string, scope: AccountScope) {
@@ -53,6 +54,7 @@ export class AccessNotifyingUserRepository implements UserRepository {
   }
 
   async save(user: StoredUser) {
+    await this.takenEmails?.add(user.email);
     await this.inner.save(user);
     this.notifier.changed(user.id);
   }

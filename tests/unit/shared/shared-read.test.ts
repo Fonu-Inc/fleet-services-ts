@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { SharedRead } from "../../../apps/fleet/src/utils/shared-read";
+import { SharedRead } from "@shared/http";
 
 describe("SharedRead", () => {
   it("runs one load for concurrent callers and reuses it until it expires", async () => {

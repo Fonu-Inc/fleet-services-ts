@@ -469,11 +469,14 @@ export class AppConfigService {
       // Strict by default to throttle credential stuffing without per-deployment tuning.
       loginRateLimitRps: this.config.get<number>("LOGIN_RATE_LIMIT_RPS", 0.2),
       loginRateLimitBurst: this.config.get<number>("LOGIN_RATE_LIMIT_BURST", 10),
-      // Every sign-in answer waits this long, so its timing can't tell whether the account exists. Set above p95.
+      // Sign-in answers go out on multiples of this, so their timing can't tell whether the account exists. Set above p95.
       loginMinResponseMs: Number(this.config.get<string>("LOGIN_MIN_RESPONSE_MS", "500")),
       // Per IP: one applicant makes ~25 calls and a NAT puts several behind one address.
       onboardingRateLimitRps: this.config.get<number>("ONBOARDING_RATE_LIMIT_RPS", 2),
       onboardingRateLimitBurst: this.config.get<number>("ONBOARDING_RATE_LIMIT_BURST", 120),
+      // Per IP, for the calls whose answer says an email is taken: 60 in 10 minutes.
+      emailCheckRateLimitRps: this.config.get<number>("EMAIL_CHECK_RATE_LIMIT_RPS", 0.1),
+      emailCheckRateLimitBurst: this.config.get<number>("EMAIL_CHECK_RATE_LIMIT_BURST", 60),
       // In-cluster defaults, not localhost: an unset variable must not quietly disable these checks.
       serviceUrl: this.config.get<string>("AUTH_SERVICE_URL", "http://auth-service:3001"),
       fleetServiceUrl: this.config.get<string>("FLEET_SERVICE_URL", "http://fleet-service:3002"),

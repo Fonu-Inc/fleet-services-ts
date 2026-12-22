@@ -12,7 +12,7 @@ import {
 import { DISPATCH_JOBS_READER, type DispatchJobsReader } from "../domain/ports/dispatch-jobs-reader.port";
 import { ACTIVE_JOB_STATUSES } from "../domain/active-job-statuses";
 import { pickupOf } from "./pickup-point";
-import { SharedRead } from "../../../../utils/shared-read";
+import { SharedRead } from "@shared/http";
 
 export type RecommendVehiclesQuery = {
   requiredWeightKg?: number;

@@ -34,6 +34,7 @@ import {
   ForgotPasswordUseCase,
   PASSWORD_RESET_SENT,
   ResendVerificationUseCase,
+  VERIFICATION_RESENT,
   ForbiddenError,
   InviteNotFoundError,
   FullNameRequiredError,
@@ -216,10 +217,14 @@ export class AuthAccountController extends BaseAuthController {
 
   @Portals('public')
   @Post('resend-verification')
+  @MinResponseTime()
   @UseGuards(LoginRateLimitGuard)
   @ApiOkResponse({ type: MessageResponse })
   async resendVerification(@Body(BodyOrDataPipe) payload: ResendVerificationDto) {
-    return await this.resendVerificationUseCase.execute(payload);
+    // After the answer, as in forgotPassword.
+    void this.resendVerificationUseCase.execute(payload).catch((error: unknown) =>
+      this.logger.warn(`resend_verification_failed:${errorMessage(error)}`));
+    return { message: VERIFICATION_RESENT };
   }
 
   /** Verify a password reset token */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lastValueFrom, of, throwError } from 'rxjs';
+import { from, lastValueFrom, of, throwError } from 'rxjs';
 import { MinResponseTimeInterceptor } from '../../../apps/auth/src/min-response-time.interceptor';
 import { DbIdentityProvider } from '../../../apps/auth/src/contexts/auth/session/infrastructure/db-identity.provider';
 
@@ -19,6 +19,13 @@ describe('sign-in timing', () => {
     expect(ok).toBeGreaterThanOrEqual(78);
     expect(failed).toBeGreaterThanOrEqual(78);
     expect(Math.abs(ok - failed)).toBeLessThan(40);
+  });
+
+  it('releases an answer that overran on the next multiple', async () => {
+    const slow = () => new Promise((resolve) => setTimeout(() => resolve('late'), 100));
+    const took = await timed(() => lastValueFrom(interceptor(80).intercept({}, { handle: () => from(slow()) })));
+    expect(took).toBeGreaterThanOrEqual(158);
+    expect(took).toBeLessThan(220);
   });
 
   it('passes the answer and the error through unchanged', async () => {

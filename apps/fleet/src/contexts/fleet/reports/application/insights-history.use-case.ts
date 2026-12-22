@@ -9,7 +9,7 @@ import {
 import { DRIVER_REPOSITORY, type DriverRepository } from "../../drivers/domain/repositories/driver.repository";
 import { VEHICLE_REPOSITORY, type VehicleRepository } from "../../vehicles/domain/repositories/vehicle.repository";
 import { type DailyDriving, type DailyDrivingRows, HttpDailyDrivingReader } from "../infrastructure/http-daily-driving.reader";
-import { SharedRead } from "../../../../utils/shared-read";
+import { SharedRead } from "@shared/http";
 import { EnabledBehaviorTypes } from "../../../../behavior-event-gate";
 import { VIOLATIONS_REPOSITORY, type ViolationDayCount, type ViolationsRepository } from "../../../../violations.repository";
 

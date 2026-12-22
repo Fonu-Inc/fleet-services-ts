@@ -10,7 +10,7 @@ import type {
   DispatchJobsReader,
 } from "../domain/ports/dispatch-jobs-reader.port";
 import { EMPTY_ACTIVE_JOBS_MAP } from "../domain/ports/dispatch-jobs-reader.port";
-import { SharedRead } from "../../../../utils/shared-read";
+import { SharedRead } from "@shared/http";
 import { errorMessage, orFallback } from "@shared/errors";
 
 // Reports, rosters and rankings each page every job out of dispatch; ten seconds of reuse keeps that one read per tenant.
