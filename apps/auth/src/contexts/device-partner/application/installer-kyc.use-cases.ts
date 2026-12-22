@@ -66,6 +66,14 @@ export class InstallerKycUseCases {
     return this.settled(installer, await this.kyc.submit('installer', installer.id, overlayOf(installer)));
   }
 
+  async openLiveness(token: string) {
+    return this.kyc.openLiveness('installer', (await this.installer(token)).id);
+  }
+
+  async livenessStatus(token: string) {
+    return this.kyc.livenessStatus('installer', (await this.installer(token)).id);
+  }
+
   async document(token: string, type: string) {
     const installer = await this.installer(token);
     return { url: await this.kyc.documentUrl('installer', installer.id, type) };

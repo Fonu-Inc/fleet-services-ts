@@ -52,6 +52,18 @@ export const INSTALLER_REQUIRED_FIELDS = [
   'capabilities', 'workingDays', 'timeSlots', 'idType', 'idNumber',
 ] as const;
 
+/** The ID whose registry photo the liveness check matches the face against. */
+export const LIVENESS_ID_FIELDS = {
+  partner: { type: 'contactIdType', number: 'contactIdNumber' },
+  installer: { type: 'idType', number: 'idNumber' },
+} as const satisfies Record<KycSubject, { type: string; number: string }>;
+
+export const KYC_LIVENESS_MESSAGES = {
+  id_first: 'Add your ID type and ID number before the liveness check.',
+  id_changed: 'Your ID details changed. Start the liveness check again.',
+  not_passed: 'Complete the liveness check before you submit.',
+} as const;
+
 export function documentTypesOf(subject: KycSubject): Record<string, boolean> {
   return subject === 'partner' ? PARTNER_DOCUMENTS : INSTALLER_DOCUMENTS;
 }

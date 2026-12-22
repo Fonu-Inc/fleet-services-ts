@@ -52,8 +52,26 @@ export class InstallerKycController {
     return ok(await mapped(() => this.kyc.document(bearer(authorization), type)));
   }
 
+  @Post('kyc/liveness/session')
+  @ApiOperation({
+    summary: 'Start the installer liveness check',
+    description: 'Opens a liveness session with the KYC provider that leads right now and returns what its widget needs: launch.provider is "dojah" (appId, publicKey, widgetId, referenceId) or "qoreid" (token, customerReference, productCode). Call it on every start: after a provider switch the next start gets the new provider. status "passed" with launch null means nothing is left to do. Save the ID type and number first; changing either later asks for the check again. 503 { code: "kyc_unavailable" } when no provider can serve it.',
+  })
+  async openLiveness(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.kyc.openLiveness(bearer(authorization))), 'Liveness session ready');
+  }
+
+  @Get('kyc/liveness')
+  @ApiOperation({
+    summary: 'Liveness result: { status, provider, reason, livenessScore, matchScore, updatedAt }',
+    description: 'status is none, pending, passed, failed or abandoned, decided only by the provider\'s signed webhook or lookup. A pending check is asked of its provider first where the provider can be asked.',
+  })
+  async liveness(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.kyc.livenessStatus(bearer(authorization))));
+  }
+
   @Post('kyc/submit')
-  @ApiOperation({ summary: 'Submit KYC for verification' })
+  @ApiOperation({ summary: 'Submit KYC for verification; 400 { field: "liveness" } until the liveness check passed' })
   async submit(@Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.kyc.submit(bearer(authorization))), 'KYC submitted');
   }

@@ -6,7 +6,7 @@ import { LivenessSessions } from "@auth/kyc/application/liveness-sessions";
 import { KycProviderName } from "@auth/kyc/domain/provider";
 import type { LivenessProvider, LivenessResult } from "@auth/kyc/domain/liveness";
 import { InMemoryLivenessSessionRepository } from "@auth/kyc/infrastructure/persistence/in-memory-liveness-session.repository";
-import { DojahLivenessAdapter } from "@auth/kyc/infrastructure/liveness/dojah-liveness.adapter";
+import { DojahLivenessAdapter, dojahResult } from "@auth/kyc/infrastructure/liveness/dojah-liveness.adapter";
 import { QoreIdLivenessAdapter } from "@auth/kyc/infrastructure/liveness/qoreid-liveness.adapter";
 import { buildLivenessProviders } from "@auth/kyc/infrastructure/liveness/liveness-catalogue";
 import { OwnerOperatorLivenessUseCases } from "@auth/onboarding/application/use-cases/owner-operator-liveness.use-cases";
@@ -97,6 +97,45 @@ describe("liveness sessions", () => {
     expect((await sessions.open(SUBJECT, IDENTITY)).session.provider).toBe(KycProviderName.Dojah);
   });
 
+  it("still polls the earlier provider after a switch", async () => {
+    const dojah = fakeProvider(KycProviderName.Dojah);
+    const qore = fakeProvider(KycProviderName.QoreId);
+    const sessions = new LivenessSessions([dojah.provider, qore.provider], repo, breaker);
+    const first = await sessions.open(SUBJECT, IDENTITY);
+    openBreaker(KycProviderName.Dojah);
+    expect((await sessions.open(SUBJECT, IDENTITY)).session.provider).toBe(KycProviderName.QoreId);
+    dojah.provider.fetchResult = async (reference) => (reference === first.session.reference ? passed(reference) : null);
+    expect((await sessions.status(SUBJECT))?.status).toBe("passed");
+  });
+
+  it("does not close a provider's breaker by opening a widget that never called it", async () => {
+    const dojah = new DojahLivenessAdapter(config());
+    let now = 0;
+    const timed = new KycCircuitBreaker({ now: () => now });
+    for (let i = 0; i < BREAKER_FAILURE_THRESHOLD; i++) timed.failure(KycProviderName.Dojah);
+    now = 200_000;
+    await new LivenessSessions([dojah], repo, timed).open(SUBJECT, IDENTITY);
+    expect(timed.state(KycProviderName.Dojah)).toBe("half_open");
+    expect(timed.allow(KycProviderName.Dojah)).toBe(true);
+  });
+
+  it("does not count a refused request as an outage", async () => {
+    const qore = fakeProvider(KycProviderName.QoreId);
+    qore.provider.openSession = async () => ({ kind: "failed", reason: "client_error" });
+    const sessions = new LivenessSessions([qore.provider], repo, breaker);
+    for (let i = 0; i < BREAKER_FAILURE_THRESHOLD; i++) await expect(sessions.open(SUBJECT, IDENTITY)).rejects.toThrow();
+    expect(breaker.state(KycProviderName.QoreId)).toBe("closed");
+  });
+
+  it("ignores a provider answering for another provider's session", async () => {
+    const qore = fakeProvider(KycProviderName.QoreId);
+    const dojah = fakeProvider(KycProviderName.Dojah);
+    const sessions = new LivenessSessions([qore.provider, dojah.provider], repo, breaker);
+    const { session } = await sessions.open(SUBJECT, IDENTITY);
+    dojah.webhook.next = passed(session.reference);
+    expect(await sessions.receiveWebhook(KycProviderName.Dojah, Buffer.from("{}"), {})).toBe("ignored");
+  });
+
   it("refuses an unknown provider and ignores a reference nobody holds", async () => {
     const dojah = fakeProvider(KycProviderName.Dojah);
     const sessions = new LivenessSessions([dojah.provider], repo, breaker);
@@ -142,7 +181,7 @@ describe("liveness provider webhooks", () => {
     const signature = createHmac("sha256", "dojah-hook").update(raw).digest("hex");
     expect(adapter.parseWebhook(raw, { "x-dojah-signature": signature })).toEqual({
       kind: "result",
-      result: { reference: "fpl_1", status: "passed", livenessScore: 97, matchScore: 92, reason: null },
+      result: { reference: "fpl_1", status: "passed", livenessScore: 97, matchScore: 92, reason: null, faceMatched: true, nin: null },
     });
     expect(adapter.parseWebhook(raw, { "x-dojah-signature": "0".repeat(64) })).toEqual({ kind: "invalid" });
     expect(adapter.parseWebhook(raw, {})).toEqual({ kind: "invalid" });
@@ -169,6 +208,21 @@ describe("liveness provider webhooks", () => {
   it("lists only providers with every liveness key, in KYC_PROVIDER_ORDER", () => {
     expect(buildLivenessProviders(config()).map((provider) => provider.name)).toEqual(["dojah", "qoreid"]);
     expect(buildLivenessProviders(config({ qoreSecret: "" })).map((provider) => provider.name)).toEqual(["dojah"]);
+  });
+});
+
+describe("Dojah's completed verdict", () => {
+  const body = (extra: object) => ({ verification_status: "Completed", status: true, id_type: "NIN", value: "12345678901",
+    data: { selfie: { status: true, data: { liveness_score: 95, match_score: 90 } } }, ...extra });
+
+  it("fails a flow that completed with status false, rather than waiting for ever", () => {
+    expect(dojahResult("r", body({ status: false, message: "ID not verified" }))).toMatchObject({ status: "failed", reason: "ID not verified" });
+  });
+
+  it("says whether the face matched and which NIN was entered", () => {
+    expect(dojahResult("r", body({}))).toMatchObject({ status: "passed", faceMatched: true, nin: "12345678901" });
+    const unscored = body({ data: { selfie: { status: true, data: { liveness_score: null, match_score: null } } } });
+    expect(dojahResult("r", unscored)).toMatchObject({ faceMatched: false });
   });
 });
 

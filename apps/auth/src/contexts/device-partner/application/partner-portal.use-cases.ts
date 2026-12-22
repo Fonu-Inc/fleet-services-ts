@@ -209,6 +209,16 @@ export class PartnerPortalUseCases {
     return this.kyc.view(await this.kyc.uploadDocument('partner', partner.id, type, file));
   }
 
+  async openKycLiveness(token: string) {
+    const { partner } = await this.caller(token, 'installer.profile.manage', true);
+    return this.kyc.openLiveness('partner', partner.id);
+  }
+
+  async kycLiveness(token: string) {
+    const { partner } = await this.caller(token, 'installer.profile.read', true);
+    return this.kyc.livenessStatus('partner', partner.id);
+  }
+
   async submitKyc(token: string) {
     const { partner } = await this.caller(token, 'installer.profile.manage', true);
     return this.kyc.view(await this.kyc.submit('partner', partner.id));

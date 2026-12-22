@@ -7,6 +7,7 @@ import { header, parseJson, read, result, score, signatureValid, text } from './
 /** Dojah's EasyOnboard widget; the result comes by signed webhook or by reference lookup. */
 export class DojahLivenessAdapter implements LivenessProvider {
   readonly name = KycProviderName.Dojah;
+  readonly callsToOpen = false;
 
   constructor(private readonly config: AppConfigService) {}
 
@@ -60,11 +61,19 @@ export function dojahResult(reference: string, body: unknown): LivenessResult {
   const selfieMessage = text(selfie, 'message');
 
   if (verification === 'abandoned') return result(reference, 'abandoned', livenessScore, matchScore, 'The check was left before it finished.');
-  if (verification === 'failed' || read(selfie, 'status') === false) {
-    return result(reference, 'failed', livenessScore, matchScore, selfieMessage ?? 'The liveness check did not pass.');
+  // "Completed" only means the flow ended; status says whether it went well.
+  const selfieFailed = read(selfie, 'status') === false;
+  if (verification === 'failed' || selfieFailed || (verification === 'completed' && read(body, 'status') === false)) {
+    const message = selfieFailed ? selfieMessage : text(body, 'message') ?? selfieMessage;
+    return result(reference, 'failed', livenessScore, matchScore, message ?? 'The liveness check did not pass.');
   }
-  if (verification === 'completed' && read(body, 'status') !== false && read(selfie, 'status') !== false) {
-    return result(reference, 'passed', livenessScore, matchScore, null);
+  if (verification === 'completed') {
+    const nin = (text(body, 'id_type') ?? '').toUpperCase() === 'NIN' ? text(body, 'value') : null;
+    return {
+      ...result(reference, 'passed', livenessScore, matchScore, null),
+      faceMatched: matchScore !== null,
+      nin: nin ?? text(body, 'data', 'government_data', 'data', 'nin', 'entity', 'nin'),
+    };
   }
   return result(reference, 'pending', livenessScore, matchScore, null);
 }

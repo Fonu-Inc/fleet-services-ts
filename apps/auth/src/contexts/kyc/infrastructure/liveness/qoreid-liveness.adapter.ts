@@ -75,6 +75,12 @@ export function qoreIdResult(reference: string, data: unknown): LivenessResult {
   if (FAILED.has(status) || faceMatched === false) {
     return result(reference, 'failed', livenessScore, matchScore, text(face, 'message') ?? 'The liveness check did not pass.');
   }
-  if (PASSED.has(status)) return result(reference, 'passed', livenessScore, matchScore, null);
+  if (PASSED.has(status)) {
+    return {
+      ...result(reference, 'passed', livenessScore, matchScore, null),
+      faceMatched: faceMatched === true || matchScore !== null,
+      nin: text(data, 'nin', 'nin'),
+    };
+  }
   return result(reference, 'pending', livenessScore, matchScore, null);
 }

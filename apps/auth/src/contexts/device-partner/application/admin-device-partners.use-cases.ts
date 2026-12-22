@@ -113,7 +113,7 @@ export class AdminDevicePartnersUseCases {
     const logoUrl = partner.profile.logoKey
       ? await this.storage.createPresignedDownloadUrl({ key: partner.profile.logoKey, expiresIn: LOGO_URL_TTL_SECONDS })
       : null;
-    return { ...toPartnerView(partner, record.status), logoUrl, kyc: this.kyc.adminView(record) };
+    return { ...toPartnerView(partner, record.status), logoUrl, kyc: await this.kyc.adminView(record) };
   }
 
   async invite(token: string, input: InviteDevicePartnerInput) {
@@ -238,7 +238,7 @@ export class AdminDevicePartnersUseCases {
         return { summary: emptyKycSummary(), items: [], page, limit, total: 0 };
       }
       const found = await this.repo.kycSubmissions({ ...filter, subjectType }, { page, limit });
-      return { summary: found.summary, items: found.items.map(toKycSubmission), page, limit, total: found.total };
+      return { summary: found.summary, items: await this.withLiveness(found.items), page, limit, total: found.total };
     }
 
     // Both sources are sorted newest first, so the first page * limit of each holds the whole page.
@@ -249,7 +249,7 @@ export class AdminDevicePartnersUseCases {
         : this.repo.kycSubmissions(filter, { page: 1, limit: window }),
       owners.list({ statuses: filter.statuses, q: filter.q, from: filter.from, to: filter.to, applicantType, applicationId: subjectId }, window),
     ]);
-    const items = [...partners.items.map(toKycSubmission), ...failures.items]
+    const items = [...await this.withLiveness(partners.items), ...failures.items]
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''))
       .slice((page - 1) * limit, window);
     // Applicants count once each, however many ID cards and licences they uploaded.
@@ -261,6 +261,17 @@ export class AdminDevicePartnersUseCases {
     summary.manual_review += counts.manual_review;
     summary.verified += counts.verified;
     return { summary, items, page, limit, total: partners.total + failures.total };
+  }
+
+  /** Each row with its liveness result: the partner's contact person or the installer. */
+  private async withLiveness(items: FoundKycSubmission[]) {
+    const idsOf = (subject: KycSubject) => items.filter((item) => item.kyc.subjectType === subject).map((item) => item.kyc.subjectId);
+    const [partner, installer] = await Promise.all([
+      this.kyc.livenessViews('partner', idsOf('partner')),
+      this.kyc.livenessViews('installer', idsOf('installer')),
+    ]);
+    const views = { partner, installer };
+    return items.map((item) => ({ ...toKycSubmission(item), liveness: views[item.kyc.subjectType].get(item.kyc.subjectId)! }));
   }
 
   /** A short-lived link to the ID card one owner-operator attempt uploaded. */
@@ -573,7 +584,16 @@ const emptyKycSummary = (): Record<string, number> => ({
 
 type FoundKycSubmission = Awaited<ReturnType<DevicePartnerRepository['kycSubmissions']>>['items'][number];
 
-function toKycSubmission({ kyc, name, email, phone, partner }: FoundKycSubmission) {
+function toKycSubmission({ kyc, name, email, phone, partner, livenessFailure }: FoundKycSubmission) {
+  // A failed check on a draft reads like an owner operator's failed ID card: rejected by the system, not yet submitted.
+  if (livenessFailure) {
+    const at = livenessFailure.at.toISOString();
+    return {
+      subjectType: kyc.subjectType, subjectId: kyc.subjectId, name, email, phone, partner,
+      status: 'rejected' as const, failed: true, submittedAt: at, decidedAt: at, decidedBy: { kind: 'system' as const },
+      decisionReason: `Liveness: ${livenessFailure.reason ?? 'the check did not pass.'}`, checks: kyc.checks,
+    };
+  }
   return {
     subjectType: kyc.subjectType,
     subjectId: kyc.subjectId,

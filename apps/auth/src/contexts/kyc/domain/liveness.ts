@@ -3,7 +3,8 @@ import type { KycProviderFailure, KycProviderName } from './provider';
 export const LIVENESS_STATUSES = ['pending', 'passed', 'failed', 'abandoned'] as const;
 export type LivenessStatus = (typeof LIVENESS_STATUSES)[number];
 
-export type LivenessSubject = { type: 'application'; id: string };
+/** Who takes the check: an owner operator's application, a device partner's contact person, or an installer. */
+export type LivenessSubject = { type: 'application' | 'partner' | 'installer'; id: string };
 
 export type DojahLivenessLaunch = {
   provider: KycProviderName.Dojah;
@@ -36,6 +37,10 @@ export type LivenessResult = {
   livenessScore: number | null;
   matchScore: number | null;
   reason: string | null;
+  /** The provider compared the face with the registry photo and it matched. */
+  faceMatched?: boolean;
+  /** The NIN the person entered in the widget, where the provider reports it. */
+  nin?: string | null;
 };
 
 export type LivenessWebhook =
@@ -47,6 +52,8 @@ export interface LivenessProvider {
   readonly name: KycProviderName;
   /** False without every key the widget and its result need. */
   readonly configured: boolean;
+  /** Opening a session calls the provider, so its outcome says whether the provider is up. */
+  readonly callsToOpen?: boolean;
   openSession(
     reference: string,
     identity: LivenessIdentity,
@@ -72,6 +79,8 @@ export type StoredLivenessSession = {
 };
 
 export interface LivenessSessionRepository {
+  /** Writes a result only over a session still pending; false when another result or an ID change got there first. */
+  settle(session: StoredLivenessSession): Promise<boolean>;
   save(session: StoredLivenessSession): Promise<void>;
   findByReference(reference: string): Promise<StoredLivenessSession | null>;
   /** Newest first. */
@@ -85,6 +94,18 @@ export const LIVENESS_SESSION_REPOSITORY = Symbol('LIVENESS_SESSION_REPOSITORY')
 /** A subject has passed once any of its sessions passed, whichever provider ran it. */
 export function livenessStanding(sessions: StoredLivenessSession[]): StoredLivenessSession | null {
   return sessions.find((session) => session.status === 'passed') ?? sessions[0] ?? null;
+}
+
+/** The result as the applicant's app and the admin review show it. */
+export function livenessView(session: StoredLivenessSession | null) {
+  return {
+    status: session?.status ?? ('none' as const),
+    provider: session?.provider ?? null,
+    reason: session?.reason ?? null,
+    livenessScore: session?.livenessScore ?? null,
+    matchScore: session?.matchScore ?? null,
+    updatedAt: session?.updatedAt.toISOString() ?? null,
+  };
 }
 
 export class LivenessUnavailableError extends Error {

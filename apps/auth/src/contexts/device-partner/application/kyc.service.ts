@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { on, orFallback, rethrowAs } from '@shared/errors';
-import { KycGate } from '../../../kyc-gate';
+import { LivenessSessions, LivenessUnavailableError, livenessView, type LivenessOpened } from '@auth/kyc';
+import { KycGate, KycUnavailableError } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
@@ -10,7 +11,10 @@ import { DevicePartnerRepository } from '../infrastructure/device-partner.reposi
 import { DevicePartnerNotFoundError } from '../domain/device-partner';
 import { KycDocumentChecks, documentVerdict, withDocumentChecks } from './kyc-document-checks';
 import {
+  KYC_LIVENESS_MESSAGES,
+  KYC_SUBJECTS,
   KYC_VERIFIER,
+  LIVENESS_ID_FIELDS,
   documentTypesOf,
   missingKycItems,
   requiredKycCount,
@@ -35,6 +39,10 @@ const CHECKED_FIELDS = [
 /** Values held on the account row that count towards KYC (an installer's name and contact details). */
 export type KycOverlay = Record<string, unknown>;
 
+const openedLiveness = (session: LivenessOpened['session'], launch: LivenessOpened['launch']) => ({
+  sessionId: session.id, status: session.status, provider: session.provider, launch,
+});
+
 @Injectable()
 export class KycService {
   private readonly logger = new Logger(KycService.name);
@@ -47,7 +55,10 @@ export class KycService {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Optional() @Inject(KycGate) private readonly kycGate?: KycGate,
     @Optional() @Inject(KycDocumentChecks) private readonly documentChecks?: KycDocumentChecks,
-  ) {}
+    @Optional() @Inject(LivenessSessions) private readonly liveness?: LivenessSessions,
+  ) {
+    for (const subject of KYC_SUBJECTS) this.liveness?.matchTo(subject, async (id) => this.livenessId(await this.repo.kyc(subject, id)));
+  }
 
   record(subject: KycSubject, id: string): Promise<StoredKyc> {
     return this.repo.kyc(subject, id);
@@ -73,12 +84,13 @@ export class KycService {
     };
   }
 
-  /** The admin's view: adds the registry check outcomes and who decided. */
-  adminView(record: StoredKyc, overlay: KycOverlay = {}) {
+  /** The admin's view: adds the registry check outcomes, the liveness result and who decided. */
+  async adminView(record: StoredKyc, overlay: KycOverlay = {}) {
     return {
       ...this.view(record, overlay),
       failed: isKycFailed(record),
       checks: record.checks,
+      liveness: (await this.livenessViews(record.subjectType, [record.subjectId])).get(record.subjectId)!,
       decidedBy: record.decidedBy,
       decidedAt: record.decidedAt?.toISOString() ?? null,
     };
@@ -99,16 +111,35 @@ export class KycService {
       if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
       await this.assertIdNumberFree(subject, id, fields.idNumber);
     }
+    const idFields = Object.values(LIVENESS_ID_FIELDS[subject]);
+    const idChanged = this.liveness !== undefined && idFields.some((f) => f in changes && changes[f] !== record.fields[f]);
+    if (this.liveness && idChanged) {
+      // Before the new ID is saved, so a pass for the old one can never stand beside it.
+      await this.liveness.restart({ type: subject, id });
+      if (submitted && record.status !== 'rejected' && (await this.checksRun())) {
+        // The face was matched to the old ID: back to a draft until liveness passes again and it is resubmitted.
+        const reopened: StoredKyc = {
+          ...record, fields, status: 'in_progress', submittedAt: null, verifiedAt: null, decisionReason: null, checks: [],
+          decidedBy: null, decidedAt: null, updatedAt: new Date(),
+        };
+        await this.repo.saveKyc(reopened);
+        // Again: a check opened with the old ID while this was being saved.
+        await this.liveness.restart({ type: subject, id });
+        return reopened;
+      }
+    }
     const checkedFieldChanged = CHECKED_FIELDS.some((f) => f in changes && changes[f] !== record.fields[f]);
     // Also while a check runs: its answer would be about the old value.
     const recheck = (record.status === 'verified' || record.status === 'verifying') && checkedFieldChanged;
     const next: StoredKyc = { ...record, fields, status: submitted ? record.status : 'in_progress', updatedAt: new Date() };
     if (!submitted) {
       await this.repo.saveKyc(next);
+      if (idChanged) await this.liveness?.restart({ type: subject, id });
       return next;
     }
     // Fields only: the listener may have written a verdict since this record was read.
     await this.repo.saveKycFields(subject, id, fields, next.updatedAt);
+    if (idChanged) await this.liveness?.restart({ type: subject, id });
     return recheck ? this.verify({ ...next, status: 'verifying' }) : this.repo.kyc(subject, id);
   }
 
@@ -152,7 +183,64 @@ export class KycService {
     const missing = missingKycItems(subject, { ...record.fields, ...overlay }, record.documents);
     if (missing.length) throw new OnboardingValidationError(missing[0], `These details are required: ${missing.join(', ')}`);
     await this.assertIdNumberFree(subject, id, record.fields.idNumber);
+    if (this.liveness && (await this.checksRun())) {
+      await this.dropUncheckedPass(subject, id);
+      const liveness = await this.liveness.status({ type: subject, id });
+      if (liveness?.status !== 'passed') throw new OnboardingValidationError('liveness', KYC_LIVENESS_MESSAGES.not_passed);
+    }
     return this.verify({ ...record, fields: { ...record.fields, ...overlay }, status: 'verifying', submittedAt: new Date(), updatedAt: new Date() });
+  }
+
+  /** Opens the liveness widget of the provider that leads now, for the partner's contact person or the installer. */
+  async openLiveness(subject: KycSubject, id: string) {
+    if (!this.liveness) throw new KycUnavailableError();
+    const record = await this.repo.kyc(subject, id);
+    if (record.status === 'verified') throw new OnboardingValidationError('kyc', 'This verification is already approved');
+    const who = { type: subject, id };
+    if (!(await this.checksRun())) return openedLiveness(await this.liveness.passUnchecked(who), null);
+
+    await this.dropUncheckedPass(subject, id);
+    const names = LIVENESS_ID_FIELDS[subject];
+    for (const field of [names.type, names.number]) {
+      if (!record.fields[field]) throw new OnboardingValidationError(field, KYC_LIVENESS_MESSAGES.id_first);
+    }
+    // Asked here too: a provider session is paid for.
+    await this.assertIdNumberFree(subject, id, record.fields.idNumber);
+    const { session, launch } = await rethrowAs(
+      () => this.liveness!.open(who, this.livenessId(record)),
+      [on(LivenessUnavailableError, () => new KycUnavailableError())],
+    );
+    // The ID may have been changed while the provider answered; this session is about the old one.
+    const now = await this.repo.kyc(subject, id);
+    if ([names.type, names.number].some((field) => now.fields[field] !== record.fields[field])) {
+      await this.liveness.restart(who);
+      throw new OnboardingValidationError('liveness', KYC_LIVENESS_MESSAGES.id_changed);
+    }
+    return openedLiveness(session, launch);
+  }
+
+  private livenessId(record: StoredKyc) {
+    const names = LIVENESS_ID_FIELDS[record.subjectType];
+    return {
+      identificationType: (record.fields[names.type] as string | undefined) ?? null,
+      identificationNumber: (record.fields[names.number] as string | undefined) ?? null,
+    };
+  }
+
+  /** A pass given while KYC was switched off stops counting once it is back on. */
+  private async dropUncheckedPass(subject: KycSubject, id: string): Promise<void> {
+    const standing = (await this.liveness?.standings(subject, [id]))?.get(id);
+    if (standing?.status === 'passed' && standing.provider === null) await this.liveness?.restart({ type: subject, id }, 'KYC was switched back on.');
+  }
+
+  async livenessStatus(subject: KycSubject, id: string) {
+    return livenessView((await this.liveness?.status({ type: subject, id })) ?? null);
+  }
+
+  /** The stored results for the admin review; no provider is asked. */
+  async livenessViews(subject: KycSubject, ids: string[]): Promise<Map<string, ReturnType<typeof livenessView>>> {
+    const standings = await this.liveness?.standings(subject, ids);
+    return new Map(ids.map((id) => [id, livenessView(standings?.get(id) ?? null)]));
   }
 
   /** Admin decision on a KYC the provider could not settle. */

@@ -73,6 +73,16 @@ export class MikroLivenessSessionRepository implements LivenessSessionRepository
     );
   }
 
+  async settle(session: StoredLivenessSession): Promise<boolean> {
+    const connection = await this.connection();
+    const rows = await connection.execute<{ id: string }[]>(
+      `update kyc_liveness_sessions set status = ?, liveness_score = ?, match_score = ?, reason = ?, updated_at = ?
+       where id = ? and status = 'pending' returning id`,
+      [session.status, session.livenessScore, session.matchScore, session.reason, session.updatedAt.toISOString(), session.id],
+    );
+    return rows.length === 1;
+  }
+
   async findByReference(reference: string): Promise<StoredLivenessSession | null> {
     const connection = await this.connection();
     const [row] = await connection.execute<Row[]>(`select ${COLUMNS} from kyc_liveness_sessions where reference = ?`, [reference]);

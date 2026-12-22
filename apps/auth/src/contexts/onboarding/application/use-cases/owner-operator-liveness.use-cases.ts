@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { LivenessSessions, LivenessUnavailableError, type StoredLivenessSession } from '@auth/kyc';
+import { LivenessSessions, LivenessUnavailableError, livenessView, type StoredLivenessSession } from '@auth/kyc';
 import { KycGate, KycUnavailableError } from '../../../../kyc-gate';
 import { assertApplicationEditable } from '@auth/onboarding/domain/onboarding-application.support';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
@@ -15,17 +15,6 @@ export const LIVENESS_MESSAGES = {
   id_card_first: 'Upload your ID card and pass its check before the liveness check.',
   not_passed: 'Complete the liveness check before you submit.',
 } as const;
-
-export function livenessView(session: StoredLivenessSession | null) {
-  return {
-    status: session?.status ?? ('none' as const),
-    provider: session?.provider ?? null,
-    reason: session?.reason ?? null,
-    livenessScore: session?.livenessScore ?? null,
-    matchScore: session?.matchScore ?? null,
-    updatedAt: session?.updatedAt.toISOString() ?? null,
-  };
-}
 
 /** The owner operator's liveness widget, served by whichever KYC provider leads when it starts. */
 @Injectable()

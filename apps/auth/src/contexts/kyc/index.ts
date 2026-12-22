@@ -107,6 +107,7 @@ export { LivenessSessions, type LivenessOpened } from './application/liveness-se
 export {
   LIVENESS_SESSION_REPOSITORY,
   LivenessUnavailableError,
+  livenessView,
   type LivenessLaunch,
   type LivenessSubject,
   type StoredLivenessSession,
