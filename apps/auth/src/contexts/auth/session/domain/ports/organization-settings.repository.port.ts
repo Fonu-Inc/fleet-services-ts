@@ -44,13 +44,16 @@ export type OrganizationSettings = {
   security: OrganizationSecurity;
 };
 
+/** What settings hold until the tenant is named. */
+export const UNNAMED_ORGANIZATION = 'Truckmoov Tenant';
+
 export function buildDefaultOrganizationSettings(
   tenantId: string,
 ): OrganizationSettings {
   return {
     tenantId,
     branding: {
-      organizationName: 'Truckmoov Tenant',
+      organizationName: UNNAMED_ORGANIZATION,
       contactEmail: null,
       billingEmail: null,
       phoneNumber: null,

@@ -11,7 +11,10 @@ import {
   ForbiddenError,
 } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
-import type { OrganizationSettingsRepository } from './contexts/auth/session/domain/ports/organization-settings.repository.port';
+import {
+  UNNAMED_ORGANIZATION,
+  type OrganizationSettingsRepository,
+} from './contexts/auth/session/domain/ports/organization-settings.repository.port';
 import type { SessionStore } from './contexts/auth/session/domain/ports/session-store.port';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type {
@@ -1041,11 +1044,13 @@ export class ListSystemTenantsUseCase {
         : [];
     const planCode = params.onboarding?.subscription.planCode || null;
     const plan = normalizePlan(planCode);
+    // A tenant renames itself in its settings; the onboarding record keeps the name it signed up with.
+    const settingsName = params.settingsBranding?.organizationName;
     const name =
-      params.onboarding?.company.companyName ??
-      (typeof params.settingsBranding?.organizationName === 'string'
-        ? params.settingsBranding.organizationName
+      (typeof settingsName === 'string' && settingsName.trim() && settingsName !== UNNAMED_ORGANIZATION
+        ? settingsName
         : null) ??
+      params.onboarding?.company.companyName ??
       params.businessInfo?.company_name ??
       primaryUser?.profile?.fullName ??
       primaryUser?.email?.split('@')[0]?.replace(/[._-]+/g, ' ') ??
