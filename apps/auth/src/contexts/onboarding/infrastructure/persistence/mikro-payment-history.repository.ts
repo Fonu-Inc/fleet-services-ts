@@ -164,15 +164,17 @@ export class MikroPaymentHistoryRepository implements PaymentHistoryRepository {
     const connection = await this.connection();
     const where = listWhere(filter);
 
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${SOURCE} ${where.sql}`,
-      where.params,
-    );
-    const rows = await connection.execute<Row[]>(
-      `select x.* ${SOURCE} ${where.sql}
-        order by x.created_at desc, x.id desc limit ? offset ?`,
-      [...where.params, filter.limit, (filter.page - 1) * filter.limit],
-    );
+    const [counted, rows] = await Promise.all([
+      connection.execute<Row[]>(
+        `select count(*) as total ${SOURCE} ${where.sql}`,
+        where.params,
+      ),
+      connection.execute<Row[]>(
+        `select x.* ${SOURCE} ${where.sql}
+          order by x.created_at desc, x.id desc limit ? offset ?`,
+        [...where.params, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+    ]);
     return { items: rows.map(toRow), total: Number(counted[0]?.total ?? 0) };
   }
 
@@ -188,15 +190,17 @@ export class MikroPaymentHistoryRepository implements PaymentHistoryRepository {
   async listForTenant(filter: TenantPaymentFilter) {
     const connection = await this.connection();
     const where = tenantWhere(filter);
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${SOURCE} ${where.sql}`,
-      where.params,
-    );
-    const rows = await connection.execute<Row[]>(
-      `select x.* ${SOURCE} ${where.sql}
-        order by coalesce(x.paid_at, x.created_at) desc, x.id desc limit ? offset ?`,
-      [...where.params, filter.limit, (filter.page - 1) * filter.limit],
-    );
+    const [counted, rows] = await Promise.all([
+      connection.execute<Row[]>(
+        `select count(*) as total ${SOURCE} ${where.sql}`,
+        where.params,
+      ),
+      connection.execute<Row[]>(
+        `select x.* ${SOURCE} ${where.sql}
+          order by coalesce(x.paid_at, x.created_at) desc, x.id desc limit ? offset ?`,
+        [...where.params, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+    ]);
     return { items: rows.map(toTenantRow), total: Number(counted[0]?.total ?? 0) };
   }
 

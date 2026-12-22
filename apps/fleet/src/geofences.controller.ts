@@ -65,8 +65,7 @@ export class GeofencesController extends BaseFleetController {
     if (this.ownerOperatorIdFromRequest(req)) throw new NotFoundException("Geofence zone not found");
   }
 
-  private async vehiclesInside(tenantId: string, zoneIds: string[], owned: AllowedVehicleIds): Promise<Map<string, number>> {
-    if (!owned) return this.geofenceEvaluator.occupantCounts(tenantId);
+  private async ownVehiclesInside(tenantId: string, zoneIds: string[], owned: AllowedVehicleIds): Promise<Map<string, number>> {
     const counts = await Promise.all(
       zoneIds.map(async (zoneId) => {
         const occupants = await this.geofenceEvaluator.occupants(tenantId, zoneId);
@@ -102,9 +101,12 @@ export class GeofencesController extends BaseFleetController {
   @ApiOkResponse({ description: "Geofence zones array", type: GeofenceZoneListResponse })
   async listGeofenceZones(@Query("status") status: string, @Req() req: FleetRequestContext) {
     const tenantId = this.tenantIdFromRequest(req);
-    const owned = await this.ownedVehicleIds(tenantId, req);
-    const zones = await this.geofenceZonesUseCase.list(tenantId, { status: (status as GeofenceZoneStatus | undefined) ?? "ACTIVE" });
-    const occupants = await this.vehiclesInside(tenantId, zones.map((zone) => zone.id), owned);
+    const [owned, zones, everyoneInside] = await Promise.all([
+      this.ownedVehicleIds(tenantId, req),
+      this.geofenceZonesUseCase.list(tenantId, { status: (status as GeofenceZoneStatus | undefined) ?? "ACTIVE" }),
+      this.ownerOperatorIdFromRequest(req) ? null : this.geofenceEvaluator.occupantCounts(tenantId),
+    ]);
+    const occupants = everyoneInside ?? (await this.ownVehiclesInside(tenantId, zones.map((zone) => zone.id), owned));
 
     // The count chip means vehicles inside the zone right now, which is not
     // the same as the vehicles assigned to watch it.

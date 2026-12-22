@@ -74,15 +74,17 @@ export class ListTenantInvoicesUseCase {
   async execute(tenantId: string, input: ListTenantInvoicesInput, now = new Date()) {
     const paging = clampPage(input.page, input.pageSize);
     const today = lagosDate(now);
-    const { graceDays } = await this.settings.get();
-    const page = await this.invoices.listForTenant({
-      tenantId,
-      ...resolveStatus(input.status),
-      q: input.q?.trim() || undefined,
-      today,
-      page: paging.page,
-      limit: paging.limit,
-    });
+    const [{ graceDays }, page] = await Promise.all([
+      this.settings.get(),
+      this.invoices.listForTenant({
+        tenantId,
+        ...resolveStatus(input.status),
+        q: input.q?.trim() || undefined,
+        today,
+        page: paging.page,
+        limit: paging.limit,
+      }),
+    ]);
     const periods = await this.periods.periodsForInvoices(page.items.map((row) => row.invoice.id));
     return success({
       items: page.items.map((row) =>

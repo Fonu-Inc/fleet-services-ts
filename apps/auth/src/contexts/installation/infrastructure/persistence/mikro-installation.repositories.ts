@@ -299,12 +299,14 @@ export class MikroInstallerRepository
   async list(filters: InstallerFilters, page: InstallerPageRequest): Promise<InstallerPage> {
     const em = await this.em();
     // A raw() key is spent once used, so each query gets its own filter.
-    const records = await em.find(InstallerRecord, installerWhere(filters), {
-      orderBy: { createdAt: 'desc', id: 'asc' },
-      limit: page.limit,
-      offset: (page.page - 1) * page.limit,
-    });
-    const total = await em.count(InstallerRecord, installerWhere(filters));
+    const [records, total] = await Promise.all([
+      em.find(InstallerRecord, installerWhere(filters), {
+        orderBy: { createdAt: 'desc', id: 'asc' },
+        limit: page.limit,
+        offset: (page.page - 1) * page.limit,
+      }),
+      em.count(InstallerRecord, installerWhere(filters)),
+    ]);
     return { items: records.map(toStoredInstaller), total };
   }
 

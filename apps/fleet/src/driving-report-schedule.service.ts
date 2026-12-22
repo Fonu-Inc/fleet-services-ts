@@ -133,15 +133,17 @@ export class DrivingReportScheduleService implements OnApplicationBootstrap, OnA
   /** The signed-in user's in-app driving reports, newest first, with how many are unread. */
   async inbox(tenantId: string, userId: string, limit: number, role?: string) {
     const connection = await this.connection();
-    const rows = await connection.execute<Array<{ id: string; period: ReportPeriod; figures: WeeklyDrivingFigures | string; created_at: Date; read_at: Date | null }>>(
-      `select id, period, figures, created_at, read_at from fleet_driving_reports
-       where tenant_id = ? and user_id = ? order by created_at desc limit ?`,
-      [tenantId, userId, limit],
-    );
-    const [{ unread }] = await connection.execute<Array<{ unread: number | string }>>(
-      `select count(*)::int as unread from fleet_driving_reports where tenant_id = ? and user_id = ? and read_at is null`,
-      [tenantId, userId],
-    );
+    const [rows, [{ unread }]] = await Promise.all([
+      connection.execute<Array<{ id: string; period: ReportPeriod; figures: WeeklyDrivingFigures | string; created_at: Date; read_at: Date | null }>>(
+        `select id, period, figures, created_at, read_at from fleet_driving_reports
+         where tenant_id = ? and user_id = ? order by created_at desc limit ?`,
+        [tenantId, userId, limit],
+      ),
+      connection.execute<Array<{ unread: number | string }>>(
+        `select count(*)::int as unread from fleet_driving_reports where tenant_id = ? and user_id = ? and read_at is null`,
+        [tenantId, userId],
+      ),
+    ]);
     return {
       unread: Number(unread),
       items: rows.map((row) => {

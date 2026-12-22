@@ -282,15 +282,17 @@ export class MikroInvoiceRepository implements InvoiceRepository {
     const connection = em.getConnection();
     const where = listWhere(filter);
 
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${LIST_SOURCE} ${where.sql}`,
-      [filter.today, ...where.params],
-    );
-    const rows = await connection.execute<Row[]>(
-      `select x.* ${LIST_SOURCE} ${where.sql}
-        order by x.created_at desc, x.id desc limit ? offset ?`,
-      [filter.today, ...where.params, filter.limit, (filter.page - 1) * filter.limit],
-    );
+    const [counted, rows] = await Promise.all([
+      connection.execute<Row[]>(
+        `select count(*) as total ${LIST_SOURCE} ${where.sql}`,
+        [filter.today, ...where.params],
+      ),
+      connection.execute<Row[]>(
+        `select x.* ${LIST_SOURCE} ${where.sql}
+          order by x.created_at desc, x.id desc limit ? offset ?`,
+        [filter.today, ...where.params, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+    ]);
 
     const items: InvoiceListRow[] = rows.map((row) => ({
       invoice: toInvoice(row),
@@ -416,21 +418,23 @@ export class MikroInvoiceRepository implements InvoiceRepository {
     const scope = tenantScopeClause(filter.scope);
     const narrowed = tenantFilterClause(filter);
     const params = [filter.tenantId, ...narrowed.params];
-    const rows = await connection.execute<Row[]>(
-      `select ${TENANT_ROW_COLUMNS} ${TENANT_SOURCE} ${scope} ${narrowed.sql}
-        order by i.due_date desc, i.id desc limit ? offset ?`,
-      [...params, filter.limit, (filter.page - 1) * filter.limit],
-    );
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${TENANT_SOURCE} ${scope} ${narrowed.sql}`,
-      params,
-    );
-    const open = await connection.execute<Row[]>(
-      `select coalesce(sum(i.total_kobo - i.amount_paid_kobo), 0) as open_kobo,
-              to_char(min(i.due_date), 'YYYY-MM-DD') as next_due
-         ${TENANT_SOURCE} ${tenantScopeClause('open')}`,
-      [filter.tenantId],
-    );
+    const [rows, counted, open] = await Promise.all([
+      connection.execute<Row[]>(
+        `select ${TENANT_ROW_COLUMNS} ${TENANT_SOURCE} ${scope} ${narrowed.sql}
+          order by i.due_date desc, i.id desc limit ? offset ?`,
+        [...params, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+      connection.execute<Row[]>(
+        `select count(*) as total ${TENANT_SOURCE} ${scope} ${narrowed.sql}`,
+        params,
+      ),
+      connection.execute<Row[]>(
+        `select coalesce(sum(i.total_kobo - i.amount_paid_kobo), 0) as open_kobo,
+                to_char(min(i.due_date), 'YYYY-MM-DD') as next_due
+           ${TENANT_SOURCE} ${tenantScopeClause('open')}`,
+        [filter.tenantId],
+      ),
+    ]);
     return {
       items: rows.map(toTenantRow),
       total: Number(counted[0]?.total ?? 0),

@@ -36,7 +36,18 @@ export class GetMeUseCase {
     if (!token) {
       throw new InvalidAccessTokenError();
     }
-    const actor = await resolveActorUser(token, this.tokenService, this.userRepo);
+    const caller = this.tokenService.resolveAccessToken(token);
+    if (!caller) {
+      throw new InvalidAccessTokenError();
+    }
+    const [actor, typeByToken, pinHash, idleMinutes] = await Promise.all([
+      resolveActorUser(token, this.tokenService, this.userRepo),
+      this.organizationTypes?.of(caller.tenantId),
+      this.pins?.findHash(caller.id),
+      this.policy?.mobileIdleTimeoutMinutes?.(),
+    ]);
+    // The stored account wins over a token issued before it moved organisation.
+    const organizationType = actor.tenantId === caller.tenantId ? typeByToken : await this.organizationTypes?.of(actor.tenantId);
 
     return {
       id: actor.id,
@@ -44,11 +55,11 @@ export class GetMeUseCase {
       fullName: actor.profile?.fullName ?? null,
       role: actor.role,
       tenantId: actor.tenantId,
-      organizationType: (await this.organizationTypes?.of(actor.tenantId)) ?? null,
+      organizationType: organizationType ?? null,
       accountStatus: actor.accountStatus,
-      hasPin: this.pins ? (await this.pins.findHash(actor.id)) !== null : false,
+      hasPin: pinHash != null,
       // The mobile app signs out locally after this many idle days, matching the server.
-      mobileSessionIdleDays: this.policy?.mobileIdleTimeoutMinutes ? (await this.policy.mobileIdleTimeoutMinutes()) / (24 * 60) : null,
+      mobileSessionIdleDays: idleMinutes == null ? null : idleMinutes / (24 * 60),
       tokenPreview: authorizationHeader?.slice(0, 18) ?? null,
     };
   }

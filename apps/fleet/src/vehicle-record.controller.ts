@@ -89,12 +89,14 @@ export class VehicleRecordController extends VehiclesControllerBase {
   async getVehicle(@Param("id") id: string, @Req() req: FleetRequestContext, @Query("view") view?: string): Promise<VehicleResponse> {
     const tenantId = this.tenantIdFromRequest(req);
     await this.assertOwnsVehicle(this.listVehiclesUseCase, tenantId, id, req);
-    const [vehicle] = await this.withLatestReadings(
+    const reading = this.withLatestReadings(
       tenantId,
-      [await this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId))],
+      [id],
+      this.runFleetUseCase(() => this.getVehicleUseCase.execute(id, tenantId)).then((found) => [found]),
     );
-    if (view === "summary") return vehicle as unknown as VehicleResponse;
-    const [devices, maintenanceRecords, trips] = await Promise.all([
+    if (view === "summary") return (await reading)[0] as unknown as VehicleResponse;
+    const [[vehicle], devices, maintenanceRecords, trips] = await Promise.all([
+      reading,
       this.listDevicesUseCase.execute({ tenantId, vehicleId: id }).catch(() => []),
       this.maintenanceRecordsUseCase.list(tenantId, { vehicleId: id }).catch(() => []),
       this.listVehicleTripsUseCase.execute(id, tenantId).catch(() => []),

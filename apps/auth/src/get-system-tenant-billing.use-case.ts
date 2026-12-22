@@ -52,10 +52,8 @@ export class GetSystemTenantBillingUseCase {
     await ensureSystemActor(accessToken, this.tokenService, this.users, {
       forbiddenMessage: 'You are not permitted to view tenant billing',
     });
-    const tenant = (await this.tenants.list(accessToken, {})).find((row) => row.id === tenantId);
-    if (!tenant) throw new SystemTenantNotFoundError();
-
-    const [licence, open, lastPayment, stage, wallet, onboarding] = await Promise.all([
+    const [tenants, licence, open, lastPayment, stage, wallet, onboarding] = await Promise.all([
+      this.tenants.list(accessToken, {}),
       this.licences.findActiveByTenant(tenantId),
       this.invoices.listForTenant({ tenantId, scope: 'open', page: 1, limit: OPEN_INVOICE_PAGE }),
       this.collections.lastPaymentForTenant(tenantId),
@@ -63,6 +61,9 @@ export class GetSystemTenantBillingUseCase {
       this.wallets.findByTenantId(tenantId),
       this.onboarding.findByTenantId(tenantId),
     ]);
+    const tenant = tenants.find((row) => row.id === tenantId);
+    if (!tenant) throw new SystemTenantNotFoundError();
+
     const planEntitlements = tenant.planCode
       ? await this.entitlements.findByPlanCode(tenant.planCode).catch(() => null)
       : null;

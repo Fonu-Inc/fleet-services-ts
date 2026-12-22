@@ -465,20 +465,23 @@ export class ListSystemTenantsUseCase {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.userRepository);
     const scope = await this.backOffice?.of(actor);
     if (!scope) {
-      await this.ensureSystemViewer(accessToken);
+      this.assertSystemViewer(actor);
     }
-    const tenants = (await this.rows(filters)).filter((tenant) => !scope || inScope(scope, tenant));
-    await this.attachSupportPartners(tenants);
+    const [rows, assigned] = await Promise.all([this.rows(filters), this.supportPartners?.findAll()]);
+    const tenants = rows.filter((tenant) => !scope || inScope(scope, tenant));
+    if (assigned) await this.attachSupportPartners(tenants, assigned);
     return tenants;
   }
 
-  private async attachSupportPartners(tenants: SystemTenantRow[]) {
-    if (!this.supportPartners || tenants.length === 0) return;
-    const assignments = new Map((await this.supportPartners.findAll()).map((row) => [row.tenantId, row.partnerUserId]));
+  private async attachSupportPartners(
+    tenants: SystemTenantRow[],
+    assigned: Awaited<ReturnType<SupportPartnerAssignmentRepository['findAll']>>,
+  ) {
+    if (tenants.length === 0) return;
+    const assignments = new Map(assigned.map((row) => [row.tenantId, row.partnerUserId]));
     const names = new Map<string, string>();
-    for (const partnerId of new Set(assignments.values())) {
-      const user = await this.userRepository.findById(partnerId);
-      if (user) names.set(partnerId, user.profile?.fullName?.trim() || user.email);
+    for (const user of await this.usersById(assignments.values())) {
+      names.set(user.id, user.profile?.fullName?.trim() || user.email);
     }
     for (const tenant of tenants) {
       const partnerId = assignments.get(tenant.id);
@@ -486,54 +489,54 @@ export class ListSystemTenantsUseCase {
     }
   }
 
+  private async usersById(ids: Iterable<string>): Promise<StoredUser[]> {
+    const users = await Promise.all([...new Set(ids)].map((id) => this.userRepository.findById(id)));
+    return users.filter((user) => user !== null);
+  }
+
   private async rows(filters: SystemTenantFilters): Promise<SystemTenantRow[]> {
-    const tenants =
+    const listing =
       this.config.persistence.backend === 'in-memory'
-        ? await this.listInMemory()
-        : await this.listDatabase();
-    await this.resolvePlans(tenants);
-    await this.attachOverdueInvoices(tenants);
-    await this.attachCollections(tenants);
-    await this.attachSuspensions(tenants);
-    return this.applyFilters(await this.withoutClosedAccountTypes(tenants), filters);
+        ? this.listInMemory()
+        : this.listDatabase();
+    // Each fills its own columns, so their reads run alongside the listing.
+    const [tenants, roots] = await Promise.all([
+      listing,
+      this.flags?.roots(),
+      this.resolvePlans(listing),
+      this.attachOverdueInvoices(listing),
+      this.attachCollections(listing),
+      this.attachSuspensions(listing),
+    ]);
+    return this.applyFilters(this.withoutClosedAccountTypes(tenants, roots), filters);
   }
 
   /** A switched-off account type is hidden from every portal, this list included. */
-  private async withoutClosedAccountTypes(tenants: SystemTenantRow[]): Promise<SystemTenantRow[]> {
-    if (!this.flags) return tenants;
-    const roots = await this.flags.roots();
-    if (roots.owner_operator && roots.enterprise) return tenants;
+  private withoutClosedAccountTypes(
+    tenants: SystemTenantRow[],
+    roots?: Awaited<ReturnType<FeatureFlagsService['roots']>>,
+  ): SystemTenantRow[] {
+    if (!roots || (roots.owner_operator && roots.enterprise)) return tenants;
     return tenants.filter((tenant) => !tenant.organizationType || roots[tenant.organizationType] !== false);
   }
 
-  private async attachSuspensions(tenants: SystemTenantRow[]) {
-    const suspended = tenants.filter((tenant) => tenant.status === 'suspended');
-    if (suspended.length === 0) {
-      return;
-    }
-    const byTenantId = new Map(
-      (await this.suspensionRepository.findAll()).map((entry) => [entry.tenantId, entry]),
-    );
-    const names = new Map<string, string | null>();
+  private async attachSuspensions(listing: Promise<SystemTenantRow[]>) {
+    const [tenants, entries] = await Promise.all([listing, this.suspensionRepository.findAll()]);
+    const byTenantId = new Map(entries.map((entry) => [entry.tenantId, entry]));
+    const suspended = tenants.filter((tenant) => tenant.status === 'suspended' && byTenantId.has(tenant.id));
+    const suspenders = await this.usersById(suspended.map((tenant) => byTenantId.get(tenant.id)!.suspendedBy));
+    const names = new Map(suspenders.map((user) => [user.id, user.profile?.fullName ?? user.email]));
     for (const tenant of suspended) {
-      const entry = byTenantId.get(tenant.id);
-      if (!entry) continue;
-      if (!names.has(entry.suspendedBy)) {
-        const actor = await this.userRepository.findById(entry.suspendedBy);
-        names.set(entry.suspendedBy, actor ? (actor.profile?.fullName ?? actor.email) : null);
-      }
+      const entry = byTenantId.get(tenant.id)!;
       tenant.suspendedAt = entry.suspendedAt.toISOString();
       tenant.suspendedByName = names.get(entry.suspendedBy) ?? null;
       tenant.suspensionReason = entry.reason;
     }
   }
 
-  private async attachCollections(tenants: SystemTenantRow[]) {
-    if (tenants.length === 0) {
-      return;
-    }
+  private async attachCollections(listing: Promise<SystemTenantRow[]>) {
     const { from, to } = lagosMonthBounds(new Date());
-    const kobo = await this.collections.collectedKoboByTenant(from, to);
+    const [tenants, kobo] = await Promise.all([listing, this.collections.collectedKoboByTenant(from, to)]);
     for (const tenant of tenants) {
       tenant.collectedThisMonthNgn = (kobo.get(tenant.id) ?? 0) / 100;
       tenant.monthlyRevenueNgn = tenant.collectedThisMonthNgn;
@@ -541,11 +544,9 @@ export class ListSystemTenantsUseCase {
   }
 
   /** Each tenant's plan from its licence period, else the onboarding plan, with name, tier and limits. */
-  private async resolvePlans(tenants: SystemTenantRow[]) {
-    if (tenants.length === 0) {
-      return;
-    }
-    const [plans, licenceCodes, cycles, m2m, entitlements, overrides] = await Promise.all([
+  private async resolvePlans(listing: Promise<SystemTenantRow[]>) {
+    const [tenants, plans, licenceCodes, cycles, m2m, entitlements, overrides] = await Promise.all([
+      listing,
       this.planRepository.findAll(),
       this.licencePeriods.currentPlanCodes(),
       this.licencePeriods.currentBillingCycles(),
@@ -575,9 +576,8 @@ export class ListSystemTenantsUseCase {
     }
   }
 
-  private async attachOverdueInvoices(tenants: SystemTenantRow[]) {
-    if (tenants.length === 0) return;
-    const counts = await this.invoices.countOverdueByTenant(lagosDate(new Date()));
+  private async attachOverdueInvoices(listing: Promise<SystemTenantRow[]>) {
+    const [tenants, counts] = await Promise.all([listing, this.invoices.countOverdueByTenant(lagosDate(new Date()))]);
     for (const tenant of tenants) {
       tenant.overdueInvoices = counts.get(tenant.id) ?? 0;
     }
@@ -603,13 +603,17 @@ export class ListSystemTenantsUseCase {
       this.tokenService,
       this.userRepository,
     );
+    this.assertSystemViewer(actor);
+    return actor;
+  }
+
+  private assertSystemViewer(actor: StoredUser) {
     if (
       actor.tenantId !== SYSTEM_TENANT_ID ||
       !SYSTEM_VIEWER_ROLES.has(actor.role)
     ) {
       throw new ForbiddenError('You are not permitted to view tenants');
     }
-    return actor;
   }
 
   private applyFilters(
@@ -771,6 +775,7 @@ export class ListSystemTenantsUseCase {
       deviceCounts,
       businessInfoRows,
       organizationTypesRows,
+      terminatedIds,
     ] = await Promise.all([
       connection.execute<UserRow[]>(
         'select id, email, tenant_id, role_id, account_status, profile, created_at from auth_users where tenant_id <> ? order by created_at asc',
@@ -790,6 +795,7 @@ export class ListSystemTenantsUseCase {
       this.countByTenant(connection, 'fleet_devices'),
       this.selectBusinessInfo(connection),
       this.selectOrganizationTypes(connection),
+      this.terminationRepository.listTenantIds(),
     ]);
 
     const onboardingByTenantId = new Map<string, StoredTenantOnboarding>();
@@ -964,7 +970,7 @@ export class ListSystemTenantsUseCase {
     tenantIds.delete('');
     // Platform stock sits in fleet_devices under the system tenant.
     tenantIds.delete(SYSTEM_TENANT_ID);
-    const terminatedTenantIds = new Set(await this.terminationRepository.listTenantIds());
+    const terminatedTenantIds = new Set(terminatedIds);
     const firstFleetRowAt = new Map<string, string>();
     for (const row of [...vehicleCounts, ...driverCounts, ...deviceCounts]) {
       const tenantId = row.tenant_id?.toString();

@@ -157,15 +157,17 @@ export class MikroPlatformUsageQuery implements PlatformUsageQuery {
 
   async list(filters: UsageEventFilters, page: number, limit: number): Promise<UsageEventPage> {
     const where = eventFilters(filters);
-    const [count] = await this.run(`select count(*)::bigint as total from platform_usage_events e where ${where.sql}`, where.params);
-    const rows = await this.run(
-      `with ${RATES_CTE}
-       select ${VIEW_SELECT} from ${VIEW_FROM}
-        where ${where.sql}
-        order by e.occurred_at desc, e.id
-        limit ? offset ?`,
-      [...where.params, limit, (page - 1) * limit],
-    );
+    const [[count], rows] = await Promise.all([
+      this.run(`select count(*)::bigint as total from platform_usage_events e where ${where.sql}`, where.params),
+      this.run(
+        `with ${RATES_CTE}
+         select ${VIEW_SELECT} from ${VIEW_FROM}
+          where ${where.sql}
+          order by e.occurred_at desc, e.id
+          limit ? offset ?`,
+        [...where.params, limit, (page - 1) * limit],
+      ),
+    ]);
     return { items: rows.map(toView), total: num(count?.total), page, limit };
   }
 

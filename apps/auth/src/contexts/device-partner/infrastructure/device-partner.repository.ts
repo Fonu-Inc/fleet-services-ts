@@ -114,10 +114,12 @@ export class DevicePartnerRepository {
     if (filters.createdFrom) { where.push('created_at >= ?'); params.push(filters.createdFrom); }
     if (filters.createdTo) { where.push('created_at <= ?'); params.push(filters.createdTo); }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
-    const rows = await this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
-      [...params, page.limit, (page.page - 1) * page.limit]);
-    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from device_partners ${clause}`, params);
-    const counts = await this.sql<{ status: string; count: number }>('select status, count(*)::int count from device_partners group by status');
+    const [rows, [{ total }], counts] = await Promise.all([
+      this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
+        [...params, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ total: number }>(`select count(*)::int total from device_partners ${clause}`, params),
+      this.sql<{ status: string; count: number }>('select status, count(*)::int count from device_partners group by status'),
+    ]);
     return { items: rows.map(toPartner), total, counts: Object.fromEntries(counts.map((c) => [c.status, c.count])) as Record<string, number> };
   }
 
@@ -499,9 +501,11 @@ export class DevicePartnerRepository {
       params.push(...Array(5).fill(like(filters.search)));
     }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
-    const rows = await this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
-      [...params, page.limit, (page.page - 1) * page.limit]);
-    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params);
+    const [rows, [{ total }]] = await Promise.all([
+      this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
+        [...params, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params),
+    ]);
     return {
       items: rows.map((r) => ({
         id: r.id as string, imei: r.imei as string, state: r.state as PartnerUnitState,

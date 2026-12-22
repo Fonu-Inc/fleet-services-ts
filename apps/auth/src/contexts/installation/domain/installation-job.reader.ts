@@ -93,7 +93,8 @@ export type JobEvent = { type: JobEventType; orderId: string; jobNumber: string;
 
 export interface InstallationJobReader {
   list(filters: JobFilters, page: JobPageRequest): Promise<{ items: JobRow[]; total: number }>;
-  count(filters: JobFilters): Promise<number>;
+  /** Every status, zero included, under the same filters. */
+  countByStatus(filters: Omit<JobFilters, 'statuses'>): Promise<Record<InstallationOrderStatus, number>>;
   deviceScope(query: DeviceScopeQuery): Promise<DeviceScopeEntry[]>;
   /** The installer's jobs, offers aside, per Lagos month of the measure's stamp, in one grouped query. */
   monthlyActivity(installerId: string, measure: ActivityMeasure, range: MonthRange): Promise<MonthlyCount[]>;

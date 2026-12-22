@@ -222,15 +222,17 @@ export class MikroQuotationRepository implements QuotationRepository {
     const connection = em.getConnection();
     const where = listWhere(filter);
 
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${LIST_SOURCE} ${where.sql}`,
-      where.params,
-    );
-    const rows = await connection.execute<Row[]>(
-      `select x.* ${LIST_SOURCE} ${where.sql}
-        order by x.created_at desc, x.id desc limit ? offset ?`,
-      [...where.params, filter.limit, (filter.page - 1) * filter.limit],
-    );
+    const [counted, rows] = await Promise.all([
+      connection.execute<Row[]>(
+        `select count(*) as total ${LIST_SOURCE} ${where.sql}`,
+        where.params,
+      ),
+      connection.execute<Row[]>(
+        `select x.* ${LIST_SOURCE} ${where.sql}
+          order by x.created_at desc, x.id desc limit ? offset ?`,
+        [...where.params, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+    ]);
 
     const items: QuotationListRow[] = rows.map((row) => ({
       quotation: toQuotation(row),
@@ -299,15 +301,17 @@ export class MikroQuotationRepository implements QuotationRepository {
     const where = tenantWhere(filter);
     const base = [filter.now, filter.tenantId, ...where.params];
 
-    const counted = await connection.execute<Row[]>(
-      `select count(*) as total ${TENANT_SOURCE} ${where.sql}`,
-      base,
-    );
-    const rows = await connection.execute<Row[]>(
-      `select x.* ${TENANT_SOURCE} ${where.sql}
-        order by x.created_at desc, x.id desc limit ? offset ?`,
-      [...base, filter.limit, (filter.page - 1) * filter.limit],
-    );
+    const [counted, rows] = await Promise.all([
+      connection.execute<Row[]>(
+        `select count(*) as total ${TENANT_SOURCE} ${where.sql}`,
+        base,
+      ),
+      connection.execute<Row[]>(
+        `select x.* ${TENANT_SOURCE} ${where.sql}
+          order by x.created_at desc, x.id desc limit ? offset ?`,
+        [...base, filter.limit, (filter.page - 1) * filter.limit],
+      ),
+    ]);
     return { items: await this.tenantRows(em, rows), total: Number(counted[0]?.total ?? 0) };
   }
 

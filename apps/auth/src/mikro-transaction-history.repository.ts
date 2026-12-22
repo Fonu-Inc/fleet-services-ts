@@ -144,18 +144,20 @@ export class MikroTransactionHistoryRepository implements TransactionHistoryRepo
     const connection = (await getAuthOrm(this.config.db)).em.getConnection();
     const base = [tenantId, tenantId, ...where.params];
 
-    const [{ count }] = await connection.execute<Array<{ count: number }>>(
-      `${HISTORY} select count(*)::int as count from typed ${where.sql}`,
-      base,
-    );
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 50;
-    const rows = await connection.execute<Raw[]>(
-      `${HISTORY} select * from typed ${where.sql}
-        order by created_at desc, seq desc nulls last, id desc
-        limit ? offset ?`,
-      [...base, limit, (page - 1) * limit],
-    );
+    const [[{ count }], rows] = await Promise.all([
+      connection.execute<Array<{ count: number }>>(
+        `${HISTORY} select count(*)::int as count from typed ${where.sql}`,
+        base,
+      ),
+      connection.execute<Raw[]>(
+        `${HISTORY} select * from typed ${where.sql}
+          order by created_at desc, seq desc nulls last, id desc
+          limit ? offset ?`,
+        [...base, limit, (page - 1) * limit],
+      ),
+    ]);
     return { items: rows.map(toRow), total: Number(count) };
   }
 }

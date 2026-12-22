@@ -35,11 +35,9 @@ describe("ListVehiclesUseCase pages", () => {
     for (const plate of ["P-1", "P-2", "P-3", "P-4", "P-5"]) {
       await create.execute({ plateNumber: plate, model: "T", tenantId: "t1" });
     }
-    const drivers = { findByIds: vi.fn(async () => []) };
+    const page = await new ListVehiclesUseCase(vehicles, {} as never).findPage({ tenantId: "t1" }, 2, 2);
 
-    const page = await new ListVehiclesUseCase(vehicles, drivers as never).executePage({ tenantId: "t1" }, 2, 2);
-
-    expect(page.items.map((v) => v.plateNumber)).toEqual(["P-3", "P-4"]);
+    expect(page.vehicles.map((v) => v.plateNumber)).toEqual(["P-3", "P-4"]);
     expect(page.meta).toEqual({ total: 5, page: 2, limit: 2, totalPages: 3 });
   });
 });

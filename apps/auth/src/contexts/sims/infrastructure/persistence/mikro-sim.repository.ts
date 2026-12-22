@@ -89,18 +89,20 @@ export class MikroSimRepository implements SimRepository {
     }
 
     const where = conditions.length ? `where ${conditions.join(' and ')}` : '';
-    const countRows = await conn.execute<Array<{ count: string }>>(
-      `select count(*)::int as count from iot_sims ${where}`,
-      params,
-    );
-    const total = Number(countRows[0]?.count ?? 0);
 
     const paging = filters?.unpaged ? '' : ' limit ? offset ?';
     const pagingParams = filters?.unpaged ? [] : this.pageParams(filters);
-    const rows = await conn.execute<Record<string, unknown>[]>(
-      `select * from iot_sims ${where} order by created_at desc, id${paging}`,
-      [...params, ...pagingParams],
-    );
+    const [countRows, rows] = await Promise.all([
+      conn.execute<Array<{ count: string }>>(
+        `select count(*)::int as count from iot_sims ${where}`,
+        params,
+      ),
+      conn.execute<Record<string, unknown>[]>(
+        `select * from iot_sims ${where} order by created_at desc, id${paging}`,
+        [...params, ...pagingParams],
+      ),
+    ]);
+    const total = Number(countRows[0]?.count ?? 0);
 
     const em = orm.em.fork();
     return { items: rows.map((r) => toStored(em.map(IotSimRecord, r))), total };

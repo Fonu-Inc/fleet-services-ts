@@ -170,12 +170,11 @@ export class ManageInstallationOrdersUseCases {
       filters.orderIds = [...waitlist.attention].filter(([, reason]) => (reason !== null) === query.requiresAttention).map(([id]) => id);
     }
     // Tab badges: the same filters with the status left out.
-    const [found, ...counts] = await Promise.all([
+    const [found, countsByStatus] = await Promise.all([
       this.jobs.list({ ...filters, statuses: statuses?.length ? statuses : undefined }, { page, limit }),
-      ...INSTALLATION_ORDER_STATUSES.map((status) => this.jobs.count({ ...filters, statuses: [status] })),
+      this.jobs.countByStatus(filters),
     ]);
-    const countsByStatus = Object.fromEntries(INSTALLATION_ORDER_STATUSES.map((status, i) => [status, counts[i]]));
-    const attention = waitlist?.attention ?? await this.attentionOf(found.items.filter((row) => row.order.status === 'unassigned'));
+    const attention = waitlist?.attention ?? this.attentionOf(found.items.filter((row) => row.order.status === 'unassigned'));
     return {
       items: await this.items(found.items, attention),
       page,
@@ -339,9 +338,10 @@ export class ManageInstallationOrdersUseCases {
     return requireStaff({ tokens: this.tokens, access: this.access, users: this.users }, accessToken, permission);
   }
 
-  private async items(rows: JobRow[], attention: Attention = new Map()) {
+  private async items(rows: JobRow[], judging: Attention | Promise<Attention> = new Map()) {
     const orders = rows.map((row) => row.order);
-    const [devices, installers, issues] = await Promise.all([
+    const [attention, devices, installers, issues] = await Promise.all([
+      judging,
       devicesForJobs(this.devices, rows.map((row) => ({ tenantId: row.order.tenantId, deviceId: row.firstFleetDeviceId }))),
       this.installersById(orders.flatMap((order) => (order.installerId ? [order.installerId] : []))),
       this.latestIssues(orders),

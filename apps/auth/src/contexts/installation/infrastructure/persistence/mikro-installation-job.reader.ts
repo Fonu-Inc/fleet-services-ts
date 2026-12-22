@@ -16,7 +16,7 @@ import type {
   MonthlyCount,
   MonthRange,
 } from '@auth/installation/domain/installation-job.reader';
-import { INSTALLATION_SLOT_HOURS } from '@auth/installation/domain/installation-order';
+import { INSTALLATION_ORDER_STATUSES, INSTALLATION_SLOT_HOURS, type InstallationOrderStatus } from '@auth/installation/domain/installation-order';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
 
 type Row = Record<string, unknown> & { total: number };
@@ -247,7 +247,20 @@ export class MikroInstallationJobReader implements InstallationJobReader {
     return { items: [], total: page.page > 1 ? await this.count(filters) : 0 };
   }
 
-  async count(filters: JobFilters): Promise<number> {
+  async countByStatus(filters: Omit<JobFilters, 'statuses'>): Promise<Record<InstallationOrderStatus, number>> {
+    const orm = await getAuthOrm(this.config.db);
+    const where = whereOf(filters);
+    const rows = await orm.em
+      .getConnection()
+      .execute<Array<{ status: InstallationOrderStatus; total: number }>>(
+        `select o.status, count(*)::int as total ${COUNT_FROM} ${where.sql} group by o.status`,
+        where.params,
+      );
+    const totals = new Map(rows.map((row) => [row.status, Number(row.total)]));
+    return Object.fromEntries(INSTALLATION_ORDER_STATUSES.map((status) => [status, totals.get(status) ?? 0])) as Record<InstallationOrderStatus, number>;
+  }
+
+  private async count(filters: JobFilters): Promise<number> {
     const orm = await getAuthOrm(this.config.db);
     const where = whereOf(filters);
     const [row] = await orm.em

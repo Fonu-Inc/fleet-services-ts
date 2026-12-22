@@ -56,14 +56,16 @@ export class MikroBlockedIpRepository implements BlockedIpRepository {
     const whereClause = conditions.length ? `where ${conditions.join(' and ')}` : '';
     const offset = filters.offset ?? 0;
     const limit = filters.limit ?? 50;
-    const rows = await orm.em.getConnection().execute<BlockedIpRecord[]>(
-      `select * from blocked_ips ${whereClause} order by blocked_at desc limit ? offset ?`,
-      [...params, limit, offset],
-    );
-    const countRows = await orm.em.getConnection().execute<Array<{ count: string }>>(
-      `select count(*)::int as count from blocked_ips ${whereClause}`,
-      params,
-    );
+    const [rows, countRows] = await Promise.all([
+      orm.em.getConnection().execute<BlockedIpRecord[]>(
+        `select * from blocked_ips ${whereClause} order by blocked_at desc limit ? offset ?`,
+        [...params, limit, offset],
+      ),
+      orm.em.getConnection().execute<Array<{ count: string }>>(
+        `select count(*)::int as count from blocked_ips ${whereClause}`,
+        params,
+      ),
+    ]);
     return {
       items: rows.map((r) => toStored(r as unknown as BlockedIpRecord)),
       total: Number(countRows[0]?.count ?? 0),

@@ -18,10 +18,11 @@ export abstract class VehiclesControllerBase extends BaseFleetController {
   }
 
   /** Fuel and odometer as the vehicle's tracker last reported them; null until it reports one. */
-  protected async withLatestReadings<V extends { id: string }>(tenantId: string, vehicles: V[]) {
-    const positions = await this.positions
-      .findByVehicleIds(tenantId, vehicles.map((vehicle) => vehicle.id))
-      .catch(() => new Map<string, VehiclePosition>());
+  protected async withLatestReadings<V extends { id: string }>(tenantId: string, vehicleIds: string[], loading: Promise<V[]>) {
+    const [vehicles, positions] = await Promise.all([
+      loading,
+      this.positions.findByVehicleIds(tenantId, vehicleIds).catch(() => new Map<string, VehiclePosition>()),
+    ]);
     return vehicles.map((vehicle) => ({
       ...vehicle,
       fuelLevelPercent: positions.get(vehicle.id)?.fuelLevelPercent ?? null,
