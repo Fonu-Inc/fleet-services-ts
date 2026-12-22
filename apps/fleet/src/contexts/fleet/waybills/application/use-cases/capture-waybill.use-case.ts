@@ -59,6 +59,7 @@ export class CaptureWaybillUseCase {
       key,
       body: command.buffer,
       contentType: command.contentType,
+      usage: { tenantId: command.tenantId, objectKind: "fleet/waybills" },
     });
 
     const waybill = Waybill.capture({

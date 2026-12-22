@@ -41,6 +41,7 @@ const ADMIN_RESOURCES = {
   upgrade_review: "Organisation type change requests",
   plans: "Subscription plans and entitlements",
   billing: "Platform billing, wallets and communication rates",
+  platform_costs: "What the platform costs Fonu: the usage log, provider invoices and reconciliation",
   devices: "The device catalog and inventory",
   device_requests: "Customers' device provisioning requests and their decisions",
   sims: "SIM stock, batches and requests",

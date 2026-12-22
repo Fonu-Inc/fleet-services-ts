@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import {
   DeleteObjectCommand,
   ListObjectsV2Command,
@@ -9,11 +9,13 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AppConfigService } from "@shared/config";
-import type {
-  GetObjectUrlInput,
-  ObjectStorageConfig,
-  PutObjectInput,
-  PutObjectUrlInput,
+import {
+  OBJECT_UPLOAD_SINK,
+  type GetObjectUrlInput,
+  type ObjectStorageConfig,
+  type ObjectUploadSink,
+  type PutObjectInput,
+  type PutObjectUrlInput,
 } from "./object-storage.types";
 
 type Visibility = "private" | "public";
@@ -22,8 +24,12 @@ type Visibility = "private" | "public";
 export class ObjectStorageService {
   private readonly client: S3Client;
   private readonly config: ObjectStorageConfig;
+  private readonly logger = new Logger(ObjectStorageService.name);
 
-  constructor(@Inject(AppConfigService) appConfig: AppConfigService) {
+  constructor(
+    @Inject(AppConfigService) appConfig: AppConfigService,
+    @Optional() @Inject(OBJECT_UPLOAD_SINK) private readonly uploadSink: ObjectUploadSink | null = null,
+  ) {
     this.config = appConfig.objectStorage;
     this.client = new S3Client({
       region: this.config.region,
@@ -104,8 +110,28 @@ export class ObjectStorageService {
     if (visibility === "public") command.ACL = "public-read";
 
     await this.client.send(new PutObjectCommand(command));
+    this.reportUpload(input, objectKey, visibility);
 
     return objectKey;
+  }
+
+  private reportUpload(input: PutObjectInput, objectKey: string, visibility: Visibility): void {
+    if (!this.uploadSink) return;
+    const bytes = typeof input.body === "string" ? Buffer.byteLength(input.body) : input.body.byteLength;
+    const upload = {
+      key: objectKey,
+      bytes,
+      contentType: input.contentType ?? null,
+      visibility,
+      provider: this.config.provider,
+      tenantId: input.usage?.tenantId ?? null,
+      objectKind: input.usage?.objectKind ?? objectKindOf(input.key),
+      actorId: input.usage?.actorId ?? null,
+      uploadedAt: new Date(),
+    };
+    void this.uploadSink.uploaded(upload).catch((error: unknown) =>
+      this.logger.warn(`object_upload_report_failed:${objectKey}:${error instanceof Error ? error.message : String(error)}`),
+    );
   }
 
   async createPresignedUploadUrl(input: PutObjectUrlInput): Promise<string> {
@@ -153,4 +179,9 @@ export class ObjectStorageService {
   private resolveBucket(visibility: Visibility = "private"): string {
     return visibility === "public" ? this.config.publicBucket || this.config.bucket : this.config.bucket;
   }
+}
+
+/** The first two key segments, e.g. "auth/kyc" or "system/device-partners". */
+function objectKindOf(key: string): string {
+  return key.replace(/^\/+/, "").split("/").slice(0, 2).join("/");
 }

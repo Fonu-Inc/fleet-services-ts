@@ -20,9 +20,12 @@ export class MikroPlatformUsageRepository implements PlatformUsageRepository {
     return orm.em.fork().getConnection();
   }
 
-  async append(event: PlatformUsageEvent): Promise<void> {
+  async append(event: PlatformUsageEvent): Promise<{ id: string; created: boolean }> {
     const connection = await this.connection();
-    await insertPlatformUsageEvent((sql, params) => connection.execute(sql, params), event);
+    const id = await insertPlatformUsageEvent((sql, params) => connection.execute(sql, params), event);
+    if (id) return { id, created: true };
+    const [existing] = (await connection.execute('select id from platform_usage_events where source_id = ?', [event.sourceId])) as Array<{ id: string }>;
+    return { id: existing.id, created: false };
   }
 
   async recordOutcome(kind: PlatformUsageKind, provider: string, providerReference: string, outcome: string): Promise<boolean> {

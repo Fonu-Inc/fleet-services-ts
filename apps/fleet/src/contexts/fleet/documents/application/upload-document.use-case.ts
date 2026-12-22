@@ -76,7 +76,12 @@ export class UploadDocumentUseCase {
     const key = `${cmd.tenantId}/${cmd.entityType}/${cmd.entityId}/${cmd.docType}/${id}-${cmd.filename}`;
 
     try {
-      await this.storage.putObject({ key, body: cmd.buffer, contentType: cmd.contentType });
+      await this.storage.putObject({
+        key,
+        body: cmd.buffer,
+        contentType: cmd.contentType,
+        usage: { tenantId: cmd.tenantId, objectKind: `fleet/${cmd.entityType}-documents`, actorId: cmd.uploadedBy },
+      });
     } catch (error) {
       await this.storageReporter.recordDeletion(cmd.tenantId, cmd.buffer.byteLength);
       throw error;

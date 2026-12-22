@@ -8,10 +8,12 @@ import {
   type TaxIdentificationQuery,
   type VehicleRegistrationQuery,
 } from '../domain/kyc';
-import type {
-  KycCheckSupport,
-  KycStoredCheckResult,
-  KycVerification,
+import type { KycCallContext } from '../domain/kyc-audit';
+import {
+  auditSubjectOf,
+  type KycCheckSupport,
+  type KycStoredCheckResult,
+  type KycVerification,
 } from '../domain/verification';
 
 export type CheckTarget = {
@@ -25,6 +27,11 @@ export function checkTargetsFor(
   verification: KycVerification,
   check: KybVerificationCheck,
 ): CheckTarget[] {
+  const context: KycCallContext = {
+    verificationId: verification.id,
+    subjectType: auditSubjectOf(verification.subjectType),
+    subjectId: verification.subjectId,
+  };
   switch (check) {
     case 'cac_registration': {
       const rcNumber = verification.rcNumber;
@@ -34,7 +41,7 @@ export function checkTargetsFor(
       return [
         {
           reference: rcNumber,
-          run: () => registries.verifyCacRegistration(query),
+          run: () => registries.verifyCacRegistration(query, context),
         },
       ];
     }
@@ -49,7 +56,7 @@ export function checkTargetsFor(
       return [
         {
           reference: taxIdentificationNumber,
-          run: () => registries.verifyTaxIdentification(query),
+          run: () => registries.verifyTaxIdentification(query, context),
         },
       ];
     }
@@ -67,7 +74,7 @@ export function checkTargetsFor(
       return [
         {
           reference: identifier.value,
-          run: () => registries.verifyIdentity(query),
+          run: () => registries.verifyIdentity(query, context),
         },
       ];
     }
@@ -80,7 +87,7 @@ export function checkTargetsFor(
         };
         return {
           reference: vehicle.registrationNumber,
-          run: () => registries.verifyVehicleRegistration(query),
+          run: () => registries.verifyVehicleRegistration(query, context),
         };
       });
   }

@@ -394,6 +394,7 @@ import { InMemoryTenantHoldRepository } from "./contexts/fleet/tenant-hold/infra
 import { MikroTenantHoldRepository } from "./contexts/fleet/tenant-hold/infrastructure/mikro-tenant-hold.repository";
 import { StorageReconciliationService } from "./storage-reconciliation.service";
 import { StorageReporterService } from "./storage-reporter.service";
+import { FleetObjectUploadUsageModule } from "./object-upload-usage.sink";
 import { StorageUsageController } from "./storage-usage.controller";
 import { StorageUsageService } from "./storage-usage.service";
 import { STORAGE_USAGE_REPOSITORY } from "./storage-usage.repository";
@@ -414,7 +415,7 @@ import { InsightsHistoryUseCase } from "./contexts/fleet/reports/application/ins
 import { HttpDailyDrivingReader } from "./contexts/fleet/reports/infrastructure/http-daily-driving.reader";
 
 @Module({
-  imports: [DiscoveryModule, ConfigModule, LoggerModule, EventBusModule, ObjectStorageModule, MetricsModule, MailerModule],
+  imports: [DiscoveryModule, ConfigModule, LoggerModule, EventBusModule, FleetObjectUploadUsageModule, ObjectStorageModule, MetricsModule, MailerModule],
   controllers: [
     InternalFleetController,
     InternalDevicesController,

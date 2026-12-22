@@ -33,9 +33,14 @@ export class InternalCallerService {
     return service && allowed.includes(service) ? service : null;
   }
 
+  /** The tenant named on the call, or null when none is; does not verify the caller. */
+  actingTenant(headers: IncomingHeaders): string | null {
+    return single(headers[ACTING_FOR_TENANT_HEADER]) || null;
+  }
+
   /** The tenant the call is made for, or null when the caller is not one of allowed. */
   async tenantFor(headers: IncomingHeaders, allowed: readonly string[]): Promise<string | null> {
     if (!(await this.serviceFor(headers, allowed))) return null;
-    return single(headers[ACTING_FOR_TENANT_HEADER]) || null;
+    return this.actingTenant(headers);
   }
 }

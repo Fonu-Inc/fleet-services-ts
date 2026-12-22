@@ -350,6 +350,7 @@ export class AuthController extends BaseAuthController {
         // live in a public bucket/root when configured. Private business documents
         // such as fleet attachments still use presigned URLs elsewhere.
         visibility: usePublicMediaUrl ? 'public' : 'private',
+        usage: { tenantId, objectKind: `${service}/media` },
       });
 
       await this.storageQuota.record(tenantId, 'media', file.buffer.byteLength);

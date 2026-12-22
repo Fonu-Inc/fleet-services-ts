@@ -60,7 +60,7 @@ export function kycUsageEvent(auditId: string, occurredAt: Date, log: KycAuditLo
     provider: log.provider,
     providerReference: log.providerReference,
     units: 1,
-    recipientNetwork: null,
+    unitName: 'check',
     outcome: log.outcome === 'answered' ? (log.verdict ?? 'answered') : 'failed',
     isRetry: false,
     sourceId: `kyc:${auditId}`,
