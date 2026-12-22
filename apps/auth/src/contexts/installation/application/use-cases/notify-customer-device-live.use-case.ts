@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { EVENT_BUS, type EventBus } from '@shared/eventbus';
+import { EVENT_BUS, signNotification, type EventBus } from '@shared/eventbus';
 import { errorMessage } from '@shared/errors';
 import { emailButton, emailDetails, emailLayout, emailParagraph } from '@shared/mailer';
 import {
@@ -24,6 +24,7 @@ import { InstalledSimRegistrar } from '@auth/sims/application/services/installed
 import { TenantNotificationPublisher, type TenantNotification } from '../../../../tenant-notification.publisher';
 
 export const DEVICE_LIVE_EVENT = 'device.live';
+export const DEVICE_COMMUNICATING_EVENT = 'device.communicating';
 
 const lagosTime = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
 
@@ -48,11 +49,10 @@ export function liveMapUrl(appUrl: string, fleetVehicleId: string): string {
   return new URL(`/map?vehicle=${encodeURIComponent(fleetVehicleId)}`, appUrl).toString();
 }
 
-/** Email and SMS for one unit; the notification service drops channels the tenant has turned off. */
+/** The email for one unit; the in-app notice goes out as a DEVICE_LIVE_EVENT. */
 export function deviceLiveMessages(
   unit: LiveUnit,
   customerEmail: string | null,
-  phone: string | null,
   appUrl: string,
 ): Pick<TenantNotification, 'channel' | 'recipient' | 'content' | 'contentType'>[] {
   const subject = `Your tracker on ${unit.plate} is live`;
@@ -71,17 +71,13 @@ export function deviceLiveMessages(
     ...(customerEmail
       ? [{ channel: 'email' as const, recipient: customerEmail, content: `${subject}\n\n${emailLayout({ title: subject, body })}`, contentType: 'html' as const }]
       : []),
-    ...(phone
-      ? [{ channel: 'sms' as const, recipient: phone, content: `FleetPro: The tracker on ${unit.plate} is live and sending its location. See it on the map: ${url}` }]
-      : []),
   ];
 }
 
-/** Email and SMS when a unit first sends verified data during its job. */
+/** The email when a unit first sends verified data during its job; the in-app notice is a DEVICE_COMMUNICATING_EVENT. */
 export function deviceCommunicatingMessages(
   plate: string,
   customerEmail: string | null,
-  phone: string | null,
 ): Pick<TenantNotification, 'channel' | 'recipient' | 'content' | 'contentType'>[] {
   const subject = `Your tracker on ${plate} is now communicating with FleetPro`;
   const body = emailParagraph(`The tracker being fitted to ${escapeHtml(plate)} has sent its first data to FleetPro. The installer is finishing the setup; we will tell you when it is live.`);
@@ -89,7 +85,6 @@ export function deviceCommunicatingMessages(
     ...(customerEmail
       ? [{ channel: 'email' as const, recipient: customerEmail, content: `${subject}\n\n${emailLayout({ title: subject, body })}`, contentType: 'html' as const }]
       : []),
-    ...(phone ? [{ channel: 'sms' as const, recipient: phone, content: `FleetPro: ${subject}.` }] : []),
   ];
 }
 
@@ -141,10 +136,14 @@ export class NotifyCustomerDeviceLiveUseCase {
     const claim = await this.log.claimNotice(unit.id, order.id, 'communicating', now);
     if (!claim) return false;
     const email = await this.customerEmail(order);
-    const sends = deviceCommunicatingMessages(plate, email, order.siteContactPhone || null).map((message) => ({
+    const sends: { channel: string; send: () => Promise<unknown> }[] = deviceCommunicatingMessages(plate, email).map((message) => ({
       channel: message.channel,
       send: () => this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_communicating', ...message }),
     }));
+    sends.push({
+      channel: 'in_app',
+      send: () => this.publishEvent(order.tenantId, DEVICE_COMMUNICATING_EVENT, { device_id: fleetDeviceId, plate, order_number: order.orderNumber }),
+    });
     return this.deliver(order, unit, 'communicating', claim.sentChannels, sends, now);
   }
 
@@ -281,26 +280,26 @@ export class NotifyCustomerDeviceLiveUseCase {
 
   private async liveSends(order: StoredInstallationOrder, unit: LiveUnit): Promise<{ channel: string; send: () => Promise<unknown> }[]> {
     const email = await this.customerEmail(order);
-    const messages = deviceLiveMessages(unit, email, order.siteContactPhone || null, this.config.app.tenantAppUrl).map((message) => ({
+    const messages = deviceLiveMessages(unit, email, this.config.app.tenantAppUrl).map((message) => ({
       channel: message.channel,
       send: () => this.publisher.notify({ tenantId: order.tenantId, notificationType: 'device_live', ...message }),
     }));
     return [...messages, {
       channel: 'in_app',
-      send: () => this.bus.publish(`tm.${order.tenantId}.${DEVICE_LIVE_EVENT}`, {
-        id: randomUUID(),
-        type: DEVICE_LIVE_EVENT,
-        version: 1,
-        occurred_at: new Date().toISOString(),
-        tenant_id: order.tenantId,
-        data: {
-          vehicle_id: unit.fleetVehicleId,
-          vehicle_name: unit.vehicleName,
-          plate: unit.plate,
-          imei_last4: unit.device.imei.slice(-4),
-          connected_at: unit.connectedAt.toISOString(),
-        },
+      send: () => this.publishEvent(order.tenantId, DEVICE_LIVE_EVENT, {
+        vehicle_id: unit.fleetVehicleId,
+        vehicle_name: unit.vehicleName,
+        plate: unit.plate,
+        imei_last4: unit.device.imei.slice(-4),
+        connected_at: unit.connectedAt.toISOString(),
       }),
     }];
+  }
+
+  /** Signed so the notification service also pushes it to the customer's phone. */
+  private publishEvent(tenantId: string, type: string, data: Record<string, unknown>) {
+    const envelope = { id: randomUUID(), type, version: 1, occurred_at: new Date().toISOString(), tenant_id: tenantId, data };
+    const secret = this.config.eventSigningSecret;
+    return this.bus.publish(`tm.${tenantId}.${type}`, secret ? signNotification(secret, envelope) : envelope);
   }
 }

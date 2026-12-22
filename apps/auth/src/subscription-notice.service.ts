@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
 import { emailButton, emailDetails, emailParagraph, MailerService, type MailAttachment } from '@shared/mailer';
 import {
@@ -18,11 +16,9 @@ import { invoicePdfAttachment } from '@auth/onboarding/infrastructure/documents/
 import { koboToNgn } from '@auth/onboarding/domain/quotation-totals';
 import {
   FINAL_REMINDER_OFFSET,
-  SMS_REMINDER_OFFSETS,
   type SubscriptionNoticeKind,
 } from '@auth/onboarding/domain/subscription-lifecycle';
 import { ENFORCEMENT_PAGE_TEMPLATE } from '@auth/onboarding/infrastructure/notifications/enforcement-notice.templates';
-import { TenantNotificationPublisher } from './tenant-notification.publisher';
 import { SupportContactProvider } from './support-contact.provider';
 import {
   ENFORCEMENT_NOTICE_REPOSITORY,
@@ -82,7 +78,6 @@ export class SubscriptionNoticeService {
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments: OnboardingPaymentRepository,
     @Inject(M2M_LICENSE_PLAN_REPOSITORY) private readonly plans: M2mLicensePlanRepository,
-    @Optional() @Inject(TenantNotificationPublisher) private readonly sms?: TenantNotificationPublisher,
     @Optional() @Inject(INVOICE_REPOSITORY) private readonly invoices?: InvoiceRepository,
     @Optional() @Inject(SupportContactProvider) private readonly support?: SupportContactProvider,
   ) {}
@@ -101,7 +96,7 @@ export class SubscriptionNoticeService {
     const invoiceLine = final && input.invoice
       ? [`Renewal invoice ${escapeHtml(input.invoice.number)} is attached.`]
       : [];
-    const outcome = await this.deliver({
+    return this.deliver({
       tenantId: input.tenantId,
       kind: 'renew_reminder',
       dedupKey: `renew_reminder:${input.tenantId}:${input.periodEnd}:${input.offset}`,
@@ -117,14 +112,6 @@ export class SubscriptionNoticeService {
       action: 'Open billing',
       attachments: final && input.invoice ? await this.invoicePdf(input.invoice, input.periodEnd) : undefined,
     });
-    if (SMS_REMINDER_OFFSETS.includes(input.offset)) {
-      await this.smsOnce(
-        input.tenantId,
-        `renew_sms:${input.tenantId}:${input.periodEnd}:${input.offset}`,
-        `FleetPro: your subscription ends on ${input.periodEnd} (${left}). Renew from Billing in the app to avoid interruption.`,
-      );
-    }
-    return outcome;
   }
 
   autoRenewFailed(input: { tenantId: string; invoiceId: string; invoiceNumber: string; owedKobo: number; balanceKobo: number }) {
@@ -296,31 +283,4 @@ export class SubscriptionNoticeService {
     await this.notices.markSent(claim.id);
     return 'sent';
   }
-
-  private async smsOnce(tenantId: string, dedupKey: string, message: string): Promise<void> {
-    if (!this.sms) return;
-    const phones = await this.lifecycle.phonesFor(tenantId);
-    if (phones.length === 0) return;
-    const claim = await this.notices.claim({ tenantId, kind: 'renew_sms', dedupKey, unpaidSince: null, recipients: phones });
-    if (!claim) return;
-    let sent = 0;
-    let error = '';
-    for (const to of phones) {
-      try {
-        await this.sms.publish(
-          { tenantId: SYSTEM_TENANT_ID, recipient: to, channel: 'sms', notificationType: 'renew_sms', content: message },
-          renewSmsEventId(dedupKey, to),
-        );
-        sent += 1;
-      } catch (failure) {
-        error = failure instanceof Error ? failure.message : 'unknown';
-      }
-    }
-    if (sent === 0) await this.notices.markFailed(claim.id, error);
-    else await this.notices.markSent(claim.id);
-  }
-}
-
-export function renewSmsEventId(dedupKey: string, to: string): string {
-  return createHash('sha256').update(`renew_sms:${dedupKey}:${to}`).digest('hex');
 }

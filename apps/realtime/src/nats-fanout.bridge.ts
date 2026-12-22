@@ -37,6 +37,7 @@ const FORWARDED_SUBJECTS = [
   'tm.*.device.live',
   // A tracker checked in without a GPS fix; keeps its vehicle from reading offline.
   'tm.*.device.heartbeat.received',
+  'tm.*.device.communicating',
 ] as const;
 
 const SUSPENDED_EVENT = 'tenant.suspended';

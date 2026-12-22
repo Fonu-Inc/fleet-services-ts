@@ -159,7 +159,7 @@ describe("payment emails carry the invoice PDF", () => {
     const invoices = { findById: vi.fn(async () => invoice()), findLatestPaidPlanInvoice: vi.fn(async () => null) };
     const service = new SubscriptionNoticeService(
       notices as never, {} as never, { send } as never, { app: { tenantAppUrl: "https://app.test" } } as never,
-      payments as never, plans as never, undefined, invoices as never,
+      payments as never, plans as never, invoices as never,
     );
 
     await service.licenceActivated({
@@ -192,7 +192,7 @@ describe("payment emails carry the invoice PDF", () => {
     const invoices = { findById: vi.fn(async () => null), findLatestPaidPlanInvoice: vi.fn(async () => invoice({ id: "inv-lic" })) };
     const service = new SubscriptionNoticeService(
       notices as never, {} as never, { send } as never, { app: { tenantAppUrl: "https://app.test" } } as never,
-      payments as never, plans as never, undefined, invoices as never,
+      payments as never, plans as never, invoices as never,
     );
 
     await service.licenceActivated({

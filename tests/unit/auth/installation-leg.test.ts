@@ -268,9 +268,10 @@ describe("customer notices per unit", () => {
     const h = await harness("in_progress");
     expect(await h.live.communicating("dev-1", NOW)).toBe(true);
     expect(await h.live.communicating("dev-1", NOW)).toBe(false);
-    expect(h.publisher.notify).toHaveBeenCalledTimes(2);
-    expect(h.publisher.notify).toHaveBeenCalledWith(expect.objectContaining({
-      channel: "sms", notificationType: "device_communicating", content: "FleetPro: Your tracker on LSD-123-AB is now communicating with FleetPro.",
+    expect(h.publisher.notify).toHaveBeenCalledTimes(1);
+    expect(h.publisher.notify).toHaveBeenCalledWith(expect.objectContaining({ channel: "email", notificationType: "device_communicating" }));
+    expect(h.bus.publish).toHaveBeenCalledWith("tm.tenant-1.device.communicating", expect.objectContaining({
+      type: "device.communicating", data: { device_id: "dev-1", plate: "LSD-123-AB", order_number: h.stored.orderNumber },
     }));
     const email = (h.publisher.notify.mock.calls as unknown as [{ channel: string; content: string }][]).find(([n]) => n.channel === "email")![0];
     expect(email.content.split("\n")[0]).toBe("Your tracker on LSD-123-AB is now communicating with FleetPro");
@@ -280,7 +281,7 @@ describe("customer notices per unit", () => {
     let fail = true;
     const h = await harness("completed", async () => { if (fail) throw new Error("notification service down"); });
     await h.live.forOrder(h.stored, NOW);
-    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", attempts: 1, channels: { email: "failed", sms: "failed", in_app: "sent" } });
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", attempts: 1, channels: { email: "failed", in_app: "sent" } });
     expect(h.notices.get("unit-1:live")?.error).toContain("notification service down");
 
     fail = false;
@@ -291,17 +292,16 @@ describe("customer notices per unit", () => {
   });
 
   it("re-sends only the channel that failed", async () => {
-    let smsDown = true;
-    const h = await harness("completed", async (n) => { if (n.channel === "sms" && smsDown) throw new Error("sms gateway down"); });
+    let emailDown = true;
+    const h = await harness("completed", async (n) => { if (n.channel === "email" && emailDown) throw new Error("smtp down"); });
     await h.live.forOrder(h.stored, NOW);
-    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", channels: { email: "sent", sms: "failed", in_app: "sent" } });
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "failed", channels: { email: "failed", in_app: "sent" } });
 
-    smsDown = false;
+    emailDown = false;
     await h.live.retryMissing(NOW);
-    const channels = h.publisher.notify.mock.calls.map(([n]) => (n as unknown as { channel: string }).channel);
-    expect(channels.filter((c) => c === "email")).toHaveLength(1);
-    expect(channels.filter((c) => c === "sms")).toHaveLength(2);
-    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "sent", channels: { email: "sent", sms: "sent", in_app: "sent" } });
+    expect(h.publisher.notify).toHaveBeenCalledTimes(2);
+    expect(h.bus.publish).toHaveBeenCalledTimes(1);
+    expect(h.notices.get("unit-1:live")).toMatchObject({ status: "sent", channels: { email: "sent", in_app: "sent" } });
   });
 
   it("only retries units linked to a vehicle, oldest completion first", async () => {

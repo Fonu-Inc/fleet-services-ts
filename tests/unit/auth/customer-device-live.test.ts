@@ -58,10 +58,10 @@ describe("telling the customer a tracker is live", () => {
   let h: Awaited<ReturnType<typeof harness>>;
   beforeEach(async () => { h = await harness(); });
 
-  it("emails, texts and pushes in-app once the unit passed and is on the vehicle", async () => {
+  it("emails and pushes in-app once the unit passed and is on the vehicle", async () => {
     await h.live.forOrder(h.stored, NOW);
 
-    expect(h.publisher.notify).toHaveBeenCalledTimes(2);
+    expect(h.publisher.notify).toHaveBeenCalledTimes(1);
     expect(h.publisher.notify).toHaveBeenCalledWith(expect.objectContaining({
       channel: "email", recipient: "ada@co.com", notificationType: "device_live",
     }));
@@ -115,7 +115,7 @@ describe("telling the customer a tracker is live", () => {
     await h.live.forOrder({ ...h.stored, status: "completed" }, NOW);
 
     expect(h.bus.publish).toHaveBeenCalledTimes(1);
-    expect(h.publisher.notify).toHaveBeenCalledTimes(2);
+    expect(h.publisher.notify).toHaveBeenCalledTimes(1);
   });
 
   it("says nothing when the check failed", async () => {
@@ -127,18 +127,18 @@ describe("telling the customer a tracker is live", () => {
 });
 
 describe("the live notice", () => {
-  it("names the vehicle and links to its place on the map", () => {
-    const [email, sms] = deviceLiveMessages({
+  it("names the vehicle, links to its place on the map and sends no SMS", () => {
+    const messages = deviceLiveMessages({
       vehicleName: "Toyota Hilux LSD-123-AB", plate: "LSD-123-AB", fleetVehicleId: "fleet-veh-9",
       device: { manufacturer: "CNCOTE", model: "TK003", imei: "358657106993442" },
       connectedAt: new Date("2026-12-15T22:33:00Z"), orderNumber: "FL-1012",
-    }, "ada@co.com", "+2347014452219", "https://app.fleetpro.ng");
+    }, "ada@co.com", "https://app.fleetpro.ng");
+    const [email] = messages;
 
     expect(email!.content.startsWith("Your tracker on LSD-123-AB is live\n\n")).toBe(true);
     expect(email!.content).toContain("https://app.fleetpro.ng/map?vehicle=fleet-veh-9");
     expect(email!.content).toContain("•••• 3442");
     expect(email!.content).not.toContain("358657106993442");
-    expect(sms).toMatchObject({ channel: "sms", recipient: "+2347014452219" });
-    expect(sms!.content).toContain("LSD-123-AB");
+    expect(messages.map((m) => m.channel)).toEqual(["email"]);
   });
 });

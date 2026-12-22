@@ -34,7 +34,6 @@ export type PriceSigner = { name: string; userId: string; ip: string | null; at:
 export interface SubscriptionLifecycleRepository {
   autoRenew(tenantId: string): Promise<boolean>;
   setAutoRenew(tenantId: string, enabled: boolean, userId: string): Promise<void>;
-  phonesFor(tenantId: string): Promise<string[]>;
   pendingPriceChange(tenantId: string, planCode: string): Promise<StoredTenantPriceChange | null>;
   /** Every pending change, or only the tenant's. */
   listPendingPriceChanges(tenantId?: string): Promise<StoredTenantPriceChange[]>;
@@ -91,19 +90,6 @@ export class MikroSubscriptionLifecycleRepository implements SubscriptionLifecyc
        on conflict (tenant_id) do update set auto_renew = excluded.auto_renew, updated_by = excluded.updated_by, updated_at = now()`,
       [tenantId, enabled, userId],
     );
-  }
-
-  async phonesFor(tenantId: string): Promise<string[]> {
-    const rows = await this.run(
-      `select phone from (
-         select nullif(trim(bi.phone), '') as phone from tenant_business_info bi where bi.tenant_id = ?
-         union all
-         select * from (select nullif(trim(a.organization_phone), '') from onboarding_applications a
-                        where a.tenant_id = ? order by a.created_at desc limit 1) latest
-       ) phones where phone is not null`,
-      [tenantId, tenantId],
-    );
-    return [...new Set(rows.map((row) => String(row.phone)))];
   }
 
   async pendingPriceChange(tenantId: string, planCode: string): Promise<StoredTenantPriceChange | null> {
@@ -175,7 +161,6 @@ export class MikroSubscriptionLifecycleRepository implements SubscriptionLifecyc
 @Injectable()
 export class InMemorySubscriptionLifecycleRepository implements SubscriptionLifecycleRepository {
   readonly preferences = new Map<string, boolean>();
-  readonly phones = new Map<string, string[]>();
   readonly changes: StoredTenantPriceChange[] = [];
 
   async autoRenew(tenantId: string): Promise<boolean> {
@@ -184,10 +169,6 @@ export class InMemorySubscriptionLifecycleRepository implements SubscriptionLife
 
   async setAutoRenew(tenantId: string, enabled: boolean): Promise<void> {
     this.preferences.set(tenantId, enabled);
-  }
-
-  async phonesFor(tenantId: string): Promise<string[]> {
-    return this.phones.get(tenantId) ?? [];
   }
 
   async pendingPriceChange(tenantId: string, planCode: string): Promise<StoredTenantPriceChange | null> {

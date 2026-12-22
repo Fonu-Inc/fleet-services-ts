@@ -5,7 +5,6 @@ import { computeTiming, daysBetween, type StageTiming } from './enforcement-stag
 export const REMINDER_OFFSETS = [7, 5, 1] as const;
 /** The last reminder carries the renewal invoice. */
 export const FINAL_REMINDER_OFFSET = 1;
-export const SMS_REMINDER_OFFSETS: readonly number[] = [7, 1];
 /** Days after expiry on which an unpaid notice goes out; suspension follows the day after the grace ends. */
 export const GRACE_NOTICE_DAYS: readonly number[] = [3, 6];
 /** Days after period end the tenant has to pay before being demoted. */
