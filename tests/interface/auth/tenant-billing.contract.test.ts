@@ -57,7 +57,7 @@ describe('Tenant billing HTTP contract', () => {
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('auth');
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     await seedAdminPricing(app);
 
     const users = moduleRef.get(USER_REPOSITORY);

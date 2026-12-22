@@ -23,7 +23,7 @@ describe('sign-in answers take the same time', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('auth');
-    await app.init();
+    await app.listen(0, '127.0.0.1');
   }, 120_000);
 
   afterAll(async () => {

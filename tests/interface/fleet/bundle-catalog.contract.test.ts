@@ -43,7 +43,7 @@ describe("Fleet carrier catalog read from auth", () => {
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix("fleet");
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
-    await app.init();
+    await app.listen(0, "127.0.0.1");
   });
 
   afterAll(async () => {

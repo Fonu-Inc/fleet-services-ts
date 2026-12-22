@@ -77,7 +77,7 @@ describe('Two-factor sign-in over HTTP (auth)', () => {
     app = moduleRef.createNestApplication();
     app.getHttpAdapter().getInstance().set('trust proxy', true);
     app.setGlobalPrefix('auth');
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     jwtSecret = moduleRef.get(AppConfigService).auth.jwtSecret;
     enrolments = moduleRef.get(TWO_FACTOR_REPOSITORY);
 

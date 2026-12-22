@@ -26,7 +26,7 @@ describe('Portal enforcement over HTTP (auth)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('auth');
-    await app.init();
+    await app.listen(0, '127.0.0.1');
 
     const login = await request(app.getHttpServer())
       .post('/auth/system/login')

@@ -115,7 +115,7 @@ describe('Auth HTTP contract', () => {
     inviteRepo = moduleRef.get(INVITE_REPOSITORY);
     tenantOnboardingRepo = moduleRef.get(TENANT_ONBOARDING_REPOSITORY);
 
-    await app.init();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {
@@ -322,7 +322,7 @@ describe('Auth HTTP contract', () => {
     }).compile();
     const rateLimitedApp = moduleRef.createNestApplication();
     rateLimitedApp.setGlobalPrefix("auth");
-    await rateLimitedApp.init();
+    await rateLimitedApp.listen(0, '127.0.0.1');
 
     try {
       const attempt = () =>
