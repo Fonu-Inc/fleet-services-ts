@@ -166,6 +166,13 @@ export function partnerInstallerFields(input: Record<string, unknown>) {
   return fields as { capabilities: InstallerCapability[]; workingDays: string[]; timeSlots: string[]; middleName?: string | null };
 }
 
+/** A partner's change to an installer's working days or hours. */
+export function installerScheduleChange({ workingDays, timeSlots }: { workingDays?: unknown; timeSlots?: unknown }) {
+  const schedule = validateKycFields('installer', { workingDays, timeSlots }, {});
+  if (!Object.keys(schedule).length) fail('body', 'Nothing to change');
+  return schedule as { workingDays?: string[]; timeSlots?: string[] };
+}
+
 /** The required items still missing; fields may be overlaid with values held elsewhere (e.g. the installer's name). */
 export function missingKycItems(subject: KycSubject, fields: Record<string, unknown>, documents: Record<string, KycDocument>): string[] {
   const required = subject === 'partner' ? PARTNER_REQUIRED_FIELDS : INSTALLER_REQUIRED_FIELDS;

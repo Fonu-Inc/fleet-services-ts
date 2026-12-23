@@ -38,3 +38,10 @@ export class ResetPinDto extends SetPinDto {
   @MaxLength(256)
   token!: string;
 }
+
+export class LoginPinDto extends SetPinDto {
+  @ApiProperty({ description: 'From POST /auth/installer/login. Lasts five minutes and works once.' })
+  @IsString()
+  @MaxLength(1024)
+  challengeToken!: string;
+}

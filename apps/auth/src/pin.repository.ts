@@ -8,6 +8,14 @@ export interface PinRepository {
   findHash(userId: string): Promise<string | null>;
   /** Sets or replaces the PIN, clearing failed attempts and any reset link. */
   save(userId: string, pinHash: string): Promise<void>;
+  /** Sets a first PIN; false when there already is one. */
+  create(userId: string, pinHash: string): Promise<boolean>;
+  /** Null without a PIN. The version retires sign-in challenges issued against an earlier one. */
+  findForLogin(userId: string): Promise<{ version: number } | null>;
+  /** Counts one try before it is checked; null when the challenge's version is spent. */
+  countLoginAttempt(userId: string, version: number): Promise<number | null>;
+  /** Moves the version on and clears the count; false when another use got there first. */
+  spendLogin(userId: string, version: number): Promise<boolean>;
   remove(userId: string): Promise<void>;
   /** Counts one wrong PIN atomically; the count after it. */
   recordFailure(userId: string): Promise<number>;
@@ -20,7 +28,7 @@ export interface PinRepository {
 
 export const PIN_REPOSITORY = Symbol('PIN_REPOSITORY');
 
-type PinRow = { pinHash: string | null; failedAttempts: number; resetTokenHash: string | null; resetExpiresAt: Date | null };
+type PinRow = { pinHash: string | null; loginVersion: number; failedAttempts: number; resetTokenHash: string | null; resetExpiresAt: Date | null };
 
 @Injectable()
 export class InMemoryPinRepository implements PinRepository {
@@ -31,7 +39,31 @@ export class InMemoryPinRepository implements PinRepository {
   }
 
   async save(userId: string, pinHash: string) {
-    this.rows.set(userId, { pinHash, failedAttempts: 0, resetTokenHash: null, resetExpiresAt: null });
+    const loginVersion = this.rows.get(userId)?.loginVersion ?? 0;
+    this.rows.set(userId, { pinHash, loginVersion, failedAttempts: 0, resetTokenHash: null, resetExpiresAt: null });
+  }
+
+  async create(userId: string, pinHash: string) {
+    if (this.rows.get(userId)?.pinHash) return false;
+    await this.save(userId, pinHash);
+    return true;
+  }
+
+  async findForLogin(userId: string) {
+    const row = this.rows.get(userId);
+    return row?.pinHash ? { version: row.loginVersion } : null;
+  }
+
+  async countLoginAttempt(userId: string, version: number) {
+    return this.rows.get(userId)?.loginVersion === version ? this.recordFailure(userId) : null;
+  }
+
+  async spendLogin(userId: string, version: number) {
+    const row = this.rows.get(userId);
+    if (row?.loginVersion !== version) return false;
+    row.loginVersion += 1;
+    row.failedAttempts = 0;
+    return true;
   }
 
   async remove(userId: string) {
@@ -51,7 +83,7 @@ export class InMemoryPinRepository implements PinRepository {
   }
 
   async saveResetToken(userId: string, tokenHash: string, expiresAt: Date) {
-    const row = this.rows.get(userId) ?? { pinHash: null, failedAttempts: 0, resetTokenHash: null, resetExpiresAt: null };
+    const row = this.rows.get(userId) ?? { pinHash: null, loginVersion: 0, failedAttempts: 0, resetTokenHash: null, resetExpiresAt: null };
     this.rows.set(userId, { ...row, resetTokenHash: tokenHash, resetExpiresAt: expiresAt });
   }
 
@@ -83,6 +115,42 @@ export class MikroPinRepository implements PinRepository {
          reset_token_hash = null, reset_expires_at = null, updated_at = now()`,
       [userId, pinHash],
     );
+  }
+
+  async create(userId: string, pinHash: string) {
+    const rows = await this.sql(
+      `insert into auth_user_pins (user_id, pin_hash) values (?, ?)
+       on conflict (user_id) do update set pin_hash = excluded.pin_hash, failed_attempts = 0,
+         reset_token_hash = null, reset_expires_at = null, updated_at = now()
+         where auth_user_pins.pin_hash is null
+       returning user_id`,
+      [userId, pinHash],
+    );
+    return rows.length > 0;
+  }
+
+  async findForLogin(userId: string) {
+    const [row] = await this.sql<{ login_version: number }>(
+      `select login_version from auth_user_pins where user_id = ? and pin_hash is not null`, [userId]);
+    return row ? { version: row.login_version } : null;
+  }
+
+  async countLoginAttempt(userId: string, version: number) {
+    const [row] = await this.sql<{ failed_attempts: number }>(
+      `update auth_user_pins set failed_attempts = failed_attempts + 1, updated_at = now()
+       where user_id = ? and login_version = ? returning failed_attempts`,
+      [userId, version],
+    );
+    return row?.failed_attempts ?? null;
+  }
+
+  async spendLogin(userId: string, version: number) {
+    const rows = await this.sql(
+      `update auth_user_pins set login_version = login_version + 1, failed_attempts = 0, updated_at = now()
+       where user_id = ? and login_version = ? returning user_id`,
+      [userId, version],
+    );
+    return rows.length > 0;
   }
 
   async remove(userId: string) {

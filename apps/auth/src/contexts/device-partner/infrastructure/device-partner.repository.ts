@@ -215,6 +215,23 @@ export class DevicePartnerRepository {
     return new Map(rows.map((r) => [r.subject_id, r.status]));
   }
 
+  /** The partner-set days and slots of each installer who passed KYC; the rest are left out. */
+  async verifiedInstallerSchedules(installerIds: string[]): Promise<Map<string, { workingDays: string[]; timeSlots: string[] }>> {
+    const rows = await this.sql<{ subject_id: string; working_days: string[] | null; time_slots: string[] | null }>(
+      `select subject_id, fields->'workingDays' as working_days, fields->'timeSlots' as time_slots from kyc_records
+        where subject_type = 'installer' and status = 'verified' and subject_id in (select jsonb_array_elements_text(?::jsonb))`,
+      [json(installerIds)]);
+    return new Map(rows.map((r) => [r.subject_id, { workingDays: r.working_days ?? [], timeSlots: r.time_slots ?? [] }]));
+  }
+
+  /** Merges the schedule alone, so a KYC verdict or an installer's save landing meanwhile is kept. */
+  async saveInstallerSchedule(installerId: string, schedule: { workingDays?: string[]; timeSlots?: string[] }): Promise<void> {
+    await this.sql(`insert into kyc_records (subject_type, subject_id, status, fields, documents, updated_at)
+      values ('installer', ?, 'in_progress', ?::jsonb, '{}'::jsonb, now())
+      on conflict (subject_type, subject_id) do update set fields = kyc_records.fields || excluded.fields, updated_at = excluded.updated_at`,
+    [installerId, json(schedule)]);
+  }
+
   async saveKyc(k: StoredKyc): Promise<void> {
     await this.sql(`insert into kyc_records (subject_type,subject_id,status,fields,documents,submitted_at,verified_at,decision_reason,
         checks,decided_by,decided_at,updated_at)

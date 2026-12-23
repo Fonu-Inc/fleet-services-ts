@@ -41,6 +41,9 @@ export type StoredInstallationOrder = {
   lga?: string | null;
   city: string;
   state: string;
+  /** The point picked on the map with the address; null when it was only typed. */
+  latitude?: number | null;
+  longitude?: number | null;
   /** Closed capability catalogue required to carry out this booking. */
   requiredCapabilities?: InstallerCapability[];
   siteContactName: string;
@@ -65,7 +68,7 @@ export type StoredInstallationOrder = {
 /** What the admin may change on a job. */
 export type InstallationOrderDetails = Pick<
   StoredInstallationOrder,
-  'scheduledDate' | 'timeSlot' | 'addressLine' | 'city' | 'state' | 'siteContactName' | 'siteContactPhone'
+  'scheduledDate' | 'timeSlot' | 'addressLine' | 'city' | 'state' | 'latitude' | 'longitude' | 'siteContactName' | 'siteContactPhone'
 >;
 
 /**

@@ -92,13 +92,13 @@ export class PinUseCases {
   }
 
   // Same answer whether or not the account exists, so this cannot enumerate accounts.
-  async forgot(email: string) {
-    const user = await this.users.findByEmail(email, 'tenant');
+  async forgot(email: string, portal: 'tenant' | 'installer' = 'tenant') {
+    const user = await this.users.findByEmail(email, portal);
     if (!user || user.accountStatus === 'disabled' || !(await this.pins.findHash(user.id))) return null;
 
     const token = randomBytes(32).toString('base64url');
     await this.pins.saveResetToken(user.id, hashToken(token), new Date(Date.now() + PIN_RESET_TTL_MS));
-    const link = new URL(this.config.app.pinResetLink);
+    const link = new URL(portal === 'installer' ? this.config.app.installerPinResetLink : this.config.app.pinResetLink);
     link.searchParams.set('token', token);
     await this.mailer.send({
       to: user.email,

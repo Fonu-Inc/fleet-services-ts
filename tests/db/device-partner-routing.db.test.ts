@@ -51,7 +51,7 @@ describe.skipIf(!dbEnabled)('device partner stock routing (PostgreSQL)', () => {
     const installer: StoredInstaller = {
       id, userId: randomUUID(), partnerId, code: 'INS-' + id.slice(0, 6), firstName: 'Test', lastName: 'Installer', fullName: 'Test Installer',
       email: `installer-${id}@example.test`, phoneNumber: '+2348000000000', team: 'Test', state: 'Lagos', city: 'Ikeja', serviceAreas: ['Lagos'],
-      capabilities: ['device_installation'], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+      capabilities: ['device_installation'], photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
       status: 'active', maxActiveJobs: 3, lastActivityAt: null, createdAt: new Date(), updatedAt: new Date(),
     };
     await installers.save(installer);

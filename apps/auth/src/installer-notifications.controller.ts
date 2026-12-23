@@ -48,7 +48,7 @@ export class InstallerNotificationsController {
   }
 
   @Get('preferences/notifications')
-  @ApiOperation({ summary: 'The four type toggles and the email and in-platform channel toggles; each defaults to on' })
+  @ApiOperation({ summary: 'The four type toggles and the email, push and in-platform channel toggles; each defaults to on' })
   @ApiOkResponse({ description: 'The notification preferences', type: InstallerNotificationPreferencesResponse })
   @InstallerErrors()
   async preferences(@Headers('authorization') authorization?: string) {
@@ -58,7 +58,7 @@ export class InstallerNotificationsController {
   @Patch('preferences/notifications')
   @ApiOperation({
     summary: 'Change any of the notification toggles',
-    description: 'A notice goes out only if its type toggle is on; then to the inbox only with inPlatformAlerts, by email only with emailAlerts. A job assignment also goes by SMS when emailAlerts is on.',
+    description: 'A notice goes out only if its type toggle is on; then to the inbox only with inPlatformAlerts, as a push only with pushAlerts, by email only with emailAlerts. A job assignment also goes by SMS when emailAlerts is on.',
   })
   @ApiOkResponse({ description: 'The notification preferences', type: InstallerNotificationPreferencesResponse })
   @InvalidInstallerBody('"<toggle> must be true or false", or "Nothing to change" for an empty body.')

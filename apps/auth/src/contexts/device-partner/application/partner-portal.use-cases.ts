@@ -35,7 +35,7 @@ import {
 } from '../domain/device-partner';
 import { DevicePartnerRepository, type PartnerDeviceStatus, type PartnerUnitState } from '../infrastructure/device-partner.repository';
 import { AdminDevicePartnersUseCases } from './admin-device-partners.use-cases';
-import { partnerInstallerFields } from '../domain/kyc';
+import { installerScheduleChange, partnerInstallerFields } from '../domain/kyc';
 import { KycService } from './kyc.service';
 import { requirePartner, type PartnerCaller } from './partner-caller';
 import { toModelView, toPartnerView } from './partner-views';
@@ -293,6 +293,21 @@ export class PartnerPortalUseCases {
     const record = await this.repo.kyc('installer', installer.id);
     await this.repo.saveKyc({ ...record, fields: { ...record.fields, ...fields }, updatedAt: new Date() });
     return { ...installer, middleName: fields.middleName ?? null, workingDays: fields.workingDays, timeSlots: fields.timeSlots };
+  }
+
+  /** Kept with the installer's KYC answers, where the invite put them. */
+  async updateInstallerSchedule(token: string, id: string, input: { workingDays?: unknown; timeSlots?: unknown }) {
+    const caller = await this.caller(token, 'installer.team.manage');
+    const schedule = installerScheduleChange(input);
+    const installer = await this.installers.getForPartner(caller.partner.id, id);
+    await this.repo.saveInstallerSchedule(id, schedule);
+    await this.audit(caller, 'partner.installer.schedule_changed', `Working days and hours changed: ${installer.code}`, 'installer', id);
+    return this.getInstaller(token, id);
+  }
+
+  async installerAvailabilityHistory(token: string, id: string, query: { page?: number; limit?: number }) {
+    const { partner } = await this.caller(token, 'installer.team.read');
+    return this.installers.availabilityHistoryForPartner(partner.id, id, query);
   }
 
   async suspendInstaller(token: string, id: string) {

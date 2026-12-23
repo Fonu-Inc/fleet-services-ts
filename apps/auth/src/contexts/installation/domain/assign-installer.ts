@@ -1,8 +1,8 @@
 import { normalizeNigerianState } from '@shared/nigeria';
 import { DEFAULT_MAX_ACTIVE_JOBS, type InstallerCapability } from './installer';
 import type { StoredInstallationOrder } from './installation-order.repository';
-import { takesBooking, workPreferencesOf } from './installer-preferences';
-import type { StoredInstaller } from './installer.repository';
+import { takesBooking } from './installer-preferences';
+import type { InstallerCandidate, StoredInstaller } from './installer.repository';
 
 export type Booking = Pick<StoredInstallationOrder, 'state' | 'scheduledDate' | 'timeSlot' | 'requiredCapabilities'> & {
   city?: string;
@@ -41,7 +41,7 @@ function stateKey(value: string): string {
 const cityKey = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
 
 function canTake(
-  installer: StoredInstaller,
+  installer: InstallerCandidate,
   booking: Booking,
   state: string,
   activeJobs: number,
@@ -53,14 +53,14 @@ function canTake(
     installer.serviceAreas.some((area) => stateKey(area) === state) &&
     hasCapabilities(installer, booking) &&
     activeJobs < maxActiveJobs &&
-    takesBooking(workPreferencesOf(installer.workPreferences), booking)
+    takesBooking(installer, booking)
   );
 }
 
 /**
  * Picks the installer for an order: an active, signed-up installer serving the
- * order's state with room for another job, who is available, works on the
- * booked day and whose working hours overlap the slot (Lagos). One based in
+ * order's state with room for another job, who is online and whose partner-set
+ * days and hours cover the booked day and slot (Lagos). One based in
  * the order's city is preferred (a soft preference, never a filter), then the
  * least busy, then by name so the same candidates always give the same answer.
  *
@@ -69,7 +69,7 @@ function canTake(
  * finds somebody.
  */
 export function chooseInstaller(
-  candidates: StoredInstaller[],
+  candidates: InstallerCandidate[],
   booking: Booking,
   activeJobs: ReadonlyMap<string, number>,
   excluded: ReadonlySet<string> = new Set(),
@@ -95,7 +95,7 @@ export function chooseInstaller(
 export type WaitlistAttentionReason = 'no_ready_installer' | 'no_installer_in_area' | 'no_free_installer';
 
 export function waitlistAttention(
-  candidates: StoredInstaller[],
+  candidates: InstallerCandidate[],
   booking: Booking,
   activeJobs: ReadonlyMap<string, number>,
   excluded: ReadonlySet<string> = new Set(),

@@ -205,6 +205,17 @@ export class AppConfigService {
     };
   }
 
+  get installerApp() {
+    return {
+      minVersion: this.config.get<string>("INSTALLER_MOBILE_MIN_VERSION", ""),
+      latestVersion: this.config.get<string>("INSTALLER_MOBILE_LATEST_VERSION", ""),
+      storeUrls: {
+        android: this.config.get<string>("INSTALLER_MOBILE_STORE_URL_ANDROID", ""),
+        ios: this.config.get<string>("INSTALLER_MOBILE_STORE_URL_IOS", ""),
+      },
+    };
+  }
+
   /** Addresses or CIDR ranges that are never blocked. */
   get ipBlockAllowlist(): string[] {
     return this.list("IP_BLOCK_ALLOWLIST");
@@ -421,6 +432,7 @@ export class AppConfigService {
       inviteAcceptPath: this.config.get<string>("INVITE_ACCEPT_PATH", "/auth/invite"),
       /** Where the PIN reset email points; the app opens it and reads the token query parameter. */
       pinResetLink: this.config.get<string>("PIN_RESET_LINK", "fleetpro://reset-pin"),
+      installerPinResetLink: this.config.get<string>("INSTALLER_PIN_RESET_LINK", "fleetproinstaller://reset-pin"),
       env: this.config.get<NodeEnv>("NODE_ENV", NodeEnv.Development),
     };
   }

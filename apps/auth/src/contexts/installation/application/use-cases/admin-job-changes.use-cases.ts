@@ -57,7 +57,7 @@ export type JobDetailsChange = {
 };
 
 type DetailValidators = {
-  [K in Exclude<keyof InstallationOrderDetails, 'city' | 'state'>]: (value: unknown) => InstallationOrderDetails[K];
+  [K in Exclude<keyof InstallationOrderDetails, 'city' | 'state' | 'latitude' | 'longitude'>]: (value: unknown) => InstallationOrderDetails[K];
 };
 
 /** The booking's own rules. */
@@ -93,7 +93,9 @@ function changedDetails(change: JobDetailsChange, order: StoredInstallationOrder
   });
   const changed = { ...Object.fromEntries(entries), ...changedLocation(change, order) };
   if (Object.keys(changed).length === 0) throw new OnboardingValidationError('body', 'Nothing to change');
-  return changed;
+  // The picked point belongs to the old address.
+  const moved = 'addressLine' in changed || 'city' in changed || 'state' in changed;
+  return moved ? { ...changed, latitude: null, longitude: null } : changed;
 }
 
 function issueOutcome(value: unknown): IssueOutcome {
@@ -226,6 +228,9 @@ export class AdminJobChangesUseCases {
       installerId: installer.id,
       status: saved.status,
     });
+    if (order.installerId && order.installerId !== installer.id) {
+      await this.notifier.notify({ type: 'job_withdrawn', order, stamp: `${order.installerId}:${now.toISOString()}` }, now);
+    }
     await this.notifier.notify(assignedNotice(saved, now), now);
     return {
       id: saved.id,

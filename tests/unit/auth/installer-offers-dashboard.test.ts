@@ -38,7 +38,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, partnerId: null, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
@@ -278,7 +278,7 @@ describe("the installer dashboard", () => {
     expect(offers.items.map((item) => item.jobId)).toEqual(["am", "pm", "x1", "x2", "x3"]);
     expect(offers.items[1]).toEqual({
       jobId: "pm", jobNumber: "FL-pm", companyName: "Eko Haulage Ltd", siteContactName: "Eko Haulage Ltd",
-      siteContactPhone: "+2348021184471", siteContactEmail: "fleet@pm.ng", address: "3 Creek Road", city: "Apapa", state: "Lagos",
+      siteContactPhone: "+2348021184471", siteContactEmail: "fleet@pm.ng", address: "3 Creek Road", city: "Apapa", state: "Lagos", position: null,
       scheduledAt: "2026-09-26T11:00:00.000Z", scheduledUntil: "2026-09-26T16:00:00.000Z", status: "assigned",
     });
   });

@@ -4,6 +4,7 @@ import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { orderAddress } from '@auth/installation/domain/installation-address';
 import {
+  AVAILABILITY_REMINDER_COPY,
   jobAssignedSms,
   notificationCopy,
   preferencesOf,
@@ -49,7 +50,20 @@ export function installerSmsEventId(dedupeKey: string): string {
   return createHash('sha256').update(`installer_sms:${dedupeKey}`).digest('hex');
 }
 
-type Message = { inboxOnly?: boolean; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string; sms?: string };
+export function installerPushEventId(dedupeKey: string): string {
+  return createHash('sha256').update(`installer_push:${dedupeKey}`).digest('hex');
+}
+
+/** What tapping the push opens in the installer app. */
+type PushTarget = { kind: 'job' | 'job_offer' | 'job_withdrawn' | 'ticket' | 'availability'; id: string };
+
+function jobPush(notice: InstallerNotice): PushTarget {
+  const id = notice.order.id;
+  if (notice.type === 'job_withdrawn') return { kind: 'job_withdrawn', id };
+  return { kind: notice.type === 'job_assigned' && notice.order.status === 'assigned' ? 'job_offer' : 'job', id };
+}
+
+type Message = { inboxOnly?: boolean; push: PushTarget; type: InstallerNotificationType; copy: NotificationCopy; orderId: string | null; dedupeKey: string; sms?: string };
 
 /** The email copy. Job assignments also get a short SMS below. */
 function outbound(installer: StoredInstaller, copy: NotificationCopy): Pick<TenantNotification, 'channel' | 'recipient' | 'content'> {
@@ -57,9 +71,9 @@ function outbound(installer: StoredInstaller, copy: NotificationCopy): Pick<Tena
 }
 
 /**
- * The inbox row and the email for one notice, as the installer's toggles allow:
+ * The inbox row, the push and the email for one notice, as the installer's toggles allow:
  * nothing unless the type's toggle is on, the row shown only with inPlatformAlerts,
- * the email only with emailAlerts. A job assignment additionally goes by SMS
+ * the push only with pushAlerts, the email only with emailAlerts. A job assignment additionally goes by SMS
  * when emailAlerts is on. Sent under the system tenant.
  */
 @Injectable()
@@ -97,8 +111,18 @@ export class InstallerNotifier {
     const sms = notice.type === 'job_assigned'
       ? jobAssignedSms({ jobNumber: order.orderNumber, scheduledDate: order.scheduledDate, timeSlot: order.timeSlot, address: orderAddress(order) })
       : undefined;
-    await this.send(installer, { type: notice.type, copy, sms, orderId: order.id, dedupeKey,
+    await this.send(installer, { type: notice.type, push: jobPush(notice), copy, sms, orderId: order.id, dedupeKey,
       inboxOnly: Boolean(order.stockOfferId && notice.type === 'job_assigned') }, now);
+  }
+
+  /** Once a Lagos day: their hours are over and they are still online. Push and inbox only. */
+  async remindStillOnline(installer: StoredInstaller, day: string, now: Date): Promise<void> {
+    const dedupeKey = `availability_reminder:${installer.id}:${day}`;
+    await this.quietly(dedupeKey, () =>
+      this.send(installer, {
+        type: 'availability_reminder', push: { kind: 'availability', id: '' }, copy: AVAILABILITY_REMINDER_COPY,
+        orderId: null, dedupeKey, inboxOnly: true,
+      }, now));
   }
 
   /** Tells the installer who raised the ticket that an admin moved it or replied. Best effort; other tickets are ignored. */
@@ -110,15 +134,16 @@ export class InstallerNotifier {
       if (!installer) return;
       const copy = ticketUpdateCopy(ticketDisplayId(ticket.ticketNumber), change);
       const dedupeKey = `support_ticket_updated:${ticketChangeKey(ticket.id, change)}`;
-      await this.send(installer, { type: 'support_ticket_updated', copy, orderId: null, dedupeKey }, now);
+      await this.send(installer, { type: 'support_ticket_updated', push: { kind: 'ticket', id: ticket.id }, copy, orderId: null, dedupeKey }, now);
     });
   }
 
-  /** The row is written either way, hidden without inPlatformAlerts, so its dedupe key also guards the email. */
+  /** The row is written either way, hidden without inPlatformAlerts, so its dedupe key also guards the push and the email. */
   private async send(installer: StoredInstaller, message: Message, now: Date): Promise<void> {
     const preferences = preferencesOf(installer.notificationPreferences);
     if (!preferences[typeToggle(message.type)]) return;
     if (!(await this.addRow(installer, message, !preferences.inPlatformAlerts, now))) return;
+    if (preferences.pushAlerts) await this.push(installer, message);
     if (message.inboxOnly || !preferences.emailAlerts || !installer.email) return;
 
     await this.publisher.notify({ tenantId: SYSTEM_TENANT_ID, notificationType: message.type, ...outbound(installer, message.copy) });
@@ -140,6 +165,18 @@ export class InstallerNotifier {
         ),
       undefined,
       (error) => this.logger.warn(`installer_sms_failed:${message.dedupeKey}:${errorMessage(error)}`),
+    );
+  }
+
+  private async push(installer: StoredInstaller, { push, type, copy, dedupeKey }: Message): Promise<void> {
+    if (!installer.userId) return;
+    const recipient = installer.userId;
+    const eventId = installerPushEventId(dedupeKey);
+    const content = JSON.stringify({ ...copy, ...push, collapseKey: dedupeKey, category: push.kind, deliveryId: eventId });
+    await orFallback(
+      () => this.publisher.publish({ tenantId: SYSTEM_TENANT_ID, recipient, channel: 'push', notificationType: type, content }, eventId),
+      undefined,
+      (error) => this.logger.warn(`installer_push_failed:${dedupeKey}:${errorMessage(error)}`),
     );
   }
 

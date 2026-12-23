@@ -136,6 +136,8 @@ function toOrder(row: Row): StoredInstallationOrder {
     addressLine: String(row.address_line),
     city: String(row.city),
     state: String(row.state),
+    latitude: (row.latitude as number | null) ?? null,
+    longitude: (row.longitude as number | null) ?? null,
     siteContactName: String(row.site_contact_name),
     siteContactPhone: String(row.site_contact_phone),
     notes: (row.notes as string | null) ?? null,

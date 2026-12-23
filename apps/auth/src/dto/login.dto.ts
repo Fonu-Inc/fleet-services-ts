@@ -1,4 +1,4 @@
-import { IsString, MinLength, IsIn, IsOptional } from "class-validator";
+import { IsString, MinLength, IsBoolean, IsIn, IsOptional } from "class-validator";
 
 export class LoginDto {
   /** Email address */
@@ -14,4 +14,9 @@ export class LoginDto {
   @IsOptional()
   @IsIn(['installer', 'partner'])
   account?: 'installer' | 'partner';
+
+  /** Installer app only: answer with the PIN step instead of a session. */
+  @IsOptional()
+  @IsBoolean()
+  pinStep?: boolean;
 }

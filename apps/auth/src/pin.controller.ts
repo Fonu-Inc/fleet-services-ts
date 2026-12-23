@@ -25,15 +25,15 @@ import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { InvalidPinResetTokenError, PinNotSetError, PinUseCases, WrongPinError } from './pin.use-cases';
 import { MinResponseTime } from './min-response-time.interceptor';
 
-const FORGOT_SENT = 'If an account uses that email and has a PIN, a reset link is on its way.';
+export const FORGOT_SENT = 'If an account uses that email and has a PIN, a reset link is on its way.';
 
-const pinRules = [
+export const pinRules = [
   on(WrongPinError, (e) => new UnauthorizedException({ message: e.message, attemptsLeft: e.attemptsLeft })),
   on(PinNotSetError, (e) => new ConflictException(e.message)),
 ];
 
 @ApiTags('Sign-in PIN')
-@Portals('tenant')
+@Portals('tenant', 'installer')
 @SignedIn()
 @Controller('pin')
 export class PinController extends BaseAuthController {

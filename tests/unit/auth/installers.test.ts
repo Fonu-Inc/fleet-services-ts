@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessChangeNotifier, AccessResolver } from '../../../apps/auth/src/access-resolver';
 import { AccessNotifyingUserRepository } from '../../../apps/auth/src/access-notifying-user.repository';
@@ -18,7 +19,10 @@ import {
 import { InstallerAccountsAdapter } from '../../../apps/auth/src/contexts/installation/infrastructure/accounts/installer-accounts.adapter';
 import { InstallerLoginUseCase } from '../../../apps/auth/src/contexts/installation/application/use-cases/installer-login.use-case';
 import { InMemoryTwoFactorRepository } from '../../../apps/auth/src/mikro-two-factor.repository';
-import { TwoFactorLogin } from '../../../apps/auth/src/two-factor-login.use-case';
+import { InvalidChallengeError, TwoFactorLogin } from '../../../apps/auth/src/two-factor-login.use-case';
+import { PinLogin } from '../../../apps/auth/src/pin-login.use-case';
+import { InMemoryPinRepository } from '../../../apps/auth/src/pin.repository';
+import { WrongPinError } from '../../../apps/auth/src/pin.use-cases';
 import { generateTotpSecret, totpCodeAt } from '@shared/crypto';
 import { ManageInstallersUseCases } from '../../../apps/auth/src/contexts/installation/application/use-cases/manage-installers.use-cases';
 import { InstallerStateError } from '../../../apps/auth/src/contexts/installation/domain/installer';
@@ -145,15 +149,20 @@ describe('platform admins managing installers', () => {
   it('shows an installer who set themselves unavailable as unavailable, even with room for work', async () => {
     const tunde = await h.admin.create('platform', NEW_INSTALLER);
     const stored = (await h.installers.findById(tunde.id))!;
-    const work = { availability: 'unavailable', workingHours: { start: '08:00', end: '18:00' }, preferredPeriods: 'all_days' } as const;
-    await h.installers.save({ ...stored, workPreferences: work });
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ status: 'invited', availability: 'not_onboarded' });
+    const go = (availability: 'available' | 'unavailable') => h.installers.setAvailability({
+      id: randomUUID(), installerId: tunde.id, availability, changedAt: new Date(), changedBy: { id: 'u', name: 'Tunde', role: 'INSTALLER' },
+    });
+    await go('unavailable');
+    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ status: 'invited', availability: 'not_onboarded', onlineStatus: null });
 
-    await h.installers.save({ ...stored, status: 'active', workPreferences: work });
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ availability: 'unavailable' });
+    // A save from a copy read before the switch must not bring the old status back.
+    await h.installers.save({ ...stored, status: 'active' });
+    expect(await h.admin.get('platform', tunde.id)).toMatchObject({
+      availability: 'unavailable', onlineStatus: 'offline', onlineStatusChangedAt: expect.any(String),
+    });
 
-    await h.installers.save({ ...stored, status: 'active', workPreferences: { ...work, availability: 'available' } });
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ availability: 'available' });
+    await go('available');
+    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ availability: 'available', onlineStatus: 'online' });
   });
 
   it('suspends an active installer: account disabled, sessions ended, access change published', async () => {
@@ -259,6 +268,7 @@ describe('installer sign-in', () => {
     tenantId: string,
     installers: InMemoryInstallerRepository,
     enrolments = new InMemoryTwoFactorRepository(),
+    pins = new InMemoryPinRepository(),
   ) {
     const identity = { verifyCredentials: async (email: string) => AuthUser.create({ id: 'u1', email, role, tenantId }) };
     const tokens = { issueAccessToken: () => 'access', issueRefreshToken: () => 'refresh' };
@@ -267,7 +277,9 @@ describe('installer sign-in', () => {
     const cipher = { encrypt: (s: string) => ({ ciphertext: s }), decrypt: (c: string) => c };
     const config = { adminTwoFactorRequired: false, auth: { jwtSecret: 'challenge-secret' } };
     const twoFactor = new TwoFactorLogin(login, users as never, enrolments, cipher as never, config as never);
-    return new InstallerLoginUseCase(login, installers, twoFactor);
+    const hasher = { hash: async (v: string) => `h:${v}`, verify: async (v: string, stored: string) => stored === `h:${v}` };
+    const pinLogin = new PinLogin(pins, hasher as never, twoFactor, config as never);
+    return new InstallerLoginUseCase(login, installers, twoFactor, undefined, pinLogin);
   }
 
   async function enrolled() {
@@ -287,7 +299,7 @@ describe('installer sign-in', () => {
     await installers.save({
       id: 'i1', userId: 'u1', partnerId: null, code: 'INS-0001', firstName: 'Tunde', lastName: 'Akinwale', fullName: 'Tunde Akinwale',
       email: credentials.email, phoneNumber: '+2348031234567', team: '', state: null, city: null, serviceAreas: ['Lagos'],
-      capabilities: [], photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+      capabilities: [], photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
       status, maxActiveJobs: 3, lastActivityAt: null,
       createdAt: new Date(), updatedAt: new Date(),
     });
@@ -301,6 +313,63 @@ describe('installer sign-in', () => {
 
     expect(started.kind === 'session' && started.session.user.role).toBe('INSTALLER');
     expect((await installers.findById('i1'))?.lastActivityAt).not.toBeNull();
+  });
+
+  const asked = async (flow: ReturnType<typeof signIn>) => {
+    const started = await flow.execute({ ...credentials, pinStep: true });
+    if (started.kind !== 'pin') throw new Error(`expected a PIN step, got ${started.kind}`);
+    return started;
+  };
+
+  it('has the app choose a PIN the first time, then asks for it, each challenge working once', async () => {
+    const installers = await installerWith('active');
+    const flow = signIn('INSTALLER', 'system', installers);
+
+    const first = await asked(flow);
+    expect(first.step).toBe('set_pin');
+    expect((await installers.findById('i1'))?.lastActivityAt).toBeNull();
+    expect((await flow.completePin(first.challengeToken, '1234')).user.role).toBe('INSTALLER');
+    await expect(flow.completePin(first.challengeToken, '9999')).rejects.toBeInstanceOf(InvalidChallengeError);
+
+    const second = await asked(flow);
+    expect(second.step).toBe('pin');
+    await flow.completePin(second.challengeToken, '1234');
+    await expect(flow.completePin(second.challengeToken, '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('finishes the challenge on the fifth wrong PIN, even when guesses arrive at once', async () => {
+    const pins = new InMemoryPinRepository();
+    await pins.save('u1', 'h:1234');
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), undefined, pins);
+    const left = (token: string) => flow.completePin(token, '0000').then(() => 'in', (e) => (e instanceof WrongPinError ? e.attemptsLeft : 'over'));
+
+    const one = await asked(flow);
+    expect([await left(one.challengeToken), await left(one.challengeToken)]).toEqual([4, 3]);
+    await left(one.challengeToken);
+    await left(one.challengeToken);
+    expect(await left(one.challengeToken)).toBe(0);
+    await expect(flow.completePin(one.challengeToken, '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
+
+    const two = await asked(flow);
+    const burst = await Promise.all(Array.from({ length: 20 }, () => left(two.challengeToken)));
+    expect(burst.filter((r) => typeof r === 'number' && r > 0)).toHaveLength(4);
+    await expect(flow.completePin(two.challengeToken, '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('refuses the PIN step for an installer suspended since the password, and a made-up challenge', async () => {
+    const installers = await installerWith('active');
+    const flow = signIn('INSTALLER', 'system', installers);
+    const started = await asked(flow);
+    await installers.save({ ...(await installers.findById('i1'))!, status: 'suspended' });
+
+    await expect(flow.completePin(started.challengeToken, '1234')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(flow.completePin('made.up', '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('still asks for the authenticator code when it is on, PIN step or not', async () => {
+    const { enrolments } = await enrolled();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments);
+    expect((await flow.execute({ ...credentials, pinStep: true })).kind).toBe('code');
   });
 
   it('asks an enrolled installer for a code before opening a session', async () => {

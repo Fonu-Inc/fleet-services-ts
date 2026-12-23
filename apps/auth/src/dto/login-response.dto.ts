@@ -37,6 +37,35 @@ export class TwoFactorChallengeResponse extends StandardApiResponse<TwoFactorCha
   @ApiProperty({ type: TwoFactorChallengeSchema }) data!: TwoFactorChallengeSchema;
 }
 
+export class PinChallengeSchema {
+  @ApiProperty({ enum: [true] }) pinRequired!: true;
+  @ApiProperty({ enum: ['pin', 'set_pin'], description: 'set_pin: no PIN yet, the one sent becomes it.' }) step!: 'pin' | 'set_pin';
+  @ApiProperty({ description: 'Send back with the PIN to POST /auth/installer/login/pin. Lasts five minutes and works once.' })
+  challengeToken!: string;
+}
+
+export class PinChallengeResponse extends StandardApiResponse<PinChallengeSchema> {
+  @ApiProperty({ type: PinChallengeSchema }) data!: PinChallengeSchema;
+}
+
+/** The installer sign-in: a session, a code challenge, or, with pinStep, a PIN challenge. */
+export function ApiInstallerLoginResponse() {
+  return applyDecorators(
+    ApiExtraModels(LoginSessionResponse, TwoFactorChallengeResponse, PinChallengeResponse),
+    ApiResponse({
+      status: 201,
+      description: 'Signed in, or a step is owed: twoFactorRequired or pinRequired marks which',
+      schema: {
+        oneOf: [
+          { $ref: getSchemaPath(LoginSessionResponse) },
+          { $ref: getSchemaPath(TwoFactorChallengeResponse) },
+          { $ref: getSchemaPath(PinChallengeResponse) },
+        ],
+      },
+    }),
+  );
+}
+
 /** A session, or, for someone who turned two-factor on, the challenge the code step needs. */
 export function ApiLoginResponse() {
   return applyDecorators(

@@ -1,4 +1,4 @@
-import { INSTALLATION_TIME_ZONE } from '@shared/devices';
+import { INSTALLATION_TIME_ZONE, lagosDate, lagosDayBounds, lagosToday } from '@shared/devices';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { INSTALLATION_SLOT_HOURS, type InstallationTimeSlot } from './installation-order';
 
@@ -29,29 +29,14 @@ export const DEFAULT_DISPLAY_PREFERENCES: InstallerDisplayPreferences = {
 export const INSTALLER_SET_AVAILABILITIES = ['available', 'unavailable'] as const;
 export type InstallerSetAvailability = (typeof INSTALLER_SET_AVAILABILITIES)[number];
 
-export const PREFERRED_PERIODS = ['weekdays', 'weekends', 'all_days'] as const;
-export type PreferredPeriods = (typeof PREFERRED_PERIODS)[number];
-
-/** Lagos wall-clock times, HH:MM (24-hour), start before end. */
-export type WorkingHours = { start: string; end: string };
-
-export type InstallerWorkPreferences = {
-  availability: InstallerSetAvailability;
-  workingHours: WorkingHours;
-  preferredPeriods: PreferredPeriods;
-};
-
-export const DEFAULT_WORK_PREFERENCES: InstallerWorkPreferences = {
-  availability: 'available',
-  workingHours: { start: '08:00', end: '18:00' },
-  preferredPeriods: 'all_days',
-};
+/** The days and two-hour slots the device partner set for the installer; empty lists restrict nothing. */
+export type WorkSchedule = { workingDays: readonly string[]; timeSlots: readonly string[] };
 
 export type PreferenceChange<T> = Partial<Record<keyof T, unknown>>;
 
 const IANA_NAME = /^[A-Za-z]+(?:[/_+-][A-Za-z0-9]+)*$/;
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
-const WEEKEND_DAYS = new Set([0, 6]);
+/** By getUTCDay(). */
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 /** The runtime's spelling of an IANA zone name, or null for an unknown name or an offset like +01:00. */
 export function canonicalTimeZone(value: string): string | null {
@@ -78,27 +63,6 @@ function oneOf<T extends string>(field: string, allowed: readonly T[]): (value: 
   };
 }
 
-const minutesOf = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-
-function clock(field: 'start' | 'end', value: unknown): string {
-  if (typeof value !== 'string' || !CLOCK.test(value)) {
-    throw new OnboardingValidationError(`workingHours.${field}`, `workingHours.${field} must be a 24-hour time (HH:MM)`);
-  }
-  return value;
-}
-
-function workingHours(value: unknown): WorkingHours {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new OnboardingValidationError('workingHours', 'workingHours must be an object with start and end');
-  }
-  const given = value as Record<string, unknown>;
-  const hours = { start: clock('start', given.start), end: clock('end', given.end) };
-  if (minutesOf(hours.start) >= minutesOf(hours.end)) {
-    throw new OnboardingValidationError('workingHours', 'workingHours.start must be before workingHours.end');
-  }
-  return hours;
-}
-
 type Validators<T> = { [K in keyof T]: (value: unknown) => T[K] };
 
 function sessionTimeout(value: unknown): SessionTimeoutMinutes {
@@ -113,12 +77,6 @@ const DISPLAY_FIELDS: Validators<InstallerDisplayPreferences> = {
   defaultTimeRange: oneOf('defaultTimeRange', DISPLAY_TIME_RANGES),
   language: oneOf('language', DISPLAY_LANGUAGES),
   sessionTimeoutMinutes: sessionTimeout,
-};
-
-const WORK_FIELDS: Validators<InstallerWorkPreferences> = {
-  availability: oneOf('availability', INSTALLER_SET_AVAILABILITIES),
-  workingHours,
-  preferredPeriods: oneOf('preferredPeriods', PREFERRED_PERIODS),
 };
 
 function changed<T extends object>(current: T, change: PreferenceChange<T>, fields: Validators<T>): T {
@@ -136,13 +94,7 @@ export function displayPreferencesOf(stored: Partial<InstallerDisplayPreferences
   };
 }
 
-export function workPreferencesOf(stored: Partial<InstallerWorkPreferences> | null): InstallerWorkPreferences {
-  return {
-    availability: stored?.availability ?? DEFAULT_WORK_PREFERENCES.availability,
-    workingHours: stored?.workingHours ?? DEFAULT_WORK_PREFERENCES.workingHours,
-    preferredPeriods: stored?.preferredPeriods ?? DEFAULT_WORK_PREFERENCES.preferredPeriods,
-  };
-}
+export const installerSetAvailability = oneOf('availability', INSTALLER_SET_AVAILABILITIES);
 
 /** The stored preferences with only the fields sent changed, each validated. */
 export function changedDisplayPreferences(
@@ -152,32 +104,44 @@ export function changedDisplayPreferences(
   return changed(displayPreferencesOf(stored), change, DISPLAY_FIELDS);
 }
 
-export function changedWorkPreferences(
-  stored: Partial<InstallerWorkPreferences> | null,
-  change: PreferenceChange<InstallerWorkPreferences>,
-): InstallerWorkPreferences {
-  return changed(workPreferencesOf(stored), change, WORK_FIELDS);
-}
-
 /** Booked dates are the Lagos day at UTC midnight, so the UTC weekday is the Lagos one. */
-function worksOnDay(periods: PreferredPeriods, scheduledDate: Date): boolean {
-  if (periods === 'all_days') return true;
-  return WEEKEND_DAYS.has(scheduledDate.getUTCDay()) === (periods === 'weekends');
+function worksOnDay(days: readonly string[], scheduledDate: Date): boolean {
+  return !days.length || days.includes(DAY_KEYS[scheduledDate.getUTCDay()]);
 }
 
-function worksDuringSlot(hours: WorkingHours, slot: InstallationTimeSlot): boolean {
-  const window = INSTALLATION_SLOT_HOURS[slot];
-  return minutesOf(hours.start) < window.end * 60 && window.start * 60 < minutesOf(hours.end);
+/** "08:00-10:00" as Lagos hours. */
+export function slotHours(slot: string): { start: number; end: number } {
+  const [start, end] = slot.split('-').map((clock) => Number(clock.slice(0, 2)));
+  return { start, end };
 }
 
-/** Available, working that day, and working hours overlapping the slot's Lagos hours. */
+function worksDuringSlot(slots: readonly string[], booked: InstallationTimeSlot): boolean {
+  const window = INSTALLATION_SLOT_HOURS[booked];
+  return !slots.length || slots.map(slotHours).some(({ start, end }) => start < window.end && window.start < end);
+}
+
+/** Online, and the partner's schedule covers the booked day and part of the slot. */
 export function takesBooking(
-  preferences: InstallerWorkPreferences,
+  installer: { availability: InstallerSetAvailability; schedule?: WorkSchedule | null },
   booking: { scheduledDate: Date; timeSlot: InstallationTimeSlot },
 ): boolean {
-  return (
-    preferences.availability === 'available' &&
-    worksOnDay(preferences.preferredPeriods, booking.scheduledDate) &&
-    worksDuringSlot(preferences.workingHours, booking.timeSlot)
-  );
+  if (installer.availability !== 'available') return false;
+  const { schedule } = installer;
+  return !schedule || (worksOnDay(schedule.workingDays, booking.scheduledDate) && worksDuringSlot(schedule.timeSlots, booking.timeSlot));
+}
+
+const HOUR_MS = 3_600_000;
+
+/** Within the hour after the partner's last slot today, for an installer online since before it ended. */
+export function onlineAfterHours(
+  installer: { availability: InstallerSetAvailability; availabilityChangedAt: Date | null; schedule?: WorkSchedule | null },
+  now: Date,
+): boolean {
+  const { schedule, availability, availabilityChangedAt } = installer;
+  if (availability !== 'available' || !schedule?.timeSlots.length) return false;
+  if (!schedule.workingDays.includes(DAY_KEYS[lagosToday(now).getUTCDay()])) return false;
+  const lastHour = Math.max(...schedule.timeSlots.map((slot) => slotHours(slot).end));
+  const end = lagosDayBounds(lagosDate(now)).start.getTime() + lastHour * HOUR_MS;
+  const since = now.getTime() - end;
+  return since >= 0 && since < HOUR_MS && (availabilityChangedAt?.getTime() ?? 0) < end;
 }

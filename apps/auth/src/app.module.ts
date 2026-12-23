@@ -420,6 +420,7 @@ import {
 import { TwoFactorController } from './two-factor.controller';
 import { PinController } from './pin.controller';
 import { InMemoryPinRepository, MikroPinRepository, PIN_REPOSITORY } from './pin.repository';
+import { PinLogin } from './pin-login.use-case';
 import { PinUseCases } from './pin.use-cases';
 import { TWO_FACTOR_REPOSITORY } from './two-factor.repository';
 import {
@@ -1249,6 +1250,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DisableTwoFactorUseCase,
     GetTwoFactorStatusUseCase,
     PinUseCases,
+    PinLogin,
     { provide: AppCheckVerifier, inject: [AppConfigService], useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck) },
     InMemoryPinRepository,
     MikroPinRepository,

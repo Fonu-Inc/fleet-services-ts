@@ -264,8 +264,10 @@ describe('Installer portal over HTTP (auth)', () => {
     const profile = await http().get('/auth/installer/profile').set(auth);
     const display = await http().patch('/auth/installer/preferences/display').set(auth).send({ timezone: 'Europe/London' });
     const badZone = await http().patch('/auth/installer/preferences/display').set(auth).send({ timezone: 'Mars/Olympus' });
-    const work = await http().patch('/auth/installer/preferences/work').set(auth).send({ availability: 'unavailable', preferredPeriods: 'weekdays' });
-    const badHours = await http().patch('/auth/installer/preferences/work').set(auth).send({ workingHours: { start: '18:00', end: '08:00' } });
+    const off = await http().put('/auth/installer/availability').set(auth).send({ availability: 'unavailable' });
+    const busy = await http().put('/auth/installer/availability').set(auth).send({ availability: 'busy' });
+    const history = await http().get('/auth/installer/availability/history').set(auth);
+    const work = await http().get('/auth/installer/preferences/work').set(auth);
     const toggles = await http().patch('/auth/installer/preferences/notifications').set(auth).send({ inPlatformAlerts: false });
     const pool = await http().get(`/auth/system/installers/${installerId}`).set('Authorization', `Bearer ${staffToken}`);
 
@@ -273,10 +275,10 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(profile.body.data.record).toEqual({ code: expect.any(String), status: 'active', serviceAreas: ['Lagos'], createdAt: expect.any(String) });
     expect(display.body.data).toEqual({ timezone: 'Europe/London', defaultTimeRange: 'last_7_days', language: 'en', sessionTimeoutMinutes: 60 });
     expect(badZone.status).toBe(400);
-    expect(work.body.data).toEqual({
-      availability: 'unavailable', workingHours: { start: '08:00', end: '18:00' }, preferredPeriods: 'weekdays', serviceAreas: ['Lagos'],
-    });
-    expect(badHours.status).toBe(400);
+    expect(off.body.data).toEqual({ availability: 'unavailable', availabilityChangedAt: expect.any(String) });
+    expect(busy.status).toBe(400);
+    expect(history.body.data).toMatchObject({ total: 1, items: [{ availability: 'unavailable', changedBy: { role: 'INSTALLER' } }] });
+    expect(work.body.data).toMatchObject({ availability: 'unavailable', workingDays: [], timeSlots: [], serviceAreas: ['Lagos'] });
     expect(toggles.body.data).toMatchObject({ inPlatformAlerts: false, emailAlerts: true, supportTicketUpdates: true });
     expect(pool.body.data.availability).toBe('unavailable');
   });

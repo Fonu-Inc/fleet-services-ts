@@ -32,7 +32,7 @@ function build() {
     { hash: async (pin: string) => `h:${pin}`, verify: async (pin: string, stored: string) => stored === `h:${pin}` },
     pins,
     mailer as never,
-    { app: { pinResetLink: 'fleetpro://reset-pin' } } as never,
+    { app: { pinResetLink: 'fleetpro://reset-pin', installerPinResetLink: 'fleetproinstaller://reset-pin' } } as never,
     refresh as never,
   );
   return { useCases, pins, sessions, mailer, refresh };
@@ -129,6 +129,14 @@ describe('Sign-in PIN', () => {
     await useCases.reset(token, '4321');
     await expect(useCases.verify('at', '4321')).resolves.toBeDefined();
     await expect(useCases.reset(token, '1111')).rejects.toBeInstanceOf(InvalidPinResetTokenError);
+  });
+
+  it('opens the installer app from an installer reset link', async () => {
+    const { useCases, mailer } = build();
+    await useCases.set('at', '1234');
+    await useCases.forgot(USER.email, 'installer');
+
+    expect(mailer.send.mock.calls[0]![0].variables.resetLink).toMatch(/^fleetproinstaller:\/\/reset-pin\?token=/);
   });
 
   it('refuses an expired reset link', async () => {

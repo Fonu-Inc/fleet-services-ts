@@ -47,11 +47,15 @@ export class LoginCodeRefusedError extends InvalidTwoFactorCodeError {
 }
 
 export type Session = Awaited<ReturnType<LoginUseCase['issueSession']>>;
-export type SecondFactor = 'authenticator' | 'recovery_code' | 'enrolment';
+export type SecondFactor = 'authenticator' | 'pin' | 'recovery_code' | 'enrolment';
+
+/** The installer app's own second step: enter the PIN, or choose one the first time. */
+export type PinChallenge = { kind: 'pin'; step: 'pin' | 'set_pin'; challengeToken: string };
 
 export type LoginStart =
   | { kind: 'session'; session: Session }
   | { kind: 'code'; challengeToken: string }
+  | PinChallenge
   | { kind: 'enrolment'; challengeToken: string; secret: string; otpauthUri: string };
 
 type AcceptedCode = { changes: Partial<StoredTwoFactorEnrolment>; secondFactor: SecondFactor };
@@ -81,10 +85,15 @@ export class TwoFactorLogin {
 
   /** For a user whose password and portal were already checked. */
   async begin(audience: LoginAudience, user: AuthUser): Promise<LoginStart> {
+    return (await this.codeOwed(audience, user)) ?? { kind: 'session', session: await this.login.issueSession(user) };
+  }
+
+  /** Null when this sign-in needs no code. */
+  async codeOwed(audience: LoginAudience, user: AuthUser): Promise<LoginStart | null> {
     const enrolment = await this.enrolments.findByUserId(user.id);
     if (isTwoFactorActive(enrolment)) return { kind: 'code', challengeToken: this.challengeFor(audience, enrolment) };
     if (audience === 'system' && this.config.adminTwoFactorRequired) return this.enrolAtSignIn(user, enrolment);
-    return { kind: 'session', session: await this.login.issueSession(user) };
+    return null;
   }
 
   async complete(audience: LoginAudience, challengeToken: string, code: string): Promise<CompletedLogin> {
@@ -108,7 +117,7 @@ export class TwoFactorLogin {
   }
 
   /** The account as it is now: disabled, unverified or moved off this portal since the password step ends it. */
-  private async admit(audience: LoginAudience, userId: string): Promise<AuthUser> {
+  async admit(audience: LoginAudience, userId: string): Promise<AuthUser> {
     const stored = await this.users.findById(userId);
     if (!stored || stored.accountStatus === 'disabled' || stored.emailVerificationToken) throw new InvalidChallengeError();
     const user = AuthUser.create({ id: stored.id, email: stored.email, role: stored.role, tenantId: stored.tenantId });
@@ -186,6 +195,7 @@ export type PendingLogin = Exclude<LoginStart, { kind: 'session' }>;
 
 /** What a login answers while a code is still owed. */
 export function challengeBody(started: PendingLogin) {
+  if (started.kind === 'pin') return { pinRequired: true, step: started.step, challengeToken: started.challengeToken };
   if (started.kind === 'code') return { twoFactorRequired: true, step: 'code', challengeToken: started.challengeToken };
   return {
     twoFactorRequired: true,

@@ -12,7 +12,7 @@ import {
   isInstallerCapability,
   type InstallerCapability,
 } from '@auth/installation/domain/installer';
-import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
+import type { InstallerRepository, StoredInstaller } from '@auth/installation/domain/installer.repository';
 import type { InstallerJobCount } from '@auth/installation/domain/installation-order.repository';
 import { ACTIVE_JOB_STATUSES } from '@auth/installation/domain/installation-order';
 
@@ -151,6 +151,9 @@ export function toInstallerView(
     serviceAreas: installer.serviceAreas,
     capabilities: installer.capabilities,
     availability: availabilityOf({ ...installer, maxActiveJobs }, jobs.active),
+    /** The installer's own switch; null until they have joined. */
+    onlineStatus: installer.status === 'invited' ? null : installer.availability === 'available' ? 'online' : 'offline',
+    onlineStatusChangedAt: installer.availabilityChangedAt?.toISOString() ?? null,
     status: installer.status,
     activeJobs: jobs.active,
     pendingOffers: jobs.offers,
@@ -158,5 +161,19 @@ export function toInstallerView(
     jobsCompleted: jobs.completed,
     createdAt: installer.createdAt.toISOString(),
     lastActivityAt: installer.lastActivityAt?.toISOString() ?? null,
+  };
+}
+
+export async function availabilityHistoryPage(
+  installers: InstallerRepository, installerId: string, query: { page?: number; limit?: number },
+) {
+  const page = Math.max(1, Math.floor(query.page ?? 1));
+  const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
+  const { items, total } = await installers.availabilityHistory(installerId, { page, limit });
+  return {
+    items: items.map(({ id, availability, changedAt, changedBy }) => ({ id, availability, changedAt: changedAt.toISOString(), changedBy })),
+    page,
+    limit,
+    total,
   };
 }

@@ -14,6 +14,11 @@ const NULLABLE_NUMBER = { type: Number, nullable: true } as const;
 const NULLABLE_DATE_TIME = { type: String, format: 'date-time', nullable: true } as const;
 const STATUS = { enum: [...INSTALLATION_ORDER_STATUSES] } as const;
 
+export class JobPositionSchema {
+  @ApiProperty({ example: 6.6018 }) latitude!: number;
+  @ApiProperty({ example: 3.3515 }) longitude!: number;
+}
+
 export class DashboardCountersSchema {
   @ApiProperty({ description: 'Every job of the installer except offers not yet accepted.' }) total!: number;
   @ApiProperty() completed!: number;
@@ -32,6 +37,8 @@ export class DashboardJobSchema {
   @ApiProperty({ example: '3 Creek Road, Apapa' }) address!: string;
   @ApiProperty() city!: string;
   @ApiProperty() state!: string;
+  @ApiProperty({ type: JobPositionSchema, nullable: true, description: 'The point picked on the map; null when the address was only typed.' })
+  position!: JobPositionSchema | null;
   @ApiProperty(SLOT_START) scheduledAt!: string;
   @ApiProperty(SLOT_END) scheduledUntil!: string;
   @ApiProperty(STATUS) status!: string;
@@ -92,6 +99,8 @@ export class InstallerJobListItemSchema extends OmitType(JobListItemSchema, ['cu
   @ApiProperty({ example: '3 Creek Road, Apapa' }) address!: string;
   @ApiProperty({ example: 'Apapa' }) city!: string;
   @ApiProperty({ example: 'Lagos' }) state!: string;
+  @ApiProperty({ type: JobPositionSchema, nullable: true, description: 'The point picked on the map; null when the address was only typed.' })
+  position!: JobPositionSchema | null;
 }
 
 export class InstallerJobPageSchema {
@@ -113,6 +122,8 @@ export class JobCustomerSchema {
   @ApiProperty() phone!: string;
   @ApiProperty(NULLABLE_STRING) email!: string | null;
   @ApiProperty({ example: '14 Kudirat Abiola Way, Ikeja, Lagos' }) address!: string;
+  @ApiProperty({ type: JobPositionSchema, nullable: true, description: 'The point picked on the map; null when the address was only typed.' })
+  position!: JobPositionSchema | null;
   @ApiProperty({ format: 'date', example: '2026-10-05' }) scheduledDate!: string;
   @ApiProperty(SLOT_START) scheduledAt!: string;
   @ApiProperty(SLOT_END) scheduledUntil!: string;

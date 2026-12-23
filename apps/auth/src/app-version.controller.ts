@@ -11,11 +11,12 @@ export class AppVersionController {
   constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Oldest mobile build still supported, and the store page to update from' })
+  @ApiOperation({ summary: 'Oldest build of a mobile app still supported, and the store page to update from' })
   @ApiQuery({ name: 'platform', required: false, enum: ['android', 'ios'] })
+  @ApiQuery({ name: 'app', required: false, enum: ['main', 'installer'], description: 'Default main' })
   @ApiOkResponse()
-  get(@Query('platform') platform?: string) {
-    const { minVersion, latestVersion, storeUrls } = this.config.mobileApp;
+  get(@Query('platform') platform?: string, @Query('app') app?: string) {
+    const { minVersion, latestVersion, storeUrls } = app === 'installer' ? this.config.installerApp : this.config.mobileApp;
     return {
       status: true,
       message: 'success',
