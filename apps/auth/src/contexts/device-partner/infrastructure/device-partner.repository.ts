@@ -177,7 +177,7 @@ export class DevicePartnerRepository {
         select s.reason, s.updated_at as at from kyc_liveness_sessions s
         where k.status = 'in_progress' and s.subject_type = k.subject_type and s.subject_id = k.subject_id and s.status = 'failed'
           and not exists (select 1 from kyc_liveness_sessions ok
-            where ok.subject_type = s.subject_type and ok.subject_id = s.subject_id and ok.status = 'passed')
+            where ok.subject_type = s.subject_type and ok.subject_id = s.subject_id and ok.status in ('passed', 'review'))
         order by s.created_at desc limit 1
       ) lf on true
       where ${where.join(' and ')}`;

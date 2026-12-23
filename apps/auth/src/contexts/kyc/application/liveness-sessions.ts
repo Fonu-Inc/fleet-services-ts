@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   LivenessUnavailableError,
+  livenessDone,
   livenessStanding,
   type LivenessIdentity,
   type LivenessLaunch,
@@ -10,15 +11,12 @@ import {
   type LivenessSubject,
   type StoredLivenessSession,
 } from '../domain/liveness';
+import { heldToKyc } from '../domain/liveness-verdict';
 import { isFailoverReason } from '../domain/provider';
 import type { KycCircuitBreaker } from './circuit-breaker';
 
 /** The subject's ID as saved now. */
 export type LivenessIdentityLookup = (id: string) => Promise<LivenessIdentity>;
-
-const NO_FACE_MATCH = 'The provider did not confirm a face match with the ID registry photo.';
-const OTHER_ID = 'The check was taken with a different ID number from the one on this KYC.';
-const isNin = (value: string | null | undefined): value is string => /^\d{11}$/.test(value ?? '');
 
 export type LivenessOpened = { session: StoredLivenessSession; launch: LivenessLaunch | null };
 
@@ -38,8 +36,7 @@ export class LivenessSessions {
   ) {}
 
   /**
-   * Holds a subject type's passes to its KYC: the provider must confirm the face match, and a NIN it
-   * reports must be the saved one. The widget runs in the browser, so the ID it was handed can be changed there.
+   * Holds a subject type's passes to the face and the ID on its KYC (see heldToKyc). The widget runs in the browser, so the ID it was handed can be changed there.
    */
   matchTo(type: LivenessSubject['type'], identity: LivenessIdentityLookup): void {
     this.identities.set(type, identity);
@@ -55,8 +52,8 @@ export class LivenessSessions {
 
   async open(subject: LivenessSubject, identity: LivenessIdentity): Promise<LivenessOpened> {
     const all = await this.sessions.listForSubject(subject);
-    const passed = all.find((session) => session.status === 'passed');
-    if (passed) return { session: passed, launch: null };
+    const standing = livenessStanding(all);
+    if (livenessDone(standing)) return { session: standing, launch: null };
     const latest = all[0];
 
     for (const provider of this.providers) {
@@ -122,7 +119,7 @@ export class LivenessSessions {
    */
   async restart(subject: LivenessSubject, reason = 'The ID details changed after this check started.'): Promise<void> {
     for (const session of await this.sessions.listForSubject(subject)) {
-      if (session.status !== 'passed' && session.status !== 'pending') continue;
+      if (session.status !== 'pending' && !livenessDone(session)) continue;
       await this.sessions.save({
         ...session,
         status: 'abandoned',
@@ -139,7 +136,7 @@ export class LivenessSessions {
   async status(subject: LivenessSubject): Promise<StoredLivenessSession | null> {
     const all = await this.sessions.listForSubject(subject);
     const standing = livenessStanding(all);
-    if (standing?.status === 'passed') return standing;
+    if (livenessDone(standing)) return standing;
     let changed = false;
     for (const session of all.filter((candidate) => candidate.status === 'pending')) {
       const provider = this.providers.find((candidate) => candidate.name === session.provider);
@@ -183,7 +180,8 @@ export class LivenessSessions {
   private async apply(session: StoredLivenessSession, reported: LivenessResult): Promise<void> {
     // A finished verdict is final; a late or repeated delivery never moves it.
     if (session.status !== 'pending' || reported.status === 'pending') return;
-    const result = await this.heldToKyc(session, reported);
+    const lookup = this.identities.get(session.subjectType);
+    const result = lookup && reported.status === 'passed' ? heldToKyc(reported, await lookup(session.subjectId)) : reported;
     await this.sessions.settle({
       ...session,
       status: result.status,
@@ -192,14 +190,5 @@ export class LivenessSessions {
       reason: result.reason,
       updatedAt: new Date(),
     });
-  }
-
-  private async heldToKyc(session: StoredLivenessSession, result: LivenessResult): Promise<LivenessResult> {
-    const lookup = this.identities.get(session.subjectType);
-    if (!lookup || result.status !== 'passed') return result;
-    if (!result.faceMatched) return { ...result, status: 'failed', reason: NO_FACE_MATCH };
-    const saved = await lookup(session.subjectId);
-    const differs = saved.identificationType === 'nin' && isNin(result.nin) && result.nin !== saved.identificationNumber;
-    return differs ? { ...result, status: 'failed', reason: OTHER_ID } : result;
   }
 }

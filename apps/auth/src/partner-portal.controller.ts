@@ -112,7 +112,7 @@ export class PartnerPortalController {
   @OnResource('installer.profile')
   @ApiOperation({
     summary: 'Liveness result: { status, provider, reason, livenessScore, matchScore, updatedAt }',
-    description: 'status is none, pending, passed, failed or abandoned, decided only by the provider\'s signed webhook or lookup. A pending check is asked of its provider first where the provider can be asked.',
+    description: 'status is none, pending, passed, review (can be submitted, but an admin decides), failed or abandoned, decided only by the provider\'s signed webhook or lookup. A pending check is asked of its provider first where the provider can be asked.',
   })
   async liveness(@Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.kycLiveness(bearer(authorization))));

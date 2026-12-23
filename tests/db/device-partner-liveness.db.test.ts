@@ -43,6 +43,7 @@ describe.skipIf(!dbEnabled)('liveness failures on the admin KYC list (PostgreSQL
     const failed = await partner('in_progress', ['failed', 'failed']);
     const retrying = await partner('in_progress', ['failed', 'pending']);
     const recovered = await partner('in_progress', ['failed', 'passed']);
+    const unconfirmed = await partner('in_progress', ['failed', 'review']);
     const draft = await partner('in_progress', ['pending']);
     const rejected = await partner('rejected', ['passed'], { kind: 'system' });
     const review = await partner('manual_review', ['failed', 'passed']);
@@ -52,6 +53,7 @@ describe.skipIf(!dbEnabled)('liveness failures on the admin KYC list (PostgreSQL
     expect(all.items.slice(0, 2).map((i) => i.kyc.subjectId)).toEqual([retrying, failed]);
     expect(all.items.map((i) => i.kyc.subjectId).sort()).toEqual([failed, retrying, rejected, review].sort());
     expect(all.items.map((i) => i.kyc.subjectId)).not.toContain(recovered);
+    expect(all.items.map((i) => i.kyc.subjectId)).not.toContain(unconfirmed);
     expect(all.items.map((i) => i.kyc.subjectId)).not.toContain(draft);
     expect(all.items[1]!.livenessFailure).toMatchObject({ reason: 'Face does not match', at: expect.any(Date) });
     expect(all.items.find((i) => i.kyc.subjectId === rejected)!.livenessFailure).toBeNull();

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { on, orFallback, rethrowAs } from '@shared/errors';
-import { LivenessSessions, LivenessUnavailableError, livenessView, type LivenessOpened } from '@auth/kyc';
+import { LivenessSessions, LivenessUnavailableError, livenessDone, livenessView, type LivenessOpened } from '@auth/kyc';
 import { KycGate, KycUnavailableError } from '../../../kyc-gate';
 import { AppConfigService } from '@shared/config';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
@@ -9,7 +9,7 @@ import { inspectDocumentFile, InvalidDocumentFileError, type UploadedDocumentFil
 import { TICKET_FILE_SCANNER, scanRefusal, type TicketFileScanner } from '@auth/support/domain/ports/ticket-file-scanner.port';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
 import { DevicePartnerNotFoundError } from '../domain/device-partner';
-import { KycDocumentChecks, documentVerdict, withDocumentChecks } from './kyc-document-checks';
+import { KycDocumentChecks, LIVENESS_UNCONFIRMED, documentVerdict, withDocumentChecks } from './kyc-document-checks';
 import {
   KYC_LIVENESS_MESSAGES,
   KYC_SUBJECTS,
@@ -186,7 +186,7 @@ export class KycService {
     if (this.liveness && (await this.checksRun())) {
       await this.dropUncheckedPass(subject, id);
       const liveness = await this.liveness.status({ type: subject, id });
-      if (liveness?.status !== 'passed') throw new OnboardingValidationError('liveness', KYC_LIVENESS_MESSAGES.not_passed);
+      if (!livenessDone(liveness)) throw new OnboardingValidationError('liveness', KYC_LIVENESS_MESSAGES.not_passed);
     }
     return this.verify({ ...record, fields: { ...record.fields, ...overlay }, status: 'verifying', submittedAt: new Date(), updatedAt: new Date() });
   }
@@ -200,6 +200,8 @@ export class KycService {
     if (!(await this.checksRun())) return openedLiveness(await this.liveness.passUnchecked(who), null);
 
     await this.dropUncheckedPass(subject, id);
+    // An admin turned the KYC down: an unconfirmed check may be taken again.
+    if (record.status === 'rejected' && (await this.livenessUnconfirmed(record))) await this.liveness.restart(who, 'Taken again after a rejection.');
     const names = LIVENESS_ID_FIELDS[subject];
     for (const field of [names.type, names.number]) {
       if (!record.fields[field]) throw new OnboardingValidationError(field, KYC_LIVENESS_MESSAGES.id_first);
@@ -231,6 +233,10 @@ export class KycService {
   private async dropUncheckedPass(subject: KycSubject, id: string): Promise<void> {
     const standing = (await this.liveness?.standings(subject, [id]))?.get(id);
     if (standing?.status === 'passed' && standing.provider === null) await this.liveness?.restart({ type: subject, id }, 'KYC was switched back on.');
+  }
+
+  private async livenessUnconfirmed({ subjectType, subjectId }: StoredKyc): Promise<boolean> {
+    return (await this.liveness?.standings(subjectType, [subjectId]))?.get(subjectId)?.status === 'review';
   }
 
   async livenessStatus(subject: KycSubject, id: string) {
@@ -265,6 +271,7 @@ export class KycService {
 
   private async verify(record: StoredKyc): Promise<StoredKyc> {
     const documents = (await this.checksRun()) ? (await this.documentChecks?.check(record)) ?? [] : [];
+    if ((await this.checksRun()) && (await this.livenessUnconfirmed(record))) documents.push(LIVENESS_UNCONFIRMED);
     // A document that reads differently from the form is refused before any registry is paid for.
     const refusal = documentVerdict(documents);
     if (refusal?.status === 'rejected') {

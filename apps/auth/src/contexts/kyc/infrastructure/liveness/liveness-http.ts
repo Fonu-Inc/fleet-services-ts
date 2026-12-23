@@ -55,6 +55,7 @@ export function result(
   livenessScore: number | null,
   matchScore: number | null,
   reason: string | null,
+  checked: Pick<LivenessResult, 'face' | 'checkedId'> = { face: 'unknown', checkedId: null },
 ): LivenessResult {
-  return { reference, status, livenessScore, matchScore, reason };
+  return { reference, status, livenessScore, matchScore, reason, ...checked };
 }

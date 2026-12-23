@@ -5,6 +5,7 @@ import { KycProviderName } from "@auth/kyc/domain/provider";
 import type { LivenessProvider, LivenessResult } from "@auth/kyc/domain/liveness";
 import { InMemoryLivenessSessionRepository } from "@auth/kyc/infrastructure/persistence/in-memory-liveness-session.repository";
 import { AdminDevicePartnersUseCases } from "@auth/device-partner/application/admin-device-partners.use-cases";
+import { withDocumentChecks } from "@auth/device-partner/application/kyc-document-checks";
 import { KycService } from "@auth/device-partner/application/kyc.service";
 import type { KycSubject, StoredKyc } from "@auth/device-partner/domain/kyc";
 import { OnboardingValidationError } from "@auth/onboarding/domain/onboarding-application.validation";
@@ -61,7 +62,8 @@ function setup(subject: KycSubject, status: StoredKyc["status"] = "in_progress",
     repo as never, {} as never, {} as never, { verify }, {} as never, { mode: async () => state.mode } as never, undefined, sessions,
   );
   const report = async (reference: string, status: "passed" | "failed", reason: string | null = null, extra: Partial<LivenessResult> = {}) => {
-    next.result = { reference, status, livenessScore: 97, matchScore: status === "passed" ? 92 : 30, reason, faceMatched: status === "passed", ...extra };
+    next.result = { reference, status, livenessScore: 97, matchScore: status === "passed" ? 92 : 30, reason, face: status === "passed" ? "matched" : "not_matched",
+      checkedId: { type: "nin", number: "12345678901" }, ...extra };
     return sessions.receiveWebhook(KycProviderName.Dojah, Buffer.from("{}"), {});
   };
   const start = async () => ((await service.openLiveness(subject, "sub-1")).launch as { referenceId: string }).referenceId;
@@ -148,17 +150,50 @@ describe.each(["partner", "installer"] as const)("%s liveness", (subject) => {
     expect(await t.start()).toMatch(/^fpl_/);
   });
 
-  it("fails a pass without a face match", async () => {
-    await t.report(await t.start(), "passed", null, { faceMatched: false, matchScore: null });
-    expect(await t.service.livenessStatus(subject, "sub-1")).toMatchObject({ status: "failed", reason: expect.stringContaining("face match") });
+  it("lets an unconfirmed check be submitted, but never verified without an admin", async () => {
+    await t.report(await t.start(), "passed", null, { face: "unknown", matchScore: null });
+    expect(await t.service.openLiveness(subject, "sub-1")).toMatchObject({ status: "review", launch: null });
+
+    const submitted = await t.service.submit(subject, "sub-1");
+    // What the listener does when every registry check passes.
+    expect(withDocumentChecks({ status: "verified", reason: null }, submitted.checks)).toMatchObject({
+      status: "manual_review", reason: "The liveness check could not be confirmed automatically, so an admin will check it.",
+    });
+    expect(withDocumentChecks({ status: "rejected", reason: "ID not found" }, submitted.checks).status).toBe("rejected");
+
+    // And when the verifier answers at once.
+    t.verify.mockResolvedValueOnce({ status: "verified", reason: null } as never);
+    expect((await t.service.submit(subject, "sub-1")).status).toBe("manual_review");
+    expect((await t.service.decide(subject, "sub-1", true, null, { kind: "admin", id: "a", email: "a@x.ng" })).status).toBe("verified");
+  });
+
+  it("does not hold a confirmed check for an admin", async () => {
+    await t.report(await t.start(), "passed");
+    t.verify.mockResolvedValueOnce({ status: "verified", reason: null } as never);
+    expect((await t.service.submit(subject, "sub-1")).status).toBe("verified");
+  });
+
+  it("sends an ID the provider did not check to review, and drops that when the ID changes", async () => {
+    t.state.stored.fields[ID[subject][0]] = "drivers_licence";
+    await t.report(await t.start(), "passed");
+    expect((await t.service.livenessStatus(subject, "sub-1")).status).toBe("review");
+    await t.service.saveFields(subject, "sub-1", { [ID[subject][1]]: "ABC123456789" });
+    await expect(t.service.submit(subject, "sub-1")).rejects.toSatisfy(refusedOn("liveness"));
+  });
+
+  it("lets an unconfirmed check be taken again once an admin rejected the KYC", async () => {
+    await t.report(await t.start(), "passed", null, { face: "unknown" });
+    t.state.stored = { ...t.state.stored, status: "rejected" };
+    await t.report(await t.start(), "passed");
+    expect((await t.service.livenessStatus(subject, "sub-1")).status).toBe("passed");
   });
 
   it("fails a pass taken with somebody else's NIN, and never repeats the number", async () => {
-    await t.report(await t.start(), "passed", null, { nin: "99999999999" });
+    await t.report(await t.start(), "passed", null, { checkedId: { type: "nin", number: "99999999999" } });
     const status = await t.service.livenessStatus(subject, "sub-1");
     expect(status).toMatchObject({ status: "failed", reason: expect.stringContaining("different ID") });
     expect(JSON.stringify(status)).not.toContain("99999999999");
-    await t.report(await t.start(), "passed", null, { nin: "12345678901" });
+    await t.report(await t.start(), "passed");
     expect((await t.service.livenessStatus(subject, "sub-1")).status).toBe("passed");
   });
 

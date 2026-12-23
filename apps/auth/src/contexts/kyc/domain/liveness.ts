@@ -1,6 +1,7 @@
 import type { KycProviderFailure, KycProviderName } from './provider';
 
-export const LIVENESS_STATUSES = ['pending', 'passed', 'failed', 'abandoned'] as const;
+/** 'review': passed at the provider, but the face match or the ID could not be confirmed; an admin decides. */
+export const LIVENESS_STATUSES = ['pending', 'passed', 'review', 'failed', 'abandoned'] as const;
 export type LivenessStatus = (typeof LIVENESS_STATUSES)[number];
 
 /** Who takes the check: an owner operator's application, a device partner's contact person, or an installer. */
@@ -31,16 +32,21 @@ export type LivenessLaunch = DojahLivenessLaunch | QoreIdLivenessLaunch;
 
 export type LivenessIdentity = { identificationType: string | null; identificationNumber: string | null };
 
+/** What the provider says about the face and the registry photo; 'unknown' when it does not say. */
+export type FaceMatch = 'matched' | 'not_matched' | 'unknown';
+
+/** The ID the provider checked, its type in our own names (nin, drivers_licence, ...); null type when it is none of ours. */
+export type CheckedId = { type: string | null; number: string | null };
+
 export type LivenessResult = {
   reference: string;
   status: LivenessStatus;
   livenessScore: number | null;
   matchScore: number | null;
   reason: string | null;
-  /** The provider compared the face with the registry photo and it matched. */
-  faceMatched?: boolean;
-  /** The NIN the person entered in the widget, where the provider reports it. */
-  nin?: string | null;
+  face: FaceMatch;
+  /** Null when the provider does not report one. */
+  checkedId: CheckedId | null;
 };
 
 export type LivenessWebhook =
@@ -94,6 +100,11 @@ export const LIVENESS_SESSION_REPOSITORY = Symbol('LIVENESS_SESSION_REPOSITORY')
 /** A subject has passed once any of its sessions passed, whichever provider ran it. */
 export function livenessStanding(sessions: StoredLivenessSession[]): StoredLivenessSession | null {
   return sessions.find((session) => session.status === 'passed') ?? sessions[0] ?? null;
+}
+
+/** Nothing is left for the person to do: passed, or waiting for an admin once submitted. */
+export function livenessDone(session: StoredLivenessSession | null): session is StoredLivenessSession {
+  return session?.status === 'passed' || session?.status === 'review';
 }
 
 /** The result as the applicant's app and the admin review show it. */

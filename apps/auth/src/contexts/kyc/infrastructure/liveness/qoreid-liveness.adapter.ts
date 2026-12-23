@@ -76,11 +76,12 @@ export function qoreIdResult(reference: string, data: unknown): LivenessResult {
     return result(reference, 'failed', livenessScore, matchScore, text(face, 'message') ?? 'The liveness check did not pass.');
   }
   if (PASSED.has(status)) {
-    return {
-      ...result(reference, 'passed', livenessScore, matchScore, null),
-      faceMatched: faceMatched === true || matchScore !== null,
-      nin: text(data, 'nin', 'nin'),
-    };
+    const nin = text(data, 'nin', 'nin');
+    return result(reference, 'passed', livenessScore, matchScore, null, {
+      // QoreID says match true or false; it documents no scale for the score, so a score alone says nothing.
+      face: faceMatched === true ? 'matched' : 'unknown',
+      checkedId: nin ? { type: 'nin', number: nin } : null,
+    });
   }
   return result(reference, 'pending', livenessScore, matchScore, null);
 }

@@ -2,9 +2,12 @@ import { on, rethrowAs } from '@shared/errors';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { EmailTakenError } from './contexts/auth/session';
 import { DevicePartnerNotFoundError, DevicePartnerStateError } from './contexts/device-partner/domain/device-partner';
+import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { installationRules } from './installation-http';
 
 const devicePartnerRules = [
+  // Ahead of the installation rule, which leaves the field out: the portals mark the field that was refused.
+  on(OnboardingValidationError, (e) => new BadRequestException({ message: e.message, field: e.field })),
   on(DevicePartnerNotFoundError, (e) => new NotFoundException(e.message)),
   on(DevicePartnerStateError, (e) => new ConflictException(e.message)),
   on(EmailTakenError, (e) => new ConflictException(e.message)),

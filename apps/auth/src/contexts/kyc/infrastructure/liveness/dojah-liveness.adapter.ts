@@ -1,5 +1,5 @@
 import type { AppConfigService } from '@shared/config';
-import type { LivenessIdentity, LivenessProvider, LivenessResult, LivenessWebhook } from '../../domain/liveness';
+import type { CheckedId, FaceMatch, LivenessIdentity, LivenessProvider, LivenessResult, LivenessWebhook } from '../../domain/liveness';
 import { KycProviderName } from '../../domain/provider';
 import { requestJson } from '../kyb/kyb-http';
 import { header, parseJson, read, result, score, signatureValid, text } from './liveness-http';
@@ -53,6 +53,38 @@ export class DojahLivenessAdapter implements LivenessProvider {
   }
 }
 
+// Dojah scores a face match from 0 to 100: 90 and above is a match, below 50 it never is.
+const MATCH_FROM = 90;
+const NO_MATCH_BELOW = 50;
+
+/** An empty score is normal in Dojah's answers, so it says nothing; neither does one between the two limits. */
+function faceOf(selfie: unknown, score: number | null): FaceMatch {
+  const said = read(selfie, 'match') ?? read(selfie, 'data', 'match');
+  if (said === false) return 'not_matched';
+  if (said === true || (score !== null && score >= MATCH_FROM)) return 'matched';
+  return score !== null && score < NO_MATCH_BELOW ? 'not_matched' : 'unknown';
+}
+
+function idTypeOf(name: string | null): string | null {
+  const type = (name ?? '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (type === 'NIN' || type === 'NINSLIP') return 'nin';
+  if (type === 'DL' || type.startsWith('DRIV')) return 'drivers_licence';
+  if (type === 'PVC' || type.startsWith('VOTER')) return 'voters_card';
+  if (type.endsWith('PASSPORT')) return 'international_passport';
+  return null;
+}
+
+/** The registry's own record first, then the ID the flow was run with, then the document that was scanned. */
+function checkedIdOf(body: unknown): CheckedId | null {
+  const nin = text(body, 'data', 'government_data', 'data', 'nin', 'entity', 'nin');
+  if (nin) return { type: 'nin', number: nin };
+  const value = text(body, 'value');
+  if (value) return { type: idTypeOf(text(body, 'id_type')), number: value };
+  const document = read(body, 'data', 'id', 'data', 'id_data');
+  const number = text(document, 'document_number');
+  return number ? { type: idTypeOf(text(document, 'document_type')), number } : null;
+}
+
 export function dojahResult(reference: string, body: unknown): LivenessResult {
   const selfie = read(body, 'data', 'selfie') ?? read(body, 'selfie');
   const livenessScore = score(selfie, 'liveness_score') ?? score(selfie, 'data', 'liveness_score');
@@ -68,12 +100,7 @@ export function dojahResult(reference: string, body: unknown): LivenessResult {
     return result(reference, 'failed', livenessScore, matchScore, message ?? 'The liveness check did not pass.');
   }
   if (verification === 'completed') {
-    const nin = (text(body, 'id_type') ?? '').toUpperCase() === 'NIN' ? text(body, 'value') : null;
-    return {
-      ...result(reference, 'passed', livenessScore, matchScore, null),
-      faceMatched: matchScore !== null,
-      nin: nin ?? text(body, 'data', 'government_data', 'data', 'nin', 'entity', 'nin'),
-    };
+    return result(reference, 'passed', livenessScore, matchScore, null, { face: faceOf(selfie, matchScore), checkedId: checkedIdOf(body) });
   }
   return result(reference, 'pending', livenessScore, matchScore, null);
 }
