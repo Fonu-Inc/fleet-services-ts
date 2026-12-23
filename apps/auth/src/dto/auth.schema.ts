@@ -2276,6 +2276,9 @@ export class ValidateInviteDataSchema {
   @ApiProperty() email!: string;
   @ApiProperty() role!: string;
   @ApiProperty() tenantId!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The name already held for the invitee.' }) fullName!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The device partner an invited installer works for; null for everyone else.' })
+  partnerName!: string | null;
 }
 
 export class ValidateInviteResponse extends StandardApiResponse<ValidateInviteDataSchema> {

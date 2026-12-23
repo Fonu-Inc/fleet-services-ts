@@ -46,14 +46,14 @@ describe('an installer and a device partner with the same email', () => {
   it('accepting each invite links only its own record', async () => {
     const { InstallerAccountsAdapter } = await import('@auth/installation/infrastructure/accounts/installer-accounts.adapter');
     const saved: string[] = [];
-    const partner = { id: 'p1', email: 'ada@x.com', status: 'invited', userId: null, contactName: 'Ada P' };
-    const installer = { id: 'i1', email: 'ada@x.com', status: 'invited', userId: null, fullName: 'Ada I' };
+    const partner = { id: 'p1', email: 'ada@x.com', status: 'invited', userId: null, contactName: 'Ada P', companyName: 'Ada Trackers' };
+    const installer = { id: 'i1', email: 'ada@x.com', status: 'invited', userId: null, partnerId: 'p1', fullName: 'Ada I' };
     const adapter = new InstallerAccountsAdapter(
       { findByEmail: async () => installer, save: async () => void saved.push('installer') } as never,
       { partner: async () => partner, savePartner: async () => void saved.push('partner') } as never,
     );
-    expect(await adapter.invited('ada@x.com', Role.INSTALLER)).toEqual({ fullName: 'Ada I' });
-    expect(await adapter.invited('ada@x.com', Role.DEVICE_PARTNER)).toEqual({ fullName: 'Ada P' });
+    expect(await adapter.invited('ada@x.com', Role.INSTALLER)).toEqual({ fullName: 'Ada I', partnerName: 'Ada Trackers' });
+    expect(await adapter.invited('ada@x.com', Role.DEVICE_PARTNER)).toEqual({ fullName: 'Ada P', partnerName: null });
     await adapter.activate('ada@x.com', 'u-inst', Role.INSTALLER);
     await adapter.activate('ada@x.com', 'u-dp', Role.DEVICE_PARTNER);
     expect(saved).toEqual(['installer', 'partner']);

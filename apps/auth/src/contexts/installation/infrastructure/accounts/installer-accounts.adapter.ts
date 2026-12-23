@@ -24,11 +24,12 @@ export class InstallerAccountsAdapter implements InstallerAccounts {
   async invited(email: string, role: string): Promise<InvitedInstaller | null> {
     if (role === Role.DEVICE_PARTNER) {
       const partner = await this.partners?.partner('email', email);
-      return partner?.status === 'invited' && !partner.userId ? { fullName: partner.contactName } : null;
+      return partner?.status === 'invited' && !partner.userId ? { fullName: partner.contactName, partnerName: null } : null;
     }
     const installer = await this.installers.findByEmail(email);
     if (installer?.status !== 'invited' || installer.userId) return null;
-    return { fullName: installer.fullName };
+    const partner = installer.partnerId ? await this.partners?.partner('id', installer.partnerId) : null;
+    return { fullName: installer.fullName, partnerName: partner?.companyName ?? null };
   }
 
   async activate(email: string, userId: string, role: string): Promise<void> {

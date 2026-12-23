@@ -233,7 +233,7 @@ describe('accepting an installer invite', () => {
     const checked = await new ValidateInviteUseCase(h.invites, new InstallerAccountsAdapter(h.installers)).execute(invite.token);
     const result = await h.register.execute({ inviteToken: invite.token, password: 'StrongPass123!' });
 
-    expect(checked).toMatchObject({ email: 'tunde@example.com', fullName: 'Tunde Akinwale' });
+    expect(checked).toMatchObject({ email: 'tunde@example.com', fullName: 'Tunde Akinwale', partnerName: null });
     expect((await h.users.findById(result.user.id))?.profile?.fullName).toBe('Tunde Akinwale');
   });
 

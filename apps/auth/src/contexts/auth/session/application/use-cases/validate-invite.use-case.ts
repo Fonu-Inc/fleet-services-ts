@@ -30,6 +30,7 @@ export class ValidateInviteUseCase {
       role: invite.role,
       tenantId: invite.tenantId,
       fullName: await knownInviteeName(invite, this.installers, this.applications),
+      partnerName: invite.role === Role.INSTALLER ? (await this.installers?.invited(invite.email, invite.role))?.partnerName ?? null : null,
     };
   }
 }
