@@ -2,7 +2,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppConfigService } from "@shared/config";
-import { createCorsOptions, outlastProxyKeepAlive } from "@shared/http";
+import { createCorsOptions, internalTls, listen } from "@shared/http";
 import { JsonLogger } from "@shared/logger";
 import { initializeSentry, registerSentryProcessHandlers } from "@shared/observability";
 import { setupSwagger, StandardApiResponse, TransformResponseInterceptor } from "@shared/openapi";
@@ -115,6 +115,7 @@ const JSON_BODY_LIMIT = "8mb";
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new JsonLogger("fleet-service"),
+    httpsOptions: internalTls(),
   });
   app.useBodyParser("json", { limit: JSON_BODY_LIMIT });
   // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
@@ -267,8 +268,7 @@ async function bootstrap() {
     await getFleetOrm(cfg.db);
   }
 
-  await app.listen(cfg.server.fleetPort);
-  outlastProxyKeepAlive(app.getHttpServer());
+  await listen(app, cfg.server.fleetPort);
 }
 
 // A failed startup must exit so Kubernetes restarts it, instead of hanging without listening.

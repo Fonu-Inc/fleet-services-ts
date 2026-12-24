@@ -16,17 +16,19 @@ export const RedisClientProvider: Provider = {
   provide: REDIS_CLIENT,
   inject: [AppConfigService],
   useFactory: (config: AppConfigService): RedisLike | null => {
-    const { enabled, host, port, password, keyPrefix } = config.redis;
+    const { enabled, host, port, password, tls, keyPrefix } = config.redis;
     if (!enabled) return null;
     return new Redis({
       host,
       port,
       password,
+      tls: tls ? {} : undefined,
       keyPrefix,
       lazyConnect: true,
       commandTimeout: 1000,
       maxRetriesPerRequest: 2,
-      retryStrategy: (times) => (times > 5 ? null : Math.min(times * 200, 1000)),
+      // Never gives up: Redis restarts whenever its certificate renews.
+      retryStrategy: (times) => Math.min(times * 200, 1000),
     });
   },
 };

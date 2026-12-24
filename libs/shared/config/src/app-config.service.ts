@@ -41,6 +41,7 @@ export class AppConfigService {
       user: this.config.get("POSTGRES_USER", "truckmoov"),
       password: this.config.get("POSTGRES_PASSWORD", "truckmoov"),
       dbName: this.config.get("POSTGRES_DB", "truckmoov"),
+      ssl: this.config.get<string>("POSTGRES_SSLMODE", "disable") !== "disable",
       // Env values arrive as strings and tarn rejects a non-integer max.
       poolMin: Number(this.config.get("DB_POOL_MIN", 2)),
       poolMax: Number(this.config.get("DB_POOL_MAX", 10)),
@@ -243,6 +244,7 @@ export class AppConfigService {
       host: this.config.get<string>("REDIS_HOST", "localhost"),
       port: this.config.get<number>("REDIS_PORT", 6379),
       password: this.config.get<string>("REDIS_PASSWORD", "") || undefined,
+      tls: this.config.get<string>("REDIS_TLS", "false") === "true",
       keyPrefix: this.config.get<string>("REDIS_KEY_PREFIX", "truckmoov:"),
       idempotencyTtlSeconds: this.config.get<number>("IDEMPOTENCY_TTL_SECONDS", 86400),
     };

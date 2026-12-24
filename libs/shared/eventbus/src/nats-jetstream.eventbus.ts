@@ -20,6 +20,14 @@ export function natsLogin(credentials: NatsCredentials): Pick<ConnectionOptions,
   return credentials.user ? { user: credentials.user, pass: credentials.password } : {};
 }
 
+/**
+ * A tls:// address refuses a server that offers no encryption. A nats:// one says null, because the
+ * client otherwise tries TLS whenever the server offers it, and fails without our authority.
+ */
+export function natsServer(url: string): Pick<ConnectionOptions, "servers" | "tls"> {
+  return url.startsWith("tls://") ? { servers: url, tls: {} } : { servers: url, tls: null };
+}
+
 function sanitizeJetStreamName(streamName: string): string {
   const normalized = streamName
     .replace(/[^a-zA-Z0-9_-]/g, "_")
@@ -214,7 +222,7 @@ export class NatsJetStreamEventBus implements EventBus {
   private connect(): Promise<JetStreamClient | null> {
     return orFallback(async () => {
       this.connection = await connect({
-        servers: this.natsUrl,
+        ...natsServer(this.natsUrl),
         ...natsLogin(this.credentials),
         maxReconnectAttempts: -1,
         reconnectTimeWait: 2_000,

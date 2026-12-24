@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { connect, type NatsConnection, type Subscription } from 'nats';
 import { AppConfigService } from '@shared/config';
-import { natsLogin, type EventBus, type EventEnvelope } from '@shared/eventbus';
+import { natsLogin, natsServer, type EventBus, type EventEnvelope } from '@shared/eventbus';
 import { errorMessage, orFallback } from '@shared/errors';
 
 type EnvelopeHandler = (envelope: EventEnvelope, meta: { subject: string }) => Promise<void> | void;
@@ -23,7 +23,7 @@ export class NatsLink implements OnApplicationShutdown {
 
   connectOnce(): Promise<NatsConnection> {
     this.connecting ??= connect({
-      servers: this.config.nats.url,
+      ...natsServer(this.config.nats.url),
       ...natsLogin(this.config.nats),
       maxReconnectAttempts: -1,
       reconnectTimeWait: 2_000,

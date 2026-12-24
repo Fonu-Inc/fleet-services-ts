@@ -3,7 +3,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { AppConfigService } from "@shared/config";
-import { createCorsOptions, outlastProxyKeepAlive } from "@shared/http";
+import { createCorsOptions, internalTls, listen } from "@shared/http";
 import { JsonLogger } from "@shared/logger";
 import { initializeSentry, registerSentryProcessHandlers } from "@shared/observability";
 import { setupSwagger, StandardApiResponse, TransformResponseInterceptor } from "@shared/openapi";
@@ -68,6 +68,7 @@ import { PaystackWebhookDto } from "./dto/paystack-webhook.dto";
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: new JsonLogger("auth-service"),
+    httpsOptions: internalTls(),
     // Webhook signatures are over the bytes as sent.
     rawBody: true,
   });
@@ -179,8 +180,7 @@ async function bootstrap() {
     await getAuthOrm(cfg.db);
   }
 
-  await app.listen(cfg.server.authPort);
-  outlastProxyKeepAlive(app.getHttpServer());
+  await listen(app, cfg.server.authPort);
 }
 
 // A failed startup must exit so Kubernetes restarts it, instead of hanging without listening.

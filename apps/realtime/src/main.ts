@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { NestFactory } from "@nestjs/core";
 import { AppConfigService } from "@shared/config";
-import { outlastProxyKeepAlive } from "@shared/http";
+import { internalTls, listen } from "@shared/http";
 import { JsonLogger } from "@shared/logger";
 import { AppModule } from "./app.module";
 import { PlatformMessagingGateway } from "./platform-messaging/platform-messaging.gateway";
@@ -12,7 +12,7 @@ async function bootstrap(): Promise<void> {
   // AppLogger, and JsonLogger is a plain class the other services instantiate
   // the same way. app.get(JsonLogger) has no provider to find.
   const logger = new JsonLogger("realtime-service");
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger, httpsOptions: internalTls() });
   // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
   app.set("query parser", "extended");
 
@@ -40,8 +40,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  await app.listen(config.realtime.port);
-  outlastProxyKeepAlive(app.getHttpServer());
+  await listen(app, config.realtime.port);
   logger.log(`realtime_listening:${config.realtime.port}`);
 }
 

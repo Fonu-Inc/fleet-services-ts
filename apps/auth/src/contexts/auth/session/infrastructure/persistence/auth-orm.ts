@@ -128,6 +128,7 @@ export type DbConfig = {
   user: string;
   password: string;
   dbName: string;
+  ssl?: boolean;
   poolMin?: number;
   poolMax?: number;
   poolAcquireTimeoutMs?: number;
@@ -317,6 +318,7 @@ async function initAuthOrm(cfg: DbConfig) {
     user: cfg.user,
     password: cfg.password,
     dbName: cfg.dbName,
+    driverOptions: { connection: { ssl: cfg.ssl ?? false } },
     pool: { min: cfg.poolMin ?? 2, max: cfg.poolMax ?? 10, acquireTimeoutMillis: cfg.poolAcquireTimeoutMs ?? 8000 },
     schema: 'public',
     migrations: {
