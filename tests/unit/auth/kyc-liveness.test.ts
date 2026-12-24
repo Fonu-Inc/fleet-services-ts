@@ -4,10 +4,11 @@ import type { AppConfigService } from "@shared/config";
 import { KycCircuitBreaker, BREAKER_FAILURE_THRESHOLD } from "@auth/kyc/application/circuit-breaker";
 import { LivenessSessions } from "@auth/kyc/application/liveness-sessions";
 import { KycProviderName } from "@auth/kyc/domain/provider";
-import type { LivenessProvider, LivenessResult } from "@auth/kyc/domain/liveness";
+import { livenessStanding, type LivenessProvider, type LivenessResult, type LivenessStatus, type StoredLivenessSession } from "@auth/kyc/domain/liveness";
 import { InMemoryLivenessSessionRepository } from "@auth/kyc/infrastructure/persistence/in-memory-liveness-session.repository";
-import { DojahLivenessAdapter } from "@auth/kyc/infrastructure/liveness/dojah-liveness.adapter";
-import { QoreIdLivenessAdapter } from "@auth/kyc/infrastructure/liveness/qoreid-liveness.adapter";
+import { DojahLivenessAdapter, dojahResult } from "@auth/kyc/infrastructure/liveness/dojah-liveness.adapter";
+import { heldToKyc } from "@auth/kyc/domain/liveness-verdict";
+import { QoreIdLivenessAdapter, qoreIdResult } from "@auth/kyc/infrastructure/liveness/qoreid-liveness.adapter";
 import { buildLivenessProviders } from "@auth/kyc/infrastructure/liveness/liveness-catalogue";
 import { OwnerOperatorLivenessUseCases } from "@auth/onboarding/application/use-cases/owner-operator-liveness.use-cases";
 import { SubmitOnboardingApplicationUseCase } from "@auth/onboarding/application/use-cases/submit-onboarding-application.use-case";
@@ -38,7 +39,7 @@ function fakeProvider(name: KycProviderName, fail = false) {
   return { provider, openSession, webhook };
 }
 
-const passed = (reference: string): LivenessResult => ({ reference, status: "passed", livenessScore: 98, matchScore: 91, reason: null });
+const passed = (reference: string): LivenessResult => ({ reference, status: "passed", livenessScore: 98, matchScore: 91, reason: null, face: "matched", checkedId: null });
 
 describe("liveness sessions", () => {
   let repo: InMemoryLivenessSessionRepository;
@@ -97,6 +98,52 @@ describe("liveness sessions", () => {
     expect((await sessions.open(SUBJECT, IDENTITY)).session.provider).toBe(KycProviderName.Dojah);
   });
 
+  it("still polls the earlier provider after a switch", async () => {
+    const dojah = fakeProvider(KycProviderName.Dojah);
+    const qore = fakeProvider(KycProviderName.QoreId);
+    const sessions = new LivenessSessions([dojah.provider, qore.provider], repo, breaker);
+    const first = await sessions.open(SUBJECT, IDENTITY);
+    openBreaker(KycProviderName.Dojah);
+    expect((await sessions.open(SUBJECT, IDENTITY)).session.provider).toBe(KycProviderName.QoreId);
+    dojah.provider.fetchResult = async (reference) => (reference === first.session.reference ? passed(reference) : null);
+    expect((await sessions.status(SUBJECT))?.status).toBe("passed");
+  });
+
+  it.each([
+    [["pending", "review"], "review"], [["failed", "review"], "review"], [["review", "passed"], "passed"], [["pending", "failed"], "pending"],
+  ] as const)("of %o, newest first, %s stands", (statuses, standing) => {
+    const rows = statuses.map((status: LivenessStatus) => ({ status }) as StoredLivenessSession);
+    expect(livenessStanding(rows)?.status).toBe(standing);
+  });
+
+  it("does not close a provider's breaker by opening a widget that never called it", async () => {
+    const dojah = new DojahLivenessAdapter(config());
+    let now = 0;
+    const timed = new KycCircuitBreaker({ now: () => now });
+    for (let i = 0; i < BREAKER_FAILURE_THRESHOLD; i++) timed.failure(KycProviderName.Dojah);
+    now = 200_000;
+    await new LivenessSessions([dojah], repo, timed).open(SUBJECT, IDENTITY);
+    expect(timed.state(KycProviderName.Dojah)).toBe("half_open");
+    expect(timed.allow(KycProviderName.Dojah)).toBe(true);
+  });
+
+  it("does not count a refused request as an outage", async () => {
+    const qore = fakeProvider(KycProviderName.QoreId);
+    qore.provider.openSession = async () => ({ kind: "failed", reason: "client_error" });
+    const sessions = new LivenessSessions([qore.provider], repo, breaker);
+    for (let i = 0; i < BREAKER_FAILURE_THRESHOLD; i++) await expect(sessions.open(SUBJECT, IDENTITY)).rejects.toThrow();
+    expect(breaker.state(KycProviderName.QoreId)).toBe("closed");
+  });
+
+  it("ignores a provider answering for another provider's session", async () => {
+    const qore = fakeProvider(KycProviderName.QoreId);
+    const dojah = fakeProvider(KycProviderName.Dojah);
+    const sessions = new LivenessSessions([qore.provider, dojah.provider], repo, breaker);
+    const { session } = await sessions.open(SUBJECT, IDENTITY);
+    dojah.webhook.next = passed(session.reference);
+    expect(await sessions.receiveWebhook(KycProviderName.Dojah, Buffer.from("{}"), {})).toBe("ignored");
+  });
+
   it("refuses an unknown provider and ignores a reference nobody holds", async () => {
     const dojah = fakeProvider(KycProviderName.Dojah);
     const sessions = new LivenessSessions([dojah.provider], repo, breaker);
@@ -142,7 +189,7 @@ describe("liveness provider webhooks", () => {
     const signature = createHmac("sha256", "dojah-hook").update(raw).digest("hex");
     expect(adapter.parseWebhook(raw, { "x-dojah-signature": signature })).toEqual({
       kind: "result",
-      result: { reference: "fpl_1", status: "passed", livenessScore: 97, matchScore: 92, reason: null },
+      result: { reference: "fpl_1", status: "passed", livenessScore: 97, matchScore: 92, reason: null, face: "matched", checkedId: null },
     });
     expect(adapter.parseWebhook(raw, { "x-dojah-signature": "0".repeat(64) })).toEqual({ kind: "invalid" });
     expect(adapter.parseWebhook(raw, {})).toEqual({ kind: "invalid" });
@@ -169,6 +216,81 @@ describe("liveness provider webhooks", () => {
   it("lists only providers with every liveness key, in KYC_PROVIDER_ORDER", () => {
     expect(buildLivenessProviders(config()).map((provider) => provider.name)).toEqual(["dojah", "qoreid"]);
     expect(buildLivenessProviders(config({ qoreSecret: "" })).map((provider) => provider.name)).toEqual(["dojah"]);
+  });
+});
+
+describe("Dojah's completed verdict", () => {
+  const body = (extra: object) => ({ verification_status: "Completed", status: true, id_type: "NIN", value: "12345678901",
+    data: { selfie: { status: true, data: { liveness_score: 95, match_score: 90 } } }, ...extra });
+
+  it("fails a flow that completed with status false, rather than waiting for ever", () => {
+    expect(dojahResult("r", body({ status: false, message: "ID not verified" }))).toMatchObject({ status: "failed", reason: "ID not verified" });
+  });
+
+  const selfie = (data: object) => body({ data: { selfie: { status: true, data } } });
+
+  it.each([
+    [{ match_score: 90 }, "matched"], [{ match_score: 89.9 }, "unknown"], [{ match_score: 50 }, "unknown"], [{ match_score: 49 }, "not_matched"],
+    [{ match_score: 5 }, "not_matched"], [{ match_score: null }, "unknown"], [{}, "unknown"],
+    [{ match_score: 70, match: true }, "matched"], [{ match_score: 99, match: false }, "not_matched"],
+  ])("reads %o as a face that is %s", (data, face) => {
+    expect(dojahResult("r", selfie(data))).toMatchObject({ status: "passed", face });
+  });
+
+  it("reports the ID it checked: the registry's record, then the flow's, then the scanned document", () => {
+    expect(dojahResult("r", body({})).checkedId).toEqual({ type: "nin", number: "12345678901" });
+    const registry = { government_data: { data: { nin: { entity: { nin: "10987654321" } } } } };
+    expect(dojahResult("r", body({ data: registry })).checkedId).toEqual({ type: "nin", number: "10987654321" });
+    const scanned = { id: { data: { id_data: { document_type: "Driving License", document_number: "ABC123456789" } } } };
+    expect(dojahResult("r", body({ id_type: null, value: null, data: scanned })).checkedId).toEqual({ type: "drivers_licence", number: "ABC123456789" });
+    expect(dojahResult("r", body({ id_type: "BVN" })).checkedId).toEqual({ type: null, number: "12345678901" });
+    expect(dojahResult("r", body({ id_type: null, value: null })).checkedId).toBeNull();
+  });
+});
+
+describe("QoreID's passed verdict", () => {
+  const data = (extra: object) => ({ status: { status: "verified" }, ...extra });
+
+  it("takes only an explicit match, never a score alone", () => {
+    const face = (check: object) => qoreIdResult("r", data({ summary: { face_verification_check: check } })).face;
+    expect(face({ match: true, match_score: 88 })).toBe("matched");
+    expect(face({ match_score: 88 })).toBe("unknown");
+    expect(qoreIdResult("r", data({})).face).toBe("unknown");
+  });
+
+  it("reports the NIN it checked", () => {
+    expect(qoreIdResult("r", data({ nin: { nin: "12345678901" } })).checkedId).toEqual({ type: "nin", number: "12345678901" });
+    expect(qoreIdResult("r", data({})).checkedId).toBeNull();
+  });
+});
+
+describe("the rule that holds a pass to the KYC", () => {
+  const nin = { identificationType: "nin", identificationNumber: "12345678901" };
+  const licence = { identificationType: "drivers_licence", identificationNumber: "ABC123456789" };
+  const ran = (face: LivenessResult["face"], type: string | null, number: string | null): LivenessResult => ({ ...passed("r"), face, checkedId: { type, number } });
+
+  it.each([
+    ["the same NIN", nin, ran("matched", "nin", "12345678901"), "passed"],
+    ["the same licence written differently", licence, ran("matched", "drivers_licence", "abc-1234 56789"), "passed"],
+    ["another NIN", nin, ran("matched", "nin", "99999999999"), "failed"],
+    ["another licence", licence, ran("matched", "drivers_licence", "XYZ123456789"), "failed"],
+    ["another face", nin, ran("not_matched", "nin", "12345678901"), "failed"],
+    ["another NIN and no word on the face", nin, ran("unknown", "nin", "99999999999"), "failed"],
+    ["no word on the face", nin, ran("unknown", "nin", "12345678901"), "review"],
+    ["a NIN checked for a saved licence", licence, ran("matched", "nin", "12345678901"), "review"],
+    ["an ID type we do not know", nin, ran("matched", null, "12345678901"), "review"],
+    ["a masked NIN", nin, ran("matched", "nin", "123****8901"), "review"],
+    ["no ID reported", nin, { ...passed("r"), checkedId: null }, "review"],
+  ] as const)("%s", (_name, saved, result, status) => {
+    const held = heldToKyc(result, saved);
+    expect(held.status).toBe(status);
+    expect(held.reason === null).toBe(status === "passed");
+    expect(held.reason ?? "").not.toMatch(/\d{5}/);
+  });
+
+  it("leaves a failure as the provider reported it", () => {
+    const failed: LivenessResult = { ...ran("unknown", null, null), status: "failed", reason: "Spoof detected" };
+    expect(heldToKyc(failed, nin)).toBe(failed);
   });
 });
 

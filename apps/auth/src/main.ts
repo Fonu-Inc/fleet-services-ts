@@ -71,6 +71,8 @@ async function bootstrap() {
     // Webhook signatures are over the bytes as sent.
     rawBody: true,
   });
+  // Liveness webhooks can carry registry records with photos; Express refuses JSON over 100 KB by default.
+  app.useBodyParser("json", { limit: "2mb" });
   // Express 5 parses only flat query strings; keep nested ?a[b]= parsing as before.
   app.set("query parser", "extended");
   app.enableShutdownHooks();

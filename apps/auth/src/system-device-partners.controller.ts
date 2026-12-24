@@ -54,7 +54,7 @@ export class SystemDevicePartnersController {
 
   @Get('kyc')
   @Requires('admin.device_partners.read')
-  @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status' })
+  @ApiOperation({ summary: 'Submitted KYC of device partners and installers, newest first, with counts per status. Each row carries its liveness result; a draft whose liveness check failed is listed as failed with the reason' })
   @ApiQuery({ name: 'subjectType', required: false, enum: KYC_REVIEW_SUBJECTS, description: 'owner_operator / enterprise: one row per applicant whose ID card or vehicle licence upload failed or needs a manual review, latest attempt first' })
   @ApiQuery({ name: 'status', required: false, description: `Comma-separated, any of: ${[...KYC_STATUSES, 'failed'].join(', ')}. failed: rejected by the registry checks` })
   @ApiQuery({ name: 'search', required: false, description: 'Name, company or email' })

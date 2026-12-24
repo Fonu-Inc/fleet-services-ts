@@ -9,6 +9,12 @@ export class InMemoryLivenessSessionRepository implements LivenessSessionReposit
     this.rows.set(session.id, { ...session });
   }
 
+  async settle(session: StoredLivenessSession): Promise<boolean> {
+    if (this.rows.get(session.id)?.status !== 'pending') return false;
+    await this.save(session);
+    return true;
+  }
+
   async findByReference(reference: string): Promise<StoredLivenessSession | null> {
     return [...this.rows.values()].find((row) => row.reference === reference) ?? null;
   }

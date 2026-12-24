@@ -629,7 +629,7 @@ describe("Owner operators on the admin KYC review", () => {
       })),
     };
     const uc = new AdminDevicePartnersUseCases(...(Array(16).fill(null) as ConstructorParameters<typeof AdminDevicePartnersUseCases>));
-    Object.assign(uc, { repo, ownerOperators: admin });
+    Object.assign(uc, { repo, ownerOperators: admin, kyc: { livenessViews: async () => new Map() } });
     vi.spyOn(uc as never, "staff").mockResolvedValue({ id: "a1" } as never);
 
     const page = await uc.kycSubmissions("token", { page: 1, limit: 20 });

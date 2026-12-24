@@ -17,7 +17,7 @@ import {
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
 import { errorClass, type KycCheck, type KycVerdict, type StoredKyc } from '../domain/kyc';
 
-export type DocumentCheckVerdict = 'match' | 'mismatch' | 'unreadable' | 'unavailable' | 'unsupported';
+export type DocumentCheckVerdict = 'match' | 'mismatch' | 'unreadable' | 'unavailable' | 'unsupported' | 'unconfirmed';
 
 type Comparison = { detail: string; outcome: 'match' | 'mismatch' | 'unreadable' };
 type Reader = (field: ExtractionField) => string | null;
@@ -160,6 +160,9 @@ function contactIdCoverage(record: StoredKyc): DocumentCheck[] {
   return checkable ? [] : [{ check: 'contact_id_registry', label: "contact person's ID", verdict: 'unsupported' }];
 }
 
+/** A liveness check only a person can settle; kept beside the documents, it holds an approval for an admin. */
+export const LIVENESS_UNCONFIRMED: DocumentCheck = { check: 'liveness', label: 'liveness check', verdict: 'unconfirmed' };
+
 const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -180,6 +183,7 @@ export function documentVerdict(checks: readonly DocumentCheck[]): KycVerdict | 
   const parts = [
     ...unclear.filter((c) => c.verdict === 'unreadable').map((c) => `the ${c.label} could not be read clearly`),
     ...(unclear.some((c) => c.verdict === 'unavailable') ? ['the documents could not be read automatically'] : []),
+    ...unclear.filter((c) => c.verdict === 'unconfirmed').map((c) => `the ${c.label} could not be confirmed automatically`),
     ...unclear.filter((c) => c.verdict === 'unsupported').map(() => "this ID type cannot be checked automatically"),
   ];
   return { status: 'manual_review', reason: `${capitalize(list([...new Set(parts)]))}, so an admin will check it.` };

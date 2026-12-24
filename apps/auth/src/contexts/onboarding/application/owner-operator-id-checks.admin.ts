@@ -1,7 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EncryptedDocumentStore } from '../../../encrypted-document-store';
-import { LivenessSessions, type StoredLivenessSession } from '@auth/kyc';
-import { livenessView } from './use-cases/owner-operator-liveness.use-cases';
+import { LivenessSessions, livenessView, type StoredLivenessSession } from '@auth/kyc';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
   type OnboardingApplicationRepository,

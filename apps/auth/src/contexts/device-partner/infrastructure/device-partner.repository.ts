@@ -60,6 +60,11 @@ export type DevicePartnerListFilter = {
 
 export type KycSubmissionFilter = { subjectType?: KycSubject; statuses?: (KycStatus | 'failed')[]; q?: string; from?: Date; to?: Date };
 
+// How the admin KYC review reads a row; `lf` is the failed liveness check of a draft.
+const SUBMITTED = 'coalesce(k.submitted_at, lf.at)';
+const REVIEW_STATUS = `(case when lf.at is not null then 'rejected' else k.status end)`;
+const REVIEW_FAILED = `(lf.at is not null or (k.status = 'rejected' and coalesce(k.decided_by->>'kind', '') = 'system'))`;
+
 export const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export type ModelAwaitingAlert = { id: string; manufacturer: string; model: string; companyName: string; newVersion: number | null };
@@ -141,9 +146,13 @@ export class DevicePartnerRepository {
     };
   }
 
-  /** Submitted KYC of partners and installers, newest first. 'failed' is a rejection by the registry checks. */
+  /**
+   * Submitted KYC of partners and installers, newest first. 'failed' is a rejection by the registry checks.
+   * A draft whose liveness check failed cannot be submitted, so it is listed too, as a failed rejection
+   * dated by that check, until a later check passes.
+   */
   async kycSubmissions(filter: KycSubmissionFilter, page: { page: number; limit: number }) {
-    const where = [`k.status not in ('not_started', 'in_progress')`];
+    const where = [`(k.status not in ('not_started', 'in_progress') or lf.at is not null)`];
     const params: unknown[] = [];
     if (filter.subjectType) {
       where.push('k.subject_type = ?');
@@ -155,23 +164,30 @@ export class DevicePartnerRepository {
       params.push(...Array(4).fill(like(filter.q)));
     }
     if (filter.from) {
-      where.push('k.submitted_at >= ?');
+      where.push(`${SUBMITTED} >= ?`);
       params.push(filter.from);
     }
     if (filter.to) {
-      where.push('k.submitted_at <= ?');
+      where.push(`${SUBMITTED} <= ?`);
       params.push(filter.to);
     }
     const from = `from kyc_records k
       left join device_partners p on k.subject_type = 'partner' and p.id::text = k.subject_id
       left join installers i on k.subject_type = 'installer' and i.id::text = k.subject_id
       left join device_partners ip on ip.id = i.partner_id
+      left join lateral (
+        select s.reason, s.updated_at as at from kyc_liveness_sessions s
+        where k.status = 'in_progress' and s.subject_type = k.subject_type and s.subject_id = k.subject_id and s.status = 'failed'
+          and not exists (select 1 from kyc_liveness_sessions ok
+            where ok.subject_type = s.subject_type and ok.subject_id = s.subject_id and ok.status in ('passed', 'review'))
+        order by s.created_at desc limit 1
+      ) lf on true
       where ${where.join(' and ')}`;
     const statuses = filter.statuses ?? [];
     const plain = statuses.filter((s) => s !== 'failed');
     const anyOf = [
-      ...(statuses.includes('failed') ? [`(k.status = 'rejected' and k.decided_by->>'kind' = 'system')`] : []),
-      ...(plain.length ? ['k.status in (select jsonb_array_elements_text(?::jsonb))'] : []),
+      ...(statuses.includes('failed') ? [REVIEW_FAILED] : []),
+      ...(plain.length ? [`${REVIEW_STATUS} in (select jsonb_array_elements_text(?::jsonb))`] : []),
     ];
     const statusWhere = anyOf.length ? ` and (${anyOf.join(' or ')})` : '';
     const statusParams = plain.length ? [json(plain)] : [];
@@ -179,11 +195,11 @@ export class DevicePartnerRepository {
       this.sql(`select k.*, p.company_name as partner_company, p.email as partner_email,
           trim(coalesce(i.first_name, '') || ' ' || coalesce(i.last_name, '')) as installer_name, i.email as installer_email,
           coalesce(p.phone_number, i.phone_number) as phone,
-          ip.id::text as installer_partner_id, ip.company_name as installer_company, count(*) over () as total
-        ${from}${statusWhere} order by k.submitted_at desc nulls last, k.updated_at desc limit ? offset ?`,
+          ip.id::text as installer_partner_id, ip.company_name as installer_company, lf.reason as liveness_reason, lf.at as liveness_failed_at, count(*) over () as total
+        ${from}${statusWhere} order by ${SUBMITTED} desc nulls last, k.updated_at desc limit ? offset ?`,
       [...params, ...statusParams, page.limit, (page.page - 1) * page.limit]),
-      this.sql<{ status: string; failed: boolean; count: string }>(`select k.status,
-          (k.status = 'rejected' and k.decided_by->>'kind' = 'system') as failed, count(*) as count
+      this.sql<{ status: string; failed: boolean; count: string }>(`select ${REVIEW_STATUS} as status,
+          ${REVIEW_FAILED} as failed, count(*) as count
         ${from} group by 1, 2`, params),
     ]);
     const summary: Record<string, number> = { total: 0, verifying: 0, manual_review: 0, verified: 0, rejected: 0, failed: 0 };
@@ -197,6 +213,7 @@ export class DevicePartnerRepository {
       total: rows.length ? Number(rows[0].total) : 0,
       items: rows.map((r) => ({
         kyc: toKyc(r),
+        livenessFailure: r.liveness_failed_at ? { reason: r.liveness_reason as string | null, at: new Date(r.liveness_failed_at) } : null,
         name: r.subject_type === 'partner' ? (r.partner_company ?? '') : (r.installer_name ?? ''),
         email: (r.subject_type === 'partner' ? r.partner_email : r.installer_email) ?? null,
         phone: (r.phone as string | null) ?? null,

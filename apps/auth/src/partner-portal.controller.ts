@@ -99,9 +99,29 @@ export class PartnerPortalController {
     return ok(await mapped(() => this.portal.kycDocument(bearer(authorization), type)));
   }
 
+  @Post('kyc/liveness/session')
+  @OnResource('installer.profile')
+  @ApiOperation({
+    summary: 'Start the contact person liveness check',
+    description: 'Opens a liveness session with the KYC provider that leads right now and returns what its widget needs: launch.provider is "dojah" (appId, publicKey, widgetId, referenceId) or "qoreid" (token, customerReference, productCode). Call it on every start: after a provider switch the next start gets the new provider. status "passed" with launch null means nothing is left to do. Save the ID type and number first; changing either later asks for the check again. 503 { code: "kyc_unavailable" } when no provider can serve it.',
+  })
+  async openLiveness(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.openKycLiveness(bearer(authorization))), 'Liveness session ready');
+  }
+
+  @Get('kyc/liveness')
+  @OnResource('installer.profile')
+  @ApiOperation({
+    summary: 'Liveness result: { status, provider, reason, livenessScore, matchScore, updatedAt }',
+    description: 'status is none, pending, passed, review (can be submitted, but an admin decides), failed or abandoned, decided only by the provider\'s signed webhook or lookup. A pending check is asked of its provider first where the provider can be asked.',
+  })
+  async liveness(@Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.kycLiveness(bearer(authorization))));
+  }
+
   @Post('kyc/submit')
   @OnResource('installer.profile')
-  @ApiOperation({ summary: 'Submit company KYC for verification' })
+  @ApiOperation({ summary: 'Submit company KYC for verification; 400 { field: "liveness" } until the contact person passed the liveness check' })
   async submitKyc(@Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.submitKyc(bearer(authorization))), 'KYC submitted');
   }
