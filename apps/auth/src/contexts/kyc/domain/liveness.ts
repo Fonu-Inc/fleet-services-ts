@@ -97,9 +97,9 @@ export interface LivenessSessionRepository {
 
 export const LIVENESS_SESSION_REPOSITORY = Symbol('LIVENESS_SESSION_REPOSITORY');
 
-/** A subject has passed once any of its sessions passed, whichever provider ran it. */
+/** A pass from any session stands, whichever provider ran it; then one waiting for an admin; then the newest. */
 export function livenessStanding(sessions: StoredLivenessSession[]): StoredLivenessSession | null {
-  return sessions.find((session) => session.status === 'passed') ?? sessions[0] ?? null;
+  return sessions.find((session) => session.status === 'passed') ?? sessions.find(livenessDone) ?? sessions[0] ?? null;
 }
 
 /** Nothing is left for the person to do: passed, or waiting for an admin once submitted. */

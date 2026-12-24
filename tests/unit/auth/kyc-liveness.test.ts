@@ -4,7 +4,7 @@ import type { AppConfigService } from "@shared/config";
 import { KycCircuitBreaker, BREAKER_FAILURE_THRESHOLD } from "@auth/kyc/application/circuit-breaker";
 import { LivenessSessions } from "@auth/kyc/application/liveness-sessions";
 import { KycProviderName } from "@auth/kyc/domain/provider";
-import type { LivenessProvider, LivenessResult } from "@auth/kyc/domain/liveness";
+import { livenessStanding, type LivenessProvider, type LivenessResult, type LivenessStatus, type StoredLivenessSession } from "@auth/kyc/domain/liveness";
 import { InMemoryLivenessSessionRepository } from "@auth/kyc/infrastructure/persistence/in-memory-liveness-session.repository";
 import { DojahLivenessAdapter, dojahResult } from "@auth/kyc/infrastructure/liveness/dojah-liveness.adapter";
 import { heldToKyc } from "@auth/kyc/domain/liveness-verdict";
@@ -107,6 +107,13 @@ describe("liveness sessions", () => {
     expect((await sessions.open(SUBJECT, IDENTITY)).session.provider).toBe(KycProviderName.QoreId);
     dojah.provider.fetchResult = async (reference) => (reference === first.session.reference ? passed(reference) : null);
     expect((await sessions.status(SUBJECT))?.status).toBe("passed");
+  });
+
+  it.each([
+    [["pending", "review"], "review"], [["failed", "review"], "review"], [["review", "passed"], "passed"], [["pending", "failed"], "pending"],
+  ] as const)("of %o, newest first, %s stands", (statuses, standing) => {
+    const rows = statuses.map((status: LivenessStatus) => ({ status }) as StoredLivenessSession);
+    expect(livenessStanding(rows)?.status).toBe(standing);
   });
 
   it("does not close a provider's breaker by opening a widget that never called it", async () => {
