@@ -20,9 +20,11 @@ export class MikroGeofenceZoneRepository implements GeofenceZoneRepository {
 
   private async enrichWithAssignments(orm: Awaited<ReturnType<typeof getFleetOrm>>, zones: GeofenceZoneRecord[]): Promise<StoredGeofenceZone[]> {
     if (!zones.length) return [];
-    const em = orm.em.fork();
     const zoneIds = zones.map((z) => z.id);
-    const assignments = await em.find(GeofenceAssignmentRecord, { zoneId: { $in: zoneIds } });
+    return this.withAssignments(zones, await orm.em.fork().find(GeofenceAssignmentRecord, { zoneId: { $in: zoneIds } }));
+  }
+
+  private withAssignments(zones: GeofenceZoneRecord[], assignments: Array<{ zoneId: string; vehicleId: string }>): StoredGeofenceZone[] {
     const byZone = new Map<string, string[]>();
     for (const a of assignments) {
       const list = byZone.get(a.zoneId) ?? [];
@@ -53,12 +55,18 @@ export class MikroGeofenceZoneRepository implements GeofenceZoneRepository {
 
   async findAllByTenant(tenantId: string, filters?: GeofenceZoneFilters): Promise<StoredGeofenceZone[]> {
     const orm = await getFleetOrm(this.config.db);
-    const em = orm.em.fork();
-    const records = await em.find(GeofenceZoneRecord, {
-      tenantId,
-      ...(filters?.status ? { status: filters.status } : { status: "ACTIVE" }),
-    });
-    return this.enrichWithAssignments(orm, records);
+    const status = filters?.status || "ACTIVE";
+    const [records, assignments] = await Promise.all([
+      orm.em.fork().find(GeofenceZoneRecord, { tenantId, status }),
+      orm.em.getConnection().execute<Array<{ zoneId: string; vehicleId: string }>>(
+        `select a.zone_id as "zoneId", a.vehicle_id as "vehicleId"
+           from fleet_geofence_vehicle_assignments a
+           join fleet_geofence_zones z on z.id = a.zone_id
+          where z.tenant_id = ? and z.status = ?`,
+        [tenantId, status],
+      ),
+    ]);
+    return this.withAssignments(records, assignments);
   }
 
   async deleteById(id: string, tenantId: string): Promise<void> {

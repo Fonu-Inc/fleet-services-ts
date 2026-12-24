@@ -21,7 +21,8 @@ export class InstallerRecord {
   photoKey!: string | null;
   notificationPreferences!: Record<string, boolean> | null;
   displayPreferences!: Record<string, unknown> | null;
-  workPreferences!: Record<string, unknown> | null;
+  availability!: string;
+  availabilityChangedAt!: Date | null;
   status!: string;
   maxActiveJobs!: number;
   lastActivityAt!: Date | null;
@@ -51,7 +52,8 @@ export const InstallerRecordSchema = new EntitySchema<InstallerRecord>({
     photoKey: { fieldName: 'photo_key', type: 'string', length: 512, nullable: true },
     notificationPreferences: { fieldName: 'notification_preferences', type: 'json', nullable: true },
     displayPreferences: { fieldName: 'display_preferences', type: 'json', nullable: true },
-    workPreferences: { fieldName: 'work_preferences', type: 'json', nullable: true },
+    availability: { type: 'string', length: 12, default: 'available' },
+    availabilityChangedAt: { fieldName: 'availability_changed_at', type: 'datetime', nullable: true },
     status: { type: 'string', length: 16, default: 'invited', index: true },
     maxActiveJobs: { fieldName: 'max_active_jobs', type: 'number', default: 3 },
     lastActivityAt: { fieldName: 'last_activity_at', type: 'datetime', nullable: true },
@@ -77,6 +79,8 @@ export class InstallationOrderRecord {
   lga?: string | null;
   city!: string;
   state!: string;
+  latitude?: number | null;
+  longitude?: number | null;
   requiredCapabilities!: string[];
   siteContactName!: string;
   siteContactPhone!: string;
@@ -115,6 +119,8 @@ export const InstallationOrderRecordSchema =
       lga: { type: 'string', length: 80, nullable: true },
       city: { type: 'string', length: 80 },
       state: { type: 'string', length: 64 },
+      latitude: { type: 'double', nullable: true },
+      longitude: { type: 'double', nullable: true },
       requiredCapabilities: { fieldName: 'required_capabilities', type: 'string[]', defaultRaw: "'{device_installation}'" },
       siteContactName: { fieldName: 'site_contact_name', type: 'string', length: 80 },
       siteContactPhone: { fieldName: 'site_contact_phone', type: 'string', length: 20 },

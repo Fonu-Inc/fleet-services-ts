@@ -21,13 +21,14 @@ export class GetSystemTenantUseCase {
   ) {}
 
   async execute(accessToken: string, tenantId: string) {
-    const tenants = await this.listSystemTenantsUseCase.listVisible(accessToken, {});
+    const [tenants, onboarding] = await Promise.all([
+      this.listSystemTenantsUseCase.listVisible(accessToken, {}),
+      this.tenantOnboardingRepository.findByTenantId(tenantId),
+    ]);
     const tenant = tenants.find((candidate) => candidate.id === tenantId);
     if (!tenant) {
       throw new SystemTenantNotFoundError();
     }
-
-    const onboarding = await this.tenantOnboardingRepository.findByTenantId(tenantId);
 
     return {
       status: true,

@@ -159,10 +159,10 @@ export class TenantAuditLogUseCases {
   }
 
   /** The filtered events as a CSV people can read: names, labels and local times rather than ids and ISO stamps. */
-  async report(accessToken: string, filters: TenantAuditFilters, timeZone: string): Promise<{ csv: string; rows: number }> {
-    const { tenantId } = await this.activityLog.tenantViewerForAccessToken(accessToken);
+  async report(accessToken: string, filters: TenantAuditFilters, timeZone: string) {
+    const viewer = await this.activityLog.tenantViewerForAccessToken(accessToken);
     const entries = await this.repository.queryAcrossTenants({
-      ...filters, tenantId, excludeActions: TENANT_HIDDEN_ACTIONS, limit: REPORT_MAX_ROWS,
+      ...filters, tenantId: viewer.tenantId, excludeActions: TENANT_HIDDEN_ACTIONS, limit: REPORT_MAX_ROWS,
     });
     const names = await this.actorNames(entries);
 
@@ -184,7 +184,7 @@ export class TenantAuditLogUseCases {
         ];
       }),
     );
-    return { csv, rows: entries.length };
+    return { csv, rows: entries.length, viewer };
   }
 
   /** Current names of every vehicle, driver and person the page mentions: one fleet call and one user query. */

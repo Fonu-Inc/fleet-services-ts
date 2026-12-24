@@ -52,7 +52,10 @@ export class InstallerKycUseCases {
 
   async save(token: string, input: Record<string, unknown>) {
     const installer = await this.installer(token);
-    const fields = Object.fromEntries(Object.entries(input ?? {}).filter(([k]) => !(ROW_FIELDS as readonly string[]).includes(k)));
+    // Days and hours are the partner's to change once set; the form still sends them along.
+    const stored = installer.partnerId ? (await this.kyc.record('installer', installer.id)).fields : {};
+    const locked = ['workingDays', 'timeSlots'].filter((k) => Array.isArray(stored[k]) && stored[k].length);
+    const fields = Object.fromEntries(Object.entries(input ?? {}).filter(([k]) => ![...ROW_FIELDS, ...locked].includes(k)));
     return this.settled(installer, await this.kyc.saveFields('installer', installer.id, fields, overlayOf(installer)));
   }
 

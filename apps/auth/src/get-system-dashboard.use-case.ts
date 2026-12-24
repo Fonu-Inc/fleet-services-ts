@@ -94,11 +94,14 @@ export class GetSystemDashboardUseCase {
     // The dashboard and the Tenants page must agree on what a tenant is. The
     // list also includes tenant ids found only in settings, business info or
     // fleet rows, which the old auth_users/onboarding count missed.
-    const tenants = await this.listSystemTenantsUseCase.list(accessToken, {});
     const inMemory = this.config.persistence.backend === "in-memory";
-    const fleet = inMemory
-      ? { vehicles: ZERO, drivers: ZERO, devices: ZERO, allDevices: 0 }
-      : await this.getFleetCounts(range);
+    const [tenants, fleet, activeIds] = await Promise.all([
+      this.listSystemTenantsUseCase.list(accessToken, {}),
+      inMemory
+        ? { vehicles: ZERO, drivers: ZERO, devices: ZERO, allDevices: 0 }
+        : this.getFleetCounts(range),
+      inMemory || !range ? [] : this.tenantsActiveIn(range),
+    ]);
 
     const monthStart = startOfCurrentMonth();
     const tenantsThisMonth = tenants.filter(
@@ -115,7 +118,6 @@ export class GetSystemDashboardUseCase {
     let period: SystemDashboardPeriod | null = null;
     if (range) {
       const tenantIds = new Set(tenants.map((tenant) => tenant.id));
-      const activeIds = inMemory ? [] : await this.tenantsActiveIn(range);
       period = {
         from: range.from.toISOString(),
         to: range.to.toISOString(),

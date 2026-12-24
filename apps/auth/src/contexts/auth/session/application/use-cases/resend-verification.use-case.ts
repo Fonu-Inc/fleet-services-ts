@@ -10,6 +10,8 @@ export type ResendVerificationCommand = {
   portal?: AccountScope;
 };
 
+export const VERIFICATION_RESENT = "If that address needs verifying, a new link is on its way.";
+
 @Injectable()
 export class ResendVerificationUseCase {
   constructor(
@@ -36,6 +38,6 @@ export class ResendVerificationUseCase {
       });
     }
 
-    return { message: "If that address needs verifying, a new link is on its way." };
+    return { message: VERIFICATION_RESENT };
   }
 }

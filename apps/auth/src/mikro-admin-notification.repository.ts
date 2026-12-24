@@ -41,22 +41,24 @@ export class MikroAdminNotificationRepository implements AdminNotificationReposi
   async list(userId: string, request: AdminNotificationPageRequest) {
     const connection = await this.connection();
     const unread = request.unreadOnly ? 'where r.read_at is null' : '';
-    const rows = await connection.execute<Row[]>(
-      `select n.*, r.read_at
-         from admin_notifications n
-         left join admin_notification_reads r on r.notification_id = n.id and r.user_id = ?
-         ${unread}
-        order by n.created_at desc, n.id desc
-        limit ? offset ?`,
-      [userId, request.limit, (request.page - 1) * request.limit],
-    );
-    const [count] = await connection.execute<Array<{ total: number }>>(
-      `select count(*)::int as total
-         from admin_notifications n
-         left join admin_notification_reads r on r.notification_id = n.id and r.user_id = ?
-         ${unread}`,
-      [userId],
-    );
+    const [rows, [count]] = await Promise.all([
+      connection.execute<Row[]>(
+        `select n.*, r.read_at
+           from admin_notifications n
+           left join admin_notification_reads r on r.notification_id = n.id and r.user_id = ?
+           ${unread}
+          order by n.created_at desc, n.id desc
+          limit ? offset ?`,
+        [userId, request.limit, (request.page - 1) * request.limit],
+      ),
+      connection.execute<Array<{ total: number }>>(
+        `select count(*)::int as total
+           from admin_notifications n
+           left join admin_notification_reads r on r.notification_id = n.id and r.user_id = ?
+           ${unread}`,
+        [userId],
+      ),
+    ]);
     return { items: rows.map(toRow), total: Number(count?.total ?? 0) };
   }
 

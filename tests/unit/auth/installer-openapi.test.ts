@@ -21,7 +21,7 @@ const DOCUMENTED: Array<[string, object, string]> = [
   ...["accept", "reject", "setOff", "start", "setChecklistItem", "saveNotes", "reportIssue", "complete"].map(
     (name) => ["InstallerJobWorkController", InstallerJobWorkController.prototype, name] as [string, object, string],
   ),
-  ...["changePassword", "display", "updateDisplay", "work", "updateWork"].map(
+  ...["changePassword", "display", "updateDisplay", "work", "setAvailability", "availabilityHistory"].map(
     (name) => ["InstallerSettingsController", InstallerSettingsController.prototype, name] as [string, object, string],
   ),
   ...["preferences", "updatePreferences"].map(
@@ -81,7 +81,7 @@ describe("Installer portal OpenAPI contract", () => {
       [InstallerPortalController.prototype, "uploadPhoto"],
       [InstallerSettingsController.prototype, "changePassword"],
       [InstallerSettingsController.prototype, "updateDisplay"],
-      [InstallerSettingsController.prototype, "updateWork"],
+      [InstallerSettingsController.prototype, "setAvailability"],
       [InstallerNotificationsController.prototype, "updatePreferences"],
     ] as Array<[object, string]>) {
       expect(hasBody(responses(prototype, name)["400"]), name).toBe(true);

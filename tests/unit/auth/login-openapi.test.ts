@@ -14,12 +14,12 @@ function responses(prototype: object, name: string): Record<string, Documented> 
 
 describe('Login OpenAPI contract', () => {
   it.each([
-    ['AuthController.login', AuthController.prototype, 'login'],
-    ['InstallerAuthController.login', InstallerAuthController.prototype, 'login'],
-  ])('%s documents the session and the two-factor challenge', (_, prototype, name) => {
+    ['AuthController.login', AuthController.prototype, 'login', []],
+    ['InstallerAuthController.login', InstallerAuthController.prototype, 'login', ['#/components/schemas/PinChallengeResponse']],
+  ])('%s documents the session and each challenge', (_, prototype, name, more) => {
     const refs = responses(prototype, name)['201']?.schema?.oneOf?.map((entry) => entry.$ref) ?? [];
 
-    expect(refs).toEqual(['#/components/schemas/LoginSessionResponse', '#/components/schemas/TwoFactorChallengeResponse']);
+    expect(refs).toEqual(['#/components/schemas/LoginSessionResponse', '#/components/schemas/TwoFactorChallengeResponse', ...more]);
   });
 
   it.each([

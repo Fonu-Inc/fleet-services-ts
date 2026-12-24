@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
+import type { InstallerCandidate, StoredInstaller } from '@auth/installation/domain/installer.repository';
 import type { InstallerPool } from '@auth/installation/domain/ports/installer-pool.port';
 import { DevicePartnerRepository } from './device-partner.repository';
 
@@ -7,15 +7,17 @@ import { DevicePartnerRepository } from './device-partner.repository';
 export class SqlInstallerPool implements InstallerPool {
   constructor(@Inject(DevicePartnerRepository) private readonly repo: DevicePartnerRepository) {}
 
-  async eligible(active: StoredInstaller[]): Promise<StoredInstaller[]> {
+  async eligible(active: StoredInstaller[]): Promise<InstallerCandidate[]> {
     // shortcut: the in-memory backend has no partners, so it keeps offering to every active installer; Postgres is the real rule.
     if (!this.repo.enabled) return active;
     const partnered = active.filter((i) => i.partnerId);
     if (!partnered.length) return [];
     const ready = new Set((await this.repo.sql<{ id: string }>(`select p.id from device_partners p where p.status = 'active'
       and exists(select 1 from kyc_records k where k.subject_type = 'partner' and k.subject_id = p.id::text and k.status = 'verified')`)).map((r) => r.id));
-    const verified = await this.repo.kycStatuses('installer', partnered.map((i) => i.id));
-    return partnered.filter((i) => ready.has(i.partnerId!) && verified.get(i.id) === 'verified');
+    const schedules = await this.repo.verifiedInstallerSchedules(partnered.map((i) => i.id));
+    return partnered
+      .filter((i) => ready.has(i.partnerId!) && schedules.has(i.id))
+      .map((i) => ({ ...i, schedule: schedules.get(i.id) }));
   }
 
   /** An onboarding job learns its partner here, from the units held for its application, and keeps it. */

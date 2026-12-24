@@ -43,6 +43,8 @@ describe('sign-in answers take the same time', () => {
       await timed('/auth/login', { email: 'superadmin@truckmoov.com', password: 'wrong-Pass1!' }),
       await timed('/auth/forgot-password', { identifier: 'ghost@unknown.example' }),
       await timed('/auth/pin/forgot', { email: 'ghost@unknown.example' }),
+      await timed('/auth/resend-verification', { email: 'ghost@unknown.example' }),
+      await timed('/auth/onboarding/applications/resume', { businessEmail: 'ghost@unknown.example' }),
     ];
     for (const answer of answers) expect(answer.ms).toBeGreaterThanOrEqual(FLOOR_MS - 5);
     expect(answers.map((a) => a.status)).not.toContain(500);

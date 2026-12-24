@@ -64,14 +64,16 @@ export class MikroAuthEventRepository implements AuthEventRepository {
       if (filters.from) { conditions.push('occurred_at >= ?'); params.push(filters.from); }
       if (filters.to) { conditions.push('occurred_at <= ?'); params.push(filters.to); }
       const whereClause = conditions.join(' and ');
-      const rows = await orm.em.getConnection().execute<AuthEventRecord[]>(
-        `select * from auth_events where ${whereClause} order by occurred_at desc limit ? offset ?`,
-        [...params, limit, offset],
-      );
-      const countRows = await orm.em.getConnection().execute<Array<{ count: string }>>(
-        `select count(*)::int as count from auth_events where ${whereClause}`,
-        params,
-      );
+      const [rows, countRows] = await Promise.all([
+        orm.em.getConnection().execute<AuthEventRecord[]>(
+          `select * from auth_events where ${whereClause} order by occurred_at desc limit ? offset ?`,
+          [...params, limit, offset],
+        ),
+        orm.em.getConnection().execute<Array<{ count: string }>>(
+          `select count(*)::int as count from auth_events where ${whereClause}`,
+          params,
+        ),
+      ]);
       return { items: rows.map((r) => toStored(r as unknown as AuthEventRecord)), total: Number(countRows[0]?.count ?? 0) };
     }
 

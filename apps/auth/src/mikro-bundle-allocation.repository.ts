@@ -64,19 +64,21 @@ export class MikroBundleAllocationRepository implements BundleAllocationReposito
     }
 
     const where = conditions.length ? `where ${conditions.join(' and ')}` : '';
-    const countRows = await orm.em.getConnection().execute<Array<{ count: string }>>(
-      `select count(*)::int as count from bundle_allocations ${where}`,
-      params,
-    );
-    const total = Number(countRows[0]?.count ?? 0);
 
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 50;
     const offset = (page - 1) * limit;
-    const rows = await orm.em.getConnection().execute<BundleAllocationRecord[]>(
-      `select * from bundle_allocations ${where} order by created_at desc limit ? offset ?`,
-      [...params, limit, offset],
-    );
+    const [countRows, rows] = await Promise.all([
+      orm.em.getConnection().execute<Array<{ count: string }>>(
+        `select count(*)::int as count from bundle_allocations ${where}`,
+        params,
+      ),
+      orm.em.getConnection().execute<BundleAllocationRecord[]>(
+        `select * from bundle_allocations ${where} order by created_at desc limit ? offset ?`,
+        [...params, limit, offset],
+      ),
+    ]);
+    const total = Number(countRows[0]?.count ?? 0);
     const em = orm.em.fork();
     return { items: rows.map((r) => toStored(em.map(BundleAllocationRecord, r))), total };
   }

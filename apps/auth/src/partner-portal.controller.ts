@@ -3,7 +3,7 @@ import {
   Body, Controller, Delete, Get, Headers, Inject, Param, ParseIntPipe, Patch, Post, Query, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { OnResource, Portals } from '@shared/access';
 import { uploadLimits } from '@shared/http';
 import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
@@ -17,6 +17,7 @@ import { PartnerDeviceRequestsUseCases } from './contexts/device-partner/applica
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
 import type { JobSort } from './contexts/installation/domain/installation-job.reader';
 import { mapped, oneOf } from './device-partner-http';
+import { AvailabilityHistoryResponse } from './dto/installer-settings-response.dto';
 
 const JOB_SORTS: readonly JobSort[] = ['newest', 'scheduled', 'completion'];
 const TENANT_TYPES = ['enterprise', 'owner_operator'] as const;
@@ -183,6 +184,28 @@ export class PartnerPortalController {
   @ApiOperation({ summary: 'One of the partner installers with their KYC' })
   async installer(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.getInstaller(bearer(authorization), id)));
+  }
+
+  @Patch('installers/:id')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: "Change an installer's workingDays (mon..sun) or timeSlots (08:00-10:00 .. 16:00-18:00); automatic assignment follows them" })
+  async updateInstaller(
+    @Param('id') id: string, @Body() body: { workingDays?: unknown; timeSlots?: unknown }, @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await mapped(() => this.portal.updateInstallerSchedule(bearer(authorization), id, body ?? {})), 'Installer updated');
+  }
+
+  @Get('installers/:id/availability/history')
+  @OnResource('installer.team')
+  @ApiOperation({ summary: 'When one of the partner installers went online and offline, newest first' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false, description: 'Default 20, at most 100' })
+  @ApiOkResponse({ description: 'The changes', type: AvailabilityHistoryResponse })
+  async availabilityHistory(
+    @Param('id') id: string, @Query('page') page?: string, @Query('limit') limit?: string, @Headers('authorization') authorization?: string,
+  ) {
+    const query = { page: numeric(page), limit: numeric(limit) };
+    return ok(await mapped(() => this.portal.installerAvailabilityHistory(bearer(authorization), id, query)));
   }
 
   @Post('installers/:id/suspend')

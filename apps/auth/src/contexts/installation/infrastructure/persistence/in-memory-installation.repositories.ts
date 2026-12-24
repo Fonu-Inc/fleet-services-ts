@@ -12,6 +12,7 @@ import {
   type InstallerStatus,
 } from '@auth/installation/domain/installer';
 import type {
+  AvailabilityChange,
   InstallerFilters,
   InstallerPage,
   InstallerPageRequest,
@@ -65,10 +66,26 @@ function matches(installer: StoredInstaller, filters: InstallerFilters): boolean
 @Injectable()
 export class InMemoryInstallerRepository implements InstallerRepository {
   private readonly installers = new Map<string, StoredInstaller>();
+  private readonly availabilityChanges: AvailabilityChange[] = [];
   private sequence = 0;
 
+  /** Keeps the stored online status, as the database does. */
   async save(installer: StoredInstaller): Promise<void> {
-    this.installers.set(installer.id, { ...installer });
+    const { availability, availabilityChangedAt } = this.installers.get(installer.id) ?? installer;
+    this.installers.set(installer.id, { ...installer, availability, availabilityChangedAt });
+  }
+
+  async setAvailability(change: AvailabilityChange): Promise<boolean> {
+    const installer = this.installers.get(change.installerId);
+    if (!installer || installer.availability === change.availability) return false;
+    this.installers.set(installer.id, { ...installer, availability: change.availability, availabilityChangedAt: change.changedAt });
+    this.availabilityChanges.unshift(change);
+    return true;
+  }
+
+  async availabilityHistory(installerId: string, { page, limit }: InstallerPageRequest) {
+    const found = this.availabilityChanges.filter((change) => change.installerId === installerId);
+    return { items: found.slice((page - 1) * limit, page * limit), total: found.length };
   }
 
   async findById(id: string): Promise<StoredInstaller | null> {

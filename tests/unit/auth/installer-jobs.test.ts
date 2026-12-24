@@ -77,7 +77,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
     photoKey: null,
     notificationPreferences: null,
     displayPreferences: null,
-    workPreferences: null,
+    availability: "available", availabilityChangedAt: null,
     status: "active",
     maxActiveJobs: 3,
     lastActivityAt: null,
@@ -447,6 +447,15 @@ describe("an installer's jobs", () => {
     h.fleet.set("tenant-1", [device("dev-1")]);
   });
 
+  it("gives the picked map point on the list, the job and the dashboard, and null for a typed address", async () => {
+    await h.job("pinned", "Eko Haulage Ltd", { installerId: "ada", status: "scheduled", scheduledDate: day("2026-09-30"), latitude: 6.6018, longitude: 3.3515 });
+
+    const { items } = await h.jobs.list("user-ada", {});
+    expect(items.find((item) => item.id === "pinned")?.position).toEqual({ latitude: 6.6018, longitude: 3.3515 });
+    expect(items.find((item) => item.id !== "pinned")?.position).toBeNull();
+    expect((await h.jobs.detail("user-ada", "pinned")).customer.position).toEqual({ latitude: 6.6018, longitude: 3.3515 });
+  });
+
   it("lists items with the site contact and the slot as instants", async () => {
     const [first] = (await h.jobs.list("user-ada", {})).items;
 
@@ -530,6 +539,7 @@ describe("an installer's jobs", () => {
       phone: "+2347014452219",
       email: "ops@1.ng",
       address: "14 Kudirat Abiola Way, Ikeja, Lagos",
+      position: null,
       notes: null,
       scheduledDate: "2026-09-25",
       scheduledAt: "2026-09-25T07:00:00.000Z",

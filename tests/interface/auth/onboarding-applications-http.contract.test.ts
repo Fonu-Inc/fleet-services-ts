@@ -83,6 +83,7 @@ describe('Onboarding applications HTTP contract', () => {
     // exercise, and they are unaffected by this.
     process.env.ONBOARDING_RATE_LIMIT_RPS = '1000';
     process.env.ONBOARDING_RATE_LIMIT_BURST = '100000';
+    process.env.EMAIL_CHECK_RATE_LIMIT_BURST = '100000';
     process.env.DOCUMENT_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 9).toString('base64')}`;
     vi.resetModules();
 
@@ -176,6 +177,7 @@ describe('Onboarding applications HTTP contract', () => {
     process.env.SUPERADMIN_PASSWORD = previousSuperadminPassword;
     process.env.SUPERADMIN_TENANT_ID = previousSuperadminTenantId;
     delete process.env.ONBOARDING_RATE_LIMIT_RPS;
+    delete process.env.EMAIL_CHECK_RATE_LIMIT_BURST;
     delete process.env.DOCUMENT_ENCRYPTION_KEYS;
     delete process.env.ONBOARDING_RATE_LIMIT_BURST;
     vi.unstubAllGlobals();

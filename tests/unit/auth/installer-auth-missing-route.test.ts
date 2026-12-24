@@ -15,7 +15,7 @@ function controller(error: Error) {
   const loginEvents = {
     recordingFailure: async (_o: unknown, _e: unknown, step: () => Promise<unknown>) => step(),
   } as unknown as LoginEvents;
-  return new InstallerAuthController(installerLogin, loginEvents, {} as ActivityLogService);
+  return new InstallerAuthController(installerLogin, loginEvents, {} as never, {} as never, {} as never, {} as ActivityLogService);
 }
 
 describe('Installer sign-in refusals', () => {

@@ -1,5 +1,6 @@
 import { storedBillingCycle } from '@auth/onboarding/domain/billing-cycle';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { EmailBloomService } from '../../email-availability/email-bloom.service';
 import type { OnboardingStage } from '@auth/onboarding/domain/onboarding-stage';
 import { AppConfigService } from '@shared/config';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
@@ -172,9 +173,11 @@ export class MikroOnboardingApplicationRepository
 {
   constructor(
     @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(EmailBloomService) private readonly takenEmails?: EmailBloomService,
   ) {}
 
   async save(application: StoredOnboardingApplication): Promise<void> {
+    await this.takenEmails?.add(application.businessEmail);
     const em = await this.em();
     const existing = await em.findOne(OnboardingApplicationRecord, {
       id: application.id,

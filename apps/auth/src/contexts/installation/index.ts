@@ -19,12 +19,9 @@ export {
 export { chooseInstaller, type Booking } from "./domain/assign-installer";
 export {
   DEFAULT_DISPLAY_PREFERENCES,
-  DEFAULT_WORK_PREFERENCES,
   DISPLAY_TIME_RANGES,
   INSTALLER_SET_AVAILABILITIES,
-  PREFERRED_PERIODS,
   type InstallerDisplayPreferences,
-  type InstallerWorkPreferences,
 } from "./domain/installer-preferences";
 export {
   INSTALLER_CAPABILITIES,

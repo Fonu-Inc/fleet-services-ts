@@ -1,6 +1,8 @@
 import type { EmailBitset } from './email-bitset';
 
 const KEY = 'onboarding:taken-emails';
+const LOAD_CLAIM_KEY = 'onboarding:taken-emails:loading';
+const LOAD_CLAIM_SECONDS = 60;
 
 interface BitPipeline {
   setbit(key: string, offset: number, value: 0 | 1): BitPipeline;
@@ -10,6 +12,7 @@ interface BitPipeline {
 
 export interface BitRedis {
   pipeline(): BitPipeline;
+  set(key: string, value: string, ex: 'EX', seconds: number, nx: 'NX'): Promise<unknown>;
 }
 
 /** One bitset in Redis, so every auth replica reads and fills the same filter. */
@@ -23,11 +26,14 @@ export class RedisEmailBitset implements EmailBitset {
     await this.run(pipeline);
   }
 
-  async hasAll(positions: number[]): Promise<boolean> {
+  async read(positions: number[]): Promise<boolean[]> {
     const pipeline = this.redis.pipeline();
     for (const position of positions) pipeline.getbit(KEY, position);
-    const results = await this.run(pipeline);
-    return results.every(([, bit]) => bit === 1);
+    return (await this.run(pipeline)).map(([, bit]) => bit === 1);
+  }
+
+  async claimLoad(): Promise<boolean> {
+    return (await this.redis.set(LOAD_CLAIM_KEY, '1', 'EX', LOAD_CLAIM_SECONDS, 'NX')) === 'OK';
   }
 
   private async run(pipeline: BitPipeline): Promise<Array<[Error | null, unknown]>> {

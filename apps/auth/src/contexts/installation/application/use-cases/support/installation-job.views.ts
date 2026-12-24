@@ -92,6 +92,10 @@ export function toJobListItem(row: JobRow, devices: DeviceIndex) {
   };
 }
 
+function jobPosition({ latitude, longitude }: StoredInstallationOrder) {
+  return latitude == null || longitude == null ? null : { latitude, longitude };
+}
+
 /** A row on the installer's Installation Jobs tabs. */
 export function toInstallerJobItem(row: JobRow, devices: DeviceIndex) {
   const { customer, location, ...item } = toJobListItem(row, devices);
@@ -103,6 +107,7 @@ export function toInstallerJobItem(row: JobRow, devices: DeviceIndex) {
     address: row.order.addressLine,
     city: location.city,
     state: location.state,
+    position: jobPosition(row.order),
   };
 }
 
@@ -119,6 +124,7 @@ export function toDashboardJob(row: JobRow) {
     address: order.addressLine,
     city: order.city,
     state: order.state,
+    position: jobPosition(order),
     ...scheduledInstants(order),
     status: order.status,
   };
@@ -210,6 +216,7 @@ export function toJobDetail(parts: JobDetailParts) {
       phone: order.siteContactPhone,
       email: application?.businessEmail ?? order.stockInstallation?.contactEmail ?? order.stockInstallation?.customerEmail ?? null,
       address: orderAddress(order),
+      position: jobPosition(order),
       notes: order.notes,
       ...schedule(order),
     },

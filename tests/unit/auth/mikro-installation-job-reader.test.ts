@@ -27,6 +27,15 @@ describe("Postgres installation job reader", () => {
     expect(params.slice(0, 2)).toEqual(["ada", ["completed"]]);
   });
 
+  it("counts every status in one query, with zero for a status that has no jobs", async () => {
+    execute.mockResolvedValueOnce([{ status: "completed", total: 3 }]);
+
+    const counts = await reader().countByStatus({ installerId: "ada" });
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(counts).toMatchObject({ completed: 3, unassigned: 0, cancelled: 0 });
+  });
+
   it("reads the whole page, first vehicle and unit counts included, without a query per job", async () => {
     execute.mockResolvedValueOnce([]);
     await reader().list({ installerId: "ada" }, { page: 1, limit: 5000 });

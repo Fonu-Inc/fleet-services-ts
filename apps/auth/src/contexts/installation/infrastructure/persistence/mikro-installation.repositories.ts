@@ -22,6 +22,7 @@ import {
   type InstallerStatus,
 } from '@auth/installation/domain/installer';
 import type {
+  AvailabilityChange,
   InstallerFilters,
   InstallerPage,
   InstallerPageRequest,
@@ -76,7 +77,8 @@ function toStoredInstaller(r: InstallerRecord): StoredInstaller {
     photoKey: r.photoKey ?? null,
     notificationPreferences: (r.notificationPreferences ?? null) as StoredInstaller['notificationPreferences'],
     displayPreferences: (r.displayPreferences ?? null) as StoredInstaller['displayPreferences'],
-    workPreferences: (r.workPreferences ?? null) as StoredInstaller['workPreferences'],
+    availability: r.availability as StoredInstaller['availability'],
+    availabilityChangedAt: r.availabilityChangedAt ?? null,
     status: r.status as InstallerStatus,
     maxActiveJobs: r.maxActiveJobs,
     lastActivityAt: r.lastActivityAt ?? null,
@@ -97,7 +99,7 @@ export function availabilitySql(alias: string, capacity?: number): string {
   const limit = Number.isInteger(capacity) ? String(capacity) : `${alias}.max_active_jobs`;
   return `case
     when ${alias}.status = 'invited' then 'not_onboarded'
-    when ${alias}.status = 'suspended' or ${alias}.work_preferences->>'availability' = 'unavailable' then 'unavailable'
+    when ${alias}.status = 'suspended' or ${alias}.availability = 'unavailable' then 'unavailable'
     when (select count(*) from installation_orders o
            where o.installer_id = ${alias}.id::text and o.status in (${ACTIVE_JOB_SQL})) >= ${limit} then 'at_capacity'
     else 'available' end`;
@@ -151,6 +153,8 @@ function toStoredOrder(r: InstallationOrderRecord): StoredInstallationOrder {
     lga: r.lga ?? null,
     city: r.city,
     state: r.state,
+    latitude: r.latitude ?? null,
+    longitude: r.longitude ?? null,
     requiredCapabilities: (r.requiredCapabilities?.length ? r.requiredCapabilities : ['device_installation']) as StoredInstallationOrder['requiredCapabilities'],
     siteContactName: r.siteContactName,
     siteContactPhone: r.siteContactPhone,
@@ -222,8 +226,8 @@ function transitionFields(order: StoredInstallationOrder) {
 }
 
 function detailFields(order: StoredInstallationOrder) {
-  const { scheduledDate, timeSlot, addressLine, city, state, siteContactName, siteContactPhone } = order;
-  return { scheduledDate, timeSlot, addressLine, city, state, siteContactName, siteContactPhone };
+  const { scheduledDate, timeSlot, addressLine, city, state, latitude, longitude, siteContactName, siteContactPhone } = order;
+  return { scheduledDate, timeSlot, addressLine, city, state, latitude, longitude, siteContactName, siteContactPhone };
 }
 
 abstract class MikroBase {
@@ -260,7 +264,8 @@ export class MikroInstallerRepository
 {
   private readonly byUserId = new InstallerLookupCache();
 
-  async save(installer: StoredInstaller): Promise<void> {
+  /** The online status is left out: callers save copies read earlier, which could switch it back unlogged. */
+  async save({ availability: _availability, availabilityChangedAt: _changedAt, ...installer }: StoredInstaller): Promise<void> {
     const em = await this.em();
     const existing = await em.findOne(InstallerRecord, { id: installer.id });
     const target = existing ?? new InstallerRecord();
@@ -272,6 +277,44 @@ export class MikroInstallerRepository
     } finally {
       this.byUserId.forget(installer);
     }
+  }
+
+  async setAvailability({ id, installerId, availability, changedAt, changedBy }: AvailabilityChange): Promise<boolean> {
+    const em = await this.em();
+    const rows = await em.getConnection().execute<unknown[]>(
+      `with switched as (
+         update installers set availability = ?, availability_changed_at = ?, updated_at = ?
+          where id = ? and availability <> ? returning id
+       )
+       insert into installer_availability_changes (id, installer_id, availability, changed_at, changed_by_id, changed_by_name, changed_by_role)
+       select ?, id, ?, ?, ?, ?, ? from switched returning id`,
+      [availability, changedAt, changedAt, installerId, availability,
+        id, availability, changedAt, changedBy.id, changedBy.name, changedBy.role],
+    );
+    this.byUserId.forget({ id: installerId, userId: changedBy.id });
+    return rows.length > 0;
+  }
+
+  async availabilityHistory(installerId: string, page: InstallerPageRequest) {
+    const em = await this.em();
+    const connection = em.getConnection();
+    const [rows, [{ total }]] = await Promise.all([
+      connection.execute<Array<Record<string, string>>>(
+        `select * from installer_availability_changes where installer_id = ? order by changed_at desc, id desc limit ? offset ?`,
+        [installerId, page.limit, (page.page - 1) * page.limit],
+      ),
+      connection.execute<Array<{ total: number }>>(
+        'select count(*)::int as total from installer_availability_changes where installer_id = ?', [installerId],
+      ),
+    ]);
+    const items = rows.map((r) => ({
+      id: r.id,
+      installerId: r.installer_id,
+      availability: r.availability as AvailabilityChange['availability'],
+      changedAt: new Date(r.changed_at),
+      changedBy: { id: r.changed_by_id, name: r.changed_by_name, role: r.changed_by_role },
+    }));
+    return { items, total };
   }
 
   async findById(id: string): Promise<StoredInstaller | null> {
@@ -299,12 +342,14 @@ export class MikroInstallerRepository
   async list(filters: InstallerFilters, page: InstallerPageRequest): Promise<InstallerPage> {
     const em = await this.em();
     // A raw() key is spent once used, so each query gets its own filter.
-    const records = await em.find(InstallerRecord, installerWhere(filters), {
-      orderBy: { createdAt: 'desc', id: 'asc' },
-      limit: page.limit,
-      offset: (page.page - 1) * page.limit,
-    });
-    const total = await em.count(InstallerRecord, installerWhere(filters));
+    const [records, total] = await Promise.all([
+      em.find(InstallerRecord, installerWhere(filters), {
+        orderBy: { createdAt: 'desc', id: 'asc' },
+        limit: page.limit,
+        offset: (page.page - 1) * page.limit,
+      }),
+      em.count(InstallerRecord, installerWhere(filters)),
+    ]);
     return { items: records.map(toStoredInstaller), total };
   }
 

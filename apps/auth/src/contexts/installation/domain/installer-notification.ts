@@ -13,12 +13,14 @@ export const INSTALLER_NOTIFICATION_TYPES = [
   'support_ticket_updated',
   'job_closed',
   'job_overdue',
+  'job_withdrawn',
+  'availability_reminder',
 ] as const;
 export type InstallerNotificationType = (typeof INSTALLER_NOTIFICATION_TYPES)[number];
-export type JobNotificationType = Exclude<InstallerNotificationType, 'support_ticket_updated'>;
+export type JobNotificationType = Exclude<InstallerNotificationType, 'support_ticket_updated' | 'availability_reminder'>;
 
 export type NotificationToggle = keyof InstallerNotificationPreferences;
-type TypeToggle = Exclude<NotificationToggle, 'emailAlerts' | 'inPlatformAlerts'>;
+type TypeToggle = Exclude<NotificationToggle, 'emailAlerts' | 'pushAlerts' | 'inPlatformAlerts'>;
 
 export const NOTIFICATION_TOGGLES: readonly NotificationToggle[] = [
   'newInstallationOffers',
@@ -26,6 +28,7 @@ export const NOTIFICATION_TOGGLES: readonly NotificationToggle[] = [
   'jobAndIssueUpdates',
   'supportTicketUpdates',
   'emailAlerts',
+  'pushAlerts',
   'inPlatformAlerts',
 ];
 
@@ -35,6 +38,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: InstallerNotificationPreferences 
   jobAndIssueUpdates: true,
   supportTicketUpdates: true,
   emailAlerts: true,
+  pushAlerts: true,
   inPlatformAlerts: true,
 };
 
@@ -49,6 +53,8 @@ const TYPE_TOGGLES: Record<InstallerNotificationType, TypeToggle> = {
   support_ticket_updated: 'supportTicketUpdates',
   job_closed: 'jobAndIssueUpdates',
   job_overdue: 'jobAndIssueUpdates',
+  job_withdrawn: 'jobAndIssueUpdates',
+  availability_reminder: 'scheduleReminders',
 };
 
 /** Known toggles only, each defaulting to on. */
@@ -143,6 +149,15 @@ const COPY: Record<JobNotificationType, (facts: NotificationFacts) => Notificati
     title: `Job #${f.jobNumber} is overdue`,
     body: `Job #${f.jobNumber} was due on ${dayMonth.format(f.scheduledDate)} and has not been completed. Contact support to reschedule.`,
   }),
+  job_withdrawn: (f) => ({
+    title: `Job ${f.jobNumber} reassigned`,
+    body: `Job #${f.jobNumber} has been given to another installer. You no longer need to attend.`,
+  }),
+};
+
+export const AVAILABILITY_REMINDER_COPY: NotificationCopy = {
+  title: "You're still online",
+  body: 'Your working day has ended. Go offline if you do not want new job offers.',
 };
 
 export function notificationCopy(type: JobNotificationType, facts: NotificationFacts): NotificationCopy {

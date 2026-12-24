@@ -50,19 +50,21 @@ export class MikroInstallerNotificationRepository implements InstallerNotificati
   async list(installerId: string, request: NotificationPageRequest): Promise<NotificationPage> {
     const connection = await this.connection();
     const where = inboxWhere(installerId, request.unreadOnly);
-    const rows = await connection.execute<Row[]>(
-      `select n.*, o.order_number
-         from installer_notifications n
-         left join installation_orders o on o.id = n.order_id
-        where ${where.sql}
-        order by n.created_at desc, n.id desc
-        limit ? offset ?`,
-      [...where.params, request.limit, (request.page - 1) * request.limit],
-    );
-    const [count] = await connection.execute<Array<{ total: number }>>(
-      `select count(*)::int as total from installer_notifications n where ${where.sql}`,
-      where.params,
-    );
+    const [rows, [count]] = await Promise.all([
+      connection.execute<Row[]>(
+        `select n.*, o.order_number
+           from installer_notifications n
+           left join installation_orders o on o.id = n.order_id
+          where ${where.sql}
+          order by n.created_at desc, n.id desc
+          limit ? offset ?`,
+        [...where.params, request.limit, (request.page - 1) * request.limit],
+      ),
+      connection.execute<Array<{ total: number }>>(
+        `select count(*)::int as total from installer_notifications n where ${where.sql}`,
+        where.params,
+      ),
+    ]);
     return { items: rows.map(toRow), total: Number(count?.total ?? 0) };
   }
 

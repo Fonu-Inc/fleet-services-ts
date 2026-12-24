@@ -8,7 +8,7 @@ import {
   VehicleAlreadyAssignedError,
 } from "@auth/installation/domain/installation-order";
 import { chooseInstaller, type Booking } from "@auth/installation/domain/assign-installer";
-import type { InstallerWorkPreferences } from "@auth/installation/domain/installer-preferences";
+import type { WorkSchedule } from "@auth/installation/domain/installer-preferences";
 import type { StoredInstaller } from "@auth/installation/domain/installer.repository";
 
 const NOW = new Date("2026-09-22T09:00:00Z");
@@ -48,7 +48,7 @@ function installer(
     photoKey: null,
     notificationPreferences: null,
     displayPreferences: null,
-    workPreferences: null,
+    availability: "available", availabilityChangedAt: null,
     status: isActive ? "active" : "suspended",
     maxActiveJobs: 3,
     lastActivityAt: null,
@@ -232,47 +232,41 @@ describe("Choosing an installer", () => {
   });
 });
 
-describe("Choosing an installer by their work preferences", () => {
+describe("Choosing an installer by online status and the partner's schedule", () => {
   const none = new Map<string, number>();
-  const working = (work: Partial<InstallerWorkPreferences>) => ({
-    ...installer("Chinedu Okafor", "Lagos"),
-    workPreferences: { availability: "available", workingHours: { start: "08:00", end: "18:00" }, preferredPeriods: "all_days", ...work },
-  }) as StoredInstaller;
+  const working = (schedule: Partial<WorkSchedule>, status: Partial<StoredInstaller> = {}) => ({
+    ...installer("Chinedu Okafor", "Lagos"), ...status, schedule: { workingDays: [], timeSlots: [], ...schedule },
+  });
 
-  it("takes an installer with no saved preferences: available, 08:00–18:00, every day", () => {
+  it("takes an installer whose partner set no schedule, any day and slot", () => {
     expect(chooseInstaller([installer("Ada Obi", "Lagos")], booking("Lagos", { scheduledDate: SATURDAY, timeSlot: "afternoon" }), none)).not.toBeNull();
+    expect(chooseInstaller([working({})], booking("Lagos", { scheduledDate: SATURDAY }), none)).not.toBeNull();
   });
 
-  it("skips an installer who set themselves unavailable", () => {
-    expect(chooseInstaller([working({ availability: "unavailable" })], booking(), none)).toBeNull();
-  });
-
-  it.each([
-    ["weekdays", "Wednesday", WEDNESDAY, true],
-    ["weekdays", "Saturday", SATURDAY, false],
-    ["weekends", "Saturday", SATURDAY, true],
-    ["weekends", "Wednesday", WEDNESDAY, false],
-    ["all_days", "Saturday", SATURDAY, true],
-  ] as const)("with %s, a %s booking is taken: %s", (preferredPeriods, _day, scheduledDate, taken) => {
-    expect(chooseInstaller([working({ preferredPeriods })], booking("Lagos", { scheduledDate }), none) !== null).toBe(taken);
+  it("skips an installer who is offline", () => {
+    expect(chooseInstaller([working({}, { availability: "unavailable" })], booking(), none)).toBeNull();
   });
 
   it.each([
-    ["07:00", "08:00", "morning", false],
-    ["07:00", "08:01", "morning", true],
-    ["11:59", "20:00", "morning", true],
-    ["12:00", "20:00", "morning", false],
-    ["08:00", "12:00", "afternoon", false],
-    ["16:59", "20:00", "afternoon", true],
-    ["17:00", "20:00", "afternoon", false],
-  ] as const)("working %s–%s overlaps the %s slot (Lagos): %s", (start, end, timeSlot, taken) => {
-    const candidate = working({ workingHours: { start, end } });
+    [["mon", "tue", "wed"], "Wednesday", WEDNESDAY, true],
+    [["mon", "tue", "wed"], "Saturday", SATURDAY, false],
+    [["sat"], "Saturday", SATURDAY, true],
+  ])("working %j, a %s booking is taken: %s", (workingDays, _day, scheduledDate, taken) => {
+    expect(chooseInstaller([working({ workingDays })], booking("Lagos", { scheduledDate }), none) !== null).toBe(taken);
+  });
 
-    expect(chooseInstaller([candidate], booking("Lagos", { timeSlot }), none) !== null).toBe(taken);
+  it.each([
+    [["08:00-10:00"], "morning", true],
+    [["10:00-12:00"], "morning", true],
+    [["12:00-14:00"], "morning", false],
+    [["10:00-12:00"], "afternoon", false],
+    [["08:00-10:00", "14:00-16:00"], "afternoon", true],
+  ] as const)("working %j covers the %s slot (Lagos): %s", (timeSlots, timeSlot, taken) => {
+    expect(chooseInstaller([working({ timeSlots })], booking("Lagos", { timeSlot }), none) !== null).toBe(taken);
   });
 
   it("passes over an excluded installer to the next who can take the booking", () => {
-    const off = working({ preferredPeriods: "weekends" });
+    const off = working({ workingDays: ["sat", "sun"] });
     const ada = installer("Ada Obi", "Lagos");
 
     expect(chooseInstaller([off, ada], booking(), new Map([[ada.id, 2]]))?.fullName).toBe("Ada Obi");

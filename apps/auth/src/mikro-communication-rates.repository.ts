@@ -45,13 +45,14 @@ export class MikroCommunicationRatesRepository implements CommunicationRatesRepo
   }
 
   async findCurrent(): Promise<CommunicationRate[]> {
-    const now = new Date();
-    const current: CommunicationRate[] = [];
-    for (const channel of COMMUNICATION_CHANNELS) {
-      const rate = await this.findEffective(channel, now);
-      if (rate) current.push(rate);
-    }
-    return current;
+    const em = (await getAuthOrm(this.config.db)).em.fork();
+    const rows = await em.getConnection().execute<object[]>(
+      `select distinct on (channel) * from communication_rates
+        where effective_from <= ? order by channel, effective_from desc`,
+      [new Date()],
+    );
+    const rates = rows.map((row) => toRate(em.map(CommunicationRateRecord, row)));
+    return COMMUNICATION_CHANNELS.flatMap((channel) => rates.find((rate) => rate.channel === channel) ?? []);
   }
 
   async findHistory(channel: CommunicationChannel): Promise<CommunicationRate[]> {

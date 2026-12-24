@@ -80,14 +80,12 @@ export class GetCommunicationsSpendTrendUseCase {
     // comms volume over a 90-day window is not large enough yet to need a
     // dedicated aggregate query, matching how bundle spend analytics work.
     const byDay = new Map<string, number>();
-    for (const category of COMMS_CATEGORIES) {
-      const { items } = await this.ledger.list(tenantId, {
-        category,
-        direction: 'debit',
-        from: start,
-        to: end,
-        limit: 5000,
-      });
+    const pages = await Promise.all(
+      COMMS_CATEGORIES.map((category) =>
+        this.ledger.list(tenantId, { category, direction: 'debit', from: start, to: end, limit: 5000 }),
+      ),
+    );
+    for (const { items } of pages) {
       for (const entry of items) {
         const day = entry.createdAt.toISOString().slice(0, 10);
         byDay.set(day, (byDay.get(day) ?? 0) + entry.amountKobo);

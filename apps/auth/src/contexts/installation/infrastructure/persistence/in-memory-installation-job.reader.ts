@@ -21,7 +21,7 @@ import {
   type MonthlyCount,
   type MonthRange,
 } from '@auth/installation/domain/installation-job.reader';
-import { INSTALLATION_SLOT_HOURS } from '@auth/installation/domain/installation-order';
+import { INSTALLATION_ORDER_STATUSES, INSTALLATION_SLOT_HOURS, type InstallationOrderStatus } from '@auth/installation/domain/installation-order';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
 import {
   InMemoryInstallationOrderRepository,
@@ -117,8 +117,11 @@ export class InMemoryInstallationJobReader implements InstallationJobReader {
     };
   }
 
-  async count(filters: JobFilters): Promise<number> {
-    return (await this.matching(filters)).length;
+  async countByStatus(filters: Omit<JobFilters, 'statuses'>): Promise<Record<InstallationOrderStatus, number>> {
+    const jobs = await this.matching(filters);
+    return Object.fromEntries(
+      INSTALLATION_ORDER_STATUSES.map((status) => [status, jobs.filter((job) => job.order.status === status).length]),
+    ) as Record<InstallationOrderStatus, number>;
   }
 
   async deviceScope(query: DeviceScopeQuery): Promise<DeviceScopeEntry[]> {

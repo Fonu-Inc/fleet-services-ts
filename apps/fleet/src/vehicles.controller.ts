@@ -154,12 +154,16 @@ export class VehiclesController extends VehiclesControllerBase {
     };
     // Without page or limit the whole matching list comes back, as it always has.
     if (query.page === undefined && query.limit === undefined) {
-      const data = await this.withLatestReadings(tenantId, await this.listVehiclesUseCase.execute(filters));
+      const data = await this.withNamesAndReadings(tenantId, await this.listVehiclesUseCase.find(filters));
       return { status: true, message: "success", tab, data } as unknown as VehicleListResponse;
     }
-    const { items, meta } = await this.listVehiclesUseCase.executePage(filters, query.page ?? 1, query.limit ?? DEFAULT_PAGE_SIZE);
-    const data = await this.withLatestReadings(tenantId, items);
+    const { vehicles, meta } = await this.listVehiclesUseCase.findPage(filters, query.page ?? 1, query.limit ?? DEFAULT_PAGE_SIZE);
+    const data = await this.withNamesAndReadings(tenantId, vehicles);
     return { status: true, message: "success", tab, data, meta } as unknown as VehicleListResponse;
+  }
+
+  private withNamesAndReadings(tenantId: string, vehicles: Awaited<ReturnType<ListVehiclesUseCase["find"]>>) {
+    return this.withLatestReadings(tenantId, vehicles.map((vehicle) => vehicle.id), this.listVehiclesUseCase.withDriverNames(vehicles));
   }
 
   /**

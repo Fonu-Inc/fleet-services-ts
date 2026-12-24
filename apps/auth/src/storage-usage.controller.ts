@@ -48,19 +48,16 @@ export class StorageUsageController {
       throw new ForbiddenException('Only an admin or owner operator can view storage usage');
     }
 
-    const onboarding = await this.onboarding.findByTenantId(actor.tenantId);
+    const [onboarding, report, kycDocs, plan, fleet] = await Promise.all([
+      this.onboarding.findByTenantId(actor.tenantId),
+      this.quota.report(actor.tenantId),
+      this.kycDocuments.findAllByTenantId(actor.tenantId),
+      this.subscribedPlan(actor.tenantId),
+      this.fleetStorage.categories(actor.tenantId),
+    ]);
     if (actor.role === Role.OWNER_OPERATOR && !isOwnerOperatorLedOrganisation(onboarding?.organizationType)) {
       throw new NotFoundException('Not found');
     }
-
-    // Named after the subscription Billing shows, not the legacy tier the quota still reads.
-    const [report, kycDocs, period, fleet] = await Promise.all([
-      this.quota.report(actor.tenantId),
-      this.kycDocuments.findAllByTenantId(actor.tenantId),
-      this.periods.findActiveByTenant(actor.tenantId),
-      this.fleetStorage.categories(actor.tenantId),
-    ]);
-    const plan = period ? await this.plans.findByCode(period.planCode) : null;
 
     const kyc = { files: kycDocs.length, bytes: kycDocs.reduce((sum, doc) => sum + (doc.fileSize ?? 0), 0) };
     const counted = (source: StorageUsage['source']) =>
@@ -90,5 +87,11 @@ export class StorageUsageController {
         ],
       },
     };
+  }
+
+  /** Named after the subscription Billing shows, not the legacy tier the quota still reads. */
+  private async subscribedPlan(tenantId: string) {
+    const period = await this.periods.findActiveByTenant(tenantId);
+    return period ? this.plans.findByCode(period.planCode) : null;
   }
 }

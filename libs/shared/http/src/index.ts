@@ -1,5 +1,6 @@
 export { createCorsOptions } from "./cors";
 export { TokenBucketRateLimiter, resolveClientIp } from "./rate-limit";
+export { SharedRead } from "./shared-read";
 export { SharedWindowLimit, type EvalRedis } from "./shared-rate-limit";
 export {
   MAX_CSV_IMPORT_BYTES,

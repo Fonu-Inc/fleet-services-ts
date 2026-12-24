@@ -318,9 +318,8 @@ export class InstallerJobsUseCases {
       completedFrom: from ? lagosDayBounds(from).start : undefined,
       completedBefore: to ? lagosDayBounds(to).end : undefined,
     };
-    const counts = await Promise.all(INSTALLATION_ORDER_STATUSES.map((status) =>
-      this.jobs.count({ ...(status === 'completed' || status === 'cancelled' ? closed : booked), statuses: [status] })));
-    return Object.fromEntries(INSTALLATION_ORDER_STATUSES.map((s, i) => [s, counts[i]])) as StatusCounts;
+    const [byBookedDay, byClosedDay] = await Promise.all([this.jobs.countByStatus(booked), this.jobs.countByStatus(closed)]);
+    return { ...byBookedDay, completed: byClosedDay.completed, cancelled: byClosedDay.cancelled };
   }
 
   private async statusCounts(installer: StoredInstaller): Promise<StatusCounts> {

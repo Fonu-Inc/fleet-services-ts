@@ -80,7 +80,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     await installers.save({
       id: installerId, userId: randomUUID(), code: `INS-${installerId.slice(0, 8)}`, firstName:'Test', lastName:'Installer', fullName:'Test Installer',
       email:installerEmail, phoneNumber:'+2348000000000', team:'Test', state, city:'Ikeja', serviceAreas:[state],
-      capabilities:['device_installation'], partnerId:null, photoKey:null, notificationPreferences:null, displayPreferences:null, workPreferences:null,
+      capabilities:['device_installation'], partnerId:null, photoKey:null, notificationPreferences:null, displayPreferences:null, availability:"available", availabilityChangedAt:null,
       status:'active', maxActiveJobs:3, lastActivityAt:null, createdAt:new Date(), updatedAt:new Date(),
     });
   });

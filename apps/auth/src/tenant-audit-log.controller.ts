@@ -102,8 +102,13 @@ export class TenantAuditLogController extends BaseAuthController {
     const accessToken = this.requireAccessToken(authorization);
     await rethrowAs(async () => {
       const filters = toFilters(query);
-      const { csv, rows } = await this.audit.report(accessToken, filters, exportTimeZone(query['timezone']));
-      await this.tryRecordActivityFromAccessToken(accessToken, {
+      const { csv, rows, viewer } = await this.audit.report(accessToken, filters, exportTimeZone(query['timezone']));
+      await this.tryRecordActivity({
+        tenantId: viewer.tenantId,
+        actorId: viewer.id,
+        actorRole: viewer.role,
+        actorName: viewer.profile?.fullName ?? null,
+        actorEmail: viewer.email,
         service: 'auth',
         action: 'audit_log.report.generated',
         entityType: 'audit_log',

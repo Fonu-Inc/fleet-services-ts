@@ -31,6 +31,7 @@ import { EscalateSystemSupportTicketUseCase } from "../../../apps/auth/src/conte
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";
+import { onlineAfterHours } from "@auth/installation/domain/installer-preferences";
 import { InMemoryPermissionRemovalRepository } from "../../../apps/auth/src/in-memory-permission-removal.repository";
 
 const NOW = new Date("2026-09-24T10:00:00Z");
@@ -41,7 +42,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, workPreferences: null,
+    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
@@ -98,6 +99,7 @@ const TYPE_TOGGLES: Array<[InstallerNotificationType, string]> = [
   ["issue_resolved", "jobAndIssueUpdates"],
   ["device_verified", "jobAndIssueUpdates"],
   ["device_verification_failed", "jobAndIssueUpdates"],
+  ["job_withdrawn", "jobAndIssueUpdates"],
   ["support_ticket_updated", "supportTicketUpdates"],
 ];
 
@@ -110,8 +112,12 @@ function adaTicket() {
 
 async function raise(h: Harness, type: InstallerNotificationType) {
   if (type === "support_ticket_updated") await h.notifier.notifyTicket(adaTicket(), { status: "resolved", at: NOW }, NOW);
-  else await h.notifier.notify(notice(type), NOW);
+  else await h.notifier.notify(notice(type as JobNotificationType), NOW);
 }
+
+const published = (h: Harness, channel: "sms" | "push") =>
+  h.publisher.publish.mock.calls.filter(([sent]) => (sent as { channel: string }).channel === channel);
+const pushes = (h: Harness) => published(h, "push").map(([sent]) => JSON.parse((sent as { content: string }).content));
 
 const channelsSent = (h: Harness) => h.publisher.notify.mock.calls.map((call) => (call as unknown as [{ channel: string }])[0].channel);
 
@@ -131,7 +137,7 @@ describe("the notification preference matrix", () => {
       tenantId: "system", notificationType: "job_assigned", channel: "email", recipient: "ada@fieldops.ng",
       content: "New job FL-1024\n\nWed 30 Sept, morning (8am–12pm), 14 Kudirat Abiola Way, Ikeja, Lagos. Open the installer app for details.",
     }]]);
-    expect(h.publisher.publish.mock.calls).toEqual([[{
+    expect(published(h, "sms")).toEqual([[{
       tenantId: "system", notificationType: "job_assigned", channel: "sms", recipient: "+2348031234567",
       content: "FleetPro: New job FL-1024, Wed 30 Sept, morning (8am–12pm), 14 Kudirat Abiola Way, Ikeja, Lagos. Open the installer app for details.",
     }, installerSmsEventId("job_assigned:1024:s1")]]);
@@ -157,7 +163,7 @@ describe("the notification preference matrix", () => {
 
       expect((await rows(h)).map((row) => row.type)).toEqual(typeOn && inPlatformAlerts ? [type] : []);
       expect(channelsSent(h)).toEqual(typeOn && emailAlerts ? ["email"] : []);
-      expect(h.publisher.publish).toHaveBeenCalledTimes(type === "job_assigned" && typeOn && emailAlerts ? 1 : 0);
+      expect(published(h, "sms")).toHaveLength(type === "job_assigned" && typeOn && emailAlerts ? 1 : 0);
     },
   );
 
@@ -175,7 +181,7 @@ describe("the notification preference matrix", () => {
     await h.notifier.notify(notice("job_updated"), NOW);
 
     expect(channelsSent(h)).toEqual(["email"]);
-    expect(h.publisher.publish).not.toHaveBeenCalled();
+    expect(published(h, "sms")).toEqual([]);
     expect(await h.notifications.preferences("user-ada")).not.toHaveProperty("smsAlerts");
   });
 
@@ -184,11 +190,11 @@ describe("the notification preference matrix", () => {
 
     await h.notifier.notify(notice("job_assigned"), NOW);
 
-    expect(h.publisher.publish).toHaveBeenCalledTimes(1);
+    expect(published(h, "sms")).toHaveLength(1);
   });
 
-  it("keeps the email and inbox when the assignment SMS fails", async () => {
-    h.publisher.publish.mockRejectedValueOnce(new Error("dotgo down"));
+  it("keeps the email and inbox when the push and the assignment SMS fail", async () => {
+    h.publisher.publish.mockRejectedValue(new Error("dotgo down"));
 
     await expect(h.notifier.notify(notice("job_assigned"), NOW)).resolves.toBeUndefined();
 
@@ -313,7 +319,7 @@ describe("notification preferences", () => {
   it("defaults every toggle to on", async () => {
     expect(await h.notifications.preferences("user-ada")).toEqual({
       newInstallationOffers: true, scheduleReminders: true, jobAndIssueUpdates: true,
-      supportTicketUpdates: true, emailAlerts: true, inPlatformAlerts: true,
+      supportTicketUpdates: true, emailAlerts: true, pushAlerts: true, inPlatformAlerts: true,
     });
   });
 
@@ -323,7 +329,7 @@ describe("notification preferences", () => {
 
     expect(updated).toEqual({
       newInstallationOffers: true, scheduleReminders: false, jobAndIssueUpdates: true,
-      supportTicketUpdates: false, emailAlerts: true, inPlatformAlerts: false,
+      supportTicketUpdates: false, emailAlerts: true, pushAlerts: true, inPlatformAlerts: false,
     });
     expect((await h.installers.findById("ada"))?.notificationPreferences).toEqual(updated);
     expect(await h.notifications.preferences("user-bola")).toMatchObject({ inPlatformAlerts: true });
@@ -681,5 +687,105 @@ describe("fleet verification events", () => {
     await expect(emit(envelope("verified"))).rejects.toThrow("db down");
     await emit(envelope("verified"));
     expect(await rows(h)).toHaveLength(1);
+  });
+});
+
+describe("the saved map point", () => {
+  it("is dropped when the address changes and kept through a reschedule", async () => {
+    const h = await harness();
+    await h.orders.save(order("o1", { latitude: 6.6018, longitude: 3.3515 }));
+
+    await h.changes.updateDetails("platform", "o1", { scheduledDate: "2026-09-28" }, NOW);
+    expect(await h.orders.findById("o1")).toMatchObject({ latitude: 6.6018, longitude: 3.3515 });
+
+    await h.changes.updateDetails("platform", "o1", { city: "Surulere" }, NOW);
+    expect(await h.orders.findById("o1")).toMatchObject({ city: "Surulere", latitude: null, longitude: null });
+  });
+});
+
+describe("pushes to the installer app", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = await harness();
+  });
+
+  it("tells the app what to open, once per notice, addressed to the installer's sign-in", async () => {
+    const offer = notice("job_assigned", { order: order("1024", { status: "assigned" }) });
+    await h.notifier.notify(offer, NOW);
+    await h.notifier.notify(offer, NOW);
+    await h.notifier.notify(notice("job_assigned", { stamp: "s2" }), NOW);
+    await raise(h, "support_ticket_updated");
+
+    expect(pushes(h)).toMatchObject([
+      { title: "New job FL-1024", kind: "job_offer", id: "1024", category: "job_offer", collapseKey: "job_assigned:1024:s1" },
+      { kind: "job", id: "1024" },
+      { kind: "ticket", id: "tkt-1" },
+    ]);
+    const [sent, eventId] = published(h, "push")[0];
+    expect(sent).toMatchObject({ tenantId: "system", recipient: "user-ada", channel: "push", notificationType: "job_assigned" });
+    expect(eventId).toBe(pushes(h)[0].deliveryId);
+  });
+
+  it("respects the push switch and the type switch, and skips someone who never signed in", async () => {
+    await h.installers.save(installer("ada", { notificationPreferences: { pushAlerts: false } as never }));
+    await h.notifier.notify(notice("job_updated"), NOW);
+    await h.installers.save(installer("ada", { notificationPreferences: { jobAndIssueUpdates: false } as never }));
+    await h.notifier.notify(notice("job_updated", { stamp: "s2" }), NOW);
+    await h.installers.save(installer("ada", { userId: null }));
+    await h.notifier.notify(notice("job_updated", { stamp: "s3" }), NOW);
+
+    expect(pushes(h)).toEqual([]);
+    expect(channelsSent(h)).toEqual(["email", "email"]);
+  });
+
+  it("tells the installer who lost the job as well as the one who got it", async () => {
+    await h.orders.save(order("o1", { status: "assigned" }));
+    await h.changes.assignInstaller("platform", "o1", "bola", NOW);
+
+    expect(pushes(h).map((push) => push.kind)).toEqual(["job_withdrawn", "job"]);
+    expect((await rows(h)).map((row) => row.type)).toEqual(["job_withdrawn"]);
+    expect((await rows(h, "bola")).map((row) => row.type)).toEqual(["job_assigned"]);
+
+    await h.changes.assignInstaller("platform", "o1", "bola", new Date(NOW.getTime() + 1000));
+    expect(pushes(h).map((push) => push.kind)).toEqual(["job_withdrawn", "job"]);
+  });
+});
+
+describe("the still-online reminder", () => {
+  // Thursday 24 September; the last slot ends at 4pm in Lagos, 3pm UTC.
+  const schedule = { workingDays: ["thu"], timeSlots: ["14:00-16:00", "08:00-10:00"] };
+  const at = (time: string) => new Date(`2026-09-24T${time}:00Z`);
+  const online = { availability: "available" as const, availabilityChangedAt: null, schedule };
+
+  it.each([
+    ["at the end of the last slot", online, at("15:00"), true],
+    ["before it ends", online, at("14:59"), false],
+    ["an hour late", online, at("16:00"), false],
+    ["offline", { ...online, availability: "unavailable" as const }, at("15:00"), false],
+    ["back online after hours", { ...online, availabilityChangedAt: at("15:05") }, at("15:10"), false],
+    ["a day the partner did not set", { ...online, schedule: { ...schedule, workingDays: ["fri"] } }, at("15:00"), false],
+    ["no hours set", { ...online, schedule: { workingDays: ["thu"], timeSlots: [] } }, at("15:00"), false],
+    ["no schedule", { ...online, schedule: null }, at("15:00"), false],
+  ])("%s", (_, who, now, due) => {
+    expect(onlineAfterHours(who, now)).toBe(due);
+  });
+
+  it("goes out once a day by push and inbox only, and leaves the installer online", async () => {
+    const h = await harness();
+    const pool = { eligible: async (active: StoredInstaller[]) => active.map((one) => ({ ...one, schedule })), partnerOfOrder: async () => null };
+    const sweep = new SweepInstallationOrdersUseCase(
+      h.orders, new InstallerAssignmentService(h.installers, h.orders, undefined, pool), h.notifier);
+    await h.installers.setAvailability({
+      id: "c1", installerId: "bola", availability: "unavailable", changedAt: NOW, changedBy: { id: "user-bola", name: "bola", role: "INSTALLER" },
+    });
+
+    await sweep.run(at("15:00"));
+    await sweep.run(at("15:10"));
+
+    expect(pushes(h)).toMatchObject([{ title: "You're still online", kind: "availability", id: "" }]);
+    expect((await rows(h)).map((row) => row.type)).toEqual(["availability_reminder"]);
+    expect(await rows(h, "bola")).toEqual([]);
+    expect(channelsSent(h)).toEqual([]);
+    expect((await h.installers.findById("ada"))?.availability).toBe("available");
   });
 });

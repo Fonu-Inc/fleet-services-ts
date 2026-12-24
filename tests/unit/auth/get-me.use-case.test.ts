@@ -19,4 +19,16 @@ describe('GetMeUseCase', () => {
   it('rejects a bearer token that does not resolve', async () => {
     await expect(useCase().execute('Bearer nope')).rejects.toBeInstanceOf(InvalidAccessTokenError);
   });
+
+  it('reports the organisation the stored account is in, not the one an older token names', async () => {
+    const me = new GetMeUseCase(
+      { resolveAccessToken: () => ({ id: 'u1', tenantId: 'old' }) } as never,
+      { findById: async () => ({ id: 'u1', email: 'a@b.c', role: 'OWNER_OPERATOR', tenantId: 'new' }) } as never,
+      { of: async (tenantId: string) => (tenantId === 'new' ? 'owner_operator' : 'enterprise') } as never,
+    );
+
+    await expect(me.execute('Bearer t')).resolves.toMatchObject({
+      tenantId: 'new', organizationType: 'owner_operator', hasPin: false, mobileSessionIdleDays: null,
+    });
+  });
 });

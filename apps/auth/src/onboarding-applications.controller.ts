@@ -29,14 +29,17 @@ import { Portals } from '@shared/access';
 import {
   buildOnboardingVehicleCsvTemplate,
   CreateOnboardingApplicationUseCase,
+  EmailCheckRateLimitGuard,
   GetIndemnityTemplateUseCase,
   GetM2mLicensePlansUseCase,
   GetOnboardingApplicationUseCase,
   ONBOARDING_VEHICLE_CSV_COLUMNS,
   OnboardingApplicationRateLimitGuard,
+  RESUME_REPLY,
   ResumeOnboardingApplicationUseCase,
   UpdateOnboardingApplicationUseCase,
 } from '@auth/onboarding';
+import { validateBusinessEmail } from '@auth/onboarding/domain/onboarding-application.validation';
 import {
   ApplicationTelecomMasterUseCases,
   TelecomMasterInvalidInputError,
@@ -62,7 +65,8 @@ import {
   VehicleCsvColumnsResponse,
 } from './dto/onboarding-application-response.dto';
 import { OnboardingActivityInterceptor, RecordsApplicationActivity } from './onboarding-activity.interceptor';
-import { on, rethrowAs } from '@shared/errors';
+import { errorMessage, on, rethrowAs } from '@shared/errors';
+import { MinResponseTime } from './min-response-time.interceptor';
 import {
   APPLICATION_TOKEN_HEADER,
   RateLimited,
@@ -112,6 +116,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   }
 
   @Post()
+  @UseGuards(EmailCheckRateLimitGuard)
   @ApiOperation({
     summary: 'Start an onboarding application',
     description:
@@ -160,6 +165,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   }
 
   @Get('email-availability')
+  @UseGuards(EmailCheckRateLimitGuard)
   @ApiOperation({
     summary: 'Check whether a business email can still be used',
     description:
@@ -193,6 +199,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   }
 
   @Post('resume')
+  @MinResponseTime()
   @ApiOperation({
     summary: 'Email a link back into an open application',
     description:
@@ -206,7 +213,13 @@ export class OnboardingApplicationsController extends BaseAuthController {
   @ApiErrorResponse(400, 'The address is not a valid email: { message, field: "businessEmail" }', OnboardingFieldErrorBody)
   @RateLimited()
   async resume(@Body('businessEmail') businessEmail?: string) {
-    return runOnboarding(() => this.resumeApplication.execute(businessEmail));
+    return runOnboarding(async () => {
+      const email = validateBusinessEmail(businessEmail);
+      // After the answer: sending mail only for an open application would make it slower than an unknown address.
+      void this.resumeApplication.execute(email).catch((error: unknown) =>
+        this.logger.warn(`onboarding_resume_failed:${errorMessage(error)}`));
+      return RESUME_REPLY;
+    });
   }
 
   @Get('indemnity-agreement')
@@ -279,6 +292,7 @@ export class OnboardingApplicationsController extends BaseAuthController {
   }
 
   @Patch(':applicationId')
+  @UseGuards(EmailCheckRateLimitGuard)
   @ApiOperation({
     summary: 'Update application details',
     description:

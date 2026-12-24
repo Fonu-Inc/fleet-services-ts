@@ -7,15 +7,22 @@ import {
   type OnboardingApplicationRepository,
 } from '@auth/onboarding/domain/onboarding-application.repository';
 import { validateBusinessEmail } from '@auth/onboarding/domain/onboarding-application.validation';
+import { SharedRead } from '@shared/http';
 import { EmailBloomService } from './email-bloom.service';
+
+const TAKEN_MEMO_MS = 30_000;
+const ACCOUNT = 'account';
 
 /**
  * Answers while the applicant is still typing. The filter settles the common
  * case, an address nobody has used, without a query; a "maybe" is confirmed
- * with the same two lookups the save runs, which stays the final check.
+ * with the same two lookups the save runs, which stays the final check. A taken
+ * address is remembered briefly, so repeating it cannot reach the database each time.
  */
 @Injectable()
 export class CheckEmailAvailabilityUseCase {
+  private readonly holders = new SharedRead<string | null>(TAKEN_MEMO_MS, 5_000, (holder) => holder !== null);
+
   constructor(
     @Inject(EmailBloomService) private readonly bloom: EmailBloomService,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
@@ -32,8 +39,16 @@ export class CheckEmailAvailabilityUseCase {
   }
 
   private async isTaken(email: string, ownApplicationId?: string): Promise<boolean> {
-    if (await this.users.findByEmail(email, 'tenant')) return true;
-    const live = await this.applications.findLiveByBusinessEmail(email);
-    return live !== null && live.id !== ownApplicationId;
+    const holder = await this.holders.get(email, () => this.holderOf(email));
+    return holder !== null && holder !== ownApplicationId;
+  }
+
+  /** The application using the address, ACCOUNT when a user has it, or null. */
+  private async holderOf(email: string): Promise<string | null> {
+    const [user, live] = await Promise.all([
+      this.users.findByEmail(email, 'tenant'),
+      this.applications.findLiveByBusinessEmail(email),
+    ]);
+    return user ? ACCOUNT : (live?.id ?? null);
   }
 }

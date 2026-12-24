@@ -48,19 +48,21 @@ export class MikroBundleCatalogRepository implements BundleCatalogRepository {
     }
 
     const where = conditions.length ? `where ${conditions.join(' and ')}` : '';
-    const countRows = await orm.em.getConnection().execute<Array<{ count: string }>>(
-      `select count(*)::int as count from bundle_catalog ${where}`,
-      params,
-    );
-    const total = Number(countRows[0]?.count ?? 0);
 
     const page = filters?.page ?? 1;
     const limit = filters?.limit ?? 50;
     const offset = (page - 1) * limit;
-    const rows = await orm.em.getConnection().execute<BundleCatalogRecord[]>(
-      `select * from bundle_catalog ${where} order by name asc limit ? offset ?`,
-      [...params, limit, offset],
-    );
+    const [countRows, rows] = await Promise.all([
+      orm.em.getConnection().execute<Array<{ count: string }>>(
+        `select count(*)::int as count from bundle_catalog ${where}`,
+        params,
+      ),
+      orm.em.getConnection().execute<BundleCatalogRecord[]>(
+        `select * from bundle_catalog ${where} order by name asc limit ? offset ?`,
+        [...params, limit, offset],
+      ),
+    ]);
+    const total = Number(countRows[0]?.count ?? 0);
     const em = orm.em.fork();
     return { items: rows.map((r) => toStored(em.map(BundleCatalogRecord, r))), total };
   }

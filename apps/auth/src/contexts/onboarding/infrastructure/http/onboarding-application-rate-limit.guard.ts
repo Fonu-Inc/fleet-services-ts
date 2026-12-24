@@ -25,9 +25,14 @@ export class OnboardingApplicationRateLimitGuard implements CanActivate {
     @Inject(AppConfigService) config: AppConfigService,
     @Optional() @Inject(REDIS_CLIENT) redis?: EvalRedis | null,
   ) {
-    const { onboardingRateLimitRps: rps, onboardingRateLimitBurst: burst } = config.auth;
+    const { prefix, rps, burst } = this.limits(config);
     this.limiter = new TokenBucketRateLimiter(rps, burst);
-    if (redis) this.shared = new SharedWindowLimit(redis, 'onboarding-ip', Number(burst), Number(rps));
+    if (redis) this.shared = new SharedWindowLimit(redis, prefix, Number(burst), Number(rps));
+  }
+
+  protected limits(config: AppConfigService) {
+    const { onboardingRateLimitRps: rps, onboardingRateLimitBurst: burst } = config.auth;
+    return { prefix: 'onboarding-ip', rps, burst };
   }
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
@@ -44,5 +49,14 @@ export class OnboardingApplicationRateLimitGuard implements CanActivate {
       if (over) reject(shared.windowSeconds);
       return true;
     });
+  }
+}
+
+/** A tighter cap for the calls whose answer says an email is taken, so they cannot be used to list customers. */
+@Injectable()
+export class EmailCheckRateLimitGuard extends OnboardingApplicationRateLimitGuard {
+  protected override limits(config: AppConfigService) {
+    const { emailCheckRateLimitRps: rps, emailCheckRateLimitBurst: burst } = config.auth;
+    return { prefix: 'email-check-ip', rps, burst };
   }
 }

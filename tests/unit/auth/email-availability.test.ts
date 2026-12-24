@@ -1,18 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfigService } from '@shared/config';
 import { CheckEmailAvailabilityUseCase } from '../../../apps/auth/src/contexts/onboarding/email-availability/check-email-availability.use-case';
-import { InMemoryEmailBitset, type EmailBitset } from '../../../apps/auth/src/contexts/onboarding/email-availability/email-bitset';
+import type { EmailBitset } from '../../../apps/auth/src/contexts/onboarding/email-availability/email-bitset';
 import { BLOOM_BITS, BLOOM_HASHES, bloomPositions } from '../../../apps/auth/src/contexts/onboarding/email-availability/email-bloom';
 import { EmailBloomService } from '../../../apps/auth/src/contexts/onboarding/email-availability/email-bloom.service';
-import type { TakenEmailSource } from '../../../apps/auth/src/contexts/onboarding/email-availability/taken-email-source';
 import { OnboardingValidationError } from '../../../apps/auth/src/contexts/onboarding/domain/onboarding-application.validation';
 
 const config = (backend: string) => ({ persistence: { backend } }) as AppConfigService;
 
-function service(emails: string[], backend = 'mikro-orm', bitset: EmailBitset = new InMemoryEmailBitset()) {
-  const source: TakenEmailSource = { since: vi.fn(async () => emails) };
+/** Stands in for Redis: the bits, and the claim that lets one copy load at a time. */
+class FakeBitset implements EmailBitset {
+  bits = new Set<number>();
+  claimed = false;
+  async set(positions: number[]) { for (const position of positions) this.bits.add(position); }
+  async read(positions: number[]) { return positions.map((position) => this.bits.has(position)); }
+  async claimLoad() { return this.claimed ? false : (this.claimed = true); }
+  empty() { this.bits.clear(); this.claimed = false; }
+}
+
+function service(emails: string[], backend = 'mikro-orm', bitset: EmailBitset | null = new FakeBitset()) {
+  const source = { all: vi.fn(async () => emails) };
   return { bloom: new EmailBloomService(bitset, source, config(backend)), source };
 }
+
+const loaded = (bloom: EmailBloomService) => vi.waitFor(async () => expect(await bloom.mightContain('nobody@x.com')).toBe(false));
 
 describe('bloomPositions', () => {
   it('gives the same probes for the same value', () => {
@@ -32,7 +43,7 @@ describe('bloomPositions', () => {
 describe('EmailBloomService', () => {
   it('answers maybe for a loaded email and no for one it never saw', async () => {
     const { bloom } = service(['taken@x.com']);
-    await bloom.refresh();
+    await loaded(bloom);
 
     expect(await bloom.mightContain('taken@x.com')).toBe(true);
     expect(await bloom.mightContain('free@x.com')).toBe(false);
@@ -44,29 +55,61 @@ describe('EmailBloomService', () => {
     expect(await bloom.mightContain('free@x.com')).toBe(true);
   });
 
-  it('says maybe when the bitset fails, so the database decides', async () => {
-    const broken: EmailBitset = {
-      set: async () => undefined,
-      hasAll: async () => { throw new Error('redis down'); },
-    };
-    const { bloom } = service([], 'mikro-orm', broken);
-    await bloom.refresh();
+  it('knows an email as soon as it is added, without reading the database again', async () => {
+    const { bloom, source } = service([]);
+    await loaded(bloom);
+    await bloom.add(' New@X.com');
 
-    expect(await bloom.mightContain('free@x.com')).toBe(true);
+    expect(await bloom.mightContain('new@x.com')).toBe(true);
+    expect(source.all).toHaveBeenCalledOnce();
   });
 
-  it('stays out of the way on the in-memory backend', async () => {
-    const { bloom, source } = service(['taken@x.com'], 'in-memory');
-    await bloom.onModuleInit();
+  it('loads once for every copy, and again only after Redis is emptied', async () => {
+    const redis = new FakeBitset();
+    const first = service(['taken@x.com'], 'mikro-orm', redis);
+    const second = service(['taken@x.com'], 'mikro-orm', redis);
+    first.bloom.onModuleInit();
+    second.bloom.onModuleInit();
+    await loaded(first.bloom);
+    await loaded(second.bloom);
+    expect(first.source.all.mock.calls.length + second.source.all.mock.calls.length).toBe(1);
 
-    expect(source.since).not.toHaveBeenCalled();
-    expect(await bloom.mightContain('free@x.com')).toBe(true);
+    redis.empty();
+    expect(await first.bloom.mightContain('free@x.com')).toBe(true);
+    await loaded(first.bloom);
+    expect(await first.bloom.mightContain('taken@x.com')).toBe(true);
   });
 
-  it('keeps a failed refresh from marking the filter ready', async () => {
-    const source: TakenEmailSource = { since: async () => { throw new Error('db down'); } };
-    const bloom = new EmailBloomService(new InMemoryEmailBitset(), source, config('mikro-orm'));
-    await bloom.refresh();
+  it('reloads after an add was lost, so the email is not called free', async () => {
+    const redis = new FakeBitset();
+    const { bloom, source } = service([], 'mikro-orm', redis);
+    await loaded(bloom);
+    vi.spyOn(redis, 'set').mockRejectedValueOnce(new Error('redis down'));
+    await bloom.add('new@x.com');
+    source.all.mockResolvedValue(['new@x.com']);
+    redis.claimed = false;
+
+    expect(await bloom.mightContain('new@x.com')).toBe(true);
+    await loaded(bloom);
+    expect(await bloom.mightContain('new@x.com')).toBe(true);
+  });
+
+  it('says maybe when Redis fails, is absent, or the backend is in memory', async () => {
+    const broken = new FakeBitset();
+    vi.spyOn(broken, 'read').mockRejectedValue(new Error('redis down'));
+
+    expect(await service([], 'mikro-orm', broken).bloom.mightContain('free@x.com')).toBe(true);
+    expect(await service([], 'mikro-orm', null).bloom.mightContain('free@x.com')).toBe(true);
+    const inMemory = service(['taken@x.com'], 'in-memory');
+    expect(await inMemory.bloom.mightContain('free@x.com')).toBe(true);
+    expect(inMemory.source.all).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed load from marking the filter ready', async () => {
+    const { bloom, source } = service([]);
+    source.all.mockRejectedValue(new Error('db down'));
+    await bloom.mightContain('free@x.com');
+    await vi.waitFor(() => expect(source.all).toHaveBeenCalled());
 
     expect(await bloom.mightContain('free@x.com')).toBe(true);
   });
@@ -106,6 +149,14 @@ describe('CheckEmailAvailabilityUseCase', () => {
     const { sut } = useCase({ mightContain: true, live: { id: 'app-1' } });
 
     expect((await sut.execute('a@x.com', 'app-1')).data).toEqual({ available: true });
+  });
+
+  it('asks the database once for a taken address repeated quickly', async () => {
+    const { sut, users } = useCase({ mightContain: true, user: true });
+    await Promise.all([sut.execute('a@x.com'), sut.execute('a@x.com')]);
+    await sut.execute('a@x.com');
+
+    expect(users.findByEmail).toHaveBeenCalledOnce();
   });
 
   it('calls a false positive available once the database finds nothing', async () => {

@@ -1,4 +1,4 @@
-import { workPreferencesOf, type InstallerWorkPreferences } from './installer-preferences';
+import type { InstallerSetAvailability } from './installer-preferences';
 
 export const INSTALLER_STATUSES = ['invited', 'active', 'suspended'] as const;
 export type InstallerStatus = (typeof INSTALLER_STATUSES)[number];
@@ -33,6 +33,7 @@ export type InstallerNotificationPreferences = {
   jobAndIssueUpdates: boolean;
   supportTicketUpdates: boolean;
   emailAlerts: boolean;
+  pushAlerts: boolean;
   inPlatformAlerts: boolean;
 };
 
@@ -53,12 +54,12 @@ export function installerFullName(firstName: string, lastName: string): string {
 
 /** Worked out from the account, the installer's own availability and their workload. */
 export function availabilityOf(
-  installer: { status: InstallerStatus; maxActiveJobs: number; workPreferences: InstallerWorkPreferences | null },
+  installer: { status: InstallerStatus; maxActiveJobs: number; availability: InstallerSetAvailability },
   activeJobs: number,
 ): InstallerAvailability {
   if (installer.status === 'invited') return 'not_onboarded';
   if (installer.status === 'suspended') return 'unavailable';
-  if (workPreferencesOf(installer.workPreferences).availability === 'unavailable') return 'unavailable';
+  if (installer.availability === 'unavailable') return 'unavailable';
   return activeJobs >= installer.maxActiveJobs ? 'at_capacity' : 'available';
 }
 

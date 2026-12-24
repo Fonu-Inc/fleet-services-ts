@@ -11,6 +11,7 @@ import {
 } from '@auth/installation/domain/installation-order.repository';
 import {
   INSTALLER_REPOSITORY,
+  type InstallerCandidate,
   type InstallerRepository,
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
@@ -42,7 +43,7 @@ export function rejectersByOrder(rejections: StoredOfferRejection[]): Map<string
 const UNASSIGNED_REASON: Record<WaitlistAttentionReason, (state: string) => string> = {
   no_ready_installer: () => 'none of the installers it is routed to has finished signing up or verification.',
   no_installer_in_area: (state) => `no installer it is routed to covers ${state} with the skills the job needs.`,
-  no_free_installer: () => 'every installer who could take it is at their job limit, unavailable on that day, or turned it down.',
+  no_free_installer: () => 'every installer who could take it is at their job limit, offline, not working that day, or turned it down.',
 };
 
 /** Loads who can take work and how busy they are, once per booking or sweep. */
@@ -87,16 +88,21 @@ export class InstallerAssignmentService {
     });
   }
 
-  private async snapshot() {
+  /** Active installers who may be offered jobs, each with the schedule their partner set. */
+  async candidates(): Promise<InstallerCandidate[]> {
     const active = await this.installers.findActive();
-    const candidates = this.pool ? await this.pool.eligible(active) : active;
+    return this.pool ? this.pool.eligible(active) : active;
+  }
+
+  private async snapshot() {
+    const candidates = await this.candidates();
     const tallies = tallyJobs(await this.orders.countByInstaller(candidates.map((c) => c.id)));
     const load = new Map([...tallies].map(([id, tally]) => [id, tally.active]));
     const maxActiveJobs = this.config?.fleet.installerMaxScheduledJobs ?? DEFAULT_MAX_ACTIVE_JOBS;
     return { candidates, load, maxActiveJobs };
   }
 
-  private async routed(candidates: StoredInstaller[], order: StoredInstallationOrder) {
+  private async routed(candidates: InstallerCandidate[], order: StoredInstallationOrder) {
     return this.pool ? forPartner(candidates, await this.pool.partnerOfOrder(order.id)) : candidates;
   }
 
@@ -107,7 +113,7 @@ export class InstallerAssignmentService {
   private async assign(
     order: StoredInstallationOrder,
     now: Date,
-    candidates: StoredInstaller[],
+    candidates: InstallerCandidate[],
     load: Map<string, number>,
     maxActiveJobs: number,
     excluded: Set<string>,

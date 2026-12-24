@@ -119,10 +119,12 @@ export class DevicePartnerRepository {
     if (filters.createdFrom) { where.push('created_at >= ?'); params.push(filters.createdFrom); }
     if (filters.createdTo) { where.push('created_at <= ?'); params.push(filters.createdTo); }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
-    const rows = await this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
-      [...params, page.limit, (page.page - 1) * page.limit]);
-    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from device_partners ${clause}`, params);
-    const counts = await this.sql<{ status: string; count: number }>('select status, count(*)::int count from device_partners group by status');
+    const [rows, [{ total }], counts] = await Promise.all([
+      this.sql(`select * from device_partners ${clause} order by created_at desc, id limit ? offset ?`,
+        [...params, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ total: number }>(`select count(*)::int total from device_partners ${clause}`, params),
+      this.sql<{ status: string; count: number }>('select status, count(*)::int count from device_partners group by status'),
+    ]);
     return { items: rows.map(toPartner), total, counts: Object.fromEntries(counts.map((c) => [c.status, c.count])) as Record<string, number> };
   }
 
@@ -228,6 +230,23 @@ export class DevicePartnerRepository {
       'select subject_id, status from kyc_records where subject_type = ? and subject_id in (select jsonb_array_elements_text(?::jsonb))',
       [subjectType, json(subjectIds)]);
     return new Map(rows.map((r) => [r.subject_id, r.status]));
+  }
+
+  /** The partner-set days and slots of each installer who passed KYC; the rest are left out. */
+  async verifiedInstallerSchedules(installerIds: string[]): Promise<Map<string, { workingDays: string[]; timeSlots: string[] }>> {
+    const rows = await this.sql<{ subject_id: string; working_days: string[] | null; time_slots: string[] | null }>(
+      `select subject_id, fields->'workingDays' as working_days, fields->'timeSlots' as time_slots from kyc_records
+        where subject_type = 'installer' and status = 'verified' and subject_id in (select jsonb_array_elements_text(?::jsonb))`,
+      [json(installerIds)]);
+    return new Map(rows.map((r) => [r.subject_id, { workingDays: r.working_days ?? [], timeSlots: r.time_slots ?? [] }]));
+  }
+
+  /** Merges the schedule alone, so a KYC verdict or an installer's save landing meanwhile is kept. */
+  async saveInstallerSchedule(installerId: string, schedule: { workingDays?: string[]; timeSlots?: string[] }): Promise<void> {
+    await this.sql(`insert into kyc_records (subject_type, subject_id, status, fields, documents, updated_at)
+      values ('installer', ?, 'in_progress', ?::jsonb, '{}'::jsonb, now())
+      on conflict (subject_type, subject_id) do update set fields = kyc_records.fields || excluded.fields, updated_at = excluded.updated_at`,
+    [installerId, json(schedule)]);
   }
 
   async saveKyc(k: StoredKyc): Promise<void> {
@@ -516,9 +535,11 @@ export class DevicePartnerRepository {
       params.push(...Array(5).fill(like(filters.search)));
     }
     const clause = where.length ? `where ${where.join(' and ')}` : '';
-    const rows = await this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
-      [...params, page.limit, (page.page - 1) * page.limit]);
-    const [{ total }] = await this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params);
+    const [rows, [{ total }]] = await Promise.all([
+      this.sql(`select * from (${this.unitsSql()}) u ${clause} order by created_at desc, id limit ? offset ?`,
+        [...params, page.limit, (page.page - 1) * page.limit]),
+      this.sql<{ total: number }>(`select count(*)::int total from (${this.unitsSql()}) u ${clause}`, params),
+    ]);
     return {
       items: rows.map((r) => ({
         id: r.id as string, imei: r.imei as string, state: r.state as PartnerUnitState,

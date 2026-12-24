@@ -200,8 +200,7 @@ export class ScheduleInstallationUseCase {
     );
 
     const state = requireState(input.state);
-    // Checked but not stored: there is no column for them yet.
-    requireCoordinates(input.addressLatitude, input.addressLongitude);
+    const position = requireCoordinates(input.addressLatitude, input.addressLongitude);
 
     const deviceModels=(paid?.orderSummary?.deviceLines ?? []).flatMap(line=>Array.from({length:line.quantity},()=>({
       expectedManufacturer:line.manufacturer,expectedModel:line.model,
@@ -215,6 +214,8 @@ export class ScheduleInstallationUseCase {
       // A town or area, listed or typed; the LGA carries the checked part of the location.
       city: requireCity(input.city, state, false),
       state,
+      latitude: position?.latitude ?? null,
+      longitude: position?.longitude ?? null,
       requiredCapabilities: validateRequiredCapabilities(input.requiredCapabilities),
       siteContactName: validateContactFullName(input.siteContactName, 'siteContactName'),
       siteContactPhone: validateNigerianPhone(input.siteContactPhone, 'siteContactPhone'),

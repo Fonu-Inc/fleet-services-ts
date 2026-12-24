@@ -20,7 +20,7 @@ import { PICKUP_LOCATION_REPOSITORY, type PickupLocationRepository } from './con
 import { InMemoryPickupLocationRepository } from './contexts/onboarding/infrastructure/persistence/in-memory-pickup-location.repository';
 import { MikroPickupLocationRepository } from './contexts/onboarding/infrastructure/persistence/mikro-pickup-location.repository';
 import { ContactController, SubmitContactEnquiryUseCase } from './contact-enquiry';
-import { EMAIL_BITSET, InMemoryEmailBitset } from './contexts/onboarding/email-availability/email-bitset';
+import { EMAIL_BITSET } from './contexts/onboarding/email-availability/email-bitset';
 import { EmailBloomService } from './contexts/onboarding/email-availability/email-bloom.service';
 import { RedisEmailBitset, type BitRedis } from './contexts/onboarding/email-availability/redis-email-bitset';
 import { MikroTakenEmailSource, TAKEN_EMAIL_SOURCE } from './contexts/onboarding/email-availability/taken-email-source';
@@ -420,6 +420,7 @@ import {
 import { TwoFactorController } from './two-factor.controller';
 import { PinController } from './pin.controller';
 import { InMemoryPinRepository, MikroPinRepository, PIN_REPOSITORY } from './pin.repository';
+import { PinLogin } from './pin-login.use-case';
 import { PinUseCases } from './pin.use-cases';
 import { TWO_FACTOR_REPOSITORY } from './two-factor.repository';
 import {
@@ -1249,6 +1250,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     DisableTwoFactorUseCase,
     GetTwoFactorStatusUseCase,
     PinUseCases,
+    PinLogin,
     { provide: AppCheckVerifier, inject: [AppConfigService], useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck) },
     InMemoryPinRepository,
     MikroPinRepository,
@@ -1341,13 +1343,14 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     { provide: GRANT_CHECK, useClass: AccessGrantCheck },
     {
       provide: USER_REPOSITORY,
-      inject: [InMemoryUserRepository, MikroUserRepository, AppConfigService, AccessChangeNotifier],
+      inject: [InMemoryUserRepository, MikroUserRepository, AppConfigService, AccessChangeNotifier, EmailBloomService],
       useFactory: (
         inMemory: InMemoryUserRepository,
         mikro: MikroUserRepository,
         config: AppConfigService,
         access: AccessChangeNotifier,
-      ) => new AccessNotifyingUserRepository(config.persistence.backend === 'in-memory' ? inMemory : mikro, access),
+        takenEmails: EmailBloomService,
+      ) => new AccessNotifyingUserRepository(config.persistence.backend === 'in-memory' ? inMemory : mikro, access, takenEmails),
     },
 
     // Identity provider
@@ -2585,7 +2588,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     {
       provide: EMAIL_BITSET,
       inject: [REDIS_CLIENT],
-      useFactory: (redis: unknown) => (redis ? new RedisEmailBitset(redis as BitRedis) : new InMemoryEmailBitset()),
+      useFactory: (redis: unknown) => (redis ? new RedisEmailBitset(redis as BitRedis) : null),
     },
     EmailBloomService,
     CheckEmailAvailabilityUseCase,

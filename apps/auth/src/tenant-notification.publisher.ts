@@ -7,8 +7,10 @@ import { MailerService, SUPPORT_EMAIL, SUPPORT_EMAIL_PLACEHOLDER } from '@shared
 
 export type TenantNotification = {
   tenantId: string;
+  /** An address or number; for push the user id. */
   recipient: string;
-  channel: 'email' | 'sms' | 'whatsapp';
+  channel: 'email' | 'sms' | 'whatsapp' | 'push';
+  /** For push, the message as JSON: title, body, kind, id, collapseKey, category, deliveryId. */
   content: string;
   notificationType: string;
   /** "html" when content is a subject line, a blank line, then an HTML body. */

@@ -1,4 +1,5 @@
-export type InvitedInstaller = { fullName: string };
+/** partnerName: the company the installer works for; null for a partner's own invite or an installer without one. */
+export type InvitedInstaller = { fullName: string; partnerName: string | null };
 
 /**
  * The installer record behind an installer invite. Accepting the invite

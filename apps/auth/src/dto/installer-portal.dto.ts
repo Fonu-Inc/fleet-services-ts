@@ -13,7 +13,6 @@ import {
   DISPLAY_TIME_RANGES,
   INSTALLER_SET_AVAILABILITIES,
   SESSION_TIMEOUT_MINUTES,
-  PREFERRED_PERIODS,
 } from '../contexts/installation/domain/installer-preferences';
 import { ChangeSystemPasswordDto } from './change-system-password.dto';
 import {
@@ -69,12 +68,12 @@ export class UpdateInstallerNotificationPreferencesDto {
   @IsBoolean()
   newInstallationOffers?: boolean;
 
-  @ApiPropertyOptional({ description: 'Schedule reminders (job_reminder)' })
+  @ApiPropertyOptional({ description: 'Schedule reminders (job_reminder, availability_reminder)' })
   @IsOptional()
   @IsBoolean()
   scheduleReminders?: boolean;
 
-  @ApiPropertyOptional({ description: 'Job and issue updates (job_updated, job_cancelled, issue_resolved, device_verified, device_verification_failed)' })
+  @ApiPropertyOptional({ description: 'Job and issue updates (job_updated, job_cancelled, issue_resolved, device_verified, device_verification_failed, job_withdrawn)' })
   @IsOptional()
   @IsBoolean()
   jobAndIssueUpdates?: boolean;
@@ -88,6 +87,11 @@ export class UpdateInstallerNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   emailAlerts?: boolean;
+
+  @ApiPropertyOptional({ description: 'Send each notice to the installer app as a push' })
+  @IsOptional()
+  @IsBoolean()
+  pushAlerts?: boolean;
 
   @ApiPropertyOptional({ description: 'Write each notice to the notification bell' })
   @IsOptional()
@@ -124,32 +128,10 @@ export class UpdateInstallerSecurityPreferencesDto {
   sessionTimeoutMinutes!: number;
 }
 
-export class WorkingHoursDto {
-  @ApiProperty({ example: '08:00', description: 'HH:MM, 24-hour, Lagos time' })
-  @IsString()
-  start!: string;
-
-  @ApiProperty({ example: '18:00', description: 'HH:MM, 24-hour, Lagos time; after start' })
-  @IsString()
-  end!: string;
-}
-
-export class UpdateInstallerWorkPreferencesDto {
-  @ApiPropertyOptional({ enum: INSTALLER_SET_AVAILABILITIES })
-  @IsOptional()
+export class SetInstallerAvailabilityDto {
+  @ApiProperty({ enum: INSTALLER_SET_AVAILABILITIES })
   @IsIn(INSTALLER_SET_AVAILABILITIES)
-  availability?: string;
-
-  @ApiPropertyOptional({ type: WorkingHoursDto })
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => WorkingHoursDto)
-  workingHours?: WorkingHoursDto;
-
-  @ApiPropertyOptional({ enum: PREFERRED_PERIODS })
-  @IsOptional()
-  @IsIn(PREFERRED_PERIODS)
-  preferredPeriods?: string;
+  availability!: string;
 }
 
 export class ChangeInstallerPasswordDto extends ChangeSystemPasswordDto {}
