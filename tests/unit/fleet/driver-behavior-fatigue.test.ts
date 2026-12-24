@@ -52,29 +52,30 @@ describe("Behaviour scoring", () => {
     expect(scores.counts).toMatchObject({ hardBrake: 1, speeding: 1, total: 2, critical: 1 });
   });
 
-  it("weights the overall score braking 30, speed 30, accel 20, cornering 20", () => {
-    const scores = scoreBehaviorEvents([event({ type: "harsh_cornering", severity: "critical" })]);
-    // Cornering 85 at weight 0.2, everything else 100.
-    expect(scores.overall).toBe(97);
+  it("takes every violation off the overall, whatever its type", () => {
+    const scores = scoreBehaviorEvents([
+      event({ type: "overspeeding", severity: "critical" }),
+      event({ type: "overspeeding", severity: "critical" }),
+      event({ type: "harsh_braking", severity: "medium" }),
+    ]);
+    expect(scores).toMatchObject({ overall: 65, speed: 70, braking: 95, acceleration: 100, cornering: 100 });
   });
 
-  it("counts only the habits switched on, sharing the weights among them", () => {
-    const speedOnly = scoreBehaviorEvents([event({ type: "overspeeding", severity: "critical" })], new Set(["overspeeding"]));
-    expect(speedOnly.dimensions).toEqual(["speed"]);
-    expect(speedOnly.overall).toBe(85);
-
-    const brakingAndSpeed = scoreBehaviorEvents([event({ type: "overspeeding", severity: "critical" })], new Set(["overspeeding", "harsh_braking"]));
-    // Speed 85 and braking 100, both at weight 0.3.
-    expect(brakingAndSpeed.overall).toBe(93);
+  it("ignores a violation type that is switched off and leaves it at 100", () => {
+    const events = [event({ type: "overspeeding", severity: "critical" }), event({ type: "harsh_cornering", severity: "critical" })];
+    const scores = scoreBehaviorEvents(events, new Set(["overspeeding"]));
+    expect(scores).toMatchObject({ overall: 85, speed: 85, cornering: 100, dimensions: ["speed"] });
+    expect(scores.counts).toMatchObject({ total: 1, sharpTurn: 0, critical: 1 });
+    expect(scoreBehaviorEvents(events.slice(1), new Set(["overspeeding"])).overall).toBeNull();
   });
 
   it("gives no overall when no habit is switched on", () => {
     expect(scoreBehaviorEvents([event({ type: "overspeeding" })], new Set()).overall).toBeNull();
   });
 
-  it("never drops a dimension below zero", () => {
+  it("never drops below zero", () => {
     const events = Array.from({ length: 20 }, () => event({ severity: "critical" }));
-    expect(scoreBehaviorEvents(events).braking).toBe(0);
+    expect(scoreBehaviorEvents(events)).toMatchObject({ braking: 0, overall: 0 });
   });
 
   it("scores many drivers from one event list, ignoring drivers outside it", () => {
@@ -86,7 +87,7 @@ describe("Behaviour scoring", () => {
       ],
     );
 
-    expect(scores.get("d1")?.overall).toBe(97);
+    expect(scores.get("d1")?.overall).toBe(85);
     expect(scores.get("d2")?.overall).toBeNull();
     expect(scores.has("d9")).toBe(false);
   });
@@ -108,8 +109,8 @@ describe("Driver ranking", () => {
     );
 
     expect(ranking.map((entry) => [entry.driverId, entry.rank, entry.scores.overall, entry.band])).toEqual([
-      ["d3", 1, 100, "excellent"],
-      ["d1", 2, 96, "excellent"],
+      ["d3", 1, 98, "excellent"],
+      ["d1", 2, 85, "strong"],
       ["d0", null, null, "unscored"],
       ["d2", null, null, "unscored"],
     ]);
@@ -118,9 +119,9 @@ describe("Driver ranking", () => {
   it("bands with the roster's bands, so the ranking and roster chips agree", () => {
     const ranking = rankDrivers(
       [{ id: "d1", name: "Ada" }],
-      Array.from({ length: 4 }, () => event({ type: "overspeeding", severity: "critical" })),
+      [event({ type: "overspeeding", severity: "critical" })],
     );
-    expect(ranking[0]).toMatchObject({ band: "strong", scores: { overall: 82 } });
+    expect(ranking[0]).toMatchObject({ band: "strong", scores: { overall: 85 } });
   });
 
   it("breaks a tie by name so the order is stable between requests", () => {

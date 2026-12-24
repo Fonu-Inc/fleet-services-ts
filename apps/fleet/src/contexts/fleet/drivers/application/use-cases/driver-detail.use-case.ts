@@ -2,7 +2,7 @@ import { Inject, Injectable, NotFoundException, Optional } from "@nestjs/common"
 import {
   BEHAVIOR_EVENT_REPOSITORY,
   BEHAVIOR_WINDOW_DAYS,
-  dimensionWeightPercents,
+  dimensionMaxPoints,
   scoreBehaviorEvents,
   type BehaviorEventRepository,
 } from "../../domain/driver-behavior";
@@ -56,7 +56,7 @@ export class DriverDetailUseCase {
     ]);
 
     const scores = scoreBehaviorEvents(events, enabled);
-    const weights = dimensionWeightPercents(scores.dimensions);
+    const weights = dimensionMaxPoints(scores.dimensions);
     // A dimension with no events behind it is unknown, not a clean 100.
     const dimension = (score: number) => (events.length > 0 ? score : null);
     const driverJobs = jobs.filter((job) => job.assignedDriverId === driverId);
@@ -94,7 +94,7 @@ export class DriverDetailUseCase {
         overall: scores.overall,
         eventsRecorded: events.length,
         windowDays: BEHAVIOR_WINDOW_DAYS,
-        // Only habits whose violation type is switched on; the weights are shared out among them.
+        // Only habits whose violation type is switched on, each marked out of 100.
         dimensions: ([
           { key: "braking", label: "Braking", weightPercent: weights.braking, score: dimension(scores.braking), events: scores.counts.hardBrake },
           { key: "speed", label: "Speed control", weightPercent: weights.speed, score: dimension(scores.speed), events: scores.counts.speeding },

@@ -19,7 +19,7 @@ export class BehaviorEventCountsSchema {
 }
 
 export class BehaviorScoresSchema {
-  /** Weighted overall score, 0-100. Null when the driver has no events in the period */
+  /** 100 minus the points lost to every violation of a switched-on type, 0-100. Null when the driver has no events in the period */
   @ApiProperty({ type: Number, nullable: true })
   overall!: number | null;
   /** Habits counted in overall: those whose violation type has an active rule. The others stay 100 and do not count */
@@ -53,7 +53,7 @@ export class DriverBehaviorRankingWeightsSchema {
 
 export class DriverBehaviorRankingSchema {
   periodDays!: number;
-  /** Percent weight of each dimension in the overall score; 0 for a habit whose violation type is switched off */
+  /** What each habit is marked out of: 100, or 0 when its violation type is switched off */
   weights!: DriverBehaviorRankingWeightsSchema;
   /** Scored drivers by score descending, then unscored drivers by name */
   @ApiProperty({ type: DriverBehaviorRankingItemSchema, isArray: true })

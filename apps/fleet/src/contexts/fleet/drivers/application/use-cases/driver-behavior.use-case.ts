@@ -5,7 +5,7 @@ import {
   BEHAVIOR_EVENT_TYPES,
   BEHAVIOR_SEVERITIES,
   BEHAVIOR_WINDOW_DAYS,
-  dimensionWeightPercents,
+  dimensionMaxPoints,
   rankDrivers,
   scoredDimensions,
   scoreBehaviorEvents,
@@ -99,7 +99,7 @@ export class DriverBehaviorUseCase {
       this.drivers.findAll({ tenantId }),
       this.enabledTypes(tenantId),
     ]);
-    const weights = dimensionWeightPercents(scoredDimensions(enabled));
+    const weights = dimensionMaxPoints(scoredDimensions(enabled));
 
     return {
       periodDays,

@@ -62,10 +62,8 @@ const DIMENSION_BY_TYPE: Record<BehaviorEventType, "braking" | "acceleration" | 
   overspeeding: "speed",
 };
 
-// The ranking weights on the Behaviour tab, before habits the account has not switched on are dropped.
-const DIMENSION_WEIGHT = { braking: 0.3, speed: 0.3, acceleration: 0.2, cornering: 0.2 } as const;
-export type ScoreDimension = keyof typeof DIMENSION_WEIGHT;
-const SCORE_DIMENSIONS: readonly ScoreDimension[] = ["braking", "speed", "acceleration", "cornering"];
+const SCORE_DIMENSIONS = ["braking", "speed", "acceleration", "cornering"] as const;
+export type ScoreDimension = (typeof SCORE_DIMENSIONS)[number];
 
 /** The habits that count: those whose violation type is switched on. Undefined means every habit. */
 export function scoredDimensions(enabled?: ReadonlySet<BehaviorEventType>): ScoreDimension[] {
@@ -74,11 +72,10 @@ export function scoredDimensions(enabled?: ReadonlySet<BehaviorEventType>): Scor
     BEHAVIOR_EVENT_TYPES.some((type) => DIMENSION_BY_TYPE[type] === dimension && enabled.has(type)));
 }
 
-/** Each counted habit's share of the overall, in whole percent; 0 for a habit left out. */
-export function dimensionWeightPercents(dimensions: readonly ScoreDimension[]): Record<ScoreDimension, number> {
-  const total = dimensions.reduce((sum, d) => sum + DIMENSION_WEIGHT[d], 0);
+/** What each habit is marked out of: 100 when switched on, 0 when left out. */
+export function dimensionMaxPoints(dimensions: readonly ScoreDimension[]): Record<ScoreDimension, number> {
   const out = { braking: 0, speed: 0, acceleration: 0, cornering: 0 };
-  for (const d of dimensions) out[d] = Math.round((DIMENSION_WEIGHT[d] / total) * 100);
+  for (const d of dimensions) out[d] = 100;
   return out;
 }
 
@@ -102,15 +99,22 @@ export type BehaviorScores = {
   };
 };
 
-/** The one behaviour scoring rule. Every route that shows a behaviour score goes through here. */
+/**
+ * The one behaviour scoring rule. Every violation of a switched-on type takes points off the
+ * overall, whatever its type; a switched-off type stays at 100 and never counts.
+ */
 export function scoreBehaviorEvents(events: StoredBehaviorEvent[], enabled?: ReadonlySet<BehaviorEventType>): BehaviorScores {
   const counted = scoredDimensions(enabled);
   const dimensions = { braking: 100, acceleration: 100, cornering: 100, speed: 100 };
+  let lost = 0;
   const counts = { hardBrake: 0, hardAccel: 0, sharpTurn: 0, speeding: 0, total: 0, critical: 0 };
 
   for (const event of events) {
     const dimension = DIMENSION_BY_TYPE[event.type];
-    dimensions[dimension] = Math.max(0, dimensions[dimension] - SEVERITY_PENALTY[event.severity]);
+    if (!counted.includes(dimension)) continue;
+    const penalty = SEVERITY_PENALTY[event.severity];
+    lost += penalty;
+    dimensions[dimension] = Math.max(0, dimensions[dimension] - penalty);
 
     counts.total += 1;
     if (event.severity === "critical") counts.critical += 1;
@@ -121,19 +125,14 @@ export function scoreBehaviorEvents(events: StoredBehaviorEvent[], enabled?: Rea
   }
 
   return {
-    overall: events.length > 0 && counted.length > 0 ? weightedOverall(dimensions, counted) : null,
+    overall: counts.total > 0 ? Math.max(0, 100 - lost) : null,
     dimensions: counted,
-    braking: Math.round(dimensions.braking),
-    acceleration: Math.round(dimensions.acceleration),
-    cornering: Math.round(dimensions.cornering),
-    speed: Math.round(dimensions.speed),
+    braking: dimensions.braking,
+    acceleration: dimensions.acceleration,
+    cornering: dimensions.cornering,
+    speed: dimensions.speed,
     counts,
   };
-}
-
-function weightedOverall(dimensions: Record<ScoreDimension, number>, counted: readonly ScoreDimension[]): number {
-  const total = counted.reduce((sum, d) => sum + DIMENSION_WEIGHT[d], 0);
-  return Math.round(counted.reduce((sum, d) => sum + dimensions[d] * DIMENSION_WEIGHT[d], 0) / total);
 }
 
 /** Scores many drivers from one tenant-wide event read, so a roster is one query, not one per driver. */
