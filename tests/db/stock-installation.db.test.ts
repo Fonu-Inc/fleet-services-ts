@@ -64,7 +64,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
       year int, vin varchar(32), type varchar(32), status varchar(16)
     )`);
     await run("alter table fleet_vehicles add column if not exists papers_required boolean not null default false");
-    await run("insert into pickup_locations (id,state,area,name,address) values (?,?,'Ikeja','Pickup test site','1 Test Road')", [pickup, state]);
+    await run("insert into pickup_locations (id,state,area,name,address,latitude,longitude) values (?,?,'Ikeja','Pickup test site','1 Test Road',6.6018,3.3515)", [pickup, state]);
     await run(`insert into fleet_device_setup_requests (id, tenant_id, status, pickup_location_id)
       values (?,?,'awaiting_payment',?)`, [request, tenant, pickup]);
     for (const [i,id] of plateIds.entries()) {
@@ -135,7 +135,9 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     ]);
     expect(one.id).toBe(replay.id);
     const order = await orders.findById(one.id);
-    expect(order).toMatchObject({applicationId:null,stockOfferId:first.id,installerId,status:'assigned'});
+    expect(order).toMatchObject({applicationId:null,stockOfferId:first.id,installerId,status:'assigned',latitude:6.6018,longitude:3.3515});
+    expect(await orders.saveDetails({...order!,lga:'Ikeja',latitude:6.61,longitude:3.36},'assigned')).toBe(true);
+    expect(await orders.findById(one.id)).toMatchObject({lga:'Ikeja',latitude:6.61,longitude:3.36});
     expect(await orders.findByTenantId(tenant)).toBeNull();
     expect(await orders.findAssignments(one.id)).toMatchObject([{vehicleId:plateIds[0],fleetDeviceId:firstDevice}]);
     const jobs = await new MikroInstallationJobReader(config as never).list({installerId}, {page:1,limit:25});

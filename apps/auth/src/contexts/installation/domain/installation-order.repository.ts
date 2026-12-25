@@ -68,7 +68,7 @@ export type StoredInstallationOrder = {
 /** What the admin may change on a job. */
 export type InstallationOrderDetails = Pick<
   StoredInstallationOrder,
-  'scheduledDate' | 'timeSlot' | 'addressLine' | 'city' | 'state' | 'latitude' | 'longitude' | 'siteContactName' | 'siteContactPhone'
+  'scheduledDate' | 'timeSlot' | 'addressLine' | 'lga' | 'city' | 'state' | 'latitude' | 'longitude' | 'siteContactName' | 'siteContactPhone'
 >;
 
 /**

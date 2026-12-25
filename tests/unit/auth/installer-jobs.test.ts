@@ -887,7 +887,7 @@ describe("admins binding a unit's device", () => {
     const list = await admin.list("platform", { search: "adebayo" });
 
     expect(list.items).toHaveLength(1);
-    expect(list.items[0]).toMatchObject({ jobNumber: "FL-2", tenantId: "tenant-2", installer: { id: "ada", code: "INS-ada" } });
+    expect(list.items[0]).toMatchObject({ jobNumber: "FL-2", tenantId: "tenant-2", installer: { id: "ada", code: "INS-ada" }, position: null, atPickupStore: false });
     await expect(admin.list("gov", {})).rejects.toThrow();
   });
 

@@ -214,7 +214,7 @@ export class SystemInstallationOrdersController {
   @ApiOperation({ summary: 'Reschedule or edit the site details; an overdue job given a new date is scheduled again' })
   @ApiOkResponse({ description: 'Installation updated', type: InstallationJobChangeResponse })
   @InvalidBody(
-    '"Nothing to change", a field rule such as the phone or address, or the date ("The installation date is not a date", "An installation must be booked at least one day ahead", "An installation cannot be booked more than 90 days ahead"). These carry no field key.',
+    '"Nothing to change", "Confirm the pin on the map for the new address", a field rule such as the phone or address, or the date ("The installation date is not a date", "An installation must be booked at least one day ahead", "An installation cannot be booked more than 90 days ahead"). These carry no field key.',
   )
   @StaffErrors(JOB_NOT_FOUND)
   @ApiErrorResponse(409, `${JOB_CLOSED}, "A job that is <status> cannot be rescheduled or edited", or ${JOB_CHANGED}`)

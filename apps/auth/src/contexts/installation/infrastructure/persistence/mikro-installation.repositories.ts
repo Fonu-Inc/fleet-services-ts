@@ -223,8 +223,8 @@ function transitionFields(order: StoredInstallationOrder) {
 }
 
 function detailFields(order: StoredInstallationOrder) {
-  const { scheduledDate, timeSlot, addressLine, city, state, latitude, longitude, siteContactName, siteContactPhone } = order;
-  return { scheduledDate, timeSlot, addressLine, city, state, latitude, longitude, siteContactName, siteContactPhone };
+  const { scheduledDate, timeSlot, addressLine, lga, city, state, latitude, longitude, siteContactName, siteContactPhone } = order;
+  return { scheduledDate, timeSlot, addressLine, lga, city, state, latitude, longitude, siteContactName, siteContactPhone };
 }
 
 abstract class MikroBase {

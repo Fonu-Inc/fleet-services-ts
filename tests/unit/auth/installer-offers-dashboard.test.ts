@@ -235,6 +235,17 @@ describe("rejecting an offer", () => {
     expect(detail.offerRejections).toEqual([
       { installerId: "ada", installerName: "ada Installer", reason: "Too far from my route", rejectedAt: NOW.toISOString() },
     ]);
+    expect(detail).toMatchObject({ atPickupStore: false, customer: { position: null } });
+    const stored = (await h.orders.findById("o1"))!;
+    expect(detail.customer).toMatchObject({ addressLine: stored.addressLine, lga: null, city: stored.city, state: stored.state });
+
+    await h.orders.save({
+      ...stored, applicationId: null, latitude: 6.6018, longitude: 3.3515,
+      stockInstallation: { requestId: "r1", customerName: "Buyer", customerEmail: "b@co.com", contactEmail: null, vehicles: [] },
+    });
+    expect(await admin.detail("platform", "o1")).toMatchObject({
+      atPickupStore: true, customer: { position: { latitude: 6.6018, longitude: 3.3515 } },
+    });
     await expect(admin.detail("platform", "nope")).rejects.toBeInstanceOf(InstallationJobNotFoundError);
   });
 });

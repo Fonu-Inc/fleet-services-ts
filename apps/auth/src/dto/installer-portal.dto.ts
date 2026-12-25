@@ -274,6 +274,22 @@ export class UpdateInstallationOrderDto {
   @IsString()
   state?: string;
 
+  @ApiPropertyOptional({ description: 'Local government area, one of the state\'s. Left out of a move to another state, it is cleared' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  lga?: string;
+
+  @ApiPropertyOptional({ example: 6.5244, description: 'The confirmed map pin, with longitude and inside Nigeria. Required when addressLine, city or state changes; may be sent alone' })
+  @IsOptional()
+  @IsNumber()
+  latitude?: number;
+
+  @ApiPropertyOptional({ example: 3.3792, description: 'Given with latitude' })
+  @IsOptional()
+  @IsNumber()
+  longitude?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

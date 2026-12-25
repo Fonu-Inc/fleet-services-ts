@@ -92,7 +92,7 @@ export function toJobListItem(row: JobRow, devices: DeviceIndex) {
   };
 }
 
-function jobPosition({ latitude, longitude }: StoredInstallationOrder) {
+export function jobPosition({ latitude, longitude }: StoredInstallationOrder) {
   return latitude == null || longitude == null ? null : { latitude, longitude };
 }
 

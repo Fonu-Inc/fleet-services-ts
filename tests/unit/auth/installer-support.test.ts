@@ -505,6 +505,7 @@ describe("admins resolving a reported issue", () => {
 
 describe("admins rescheduling or editing a job", () => {
   let h: Harness;
+  const PIN = { latitude: 6.4969, longitude: 3.3481 };
   const TODAY = new Date("2026-09-24T10:00:00Z");
   beforeEach(async () => {
     h = await harness();
@@ -533,7 +534,7 @@ describe("admins rescheduling or editing a job", () => {
   it("keeps a paused overdue job overdue when only the site changes", async () => {
     await h.orders.save(order({ status: "overdue" }));
     await h.report.execute("user-ada", "job-1", { issueType: "job_scheduling", description: "Customer away" }, TODAY);
-    await h.changes.updateDetails("platform", "job-1", { city: "Surulere" }, TODAY);
+    await h.changes.updateDetails("platform", "job-1", { city: "Surulere", ...PIN }, TODAY);
 
     expect(await h.orders.findById("job-1")).toMatchObject({ status: "issue_reported", preExceptionStatus: "overdue" });
   });
@@ -545,7 +546,7 @@ describe("admins rescheduling or editing a job", () => {
 
   it("edits the site without moving the job", async () => {
     await h.orders.save(order({ status: "overdue" }));
-    await h.changes.updateDetails("platform", "job-1", { addressLine: "2 Broad Street", siteContactPhone: "0701 445 2219" }, TODAY);
+    await h.changes.updateDetails("platform", "job-1", { addressLine: "2 Broad Street", siteContactPhone: "0701 445 2219", ...PIN }, TODAY);
 
     expect(await h.orders.findById("job-1")).toMatchObject({ status: "overdue", addressLine: "2 Broad Street", siteContactPhone: "+2347014452219" });
   });
@@ -573,7 +574,7 @@ describe("admins rescheduling or editing a job", () => {
   });
 
   it("takes any town as the city and a loosely spelled state", async () => {
-    await h.changes.updateDetails("platform", "job-1", { city: " Festac Town ", state: "Lagos State" }, TODAY);
+    await h.changes.updateDetails("platform", "job-1", { city: " Festac Town ", state: "Lagos State", ...PIN }, TODAY);
 
     expect(await h.orders.findById("job-1")).toMatchObject({ city: "Festac Town", state: "Lagos" });
   });
@@ -595,8 +596,38 @@ describe("admins rescheduling or editing a job", () => {
   it("checks the state and that the city is a place name", async () => {
     await expect(h.changes.updateDetails("platform", "job-1", { city: "1234" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
     await expect(h.changes.updateDetails("platform", "job-1", { state: "Texas", city: "Ikeja" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
-    await expect(h.changes.updateDetails("platform", "job-1", { state: "FCT", city: "Gwagwalada" }, TODAY)).resolves.toBeTruthy();
+    await expect(h.changes.updateDetails("platform", "job-1", { state: "FCT", city: "Gwagwalada", latitude: 8.9434, longitude: 7.0764 }, TODAY)).resolves.toBeTruthy();
     expect(await h.orders.findById("job-1")).toMatchObject({ city: "Gwagwalada", state: "FCT" });
+  });
+
+  it("adds or moves the pin on its own, on any job that can still change", async () => {
+    for (const status of ["unassigned", "assigned", "scheduled", "overdue", "en_route", "issue_reported"] as const) {
+      await h.orders.save(order({ status }));
+      await h.changes.updateDetails("platform", "job-1", PIN, TODAY);
+      expect(await h.orders.findById("job-1")).toMatchObject({ ...PIN, status, addressLine: order().addressLine });
+    }
+    await expect(h.changes.updateDetails("platform", "job-1", PIN, TODAY)).rejects.toThrow("Nothing to change");
+    await expect(h.changes.updateDetails("platform", "job-1", { latitude: 6.5 }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
+    await expect(h.changes.updateDetails("platform", "job-1", { latitude: 51.5, longitude: 0.1 }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
+  });
+
+  it("asks for the pin again whenever the address, city or state changes", async () => {
+    await h.orders.save(order(PIN));
+    for (const change of [{ addressLine: "2 Broad Street" }, { city: "Surulere" }, { state: "FCT", city: "Gwagwalada" }]) {
+      await expect(h.changes.updateDetails("platform", "job-1", change, TODAY)).rejects.toThrow("Confirm the pin");
+    }
+    await h.changes.updateDetails("platform", "job-1", { addressLine: "2 Broad Street", ...PIN }, TODAY);
+    expect(await h.orders.findById("job-1")).toMatchObject({ addressLine: "2 Broad Street", ...PIN });
+    await h.changes.updateDetails("platform", "job-1", { timeSlot: "afternoon" }, TODAY);
+    expect(await h.orders.findById("job-1")).toMatchObject(PIN);
+  });
+
+  it("changes the LGA within its state and clears it on a move to another", async () => {
+    await h.changes.updateDetails("platform", "job-1", { lga: "Surulere" }, TODAY);
+    expect(await h.orders.findById("job-1")).toMatchObject({ lga: "Surulere" });
+    await expect(h.changes.updateDetails("platform", "job-1", { lga: "Gwagwalada" }, TODAY)).rejects.toBeInstanceOf(NigerianAddressError);
+    await h.changes.updateDetails("platform", "job-1", { state: "FCT", city: "Gwagwalada", latitude: 8.9434, longitude: 7.0764 }, TODAY);
+    expect(await h.orders.findById("job-1")).toMatchObject({ state: "FCT", lga: null });
   });
 
   it("requires a street with a letter in it", async () => {
@@ -605,7 +636,7 @@ describe("admins rescheduling or editing a job", () => {
 
   it("refuses a change made from a stale read", async () => {
     vi.spyOn(h.orders, "saveDetails").mockResolvedValueOnce(false);
-    await expect(h.changes.updateDetails("platform", "job-1", { city: "Surulere" }, TODAY)).rejects.toBeInstanceOf(InstallationJobConflictError);
+    await expect(h.changes.updateDetails("platform", "job-1", { city: "Surulere", ...PIN }, TODAY)).rejects.toBeInstanceOf(InstallationJobConflictError);
   });
 });
 

@@ -4,7 +4,7 @@ import { ACTIVE_JOB_STATUSES, type InstallationTimeSlot } from '@auth/installati
 import type { InstallationVehicle } from '@auth/installation/domain/installation-order.repository';
 import type { StockTx } from './device-stock-waitlist.repository';
 
-export type StockSetupRequest = { id: string; preferred_date: string | null; vehicle_id: string | null; location: string | null; address: string | null; city: string | null; state: string | null };
+export type StockSetupRequest = { id: string; preferred_date: string | null; vehicle_id: string | null; location: string | null; address: string | null; city: string | null; state: string | null; latitude: number | null; longitude: number | null };
 export type PaidStockBatch = { id: string; quantity: number; manufacturer: string; model: string; assigned: number; order_id: string | null; order_status: string | null; date: Date | string | null; time_slot: InstallationTimeSlot | null };
 export type PaidStockOffer = { id: string; quantity: number; organisation: string; email: string; manufacturer: string; model: string; order_id: string | null };
 
@@ -78,7 +78,7 @@ export class StockInstallationRepository {
 
   async setupRequest(tx: StockTx, tenantId: string, requestId: string): Promise<StockSetupRequest | undefined> {
     const [row] = await tx.execute<StockSetupRequest[]>(`select f.id, f.preferred_date, f.vehicle_id,
-      p.name location, p.address, p.area city, p.state from fleet_device_setup_requests f
+      p.name location, p.address, p.area city, p.state, p.latitude, p.longitude from fleet_device_setup_requests f
       left join pickup_locations p on p.id = f.pickup_location_id and p.active
       where f.id = ? and f.tenant_id = ? and f.status not in ('cancelled','rejected')`, [requestId, tenantId]);
     return row;

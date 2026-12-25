@@ -7,17 +7,13 @@ import {
   JobListItemSchema,
   SLOT_END,
   SLOT_START,
+  JobPositionSchema,
 } from './installation-response.dto';
 
 const NULLABLE_STRING = { type: String, nullable: true } as const;
 const NULLABLE_NUMBER = { type: Number, nullable: true } as const;
 const NULLABLE_DATE_TIME = { type: String, format: 'date-time', nullable: true } as const;
 const STATUS = { enum: [...INSTALLATION_ORDER_STATUSES] } as const;
-
-export class JobPositionSchema {
-  @ApiProperty({ example: 6.6018 }) latitude!: number;
-  @ApiProperty({ example: 3.3515 }) longitude!: number;
-}
 
 export class DashboardCountersSchema {
   @ApiProperty({ description: 'Every job of the installer except offers not yet accepted.' }) total!: number;

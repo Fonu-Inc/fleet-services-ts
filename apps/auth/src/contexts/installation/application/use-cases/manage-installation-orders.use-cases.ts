@@ -62,7 +62,7 @@ import { rejectersByOrder } from '../services/installer-assignment.service';
 import { tallyJobs } from './support/installer-admin.support';
 import { pageOf } from './support/paging';
 import { calendarDay } from './installer-jobs.use-cases';
-import { devicesForJobs, toFeedbackView, toJobDetail, toJobListItem } from './support/installation-job.views';
+import { devicesForJobs, jobPosition, toFeedbackView, toJobDetail, toJobListItem } from './support/installation-job.views';
 import { requireStaff, type Staff } from './support/platform-staff';
 
 export type ListInstallationOrdersQuery = {
@@ -273,8 +273,16 @@ export class ManageInstallationOrdersUseCases {
 
     return {
       ...detail,
-      // Stock installs name their own customer; the account is the tenant that booked.
-      customer: { ...detail.customer, fleetName: account?.organizationName ?? null },
+      atPickupStore: Boolean(order.stockInstallation),
+      customer: {
+        ...detail.customer,
+        // Stock installs name their own customer; the account is the tenant that booked.
+        fleetName: account?.organizationName ?? null,
+        addressLine: order.addressLine,
+        lga: order.lga ?? null,
+        city: order.city,
+        state: order.state,
+      },
       offerRejections: rejections.map((rejection) => ({
         installerId: rejection.installerId,
         installerName: installers.get(rejection.installerId)?.fullName ?? null,
@@ -348,6 +356,8 @@ export class ManageInstallationOrdersUseCases {
     ]);
     return rows.map((row) => ({
       ...toJobListItem(row, devices),
+      position: jobPosition(row.order),
+      atPickupStore: Boolean(row.order.stockInstallation),
       tenantId: row.order.tenantId,
       installer: installerSummary(installers.get(row.order.installerId ?? '')),
       issueTicket: issueSummary(issues.get(row.order.id)),

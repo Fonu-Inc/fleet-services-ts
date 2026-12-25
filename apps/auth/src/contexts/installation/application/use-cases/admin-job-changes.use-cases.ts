@@ -5,10 +5,11 @@ import type { TokenService } from '@auth/session/domain/ports/token-service.port
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
 import {
   OnboardingValidationError,
+  optionalLga,
   validateContactFullName,
   validateNigerianPhone,
 } from '@auth/onboarding/domain/onboarding-application.validation';
-import { requireAddressLine, requireCity, requireState, squash } from '@shared/nigeria';
+import { requireAddressLine, requireCity, requireCoordinates, requireState, squash } from '@shared/nigeria';
 import {
   DETAILS_LOCKED_STATUSES,
   TERMINAL_JOB_STATUSES,
@@ -50,14 +51,17 @@ export type JobDetailsChange = {
   scheduledDate?: unknown;
   timeSlot?: unknown;
   addressLine?: unknown;
+  lga?: unknown;
   city?: unknown;
   state?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
   siteContactName?: unknown;
   siteContactPhone?: unknown;
 };
 
 type DetailValidators = {
-  [K in Exclude<keyof InstallationOrderDetails, 'city' | 'state' | 'latitude' | 'longitude'>]: (value: unknown) => InstallationOrderDetails[K];
+  [K in Exclude<keyof InstallationOrderDetails, 'lga' | 'city' | 'state' | 'latitude' | 'longitude'>]: (value: unknown) => InstallationOrderDetails[K];
 };
 
 /** The booking's own rules. */
@@ -80,9 +84,19 @@ function changedLocation(change: JobDetailsChange, order: StoredInstallationOrde
   const state = change.state === undefined ? order.state : requireState(change.state);
   const stateChanged = state !== order.state;
   const cityChanged = change.city !== undefined && squash(change.city) !== order.city;
-  if (!stateChanged && !cityChanged) return {};
+  const lga = changedLga(change, order, state);
+  if (!stateChanged && !cityChanged) return lga;
   const city = requireCity(change.city === undefined ? order.city : change.city, state, false);
-  return { ...(stateChanged && { state }), ...(city !== order.city && { city }) };
+  return { ...(stateChanged && { state }), ...(city !== order.city && { city }), ...lga };
+}
+
+/** An LGA belongs to its state, so one left out of a move to another state is cleared. */
+function changedLga(change: JobDetailsChange, order: StoredInstallationOrder, state: string): { lga?: string | null } {
+  const stored = order.lga ?? null;
+  const stateChanged = state !== order.state;
+  if (!stateChanged && (change.lga === undefined || squash(change.lga) === (stored ?? ''))) return {};
+  const lga = optionalLga(change.lga, state);
+  return lga === stored ? {} : { lga };
 }
 
 function changedDetails(change: JobDetailsChange, order: StoredInstallationOrder, now: Date): Partial<InstallationOrderDetails> {
@@ -91,11 +105,14 @@ function changedDetails(change: JobDetailsChange, order: StoredInstallationOrder
     const echoed = field === 'addressLine' && squash(value) === order.addressLine;
     return value === undefined || echoed ? [] : [[field, validate(value)] as const];
   });
-  const changed = { ...Object.fromEntries(entries), ...changedLocation(change, order) };
+  const pin = requireCoordinates(change.latitude, change.longitude, ['latitude', 'longitude']);
+  const repinned = pin && (pin.latitude !== order.latitude || pin.longitude !== order.longitude);
+  const changed = { ...Object.fromEntries(entries), ...changedLocation(change, order), ...(repinned && pin) };
   if (Object.keys(changed).length === 0) throw new OnboardingValidationError('body', 'Nothing to change');
-  // The picked point belongs to the old address.
+  // The stored pin belongs to the old address.
   const moved = 'addressLine' in changed || 'city' in changed || 'state' in changed;
-  return moved ? { ...changed, latitude: null, longitude: null } : changed;
+  if (moved && !pin) throw new OnboardingValidationError('latitude', 'Confirm the pin on the map for the new address');
+  return changed;
 }
 
 function issueOutcome(value: unknown): IssueOutcome {

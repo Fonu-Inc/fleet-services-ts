@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { StandardApiResponse } from '@shared/openapi';
 import {
@@ -214,6 +214,11 @@ export class JobIssueTicketSchema {
   @ApiProperty({ example: '#tkt-12' }) displayId!: string;
 }
 
+export class JobPositionSchema {
+  @ApiProperty({ example: 6.6018 }) latitude!: number;
+  @ApiProperty({ example: 3.3515 }) longitude!: number;
+}
+
 export class JobListItemSchema {
   @ApiProperty() id!: string;
   @ApiProperty({ example: 'FL-0042' }) jobNumber!: string;
@@ -237,6 +242,9 @@ export class JobListItemSchema {
 }
 
 export class InstallationJobListItemSchema extends JobListItemSchema {
+  @ApiProperty({ type: JobPositionSchema, nullable: true, description: 'The confirmed map pin; null when the job has none.' })
+  position!: JobPositionSchema | null;
+  @ApiProperty({ description: 'Devices bought later are fitted at the pickup store, not at the customer.' }) atPickupStore!: boolean;
   @ApiProperty() tenantId!: string;
   @ApiProperty({ ...NULLABLE_STRING, description: 'The onboarding application business email.' })
   customerEmail!: string | null;
@@ -271,7 +279,8 @@ export class OfferRejectionSchema {
   @ApiProperty({ format: 'date-time' }) rejectedAt!: string;
 }
 
-export class InstallationJobDetailSchema extends InstallationJobListItemSchema {
+/** The pin is customer.position here. */
+export class InstallationJobDetailSchema extends OmitType(InstallationJobListItemSchema, ['position'] as const) {
   @ApiProperty({ type: [OfferRejectionSchema], description: 'Every installer who rejected the offer, oldest first.' })
   offerRejections!: OfferRejectionSchema[];
   @ApiProperty({ type: InstallationFeedbackSchema, nullable: true, description: "The customer's rating once the job is completed." })

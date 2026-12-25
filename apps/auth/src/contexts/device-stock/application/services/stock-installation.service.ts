@@ -158,6 +158,7 @@ export class StockInstallationService {
         stockInstallation: { requestId, customerName: offer.organisation, customerEmail: offer.email, contactEmail, vehicles },
         orderNumber: buildOrderNumber(sequence), scheduledDate: day, timeSlot: slot,
         addressLine: (request.address || request.location).slice(0, 200), city: request.city, state: request.state,
+        latitude: request.latitude, longitude: request.longitude,
         siteContactName: contactName, siteContactPhone: contactPhone, notes, installerNotes: null,
         installerId: null, status: 'unassigned', preExceptionStatus: null, assignedAt: null, acceptedAt: null,
         startedAt: null, issueReportedAt: null, completedAt: null, cancelledAt: null, reminderSentAt: null,
