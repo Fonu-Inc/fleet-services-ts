@@ -15,7 +15,6 @@ import { InMemorySessionStore } from "../../../apps/auth/src/contexts/auth/sessi
 import { AuthUser } from "../../../apps/auth/src/contexts/auth/session/domain/entities/auth-user.entity";
 import { mapped } from "../../../apps/auth/src/installation-http";
 import {
-  SetInstallerAvailabilityDto,
   UpdateInstallerDisplayPreferencesDto,
 } from "../../../apps/auth/src/dto/installer-portal.dto";
 import { Migration20260925160000 } from "../../../apps/auth/src/migrations/Migration20260925160000";
@@ -27,7 +26,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos", "Ogun"],
-    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
+    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null,
     status: "active", maxActiveJobs: 3, lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
 }
@@ -105,57 +104,15 @@ describe("display preferences", () => {
   });
 });
 
-describe("going online and offline", () => {
-  let installers: InMemoryInstallerRepository;
-  let preferences: InstallerPreferencesUseCases;
-  const activity = { record: vi.fn(async () => ({})) };
-  const profiles = { profiles: async () => new Map([["ada", { workingDays: ["mon"], timeSlots: ["08:00-10:00"] }]]) };
-
-  beforeEach(async () => {
-    activity.record.mockClear();
-    installers = new InMemoryInstallerRepository();
-    preferences = new InstallerPreferencesUseCases(tokens as never, installers, profiles as never, activity as never);
+describe("work preferences", () => {
+  it("shows only the days, hours and areas set for the installer", async () => {
+    const installers = new InMemoryInstallerRepository();
+    const profiles = { profiles: async () => new Map([["ada", { workingDays: ["mon"], timeSlots: ["08:00-10:00"] }]]) };
     await installers.save(installer("ada"));
-  });
 
-  it("shows the status with the days, hours and areas set for them", async () => {
-    expect(await preferences.work("user-ada")).toEqual({
-      availability: "available", availabilityChangedAt: null, workingDays: ["mon"], timeSlots: ["08:00-10:00"], serviceAreas: ["Lagos", "Ogun"],
+    expect(await new InstallerPreferencesUseCases(tokens as never, installers, profiles as never).work("user-ada")).toEqual({
+      workingDays: ["mon"], timeSlots: ["08:00-10:00"], serviceAreas: ["Lagos", "Ogun"],
     });
-  });
-
-  it("logs each real change with who and when, and nothing for the status they already have", async () => {
-    const off = await preferences.setAvailability("user-ada", "unavailable");
-    expect(await preferences.setAvailability("user-ada", "unavailable")).toEqual(off);
-    await preferences.setAvailability("user-ada", "available");
-
-    const history = await preferences.availabilityHistory("user-ada", {});
-    expect(history).toMatchObject({ page: 1, limit: 20, total: 2 });
-    expect(history.items.map((i) => i.availability)).toEqual(["available", "unavailable"]);
-    expect(history.items[1]).toMatchObject({ changedAt: off.availabilityChangedAt, changedBy: { id: "user-ada", name: "ada Installer", role: "INSTALLER" } });
-    expect(activity.record).toHaveBeenCalledTimes(2);
-  });
-
-  it("still switches when the activity log fails", async () => {
-    activity.record.mockRejectedValueOnce(new Error("db down"));
-    expect(await preferences.setAvailability("user-ada", "unavailable")).toMatchObject({ availability: "unavailable" });
-    expect((await preferences.availabilityHistory("user-ada", {})).total).toBe(1);
-  });
-
-  it("is not switched by saves made from a copy read before the change", async () => {
-    const before = (await installers.findById("ada"))!;
-    await preferences.setAvailability("user-ada", "unavailable");
-    await installers.save({ ...before, lastActivityAt: NOW });
-    await preferences.updateDisplay("user-ada", { language: "yo" });
-    expect(await preferences.work("user-ada")).toMatchObject({ availability: "unavailable" });
-  });
-
-  it("refuses other values and a suspended installer", async () => {
-    await expect(preferences.setAvailability("user-ada", "busy")).rejects.toThrow("availability must be one of: available, unavailable");
-    await expect(validated(SetInstallerAvailabilityDto, { availability: "busy" })).rejects.toBeInstanceOf(BadRequestException);
-    await expect(validated(SetInstallerAvailabilityDto, { availability: "available", workingDays: ["mon"] })).rejects.toBeInstanceOf(BadRequestException);
-    await installers.save(installer("ada", { status: "suspended" }));
-    await expect(preferences.setAvailability("user-ada", "unavailable")).rejects.toBeInstanceOf(ForbiddenError);
   });
 });
 

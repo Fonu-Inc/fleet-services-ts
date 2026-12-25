@@ -32,8 +32,8 @@ export class DashboardJobSchema {
   @ApiProperty({ example: 'FL-2201' }) jobNumber!: string;
   @ApiProperty({ example: 'Eko Haulage Ltd' }) companyName!: string;
   @ApiProperty() siteContactName!: string;
-  @ApiProperty() siteContactPhone!: string;
-  @ApiProperty({ ...NULLABLE_STRING, description: "The customer's business email." }) siteContactEmail!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'Null until the job is accepted.' }) siteContactPhone!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: "The customer's business email; null until the job is accepted." }) siteContactEmail!: string | null;
   @ApiProperty({ example: '3 Creek Road, Apapa' }) address!: string;
   @ApiProperty() city!: string;
   @ApiProperty() state!: string;
@@ -93,7 +93,8 @@ export class InstallerJobCountersSchema {
   unassigned!: number;
 }
 
-export class InstallerJobListItemSchema extends OmitType(JobListItemSchema, ['customer', 'location'] as const) {
+export class InstallerJobListItemSchema extends OmitType(JobListItemSchema, ['customer', 'location', 'siteContactPhone'] as const) {
+  @ApiProperty({ ...NULLABLE_STRING, description: 'Null until the job is accepted.' }) siteContactPhone!: string | null;
   @ApiProperty({ example: 'Eko Haulage Ltd', description: 'Organisation name, empty when the application is gone.' })
   companyName!: string;
   @ApiProperty({ example: '3 Creek Road, Apapa' }) address!: string;
@@ -119,8 +120,8 @@ export class InstallerJobPageResponse extends StandardApiResponse<InstallerJobPa
 export class JobCustomerSchema {
   @ApiProperty() customerName!: string;
   @ApiProperty({ ...NULLABLE_STRING, enum: ['Enterprise', 'Owner operator'] }) customerType!: string | null;
-  @ApiProperty() phone!: string;
-  @ApiProperty(NULLABLE_STRING) email!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'Null until the job is accepted.' }) phone!: string | null;
+  @ApiProperty({ ...NULLABLE_STRING, description: 'Null until the job is accepted.' }) email!: string | null;
   @ApiProperty({ example: '14 Kudirat Abiola Way, Ikeja, Lagos' }) address!: string;
   @ApiProperty({ type: JobPositionSchema, nullable: true, description: 'The point picked on the map; null when the address was only typed.' })
   position!: JobPositionSchema | null;

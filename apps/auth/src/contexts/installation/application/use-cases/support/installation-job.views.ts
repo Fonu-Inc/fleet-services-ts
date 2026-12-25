@@ -96,11 +96,19 @@ function jobPosition({ latitude, longitude }: StoredInstallationOrder) {
   return latitude == null || longitude == null ? null : { latitude, longitude };
 }
 
+/** True until the installer accepts, also once an ignored offer went overdue, was cancelled or had an issue reported. */
+export function contactHeldBack(order: StoredInstallationOrder): boolean {
+  const status = order.status === 'issue_reported' ? order.preExceptionStatus : order.status;
+  if (status === 'assigned') return true;
+  return !order.acceptedAt && !order.startedAt && (status === 'overdue' || status === 'cancelled');
+}
+
 /** A row on the installer's Installation Jobs tabs. */
 export function toInstallerJobItem(row: JobRow, devices: DeviceIndex) {
   const { customer, location, ...item } = toJobListItem(row, devices);
   return {
     ...item,
+    ...(contactHeldBack(row.order) ? { siteContactPhone: null, customerEmail: null } : {}),
     // The installer's history keeps one "finished" date for completed and cancelled jobs.
     completedAt: item.completedAt ?? item.cancelledAt,
     companyName: customer,
@@ -114,13 +122,14 @@ export function toInstallerJobItem(row: JobRow, devices: DeviceIndex) {
 /** A dashboard card: an offer, today's job or an upcoming one. */
 export function toDashboardJob(row: JobRow) {
   const { order } = row;
+  const held = contactHeldBack(order);
   return {
     jobId: order.id,
     jobNumber: order.orderNumber,
     companyName: row.customerName,
     siteContactName: order.siteContactName,
-    siteContactPhone: order.siteContactPhone,
-    siteContactEmail: row.customerEmail,
+    siteContactPhone: held ? null : order.siteContactPhone,
+    siteContactEmail: held ? null : row.customerEmail,
     address: order.addressLine,
     city: order.city,
     state: order.state,

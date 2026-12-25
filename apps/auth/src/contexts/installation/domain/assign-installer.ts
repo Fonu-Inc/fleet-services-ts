@@ -59,7 +59,7 @@ function canTake(
 
 /**
  * Picks the installer for an order: an active, signed-up installer serving the
- * order's state with room for another job, who is online and whose partner-set
+ * order's state with room for another job, whose partner-set
  * days and hours cover the booked day and slot (Lagos). One based in
  * the order's city is preferred (a soft preference, never a filter), then the
  * least busy, then by name so the same candidates always give the same answer.

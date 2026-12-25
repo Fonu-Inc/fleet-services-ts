@@ -24,7 +24,6 @@ function installer(id: string, state: string, overrides: Partial<StoredInstaller
     photoKey: null,
     notificationPreferences: null,
     displayPreferences: null,
-    availability: "available", availabilityChangedAt: null,
     status: "active",
     maxActiveJobs: 3,
     lastActivityAt: null,

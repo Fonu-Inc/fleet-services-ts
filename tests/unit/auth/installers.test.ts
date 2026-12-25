@@ -146,25 +146,6 @@ describe('platform admins managing installers', () => {
     expect((await h.admin.list('platform', { status: 'active' })).items.map((i) => i.id)).toEqual([tunde.id]);
   });
 
-  it('shows an installer who set themselves unavailable as unavailable, even with room for work', async () => {
-    const tunde = await h.admin.create('platform', NEW_INSTALLER);
-    const stored = (await h.installers.findById(tunde.id))!;
-    const go = (availability: 'available' | 'unavailable') => h.installers.setAvailability({
-      id: randomUUID(), installerId: tunde.id, availability, changedAt: new Date(), changedBy: { id: 'u', name: 'Tunde', role: 'INSTALLER' },
-    });
-    await go('unavailable');
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ status: 'invited', availability: 'not_onboarded', onlineStatus: null });
-
-    // A save from a copy read before the switch must not bring the old status back.
-    await h.installers.save({ ...stored, status: 'active' });
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({
-      availability: 'unavailable', onlineStatus: 'offline', onlineStatusChangedAt: expect.any(String),
-    });
-
-    await go('available');
-    expect(await h.admin.get('platform', tunde.id)).toMatchObject({ availability: 'available', onlineStatus: 'online' });
-  });
-
   it('suspends an active installer: account disabled, sessions ended, access change published', async () => {
     const view = await h.admin.create('platform', NEW_INSTALLER);
     const invite = (await h.invites.findByEmail('tunde@example.com', 'installer'))!;
@@ -299,7 +280,7 @@ describe('installer sign-in', () => {
     await installers.save({
       id: 'i1', userId: 'u1', partnerId: null, code: 'INS-0001', firstName: 'Tunde', lastName: 'Akinwale', fullName: 'Tunde Akinwale',
       email: credentials.email, phoneNumber: '+2348031234567', team: '', state: null, city: null, serviceAreas: ['Lagos'],
-      capabilities: [], photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
+      capabilities: [], photoKey: null, notificationPreferences: null, displayPreferences: null,
       status, maxActiveJobs: 3, lastActivityAt: null,
       createdAt: new Date(), updatedAt: new Date(),
     });

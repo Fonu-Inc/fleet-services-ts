@@ -1,4 +1,4 @@
-import { INSTALLATION_TIME_ZONE, lagosDate, lagosDayBounds, lagosToday } from '@shared/devices';
+import { INSTALLATION_TIME_ZONE } from '@shared/devices';
 import { OnboardingValidationError } from '@auth/onboarding/domain/onboarding-application.validation';
 import { INSTALLATION_SLOT_HOURS, type InstallationTimeSlot } from './installation-order';
 
@@ -25,9 +25,6 @@ export const DEFAULT_DISPLAY_PREFERENCES: InstallerDisplayPreferences = {
   language: 'en',
   sessionTimeoutMinutes: 60,
 };
-
-export const INSTALLER_SET_AVAILABILITIES = ['available', 'unavailable'] as const;
-export type InstallerSetAvailability = (typeof INSTALLER_SET_AVAILABILITIES)[number];
 
 /** The days and two-hour slots the device partner set for the installer; empty lists restrict nothing. */
 export type WorkSchedule = { workingDays: readonly string[]; timeSlots: readonly string[] };
@@ -94,8 +91,6 @@ export function displayPreferencesOf(stored: Partial<InstallerDisplayPreferences
   };
 }
 
-export const installerSetAvailability = oneOf('availability', INSTALLER_SET_AVAILABILITIES);
-
 /** The stored preferences with only the fields sent changed, each validated. */
 export function changedDisplayPreferences(
   stored: Partial<InstallerDisplayPreferences> | null,
@@ -110,7 +105,7 @@ function worksOnDay(days: readonly string[], scheduledDate: Date): boolean {
 }
 
 /** "08:00-10:00" as Lagos hours. */
-export function slotHours(slot: string): { start: number; end: number } {
+function slotHours(slot: string): { start: number; end: number } {
   const [start, end] = slot.split('-').map((clock) => Number(clock.slice(0, 2)));
   return { start, end };
 }
@@ -120,28 +115,11 @@ function worksDuringSlot(slots: readonly string[], booked: InstallationTimeSlot)
   return !slots.length || slots.map(slotHours).some(({ start, end }) => start < window.end && window.start < end);
 }
 
-/** Online, and the partner's schedule covers the booked day and part of the slot. */
+/** The partner's schedule covers the booked day and part of the slot. */
 export function takesBooking(
-  installer: { availability: InstallerSetAvailability; schedule?: WorkSchedule | null },
+  installer: { schedule?: WorkSchedule | null },
   booking: { scheduledDate: Date; timeSlot: InstallationTimeSlot },
 ): boolean {
-  if (installer.availability !== 'available') return false;
   const { schedule } = installer;
   return !schedule || (worksOnDay(schedule.workingDays, booking.scheduledDate) && worksDuringSlot(schedule.timeSlots, booking.timeSlot));
-}
-
-const HOUR_MS = 3_600_000;
-
-/** Within the hour after the partner's last slot today, for an installer online since before it ended. */
-export function onlineAfterHours(
-  installer: { availability: InstallerSetAvailability; availabilityChangedAt: Date | null; schedule?: WorkSchedule | null },
-  now: Date,
-): boolean {
-  const { schedule, availability, availabilityChangedAt } = installer;
-  if (availability !== 'available' || !schedule?.timeSlots.length) return false;
-  if (!schedule.workingDays.includes(DAY_KEYS[lagosToday(now).getUTCDay()])) return false;
-  const lastHour = Math.max(...schedule.timeSlots.map((slot) => slotHours(slot).end));
-  const end = lagosDayBounds(lagosDate(now)).start.getTime() + lastHour * HOUR_MS;
-  const since = now.getTime() - end;
-  return since >= 0 && since < HOUR_MS && (availabilityChangedAt?.getTime() ?? 0) < end;
 }

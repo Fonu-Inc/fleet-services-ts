@@ -43,7 +43,7 @@ import { SUPPORT_TICKET_REPOSITORY, type SupportTicketRepository } from '@auth/s
 import { currentInstaller, installerJob } from './support/current-installer';
 import { installerOptions } from './support/job-execution.views';
 import { pageOf } from './support/paging';
-import { devicesForJobs, toDashboardJob, toFeedbackView, toInstallerJobItem, toJobDetail, type JobKnown } from './support/installation-job.views';
+import { contactHeldBack, devicesForJobs, toDashboardJob, toFeedbackView, toInstallerJobItem, toJobDetail, type JobKnown } from './support/installation-job.views';
 import { HISTORY_EXPORT_CAP, exportTimeZone, historyCsv } from './support/installation-history-export';
 import {
   activitySeries,
@@ -280,7 +280,8 @@ export class InstallerJobsUseCases {
     if (commandSetup?.units.some((u) => u.steps.some((step) => step.blocked)) && !serverAddress) {
       void this.serverAlert?.raise(order).catch(() => undefined);
     }
-    return { ...detail, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
+    const customer = contactHeldBack(order) ? { ...detail.customer, phone: null, email: null } : detail.customer;
+    return { ...detail, customer, issues: issues.map(toJobIssueView), feedback: toFeedbackView(feedback), deviceGuides, commandSetup };
   }
 
   async options(accessToken: string) {

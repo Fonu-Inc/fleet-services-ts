@@ -20,7 +20,6 @@ export { chooseInstaller, type Booking } from "./domain/assign-installer";
 export {
   DEFAULT_DISPLAY_PREFERENCES,
   DISPLAY_TIME_RANGES,
-  INSTALLER_SET_AVAILABILITIES,
   type InstallerDisplayPreferences,
 } from "./domain/installer-preferences";
 export {

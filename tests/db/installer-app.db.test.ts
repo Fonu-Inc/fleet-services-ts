@@ -22,35 +22,11 @@ describe.skipIf(!dbEnabled)("installer app data (PostgreSQL)", () => {
     await installers.save({
       id, userId: randomUUID(), partnerId, code: `INS-${id.slice(0, 6)}`, firstName: 'Test', lastName: 'Installer', fullName: 'Test Installer',
       email: `${id}@example.test`, phoneNumber: '+2348000000000', team: '', state: 'Lagos', city: 'Ikeja', serviceAreas: ['Lagos'],
-      capabilities: ['device_installation'], photoKey: null, notificationPreferences: null, displayPreferences: null,
-      availability: 'available', availabilityChangedAt: null, status: 'active', maxActiveJobs: 3, lastActivityAt: null,
+      capabilities: ['device_installation'], photoKey: null, notificationPreferences: null, displayPreferences: null, status: 'active', maxActiveJobs: 3, lastActivityAt: null,
       createdAt: new Date(), updatedAt: new Date(),
     });
     return (await installers.findById(id))!;
   }
-  const change = (i: StoredInstaller, availability: 'available' | 'unavailable') => ({
-    id: randomUUID(), installerId: i.id, availability, changedAt: new Date(), changedBy: { id: i.userId!, name: i.fullName, role: 'INSTALLER' },
-  });
-
-  it('starts online, and a save from an older copy never switches it back', async () => {
-    const before = await installer();
-    expect(before).toMatchObject({ availability: 'available', availabilityChangedAt: null });
-    expect(await installers.setAvailability(change(before, 'unavailable'))).toBe(true);
-    await installers.save({ ...before, lastActivityAt: new Date() });
-    expect(await installers.findById(before.id)).toMatchObject({ availability: 'unavailable', availabilityChangedAt: expect.any(Date) });
-    expect((await installers.list({ availability: 'unavailable' }, { page: 1, limit: 100 })).items.map((i) => i.id)).toContain(before.id);
-  });
-
-  it('logs one row per real change, even when the same tap arrives several times at once', async () => {
-    const i = await installer();
-    const results = await Promise.all(Array.from({ length: 5 }, () => installers.setAvailability(change(i, 'unavailable'))));
-    expect(results.filter(Boolean)).toHaveLength(1);
-    await installers.setAvailability(change(i, 'available'));
-
-    const first = await installers.availabilityHistory(i.id, { page: 1, limit: 1 });
-    expect(first).toMatchObject({ total: 2, items: [{ availability: 'available', changedBy: { id: i.userId, name: 'Test Installer', role: 'INSTALLER' } }] });
-    expect((await installers.availabilityHistory(i.id, { page: 2, limit: 1 })).items[0]?.availability).toBe('unavailable');
-  });
 
   it("gives automatic assignment the partner's days and hours, and a schedule change keeps the KYC verdict", async () => {
     const partnerId = randomUUID();

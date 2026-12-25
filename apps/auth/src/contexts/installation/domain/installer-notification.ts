@@ -14,10 +14,9 @@ export const INSTALLER_NOTIFICATION_TYPES = [
   'job_closed',
   'job_overdue',
   'job_withdrawn',
-  'availability_reminder',
 ] as const;
 export type InstallerNotificationType = (typeof INSTALLER_NOTIFICATION_TYPES)[number];
-export type JobNotificationType = Exclude<InstallerNotificationType, 'support_ticket_updated' | 'availability_reminder'>;
+export type JobNotificationType = Exclude<InstallerNotificationType, 'support_ticket_updated'>;
 
 export type NotificationToggle = keyof InstallerNotificationPreferences;
 type TypeToggle = Exclude<NotificationToggle, 'emailAlerts' | 'pushAlerts' | 'inPlatformAlerts'>;
@@ -54,7 +53,6 @@ const TYPE_TOGGLES: Record<InstallerNotificationType, TypeToggle> = {
   job_closed: 'jobAndIssueUpdates',
   job_overdue: 'jobAndIssueUpdates',
   job_withdrawn: 'jobAndIssueUpdates',
-  availability_reminder: 'scheduleReminders',
 };
 
 /** Known toggles only, each defaulting to on. */
@@ -153,11 +151,6 @@ const COPY: Record<JobNotificationType, (facts: NotificationFacts) => Notificati
     title: `Job ${f.jobNumber} reassigned`,
     body: `Job #${f.jobNumber} has been given to another installer. You no longer need to attend.`,
   }),
-};
-
-export const AVAILABILITY_REMINDER_COPY: NotificationCopy = {
-  title: "You're still online",
-  body: 'Your working day has ended. Go offline if you do not want new job offers.',
 };
 
 export function notificationCopy(type: JobNotificationType, facts: NotificationFacts): NotificationCopy {

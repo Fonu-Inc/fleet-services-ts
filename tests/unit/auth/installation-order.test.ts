@@ -48,7 +48,6 @@ function installer(
     photoKey: null,
     notificationPreferences: null,
     displayPreferences: null,
-    availability: "available", availabilityChangedAt: null,
     status: isActive ? "active" : "suspended",
     maxActiveJobs: 3,
     lastActivityAt: null,
@@ -232,19 +231,15 @@ describe("Choosing an installer", () => {
   });
 });
 
-describe("Choosing an installer by online status and the partner's schedule", () => {
+describe("Choosing an installer by the partner's schedule", () => {
   const none = new Map<string, number>();
-  const working = (schedule: Partial<WorkSchedule>, status: Partial<StoredInstaller> = {}) => ({
-    ...installer("Chinedu Okafor", "Lagos"), ...status, schedule: { workingDays: [], timeSlots: [], ...schedule },
+  const working = (schedule: Partial<WorkSchedule>) => ({
+    ...installer("Chinedu Okafor", "Lagos"), schedule: { workingDays: [], timeSlots: [], ...schedule },
   });
 
   it("takes an installer whose partner set no schedule, any day and slot", () => {
     expect(chooseInstaller([installer("Ada Obi", "Lagos")], booking("Lagos", { scheduledDate: SATURDAY, timeSlot: "afternoon" }), none)).not.toBeNull();
     expect(chooseInstaller([working({})], booking("Lagos", { scheduledDate: SATURDAY }), none)).not.toBeNull();
-  });
-
-  it("skips an installer who is offline", () => {
-    expect(chooseInstaller([working({}, { availability: "unavailable" })], booking(), none)).toBeNull();
   });
 
   it.each([

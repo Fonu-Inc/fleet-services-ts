@@ -5,8 +5,7 @@ import {
   type StoredInstallationOrder,
 } from '@auth/installation/domain/installation-order.repository';
 import { OVERDUE_SOURCE_STATUSES, REMINDER_STATUSES } from '@auth/installation/domain/installation-order';
-import { onlineAfterHours } from '@auth/installation/domain/installer-preferences';
-import { lagosDate, lagosToday, nextCalendarDay } from '@shared/devices';
+import { lagosToday, nextCalendarDay } from '@shared/devices';
 import { InstallerAssignmentService, rejectersByOrder } from '../services/installer-assignment.service';
 import { InstallerNotifier, assignedNotice } from '../services/installer-notifier.service';
 import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
@@ -15,8 +14,7 @@ const BATCH_SIZE = 100;
 
 /**
  * Gives waiting orders an installer, marks jobs whose Lagos day has passed as
- * overdue, and reminds installers of tomorrow's jobs, and of being online after
- * their hours, once. Every write is conditional on the status it read, so
+ * overdue, and reminds installers of tomorrow's jobs once. Every write is conditional on the status it read, so
  * several replicas sweeping at once cannot assign one order twice. The whole
  * queue is read page by page, so orders nobody can take never hide the rest.
  * An order is never offered again to an installer who rejected it.
@@ -36,7 +34,6 @@ export class SweepInstallationOrdersUseCase {
     const assigned = await this.assignWaiting(now);
     const overdue = await this.flagOverdue(now);
     const reminded = await this.remind(now);
-    await this.remindStillOnline(now);
     if (assigned > 0 || overdue > 0 || reminded > 0) {
       this.logger.log(`installation_sweep:assigned=${assigned}:overdue=${overdue}:reminded=${reminded}`);
     }
@@ -66,13 +63,6 @@ export class SweepInstallationOrdersUseCase {
       await this.notifier.notify({ type: 'job_reminder', order, stamp: (order.reminderSentAt ?? now).toISOString() }, now);
     }
     return due.length;
-  }
-
-  /** Changes nothing: going offline is the installer's own action. The notice's key keeps it to one a day. */
-  private async remindStillOnline(now: Date): Promise<void> {
-    for (const installer of await this.assignment.candidates()) {
-      if (onlineAfterHours(installer, now)) await this.notifier.remindStillOnline(installer, lagosDate(now), now);
-    }
   }
 
   private async assignWaiting(now: Date): Promise<number> {

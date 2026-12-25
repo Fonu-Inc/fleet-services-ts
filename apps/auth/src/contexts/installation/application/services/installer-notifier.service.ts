@@ -4,7 +4,6 @@ import { errorMessage, orFallback } from '@shared/errors';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { orderAddress } from '@auth/installation/domain/installation-address';
 import {
-  AVAILABILITY_REMINDER_COPY,
   jobAssignedSms,
   notificationCopy,
   preferencesOf,
@@ -55,7 +54,7 @@ export function installerPushEventId(dedupeKey: string): string {
 }
 
 /** What tapping the push opens in the installer app. */
-type PushTarget = { kind: 'job' | 'job_offer' | 'job_withdrawn' | 'ticket' | 'availability'; id: string };
+type PushTarget = { kind: 'job' | 'job_offer' | 'job_withdrawn' | 'ticket'; id: string };
 
 function jobPush(notice: InstallerNotice): PushTarget {
   const id = notice.order.id;
@@ -113,16 +112,6 @@ export class InstallerNotifier {
       : undefined;
     await this.send(installer, { type: notice.type, push: jobPush(notice), copy, sms, orderId: order.id, dedupeKey,
       inboxOnly: Boolean(order.stockOfferId && notice.type === 'job_assigned') }, now);
-  }
-
-  /** Once a Lagos day: their hours are over and they are still online. Push and inbox only. */
-  async remindStillOnline(installer: StoredInstaller, day: string, now: Date): Promise<void> {
-    const dedupeKey = `availability_reminder:${installer.id}:${day}`;
-    await this.quietly(dedupeKey, () =>
-      this.send(installer, {
-        type: 'availability_reminder', push: { kind: 'availability', id: '' }, copy: AVAILABILITY_REMINDER_COPY,
-        orderId: null, dedupeKey, inboxOnly: true,
-      }, now));
   }
 
   /** Tells the installer who raised the ticket that an admin moved it or replied. Best effort; other tickets are ignored. */

@@ -31,7 +31,6 @@ import { EscalateSystemSupportTicketUseCase } from "../../../apps/auth/src/conte
 import { InMemoryUserRepository } from "../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository";
 import { AccessResolver } from "../../../apps/auth/src/access-resolver";
 import { InMemoryTenantRoleRepository } from "../../../apps/auth/src/in-memory-tenant-role.repository";
-import { onlineAfterHours } from "@auth/installation/domain/installer-preferences";
 import { InMemoryPermissionRemovalRepository } from "../../../apps/auth/src/in-memory-permission-removal.repository";
 
 const NOW = new Date("2026-09-24T10:00:00Z");
@@ -42,7 +41,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
+    capabilities: ["device_installation"], partnerId: null, photoKey: null, notificationPreferences: null, displayPreferences: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
@@ -748,44 +747,5 @@ describe("pushes to the installer app", () => {
 
     await h.changes.assignInstaller("platform", "o1", "bola", new Date(NOW.getTime() + 1000));
     expect(pushes(h).map((push) => push.kind)).toEqual(["job_withdrawn", "job"]);
-  });
-});
-
-describe("the still-online reminder", () => {
-  // Thursday 24 September; the last slot ends at 4pm in Lagos, 3pm UTC.
-  const schedule = { workingDays: ["thu"], timeSlots: ["14:00-16:00", "08:00-10:00"] };
-  const at = (time: string) => new Date(`2026-09-24T${time}:00Z`);
-  const online = { availability: "available" as const, availabilityChangedAt: null, schedule };
-
-  it.each([
-    ["at the end of the last slot", online, at("15:00"), true],
-    ["before it ends", online, at("14:59"), false],
-    ["an hour late", online, at("16:00"), false],
-    ["offline", { ...online, availability: "unavailable" as const }, at("15:00"), false],
-    ["back online after hours", { ...online, availabilityChangedAt: at("15:05") }, at("15:10"), false],
-    ["a day the partner did not set", { ...online, schedule: { ...schedule, workingDays: ["fri"] } }, at("15:00"), false],
-    ["no hours set", { ...online, schedule: { workingDays: ["thu"], timeSlots: [] } }, at("15:00"), false],
-    ["no schedule", { ...online, schedule: null }, at("15:00"), false],
-  ])("%s", (_, who, now, due) => {
-    expect(onlineAfterHours(who, now)).toBe(due);
-  });
-
-  it("goes out once a day by push and inbox only, and leaves the installer online", async () => {
-    const h = await harness();
-    const pool = { eligible: async (active: StoredInstaller[]) => active.map((one) => ({ ...one, schedule })), partnerOfOrder: async () => null };
-    const sweep = new SweepInstallationOrdersUseCase(
-      h.orders, new InstallerAssignmentService(h.installers, h.orders, undefined, pool), h.notifier);
-    await h.installers.setAvailability({
-      id: "c1", installerId: "bola", availability: "unavailable", changedAt: NOW, changedBy: { id: "user-bola", name: "bola", role: "INSTALLER" },
-    });
-
-    await sweep.run(at("15:00"));
-    await sweep.run(at("15:10"));
-
-    expect(pushes(h)).toMatchObject([{ title: "You're still online", kind: "availability", id: "" }]);
-    expect((await rows(h)).map((row) => row.type)).toEqual(["availability_reminder"]);
-    expect(await rows(h, "bola")).toEqual([]);
-    expect(channelsSent(h)).toEqual([]);
-    expect((await h.installers.findById("ada"))?.availability).toBe("available");
   });
 });

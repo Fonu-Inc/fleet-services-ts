@@ -89,7 +89,7 @@ export class InstallerAssignmentService {
   }
 
   /** Active installers who may be offered jobs, each with the schedule their partner set. */
-  async candidates(): Promise<InstallerCandidate[]> {
+  private async candidates(): Promise<InstallerCandidate[]> {
     const active = await this.installers.findActive();
     return this.pool ? this.pool.eligible(active) : active;
   }

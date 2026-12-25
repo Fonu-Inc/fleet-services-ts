@@ -19,7 +19,7 @@ function installer(id: string, partnerId: string | null): StoredInstaller {
   return {
     id, userId: `user-${id}`, code: `INS-${id}`, firstName: id, lastName: "Obi", fullName: `${id} Obi`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], partnerId, photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
+    capabilities: ["device_installation"], partnerId, photoKey: null, notificationPreferences: null, displayPreferences: null,
     status: "active", maxActiveJobs: 3, lastActivityAt: null, createdAt: NOW, updatedAt: NOW,
   } as StoredInstaller;
 }

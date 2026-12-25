@@ -57,7 +57,6 @@ import {
   newInstallerDetails,
   personName,
   tallyJobs,
-  availabilityHistoryPage,
   toInstallerView,
   type InstallerDetailsInput,
 } from './support/installer-admin.support';
@@ -236,10 +235,6 @@ export class ManageInstallersUseCases {
     return this.view(await this.partnerInstaller(partnerId, id));
   }
 
-  async availabilityHistoryForPartner(partnerId: string, id: string, query: { page?: number; limit?: number }) {
-    return availabilityHistoryPage(this.installers, (await this.partnerInstaller(partnerId, id)).id, query);
-  }
-
   async suspendForPartner(actor: Staff, partnerId: string, id: string) {
     return this.suspendAs(actor, await this.partnerInstaller(partnerId, id));
   }
@@ -275,8 +270,6 @@ export class ManageInstallersUseCases {
       photoKey: null,
       notificationPreferences: null,
       displayPreferences: null,
-      availability: 'available',
-      availabilityChangedAt: null,
       status: 'invited',
       lastActivityAt: null,
       createdAt: now,

@@ -77,7 +77,6 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
     photoKey: null,
     notificationPreferences: null,
     displayPreferences: null,
-    availability: "available", availabilityChangedAt: null,
     status: "active",
     maxActiveJobs: 3,
     lastActivityAt: null,
@@ -629,7 +628,7 @@ describe("the Installation Jobs page", () => {
     expect(offers.items).toHaveLength(1);
     expect(offers.offerSummary).toEqual({ offers: 1, vehicles: offers.items[0].vehicleCount, devices: offers.items[0].deviceCount, locations: 1 });
     expect(offers.items[0]).toMatchObject({
-      jobNumber: "FL-2200", companyName: "Eko Haulage Ltd", siteContactName: "Ada", siteContactPhone: "+2347014452219",
+      jobNumber: "FL-2200", companyName: "Eko Haulage Ltd", siteContactName: "Ada", siteContactPhone: null, customerEmail: null,
       address: "3 Creek Road", city: "Apapa", state: "Lagos", status: "assigned",
       scheduledAt: "2026-09-26T07:00:00.000Z", scheduledUntil: "2026-09-26T11:00:00.000Z",
     });

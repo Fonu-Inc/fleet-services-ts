@@ -1,5 +1,3 @@
-import type { InstallerSetAvailability } from './installer-preferences';
-
 export const INSTALLER_STATUSES = ['invited', 'active', 'suspended'] as const;
 export type InstallerStatus = (typeof INSTALLER_STATUSES)[number];
 
@@ -52,14 +50,13 @@ export function installerFullName(firstName: string, lastName: string): string {
   return `${firstName} ${lastName}`.trim();
 }
 
-/** Worked out from the account, the installer's own availability and their workload. */
+/** Worked out from the account and their workload. */
 export function availabilityOf(
-  installer: { status: InstallerStatus; maxActiveJobs: number; availability: InstallerSetAvailability },
+  installer: { status: InstallerStatus; maxActiveJobs: number },
   activeJobs: number,
 ): InstallerAvailability {
   if (installer.status === 'invited') return 'not_onboarded';
   if (installer.status === 'suspended') return 'unavailable';
-  if (installer.availability === 'unavailable') return 'unavailable';
   return activeJobs >= installer.maxActiveJobs ? 'at_capacity' : 'available';
 }
 

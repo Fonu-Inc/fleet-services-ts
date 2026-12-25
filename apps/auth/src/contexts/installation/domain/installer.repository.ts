@@ -4,7 +4,7 @@ import type {
   InstallerNotificationPreferences,
   InstallerStatus,
 } from './installer';
-import type { InstallerDisplayPreferences, InstallerSetAvailability, WorkSchedule } from './installer-preferences';
+import type { InstallerDisplayPreferences, WorkSchedule } from './installer-preferences';
 
 export type StoredInstaller = {
   id: string;
@@ -30,10 +30,6 @@ export type StoredInstaller = {
   photoKey: string | null;
   notificationPreferences: InstallerNotificationPreferences | null;
   displayPreferences: Partial<InstallerDisplayPreferences> | null;
-  /** Online or offline, switched only by the installer through setAvailability; save() never writes it. */
-  availability: InstallerSetAvailability;
-  /** Null until they first switch. */
-  availabilityChangedAt: Date | null;
   status: InstallerStatus;
   maxActiveJobs: number;
   lastActivityAt: Date | null;
@@ -43,14 +39,6 @@ export type StoredInstaller = {
 
 /** An installer weighed for a job, with the schedule their partner set. */
 export type InstallerCandidate = StoredInstaller & { schedule?: WorkSchedule | null };
-
-export type AvailabilityChange = {
-  id: string;
-  installerId: string;
-  availability: InstallerSetAvailability;
-  changedAt: Date;
-  changedBy: { id: string; name: string; role: string };
-};
 
 export type InstallerFilters = {
   search?: string;
@@ -71,10 +59,6 @@ export type InstallerPage = { items: StoredInstaller[]; total: number };
 
 export interface InstallerRepository {
   save(installer: StoredInstaller): Promise<void>;
-  /** Switches the installer and logs it in one write; false, with nothing logged, when they already had that status. */
-  setAvailability(change: AvailabilityChange): Promise<boolean>;
-  /** Newest first. */
-  availabilityHistory(installerId: string, page: InstallerPageRequest): Promise<{ items: AvailabilityChange[]; total: number }>;
   findById(id: string): Promise<StoredInstaller | null>;
   findByEmail(email: string): Promise<StoredInstaller | null>;
   findByUserId(userId: string): Promise<StoredInstaller | null>;

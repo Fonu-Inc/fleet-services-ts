@@ -11,7 +11,6 @@ import {
 import {
   DISPLAY_LANGUAGES,
   DISPLAY_TIME_RANGES,
-  INSTALLER_SET_AVAILABILITIES,
   SESSION_TIMEOUT_MINUTES,
 } from '../contexts/installation/domain/installer-preferences';
 import { ChangeSystemPasswordDto } from './change-system-password.dto';
@@ -68,7 +67,7 @@ export class UpdateInstallerNotificationPreferencesDto {
   @IsBoolean()
   newInstallationOffers?: boolean;
 
-  @ApiPropertyOptional({ description: 'Schedule reminders (job_reminder, availability_reminder)' })
+  @ApiPropertyOptional({ description: 'Schedule reminders (job_reminder)' })
   @IsOptional()
   @IsBoolean()
   scheduleReminders?: boolean;
@@ -126,12 +125,6 @@ export class UpdateInstallerSecurityPreferencesDto {
   @ApiProperty({ enum: SESSION_TIMEOUT_MINUTES, description: 'Idle minutes before the portal signs out' })
   @IsIn(SESSION_TIMEOUT_MINUTES)
   sessionTimeoutMinutes!: number;
-}
-
-export class SetInstallerAvailabilityDto {
-  @ApiProperty({ enum: INSTALLER_SET_AVAILABILITIES })
-  @IsIn(INSTALLER_SET_AVAILABILITIES)
-  availability!: string;
 }
 
 export class ChangeInstallerPasswordDto extends ChangeSystemPasswordDto {}

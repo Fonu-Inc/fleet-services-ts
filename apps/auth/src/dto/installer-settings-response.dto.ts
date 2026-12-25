@@ -4,7 +4,6 @@ import { INSTALLER_STATUSES } from '../contexts/installation/domain/installer';
 import {
   DISPLAY_LANGUAGES,
   DISPLAY_TIME_RANGES,
-  INSTALLER_SET_AVAILABILITIES,
   SESSION_TIMEOUT_MINUTES,
 } from '../contexts/installation/domain/installer-preferences';
 
@@ -58,7 +57,7 @@ export class InstallerPasswordChangedResponse extends StandardApiResponse<Instal
 
 export class InstallerNotificationPreferencesSchema {
   @ApiProperty({ description: 'job_assigned' }) newInstallationOffers!: boolean;
-  @ApiProperty({ description: 'job_reminder, availability_reminder' }) scheduleReminders!: boolean;
+  @ApiProperty({ description: 'job_reminder' }) scheduleReminders!: boolean;
   @ApiProperty({ description: 'job_updated, job_cancelled, issue_resolved, device_verified, device_verification_failed, job_withdrawn' })
   jobAndIssueUpdates!: boolean;
   @ApiProperty({ description: 'support_ticket_updated' }) supportTicketUpdates!: boolean;
@@ -82,43 +81,7 @@ export class InstallerDisplayPreferencesResponse extends StandardApiResponse<Ins
   @ApiProperty({ type: InstallerDisplayPreferencesSchema }) data!: InstallerDisplayPreferencesSchema;
 }
 
-export class InstallerAvailabilitySchema {
-  @ApiProperty({ enum: INSTALLER_SET_AVAILABILITIES, description: 'available: online. unavailable: offline, offered no new jobs.' })
-  availability!: string;
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Null until the installer first switches.' })
-  availabilityChangedAt!: string | null;
-}
-
-export class InstallerAvailabilityResponse extends StandardApiResponse<InstallerAvailabilitySchema> {
-  @ApiProperty({ type: InstallerAvailabilitySchema }) data!: InstallerAvailabilitySchema;
-}
-
-export class AvailabilityChangedBySchema {
-  @ApiProperty() id!: string;
-  @ApiProperty() name!: string;
-  @ApiProperty({ example: 'INSTALLER' }) role!: string;
-}
-
-export class AvailabilityChangeSchema {
-  @ApiProperty() id!: string;
-  @ApiProperty({ enum: INSTALLER_SET_AVAILABILITIES }) availability!: string;
-  @ApiProperty({ format: 'date-time' }) changedAt!: string;
-  @ApiProperty({ type: AvailabilityChangedBySchema, description: 'From the session that made the change.' })
-  changedBy!: AvailabilityChangedBySchema;
-}
-
-export class AvailabilityHistorySchema {
-  @ApiProperty({ type: [AvailabilityChangeSchema], description: 'Newest first.' }) items!: AvailabilityChangeSchema[];
-  @ApiProperty() page!: number;
-  @ApiProperty() limit!: number;
-  @ApiProperty() total!: number;
-}
-
-export class AvailabilityHistoryResponse extends StandardApiResponse<AvailabilityHistorySchema> {
-  @ApiProperty({ type: AvailabilityHistorySchema }) data!: AvailabilityHistorySchema;
-}
-
-export class InstallerWorkPreferencesSchema extends InstallerAvailabilitySchema {
+export class InstallerWorkPreferencesSchema {
   @ApiProperty({ type: [String], example: ['mon', 'tue'], description: 'Read-only; set by the device partner. Empty: any day.' })
   workingDays!: string[];
   @ApiProperty({ type: [String], example: ['08:00-10:00'], description: 'Read-only; set by the device partner, Lagos time. Empty: any slot.' })

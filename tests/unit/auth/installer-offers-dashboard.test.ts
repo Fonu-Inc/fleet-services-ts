@@ -38,7 +38,7 @@ function installer(id: string, overrides: Partial<StoredInstaller> = {}): Stored
   return {
     id, userId: `user-${id}`, partnerId: null, code: `INS-${id}`, firstName: id, lastName: "Installer", fullName: `${id} Installer`,
     email: `${id}@fieldops.ng`, phoneNumber: "+2348031234567", team: "", state: "Lagos", city: "Ikeja", serviceAreas: ["Lagos"],
-    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null, availability: "available", availabilityChangedAt: null,
+    capabilities: ["device_installation"], photoKey: null, notificationPreferences: null, displayPreferences: null,
     status: "active", maxActiveJobs: 3,
     lastActivityAt: null, createdAt: NOW, updatedAt: NOW, ...overrides,
   };
@@ -278,9 +278,32 @@ describe("the installer dashboard", () => {
     expect(offers.items.map((item) => item.jobId)).toEqual(["am", "pm", "x1", "x2", "x3"]);
     expect(offers.items[1]).toEqual({
       jobId: "pm", jobNumber: "FL-pm", companyName: "Eko Haulage Ltd", siteContactName: "Eko Haulage Ltd",
-      siteContactPhone: "+2348021184471", siteContactEmail: "fleet@pm.ng", address: "3 Creek Road", city: "Apapa", state: "Lagos", position: null,
+      siteContactPhone: null, siteContactEmail: null, address: "3 Creek Road", city: "Apapa", state: "Lagos", position: null,
       scheduledAt: "2026-09-26T11:00:00.000Z", scheduledUntil: "2026-09-26T16:00:00.000Z", status: "assigned",
     });
+  });
+
+  const accepted = { acceptedAt: NOW };
+  it.each([
+    ["an offer", { status: "assigned" }, false],
+    ["an ignored offer gone overdue", { status: "overdue" }, false],
+    ["an offer cancelled", { status: "cancelled" }, false],
+    ["an issue reported on an offer", { status: "issue_reported", preExceptionStatus: "assigned" }, false],
+    ["an issue reported on an ignored offer", { status: "issue_reported", preExceptionStatus: "overdue" }, false],
+    ["an accepted job", { status: "scheduled", ...accepted }, true],
+    ["an accepted job gone overdue", { status: "overdue", ...accepted }, true],
+    ["an accepted job cancelled", { status: "cancelled", ...accepted }, true],
+    ["an issue on an accepted job", { status: "issue_reported", preExceptionStatus: "scheduled", ...accepted }, true],
+    ["an ignored offer started late", { status: "in_progress", startedAt: NOW }, true],
+  ] as const)("shows the customer's phone and email only after acceptance: %s", async (_, state, shown) => {
+    await h.job("j", { ...mine, ...state, scheduledDate: day("2026-09-25") }, "Eko Haulage Ltd");
+    const contact = shown ? { phone: "+2348021184471", email: "fleet@j.ng" } : { phone: null, email: null };
+
+    const { customer } = await h.jobs.detail("user-ada", "j");
+    expect(customer).toMatchObject({ ...contact, contactName: "Eko Haulage Ltd" });
+    const scope = state.status === "cancelled" ? "history" : "active";
+    const [item] = (await h.jobs.list("user-ada", { scope })).items;
+    expect(item).toMatchObject({ siteContactPhone: contact.phone, customerEmail: contact.email, siteContactName: "Eko Haulage Ltd" });
   });
 
   it("splits today's and upcoming jobs on the Lagos day", async () => {

@@ -315,11 +315,6 @@ export class PartnerPortalUseCases {
     return this.getInstaller(token, id);
   }
 
-  async installerAvailabilityHistory(token: string, id: string, query: { page?: number; limit?: number }) {
-    const { partner } = await this.caller(token, 'installer.team.read');
-    return this.installers.availabilityHistoryForPartner(partner.id, id, query);
-  }
-
   async suspendInstaller(token: string, id: string) {
     const caller = await this.caller(token, 'installer.team.manage');
     return this.installers.suspendForPartner(this.actor(caller), caller.partner.id, id);
