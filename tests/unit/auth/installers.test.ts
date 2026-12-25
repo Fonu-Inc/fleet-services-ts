@@ -19,7 +19,14 @@ import {
 import { InstallerAccountsAdapter } from '../../../apps/auth/src/contexts/installation/infrastructure/accounts/installer-accounts.adapter';
 import { InstallerLoginUseCase } from '../../../apps/auth/src/contexts/installation/application/use-cases/installer-login.use-case';
 import { InMemoryTwoFactorRepository } from '../../../apps/auth/src/mikro-two-factor.repository';
-import { InvalidChallengeError, TwoFactorLogin } from '../../../apps/auth/src/two-factor-login.use-case';
+import { loginFailureReason } from '../../../apps/auth/src/login-events';
+import { PasskeyRefusedError, userHandle } from '../../../apps/auth/src/passkey-sign-in';
+import { InMemoryPasskeyRepository } from '../../../apps/auth/src/passkey.repository';
+import { withoutAuthenticator } from '../../../apps/auth/src/two-factor.repository';
+import { InvalidChallengeError, TwoFactorLogin, challengeBody } from '../../../apps/auth/src/two-factor-login.use-case';
+import { InvalidTwoFactorCodeError, hashRecoveryCode } from '../../../apps/auth/src/two-factor.use-cases';
+import { readNewPasskey, relyingParty } from '../../../apps/auth/src/webauthn';
+import { softwareAuthenticator } from './software-authenticator';
 import { PinLogin } from '../../../apps/auth/src/pin-login.use-case';
 import { InMemoryPinRepository } from '../../../apps/auth/src/pin.repository';
 import { WrongPinError } from '../../../apps/auth/src/pin.use-cases';
@@ -243,6 +250,8 @@ describe('accepting an installer invite', () => {
   });
 });
 
+const ORIGIN = 'https://installer.example.com';
+
 describe('installer sign-in', () => {
   function signIn(
     role: string,
@@ -250,17 +259,19 @@ describe('installer sign-in', () => {
     installers: InMemoryInstallerRepository,
     enrolments = new InMemoryTwoFactorRepository(),
     pins = new InMemoryPinRepository(),
+    passkeys = new InMemoryPasskeyRepository(),
+    settings?: { rememberPasswordSignIn: () => Promise<void> },
   ) {
     const identity = { verifyCredentials: async (email: string) => AuthUser.create({ id: 'u1', email, role, tenantId }) };
     const tokens = { issueAccessToken: () => 'access', issueRefreshToken: () => 'refresh' };
     const login = new LoginUseCase(identity as never, tokens as never, new InMemorySessionStore());
     const users = { findById: async () => ({ id: 'u1', email: credentials.email, passwordHash: 'x', role, tenantId }) };
     const cipher = { encrypt: (s: string) => ({ ciphertext: s }), decrypt: (c: string) => c };
-    const config = { adminTwoFactorRequired: false, auth: { jwtSecret: 'challenge-secret' } };
-    const twoFactor = new TwoFactorLogin(login, users as never, enrolments, cipher as never, config as never);
+    const config = { adminTwoFactorRequired: false, auth: { jwtSecret: 'challenge-secret' }, app: { installerAppUrl: ORIGIN } };
+    const twoFactor = new TwoFactorLogin(login, users as never, enrolments, cipher as never, config as never, passkeys);
     const hasher = { hash: async (v: string) => `h:${v}`, verify: async (v: string, stored: string) => stored === `h:${v}` };
     const pinLogin = new PinLogin(pins, hasher as never, twoFactor, config as never);
-    return new InstallerLoginUseCase(login, installers, twoFactor, undefined, pinLogin);
+    return new InstallerLoginUseCase(login, installers, twoFactor, undefined, pinLogin, settings as never);
   }
 
   async function enrolled() {
@@ -298,9 +309,38 @@ describe('installer sign-in', () => {
 
   const asked = async (flow: ReturnType<typeof signIn>) => {
     const started = await flow.execute({ ...credentials, pinStep: true });
-    if (started.kind !== 'pin') throw new Error(`expected a PIN step, got ${started.kind}`);
+    if (started.kind !== 'enrolment') throw new Error(`expected the two-factor offer, got ${started.kind}`);
+    return flow.skipTwoFactor(started.challengeToken);
+  };
+  const owed = async (flow: ReturnType<typeof signIn>, pinStep: boolean) => {
+    const started = await flow.execute({ ...credentials, pinStep });
+    if (started.kind !== 'code') throw new Error(`expected a code step, got ${started.kind}`);
     return started;
   };
+  const pinAfter = async (step: ReturnType<ReturnType<typeof signIn>['completeTwoFactor']>) => {
+    const done = await step;
+    if (!('kind' in done)) throw new Error('expected the PIN step, got a session');
+    return done;
+  };
+  const sessionAfter = async (step: ReturnType<ReturnType<typeof signIn>['completeTwoFactor']>) => {
+    const done = await step;
+    if ('kind' in done) throw new Error('expected a session, got the PIN step');
+    return done;
+  };
+
+  async function withPasskey(enrolments = new InMemoryTwoFactorRepository()) {
+    const passkeys = new InMemoryPasskeyRepository();
+    const key = softwareAuthenticator();
+    const { credentialId, publicKey } = readNewPasskey(
+      key.create({ challenge: 'c', rp: { id: 'installer.example.com' }, user: { id: userHandle('u1') } }, ORIGIN) as never,
+      relyingParty(ORIGIN),
+    );
+    await passkeys.add({ id: 'p1', userId: 'u1', credentialId, publicKey, signCount: 0, name: 'Chrome on Mac', createdAt: new Date(), lastUsedAt: null });
+    const existing = await enrolments.findByUserId('u1');
+    const hashes = ['aaaaa-bbbbb', 'ccccc-ddddd'].map(hashRecoveryCode);
+    await enrolments.save(existing ? { ...existing, recoveryCodeHashes: hashes } : withoutAuthenticator(null, 'u1', hashes));
+    return { enrolments, passkeys, key };
+  }
 
   it('has the app choose a PIN the first time, then asks for it, each challenge working once', async () => {
     const installers = await installerWith('active');
@@ -347,10 +387,187 @@ describe('installer sign-in', () => {
     await expect(flow.completePin('made.up', '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
   });
 
-  it('still asks for the authenticator code when it is on, PIN step or not', async () => {
+  it('has the app take the code first, then the PIN', async () => {
+    const { enrolments, secret } = await enrolled();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments);
+    const started = await owed(flow, true);
+    expect(started.methods).toEqual(['authenticator']);
+    await expect(flow.completeTwoFactor(started.challengeToken, '000000')).rejects.toBeInstanceOf(InvalidTwoFactorCodeError);
+
+    const pin = await pinAfter(flow.completeTwoFactor(started.challengeToken, totpCodeAt(secret, Date.now())));
+    expect(pin).toEqual({ kind: 'pin', step: 'set_pin', challengeToken: expect.any(String) });
+    expect((await flow.completePin(pin.challengeToken, '1234')).user.role).toBe('INSTALLER');
+    await expect(flow.completeTwoFactor(started.challengeToken, totpCodeAt(secret, Date.now()))).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('never lets an owed code be skipped, and takes only a current offer', async () => {
     const { enrolments } = await enrolled();
     const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments);
-    expect((await flow.execute({ ...credentials, pinStep: true })).kind).toBe('code');
+    for (const pinStep of [true, false]) {
+      await expect(flow.skipTwoFactor((await owed(flow, pinStep)).challengeToken)).rejects.toBeInstanceOf(InvalidChallengeError);
+    }
+    const plain = signIn('INSTALLER', 'system', await installerWith('active'));
+    const pin = await asked(plain);
+    await expect(plain.skipTwoFactor(pin.challengeToken)).rejects.toBeInstanceOf(InvalidChallengeError);
+    await expect(plain.completePin('made.up', '1234')).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('offers the app two-factor without turning it on, and turns it on with a right code', async () => {
+    const enrolments = new InMemoryTwoFactorRepository();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments);
+    const offer = await flow.execute({ ...credentials, pinStep: true });
+    if (offer.kind !== 'enrolment') throw new Error(offer.kind);
+    expect(challengeBody(offer)).toEqual({
+      twoFactorRequired: true, step: 'enrolment', optional: true, challengeToken: offer.challengeToken,
+      enrolment: { secret: offer.secret, otpauthUri: offer.otpauthUri },
+    });
+    expect((await flow.execute(credentials)).kind).toBe('session');
+
+    await expect(flow.completeTwoFactor(offer.challengeToken, '000000')).rejects.toBeInstanceOf(InvalidTwoFactorCodeError);
+    const pin = await pinAfter(flow.completeTwoFactor(offer.challengeToken, totpCodeAt(offer.secret, Date.now())));
+    expect(pin.recoveryCodes).toHaveLength(8);
+    expect(challengeBody(pin)).toMatchObject({ pinRequired: true, step: 'set_pin', recoveryCodes: pin.recoveryCodes });
+    await expect(flow.skipTwoFactor(offer.challengeToken)).rejects.toBeInstanceOf(InvalidChallengeError);
+    expect((await owed(flow, false)).methods).toEqual(['authenticator', 'recovery_code']);
+  });
+
+  it('gives 15 minutes for the offer and for the PIN after setting up, 5 for the rest', async () => {
+    vi.useFakeTimers();
+    try {
+      const enrolments = new InMemoryTwoFactorRepository();
+      const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments);
+      const offer = await flow.execute({ ...credentials, pinStep: true });
+      if (offer.kind !== 'enrolment') throw new Error(offer.kind);
+      vi.advanceTimersByTime(14 * 60_000);
+      const pin = await pinAfter(flow.completeTwoFactor(offer.challengeToken, totpCodeAt(offer.secret, Date.now())));
+      vi.advanceTimersByTime(14 * 60_000);
+      await flow.completePin(pin.challengeToken, '1234');
+
+      const code = await owed(flow, true);
+      vi.advanceTimersByTime(6 * 60_000);
+      await expect(flow.completeTwoFactor(code.challengeToken, totpCodeAt(offer.secret, Date.now()))).rejects.toBeInstanceOf(InvalidChallengeError);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes a passkey after the password on the portal, once per challenge', async () => {
+    const { enrolments, passkeys, key } = await withPasskey();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, passkeys);
+    const started = await owed(flow, false);
+    expect(started.methods).toEqual(['passkey', 'recovery_code']);
+    expect(started.passkey).toMatchObject({ rpId: 'installer.example.com', allowCredentials: [{ type: 'public-key', id: key.id }], userVerification: 'required' });
+
+    const answer = key.get(started.passkey!, ORIGIN);
+    const { session, secondFactor } = await flow.completePasskey(started.challengeToken, answer);
+    expect([session.user.role, secondFactor]).toEqual(['INSTALLER', 'passkey']);
+    expect((await passkeys.listFor('u1'))[0]!.lastUsedAt).toBeInstanceOf(Date);
+    await expect(flow.completePasskey(started.challengeToken, answer)).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('lets either answer the same challenge when both are on, and refuses a passkey answer from another sign-in', async () => {
+    const both = await enrolled();
+    const { enrolments, passkeys, key } = await withPasskey(both.enrolments);
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, passkeys);
+    const old = await owed(flow, false);
+    expect(old.methods).toEqual(['passkey', 'authenticator', 'recovery_code']);
+    await sessionAfter(flow.completeTwoFactor(old.challengeToken, totpCodeAt(both.secret, Date.now())));
+
+    const now = await owed(flow, false);
+    await expect(flow.completePasskey(now.challengeToken, key.get(old.passkey!, ORIGIN))).rejects.toBeInstanceOf(PasskeyRefusedError);
+    expect((await sessionAfter(flow.completeTwoFactor(now.challengeToken, 'aaaaa-bbbbb'))).secondFactor).toBe('recovery_code');
+  });
+
+  it('refuses a bad passkey answer, naming the account, without spending the challenge or counting toward an IP block', async () => {
+    const { enrolments, passkeys, key } = await withPasskey();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, passkeys);
+    const { challengeToken, passkey } = await owed(flow, false);
+    const genuine = key.get(passkey!, ORIGIN, { signCount: 3 });
+    const bad = [
+      key.get(passkey!, 'https://evil.example.com'),
+      key.get(passkey!, ORIGIN, { rpId: 'evil.example.com' }),
+      key.get(passkey!, ORIGIN, { flags: 0x01 }),
+      key.get(passkey!, ORIGIN, { type: 'webauthn.create' }),
+      key.get(passkey!, ORIGIN, { userHandle: userHandle('u2') }),
+      softwareAuthenticator().get(passkey!, ORIGIN),
+      ...['AAAA', softwareAuthenticator().get(passkey!, ORIGIN).response.signature, undefined].map((signature) => ({
+        ...genuine, response: { ...genuine.response, signature },
+      })),
+      null, {}, { id: 'x', response: {} },
+    ];
+    for (const credential of bad) {
+      const refused = await flow.completePasskey(challengeToken, credential).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(PasskeyRefusedError);
+      expect((refused as PasskeyRefusedError).user.id).toBe('u1');
+      expect(loginFailureReason(refused)).toBe('mfa_failed');
+    }
+    // A security key does not name the account.
+    await flow.completePasskey(challengeToken, { ...genuine, response: { ...genuine.response, userHandle: null } });
+
+    const copied = await owed(flow, false);
+    await expect(flow.completePasskey(copied.challengeToken, key.get(copied.passkey!, ORIGIN, { signCount: 3 }))).rejects.toBeInstanceOf(PasskeyRefusedError);
+  });
+
+  it('has the app ask a passkey-only account for a recovery code, and never takes a passkey there', async () => {
+    const { enrolments, passkeys, key } = await withPasskey();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, passkeys);
+    const started = await owed(flow, true);
+    expect(started).toEqual({ kind: 'code', challengeToken: expect.any(String), methods: ['recovery_code'] });
+
+    const portal = await owed(flow, false);
+    await expect(flow.completePasskey(started.challengeToken, key.get(portal.passkey!, ORIGIN))).rejects.toBeInstanceOf(InvalidChallengeError);
+    expect((await pinAfter(flow.completeTwoFactor(started.challengeToken, 'aaaaa-bbbbb'))).step).toBe('set_pin');
+    await expect(flow.completeTwoFactor((await owed(flow, true)).challengeToken, 'aaaaa-bbbbb')).rejects.toBeInstanceOf(InvalidTwoFactorCodeError);
+  });
+
+  it('kills a challenge or an offer when the account changes after it', async () => {
+    const { enrolments, passkeys, key } = await withPasskey();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, passkeys);
+    const started = await owed(flow, false);
+    const removed = (await passkeys.remove('u1', 'p1'))!;
+    await expect(flow.completePasskey(started.challengeToken, key.get(started.passkey!, ORIGIN))).rejects.toBeInstanceOf(InvalidChallengeError);
+    await expect(flow.completeTwoFactor(started.challengeToken, 'aaaaa-bbbbb')).rejects.toBeInstanceOf(InvalidChallengeError);
+
+    const offer = await flow.execute({ ...credentials, pinStep: true });
+    if (offer.kind !== 'enrolment') throw new Error(offer.kind);
+    await passkeys.add(removed);
+    await expect(flow.skipTwoFactor(offer.challengeToken)).rejects.toBeInstanceOf(InvalidChallengeError);
+    await expect(flow.completeTwoFactor(offer.challengeToken, totpCodeAt(offer.secret, Date.now()))).rejects.toBeInstanceOf(InvalidChallengeError);
+  });
+
+  it('still asks for the passkey when its recovery row is missing', async () => {
+    const { passkeys, key } = await withPasskey();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), undefined, undefined, passkeys);
+    const started = await owed(flow, false);
+    expect(started.methods).toEqual(['passkey']);
+    expect((await flow.completePasskey(started.challengeToken, key.get(started.passkey!, ORIGIN))).session.user.role).toBe('INSTALLER');
+  });
+
+  it('refuses every second step for an installer suspended since the password', async () => {
+    const [one, two] = [await withPasskey(), await withPasskey()];
+    const installers = await installerWith('active');
+    const flow = signIn('INSTALLER', 'system', installers, one.enrolments, undefined, one.passkeys);
+    const phone = signIn('INSTALLER', 'system', installers, two.enrolments, undefined, two.passkeys);
+    const plain = signIn('INSTALLER', 'system', installers);
+    const [portal, app, offer] = [await owed(flow, false), await owed(phone, true), await plain.execute({ ...credentials, pinStep: true })];
+    await installers.save({ ...(await installers.findById('i1'))!, status: 'suspended' });
+
+    await expect(flow.completePasskey(portal.challengeToken, one.key.get(portal.passkey!, ORIGIN))).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(phone.completeTwoFactor(app.challengeToken, 'ccccc-ddddd')).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(plain.skipTwoFactor(offer.kind === 'enrolment' ? offer.challengeToken : '')).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('remembers a portal sign-in, with or without the second step, so a passkey can be added next', async () => {
+    const settings = { rememberPasswordSignIn: vi.fn(async () => {}) };
+    await signIn('INSTALLER', 'system', await installerWith('active'), undefined, undefined, undefined, settings).execute(credentials);
+    expect(settings.rememberPasswordSignIn).toHaveBeenCalledWith('u1', 'access');
+
+    const { enrolments, secret } = await enrolled();
+    const flow = signIn('INSTALLER', 'system', await installerWith('active'), enrolments, undefined, undefined, settings);
+    const started = await owed(flow, false);
+    expect(settings.rememberPasswordSignIn).toHaveBeenCalledTimes(1);
+    await flow.completeTwoFactor(started.challengeToken, totpCodeAt(secret, Date.now()));
+    expect(settings.rememberPasswordSignIn).toHaveBeenCalledTimes(2);
   });
 
   it('asks an enrolled installer for a code before opening a session', async () => {
@@ -363,7 +580,7 @@ describe('installer sign-in', () => {
     expect((await installers.findById('i1'))?.lastActivityAt).toBeNull();
 
     const challenge = started.kind === 'code' ? started.challengeToken : '';
-    const done = await flow.completeTwoFactor(challenge, totpCodeAt(secret, Date.now()));
+    const done = await sessionAfter(flow.completeTwoFactor(challenge, totpCodeAt(secret, Date.now())));
     expect(done.session.user.role).toBe('INSTALLER');
     expect((await installers.findById('i1'))?.lastActivityAt).not.toBeNull();
   });

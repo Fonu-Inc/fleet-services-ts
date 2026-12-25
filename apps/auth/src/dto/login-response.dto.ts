@@ -33,6 +33,21 @@ export class TwoFactorChallengeSchema {
   challengeToken!: string;
 }
 
+export class InstallerCodeChallengeSchema extends TwoFactorChallengeSchema {
+  @ApiProperty({ enum: ['passkey', 'authenticator', 'recovery_code'], isArray: true, description: 'What this account can answer with. Never passkey on the app.' })
+  methods!: string[];
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    description: 'Portal only, when methods has passkey: WebAuthn options for PublicKeyCredential.parseRequestOptionsFromJSON. Finish at POST /auth/installer/login/passkey.',
+  })
+  passkey?: Record<string, unknown>;
+}
+
+export class InstallerCodeChallengeResponse extends StandardApiResponse<InstallerCodeChallengeSchema> {
+  @ApiProperty({ type: InstallerCodeChallengeSchema }) data!: InstallerCodeChallengeSchema;
+}
+
 export class TwoFactorChallengeResponse extends StandardApiResponse<TwoFactorChallengeSchema> {
   @ApiProperty({ type: TwoFactorChallengeSchema }) data!: TwoFactorChallengeSchema;
 }
@@ -40,30 +55,14 @@ export class TwoFactorChallengeResponse extends StandardApiResponse<TwoFactorCha
 export class PinChallengeSchema {
   @ApiProperty({ enum: [true] }) pinRequired!: true;
   @ApiProperty({ enum: ['pin', 'set_pin'], description: 'set_pin: no PIN yet, the one sent becomes it.' }) step!: 'pin' | 'set_pin';
-  @ApiProperty({ description: 'Send back with the PIN to POST /auth/installer/login/pin. Lasts five minutes and works once.' })
+  @ApiProperty({ description: 'Send back with the PIN to POST /auth/installer/login/pin. Lasts five minutes, or fifteen after an enrolment, and works once.' })
   challengeToken!: string;
+  @ApiPropertyOptional({ type: [String], description: 'Only when the code just turned two-factor on. Shown once.' })
+  recoveryCodes?: string[];
 }
 
 export class PinChallengeResponse extends StandardApiResponse<PinChallengeSchema> {
   @ApiProperty({ type: PinChallengeSchema }) data!: PinChallengeSchema;
-}
-
-/** The installer sign-in: a session, a code challenge, or, with pinStep, a PIN challenge. */
-export function ApiInstallerLoginResponse() {
-  return applyDecorators(
-    ApiExtraModels(LoginSessionResponse, TwoFactorChallengeResponse, PinChallengeResponse),
-    ApiResponse({
-      status: 201,
-      description: 'Signed in, or a step is owed: twoFactorRequired or pinRequired marks which',
-      schema: {
-        oneOf: [
-          { $ref: getSchemaPath(LoginSessionResponse) },
-          { $ref: getSchemaPath(TwoFactorChallengeResponse) },
-          { $ref: getSchemaPath(PinChallengeResponse) },
-        ],
-      },
-    }),
-  );
 }
 
 /** A session, or, for someone who turned two-factor on, the challenge the code step needs. */
@@ -122,6 +121,46 @@ export function ApiAdminLoginResponse() {
           { $ref: getSchemaPath(EnrolmentChallengeResponse) },
         ],
       },
+    }),
+  );
+}
+
+export class OptionalEnrolmentSchema extends EnrolmentChallengeSchema {
+  @ApiProperty({ enum: [true], description: 'An offer: POST /auth/installer/login/two-factor/skip turns it down.' }) optional!: true;
+  @ApiProperty({ description: 'Send back with the first code to POST /auth/installer/login/two-factor, or to its skip. Lasts fifteen minutes.' })
+  declare challengeToken: string;
+}
+
+export class OptionalEnrolmentResponse extends StandardApiResponse<OptionalEnrolmentSchema> {
+  @ApiProperty({ type: OptionalEnrolmentSchema }) data!: OptionalEnrolmentSchema;
+}
+
+/** The installer sign-in: a session, a challenge, or, on the app, an offer to set two-factor up. */
+export function ApiInstallerLoginResponse() {
+  return applyDecorators(
+    ApiExtraModels(LoginSessionResponse, InstallerCodeChallengeResponse, OptionalEnrolmentResponse),
+    ApiResponse({
+      status: 201,
+      description: 'Signed in, or twoFactorRequired: step is "code", or, only with pinStep: true, "enrolment" with optional: true',
+      schema: {
+        oneOf: [
+          { $ref: getSchemaPath(LoginSessionResponse) },
+          { $ref: getSchemaPath(InstallerCodeChallengeResponse) },
+          { $ref: getSchemaPath(OptionalEnrolmentResponse) },
+        ],
+      },
+    }),
+  );
+}
+
+/** The installer code step: a session on the portal, the PIN challenge on the app. */
+export function ApiInstallerTwoFactorResponse() {
+  return applyDecorators(
+    ApiExtraModels(LoginSessionResponse, PinChallengeResponse),
+    ApiResponse({
+      status: 201,
+      description: 'Signed in, or pinRequired for a challenge that began with pinStep: true',
+      schema: { oneOf: [{ $ref: getSchemaPath(LoginSessionResponse) }, { $ref: getSchemaPath(PinChallengeResponse) }] },
     }),
   );
 }

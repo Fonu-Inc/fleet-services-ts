@@ -10,10 +10,11 @@ import { EmailNotVerifiedError, ForbiddenError, SESSION_STORE } from './contexts
 import type { SessionStore } from './contexts/auth/session/domain/ports/session-store.port';
 import { InstallerLoginUseCase } from './contexts/installation/application/use-cases/installer-login.use-case';
 import { ApiErrorResponse, ApiValidationErrorBody, CodeAttemptsLimited } from './dto/api-error.dto';
-import { ApiInstallerLoginResponse, LoginSessionResponse } from './dto/login-response.dto';
+import { ApiInstallerLoginResponse, ApiInstallerTwoFactorResponse, LoginSessionResponse, PinChallengeResponse } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
+import { LoginPasskeyDto } from './dto/passkey.dto';
 import { ForgotPinDto, LoginPinDto } from './dto/pin.dto';
-import { LoginTwoFactorDto } from './dto/two-factor.dto';
+import { LoginChallengeDto, LoginTwoFactorDto } from './dto/two-factor.dto';
 import { IpBlockGuard } from './ip-block.guard';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
@@ -44,7 +45,7 @@ export class InstallerAuthController extends BaseAuthController {
   @ApiOperation({
     summary: 'Sign in to the installer portal',
     description:
-      'Answers with a session, or, for an installer who turned two-factor on, with a challenge to finish at POST /auth/installer/login/two-factor. With pinStep: true it answers a PIN challenge to finish at POST /auth/installer/login/pin.',
+      'Answers with a session, or, for an installer with an authenticator or a passkey, with a challenge to finish at POST /auth/installer/login/two-factor or, with a passkey, at POST /auth/installer/login/passkey. With pinStep: true (the installer app) the answer is that code challenge, or an optional enrolment challenge for someone with neither; the PIN challenge comes after it.',
   })
   @ApiInstallerLoginResponse()
   @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
@@ -77,11 +78,11 @@ export class InstallerAuthController extends BaseAuthController {
   @ApiOperation({
     summary: 'Finish installer app sign-in with the PIN',
     description:
-      'Takes the challenge from POST /auth/installer/login with pinStep: true. For step set_pin the PIN sent becomes the account\'s PIN. Five wrong PINs finish the challenge (attemptsLeft 0); start again with the password.',
+      'Takes the PIN challenge the two-factor step or its skip answered. For step set_pin the PIN sent becomes the account\'s PIN. Five wrong PINs finish the challenge (attemptsLeft 0); start again with the password.',
   })
   @ApiCreatedResponse({ description: 'Signed in', type: LoginSessionResponse })
   @ApiErrorResponse(400, 'pin is not exactly 4 digits, or challengeToken is missing', ApiValidationErrorBody)
-  @ApiErrorResponse(401, '{ message: "Incorrect PIN", attemptsLeft }, or "This sign-in has expired; start again" for an expired, used or forged challenge')
+  @ApiErrorResponse(401, '{ message: "Incorrect PIN", attemptsLeft }, or { message: "This sign-in has expired; start again", code: "sign_in_expired" } for an expired, used or forged challenge')
   @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
   @ApiErrorResponse(404, 'The installer was suspended since the password step. Answered as a missing route.')
   @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
@@ -137,13 +138,13 @@ export class InstallerAuthController extends BaseAuthController {
   @ApiOperation({
     summary: 'Finish installer sign-in with a code',
     description:
-      'Takes the challenge from POST /auth/installer/login and a code from the authenticator, or a recovery code. Each challenge and each recovery code works once.',
+      'Takes the challenge from POST /auth/installer/login and a code from the authenticator, or a recovery code. Each challenge and each recovery code works once. A challenge that began with pinStep: true answers the PIN challenge, with recoveryCodes after an enrolment.',
   })
-  @ApiCreatedResponse({ description: 'Signed in', type: LoginSessionResponse })
+  @ApiInstallerTwoFactorResponse()
   @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
   @ApiErrorResponse(
     401,
-    '"That code is not valid", or "This sign-in has expired; start again" for an expired, used, forged or other portal\'s challenge',
+    '"That code is not valid", or { message: "This sign-in has expired; start again", code: "sign_in_expired" } for an expired, used, forged or other portal\'s challenge',
   )
   @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
   @ApiErrorResponse(404, 'The installer was suspended since the password step. Answered as a missing route.')
@@ -155,14 +156,65 @@ export class InstallerAuthController extends BaseAuthController {
     @Headers(APP_CHECK_HEADER) appCheckToken?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
-    const { session, secondFactor } = await this.runAuthUseCase(() =>
+    const done = await this.runAuthUseCase(() =>
       this.asMissingRoute('/auth/installer/login/two-factor', () =>
         this.loginEvents.recordingFailure(origin, null, () =>
           this.installerLogin.completeTwoFactor(payload.challengeToken, payload.code),
         ),
       ),
     );
-    await this.markMobile(session, appCheckToken);
+    if ('kind' in done) return challengeBody(done);
+    await this.markMobile(done.session, appCheckToken);
+    this.recordSignInLater(done.session, origin, done.secondFactor);
+    return done.session;
+  }
+
+  @Post('login/two-factor/skip')
+  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
+  @ApiOperation({
+    summary: 'Turn down the installer app\'s offer to set up two-factor',
+    description: 'Takes the optional enrolment challenge from POST /auth/installer/login with pinStep: true and goes on to the PIN. A code that is owed cannot be skipped.',
+  })
+  @ApiCreatedResponse({ description: 'The PIN is next', type: PinChallengeResponse })
+  @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
+  @ApiErrorResponse(401, '{ message: "This sign-in has expired; start again", code: "sign_in_expired" } for anything but a current optional enrolment challenge')
+  @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
+  @ApiErrorResponse(404, 'The installer was suspended since the password step. Answered as a missing route.')
+  @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
+  async skipTwoFactor(@Body(BodyOrDataPipe) payload: LoginChallengeDto) {
+    return challengeBody(
+      await this.runAuthUseCase(() =>
+        this.asMissingRoute('/auth/installer/login/two-factor/skip', () => this.installerLogin.skipTwoFactor(payload.challengeToken)),
+      ),
+    );
+  }
+
+  @Post('login/passkey')
+  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
+  @ApiOperation({
+    summary: 'Finish installer portal sign-in with a passkey',
+    description: 'Takes the challenge from POST /auth/installer/login whose methods include "passkey", in place of a code. Each challenge works once.',
+  })
+  @ApiCreatedResponse({ description: 'Signed in', type: LoginSessionResponse })
+  @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
+  @ApiErrorResponse(401, '"That passkey did not work. Try again or use another way.", or { message: "This sign-in has expired; start again", code: "sign_in_expired" }')
+  @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
+  @ApiErrorResponse(404, 'The installer was suspended since the password step. Answered as a missing route.')
+  @ApiErrorResponse(429, '"Too many login attempts, please try again later"')
+  @ApiErrorResponse(503, '{ message, code: "maintenance_mode" }')
+  async loginPasskey(
+    @Body(BodyOrDataPipe) payload: LoginPasskeyDto,
+    @Req() req: { ip?: string },
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    const origin = loginOrigin(req, userAgent);
+    const { session, secondFactor } = await this.runAuthUseCase(() =>
+      this.asMissingRoute('/auth/installer/login/passkey', () =>
+        this.loginEvents.recordingFailure(origin, null, () =>
+          this.installerLogin.completePasskey(payload.challengeToken, payload.credential),
+        ),
+      ),
+    );
     this.recordSignInLater(session, origin, secondFactor);
     return session;
   }

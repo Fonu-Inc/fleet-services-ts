@@ -5,6 +5,7 @@ import { AuthUser } from '../../../apps/auth/src/contexts/auth/session/domain/en
 import { LoginUseCase, type LoginAudience } from '../../../apps/auth/src/contexts/auth/session/application/use-cases/login.use-case';
 import { InMemorySessionStore } from '../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-session.store';
 import { InMemoryUserRepository } from '../../../apps/auth/src/contexts/auth/session/infrastructure/in-memory-user.repository';
+import { InMemoryPasskeyRepository } from '../../../apps/auth/src/passkey.repository';
 import { InMemoryTwoFactorRepository } from '../../../apps/auth/src/mikro-two-factor.repository';
 import { issueChallengeToken } from '../../../apps/auth/src/two-factor-login';
 import {
@@ -41,7 +42,7 @@ async function build(adminTwoFactorRequired = false) {
   const login = new LoginUseCase(identity as never, tokens as never, new InMemorySessionStore());
   const enrolments = new InMemoryTwoFactorRepository();
   const config = { adminTwoFactorRequired, auth: { jwtSecret: SECRET } };
-  return { flow: new TwoFactorLogin(login, users, enrolments, cipher as never, config as never), users, enrolments };
+  return { flow: new TwoFactorLogin(login, users, enrolments, cipher as never, config as never, new InMemoryPasskeyRepository()), users, enrolments };
 }
 
 type Harness = Awaited<ReturnType<typeof build>>;
@@ -207,7 +208,7 @@ describe('the portal a challenge names', () => {
     const h = await build();
     const { secret } = await enrol(h, PEOPLE.tenant.id);
     const login = { admits: () => true, issueSession: async () => ({ accessToken: 'a' }) };
-    const flow = new TwoFactorLogin(login as never, h.users, h.enrolments, cipher as never, { auth: { jwtSecret: SECRET } } as never);
+    const flow = new TwoFactorLogin(login as never, h.users, h.enrolments, cipher as never, { auth: { jwtSecret: SECRET } } as never, new InMemoryPasskeyRepository());
     const challenge = issueChallengeToken({ userId: PEOPLE.tenant.id, audience: 'tenant-login', version: 1 }, SECRET);
 
     await expect(flow.complete('installer', challenge, totpCodeAt(secret, Date.now()))).rejects.toBeInstanceOf(InvalidChallengeError);

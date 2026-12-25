@@ -5,9 +5,11 @@ import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
 import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
+import { PASSKEY_REPOSITORY, type PasskeyRepository } from './passkey.repository';
 import {
   isTwoFactorActive,
   TWO_FACTOR_REPOSITORY,
+  withoutAuthenticator,
   type TwoFactorRepository,
 } from './two-factor.repository';
 import {
@@ -57,12 +59,13 @@ export class BeginTwoFactorEnrolmentUseCase {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(TWO_FACTOR_REPOSITORY) private readonly repository: TwoFactorRepository,
     @Inject(SecretCipherService) private readonly cipher: SecretCipherService,
+    @Inject(PASSKEY_REPOSITORY) private readonly passkeys: PasskeyRepository,
   ) {}
 
   async execute(accessToken: string) {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.users);
 
-    const existing = await this.repository.findByUserId(actor.id);
+    const [existing, passkeys] = await Promise.all([this.repository.findByUserId(actor.id), this.passkeys.listFor(actor.id)]);
     if (existing !== null && existing.confirmedAt !== null) {
       throw new TwoFactorAlreadyEnrolledError();
     }
@@ -75,7 +78,8 @@ export class BeginTwoFactorEnrolmentUseCase {
       confirmedAt: null,
       // Issued at confirmation, not now: codes shown before the app is proven
       // to work would be written down for an enrolment that never completed.
-      recoveryCodeHashes: [],
+      // An account with a passkey already has its codes, and keeps them.
+      recoveryCodeHashes: passkeys.length > 0 ? (existing?.recoveryCodeHashes ?? []) : [],
       lastUsedStep: null,
       version: (existing?.version ?? 0) + 1,
       createdAt: existing?.createdAt ?? now,
@@ -107,18 +111,18 @@ export class ConfirmTwoFactorEnrolmentUseCase {
     const actor = await resolveActorUser(accessToken, this.tokenService, this.users);
 
     const enrolment = await this.repository.findByUserId(actor.id);
-    if (!enrolment) throw new TwoFactorNotEnrolledError();
+    if (!enrolment?.secretCiphertext) throw new TwoFactorNotEnrolledError();
     if (enrolment.confirmedAt !== null) throw new TwoFactorAlreadyEnrolledError();
 
     const secret = this.cipher.decrypt(enrolment.secretCiphertext);
     const step = await checkCodeAttempt(this.repository, actor.id, () => matchTotpStep(secret, code));
     if (step === null) throw new InvalidTwoFactorCodeError();
 
-    const recoveryCodes = Array.from({ length: RECOVERY_CODE_COUNT }, mintRecoveryCode);
+    const recoveryCodes = enrolment.recoveryCodeHashes.length > 0 ? [] : mintRecoveryCodes();
     const saved = await this.repository.saveIfVersion({
       ...enrolment,
       confirmedAt: new Date(),
-      recoveryCodeHashes: recoveryCodes.map(hashRecoveryCode),
+      recoveryCodeHashes: [...enrolment.recoveryCodeHashes, ...recoveryCodes.map(hashRecoveryCode)],
       lastUsedStep: step,
       version: enrolment.version + 1,
       updatedAt: new Date(),
@@ -129,7 +133,7 @@ export class ConfirmTwoFactorEnrolmentUseCase {
       status: true,
       message: 'Two-factor is now on for this account',
       data: {
-        // Shown once. Only hashes are kept, so they cannot be listed again.
+        // Shown once. Only hashes are kept, so they cannot be listed again. Empty when the account already has some.
         recoveryCodes,
       },
     };
@@ -144,6 +148,7 @@ export class DisableTwoFactorUseCase {
     @Inject(TWO_FACTOR_REPOSITORY) private readonly repository: TwoFactorRepository,
     @Inject(SecretCipherService) private readonly cipher: SecretCipherService,
     @Inject(SYSTEM_SETTINGS_REPOSITORY) private readonly settings: SystemSettingsRepository,
+    @Inject(PASSKEY_REPOSITORY) private readonly passkeys: PasskeyRepository,
   ) {}
 
   async execute(accessToken: string, code: string) {
@@ -161,7 +166,12 @@ export class DisableTwoFactorUseCase {
     const platform = await this.settings.get();
     if (platform?.security?.requireTwoFactor) throw new TwoFactorRequiredError();
 
-    await this.repository.deleteByUserId(actor.id);
+    // The recovery codes serve the passkeys too, so they go only with the last of the two.
+    if ((await this.passkeys.listFor(actor.id)).length > 0) {
+      await this.repository.save(withoutAuthenticator(enrolment, actor.id, enrolment.recoveryCodeHashes));
+    } else {
+      await this.repository.deleteByUserId(actor.id);
+    }
     return { status: true, message: 'Two-factor is off for this account', data: null };
   }
 }
@@ -187,7 +197,7 @@ export class GetTwoFactorStatusUseCase {
       message: 'success',
       data: {
         enrolled: isTwoFactorActive(enrolment),
-        pendingConfirmation: enrolment !== null && enrolment.confirmedAt === null,
+        pendingConfirmation: Boolean(enrolment?.secretCiphertext) && enrolment?.confirmedAt === null,
         requiredByPlatform: platform?.security?.requireTwoFactor ?? false,
         recoveryCodesRemaining: enrolment?.recoveryCodeHashes.length ?? 0,
       },
@@ -202,6 +212,10 @@ export class GetTwoFactorStatusUseCase {
 export function mintRecoveryCode(): string {
   const raw = randomBytes(8).toString('base64url').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
   return `${raw.slice(0, 5)}-${raw.slice(5, 10)}`;
+}
+
+export function mintRecoveryCodes(): string[] {
+  return Array.from({ length: RECOVERY_CODE_COUNT }, mintRecoveryCode);
 }
 
 export function hashRecoveryCode(code: string): string {

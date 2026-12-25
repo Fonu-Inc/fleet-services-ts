@@ -39,7 +39,7 @@ describe('Two-factor sign-in over HTTP (auth)', () => {
 
   async function challenge(portal: Portal): Promise<string> {
     const started = await signIn(portal);
-    expect(started.body).toEqual({ twoFactorRequired: true, step: 'code', challengeToken: expect.any(String) });
+    expect(started.body).toEqual({ twoFactorRequired: true, step: 'code', challengeToken: expect.any(String), ...(portal === 'installer' && { methods: expect.any(Array) }) });
     return started.body.challengeToken;
   }
 
@@ -196,7 +196,7 @@ describe('Two-factor sign-in over HTTP (auth)', () => {
       const res = await post(portals[portal].code).send({ challengeToken: expired, code: codeAt(enrolled[portal].secret, 0) });
 
       expect(res.status).toBe(401);
-      expect(res.body.message).toBe('This sign-in has expired; start again');
+      expect(res.body).toMatchObject({ message: 'This sign-in has expired; start again', code: 'sign_in_expired' });
     });
 
     it('refuses its challenge at every other portal\'s code step', async () => {

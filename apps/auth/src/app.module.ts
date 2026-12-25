@@ -358,6 +358,7 @@ import { InstallerJobWorkController } from './installer-job-work.controller';
 import { InstallerDeviceRequestsController } from './installer-device-requests.controller';
 import { InstallerNotificationsController } from './installer-notifications.controller';
 import { InstallerSettingsController } from './installer-settings.controller';
+import { InstallerPasskeysController } from './installer-passkeys.controller';
 import { InternalInstallersController } from './internal-installers.controller';
 import { InternalNotificationRecipientsController } from './internal-notification-recipients.controller';
 import { InternalDeviceInsightsController } from './internal-device-insights.controller';
@@ -424,6 +425,8 @@ import { TwoFactorController } from './two-factor.controller';
 import { PinController } from './pin.controller';
 import { InMemoryPinRepository, MikroPinRepository, PIN_REPOSITORY } from './pin.repository';
 import { PinLogin } from './pin-login.use-case';
+import { InMemoryPasskeyRepository, MikroPasskeyRepository, PASSKEY_REPOSITORY } from './passkey.repository';
+import { PasskeyUseCases } from './passkeys.use-cases';
 import { PinUseCases } from './pin.use-cases';
 import { TWO_FACTOR_REPOSITORY } from './two-factor.repository';
 import {
@@ -1063,6 +1066,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InstallerDeviceRequestsController,
     InstallerNotificationsController,
     InstallerSettingsController,
+    InstallerPasskeysController,
     InstallerSupportController,
     InternalInstallersController,
     InternalNotificationRecipientsController,
@@ -1254,6 +1258,15 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     GetTwoFactorStatusUseCase,
     PinUseCases,
     PinLogin,
+    PasskeyUseCases,
+    InMemoryPasskeyRepository,
+    MikroPasskeyRepository,
+    {
+      provide: PASSKEY_REPOSITORY,
+      inject: [InMemoryPasskeyRepository, MikroPasskeyRepository, AppConfigService],
+      useFactory: (inMemory: InMemoryPasskeyRepository, mikro: MikroPasskeyRepository, config: AppConfigService) =>
+        config.persistence.backend === 'in-memory' ? inMemory : mikro,
+    },
     { provide: AppCheckVerifier, inject: [AppConfigService], useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck) },
     InMemoryPinRepository,
     MikroPinRepository,

@@ -15,7 +15,7 @@ export class LoginDto {
   @IsIn(['installer', 'partner'])
   account?: 'installer' | 'partner';
 
-  /** Installer app only: answer with the PIN step instead of a session. */
+  /** Installer app only: two-factor first, then the PIN, instead of a session. */
   @IsOptional()
   @IsBoolean()
   pinStep?: boolean;

@@ -11,11 +11,15 @@ import {
   type InstallerRepository,
   type StoredInstaller,
 } from '@auth/installation/domain/installer.repository';
+import { PasskeyUseCases } from '../../../../passkeys.use-cases';
 import { PinLogin } from '../../../../pin-login.use-case';
+import { ENROLMENT_TTL_SECONDS } from '../../../../two-factor-login';
 import {
   TwoFactorLogin,
   type CompletedLogin,
   type LoginStart,
+  type PinChallenge,
+  type VerifiedLogin,
 } from '../../../../two-factor-login.use-case';
 
 /**
@@ -34,26 +38,37 @@ export class InstallerLoginUseCase {
     // Optional only for direct construction in tests; Nest always supplies it.
     @Optional() @Inject(DevicePartnerRepository) private readonly partners?: DevicePartnerRepository,
     @Optional() @Inject(PinLogin) private readonly pinLogin?: PinLogin,
+    @Optional() @Inject(PasskeyUseCases) private readonly passkeys?: PasskeyUseCases,
   ) {}
 
-  /** `account` is the identity asked for: partners sign in from /partner/auth, installers from /auth. `pinStep`: the app asks for the PIN step. */
+  /** `account` is the identity asked for: partners sign in from /partner/auth, installers from /auth. `pinStep`: the app, whose sign-in ends with the PIN. */
   async execute(command: LoginCommand & { account?: 'installer' | 'partner'; pinStep?: boolean }): Promise<LoginStart> {
     const user = await this.login.verifyForAudience(command, 'installer', command.account ?? 'installer');
     const installer = await this.activeAccount(user.id, user.role);
-    if (command.pinStep && this.pinLogin) {
-      return (await this.twoFactor.codeOwed('installer', user)) ?? this.pinLogin.begin(user);
-    }
+    if (command.pinStep && this.pinLogin) return this.twoFactor.beginApp(user);
     const started = await this.twoFactor.begin('installer', user);
-    if (started.kind === 'session') await this.touch(installer);
+    if (started.kind === 'session') await this.passwordAccepted(installer, started.session);
     return started;
   }
 
-  async completeTwoFactor(challengeToken: string, code: string): Promise<CompletedLogin> {
-    const { user, secondFactor } = await this.twoFactor.verify('installer', challengeToken, code);
-    const installer = await this.activeAccount(user.id, user.role);
-    const session = await this.login.issueSession(user);
-    await this.touch(installer);
-    return { session, secondFactor };
+  /** A session on the portal; on the app the PIN is still to come. */
+  async completeTwoFactor(challengeToken: string, code: string): Promise<CompletedLogin | PinChallenge> {
+    const verified = await this.twoFactor.verify('installer', challengeToken, code);
+    if (!verified.app) return this.openSession(verified);
+    const { user, recoveryCodes } = verified;
+    await this.activeAccount(user.id, user.role);
+    if (!recoveryCodes) return this.pinLogin!.begin(user);
+    return { ...(await this.pinLogin!.begin(user, ENROLMENT_TTL_SECONDS)), recoveryCodes };
+  }
+
+  async completePasskey(challengeToken: string, credential: unknown): Promise<CompletedLogin> {
+    return this.openSession(await this.twoFactor.verifyPasskey(challengeToken, credential));
+  }
+
+  async skipTwoFactor(challengeToken: string): Promise<PinChallenge> {
+    const user = await this.twoFactor.skipEnrolment(challengeToken);
+    await this.activeAccount(user.id, user.role);
+    return this.pinLogin!.begin(user);
   }
 
   async completePin(challengeToken: string, pin: string): Promise<CompletedLogin['session']> {
@@ -79,6 +94,18 @@ export class InstallerLoginUseCase {
       throw new ForbiddenError('This endpoint is reserved for installers');
     }
     return installer;
+  }
+
+  private async openSession({ user, secondFactor }: VerifiedLogin): Promise<CompletedLogin> {
+    const installer = await this.activeAccount(user.id, user.role);
+    const session = await this.login.issueSession(user);
+    await this.passwordAccepted(installer, session);
+    return { session, secondFactor };
+  }
+
+  private async passwordAccepted(installer: StoredInstaller | null, session: CompletedLogin['session']): Promise<void> {
+    if (!installer) return;
+    await Promise.all([this.touch(installer), this.passkeys?.rememberPasswordSignIn(session.user.id, session.accessToken)]);
   }
 
   private async touch(installer: StoredInstaller | null): Promise<void> {

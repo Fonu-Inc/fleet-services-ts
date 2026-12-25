@@ -2,10 +2,10 @@ import { ApiProperty } from '@nestjs/swagger';
 import { StandardApiResponse } from '@shared/openapi';
 
 export class TwoFactorStatusSchema {
-  @ApiProperty() enrolled!: boolean;
+  @ApiProperty({ description: 'Whether an authenticator is on. Passkeys are listed separately.' }) enrolled!: boolean;
   @ApiProperty({ description: 'Enrolment begun but no code confirmed yet.' }) pendingConfirmation!: boolean;
   @ApiProperty({ description: 'Turning it off is refused while this is true.' }) requiredByPlatform!: boolean;
-  @ApiProperty({ example: 8 }) recoveryCodesRemaining!: number;
+  @ApiProperty({ example: 8, description: 'Shared by the authenticator and the passkeys.' }) recoveryCodesRemaining!: number;
 }
 
 export class TwoFactorStatusResponse extends StandardApiResponse<TwoFactorStatusSchema> {
@@ -22,7 +22,7 @@ export class TwoFactorEnrolmentResponse extends StandardApiResponse<TwoFactorEnr
 }
 
 export class TwoFactorRecoveryCodesSchema {
-  @ApiProperty({ type: [String], example: ['k3j9x-p2m7q'], description: 'Eight, each single use. Shown once.' })
+  @ApiProperty({ type: [String], example: ['k3j9x-p2m7q'], description: 'Eight, each single use. Shown once. Empty when the account already has some, from a passkey.' })
   recoveryCodes!: string[];
 }
 

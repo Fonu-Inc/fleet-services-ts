@@ -23,7 +23,7 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { accessTokenRules, BaseAuthController, codeCooldownRule } from './base.controller';
+import { accessTokenRules, BaseAuthController, codeCooldownRule, expiredSignInRule } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
 import { ApiErrorResponse, CodeAttemptsLimited } from './dto/api-error.dto';
 import { ChangeSystemPasswordUseCase, UserNotFoundError, InvalidSettingsError } from './contexts/auth/session';
@@ -35,7 +35,7 @@ import { UpdateSystemSettingsDto } from './dto/update-system-settings.dto';
 import { GetSystemHealthUseCase } from './get-system-health.use-case';
 import { GetSystemSettingsUseCase } from './get-system-settings.use-case';
 import { Portals, OnResource, SignedIn } from '@shared/access';
-import { InvalidChallengeError, TwoFactorLogin, challengeBody } from './two-factor-login.use-case';
+import { TwoFactorLogin, challengeBody } from './two-factor-login.use-case';
 import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
 import { LoginTwoFactorDto } from './dto/two-factor.dto';
 import { IpBlockGuard } from './ip-block.guard';
@@ -123,7 +123,7 @@ export class SystemController extends BaseAuthController {
       return await this.signedIn(session, origin);
     }, [
       codeCooldownRule,
-      on(InvalidChallengeError, (e) => new UnauthorizedException(e.message)),
+      expiredSignInRule,
       on(InvalidTwoFactorCodeError, (e) => new UnauthorizedException(e.message)),
     ]);
   }

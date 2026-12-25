@@ -10,12 +10,14 @@ export class TwoFactorCodeDto {
   code!: string;
 }
 
-export class LoginTwoFactorDto {
+export class LoginChallengeDto {
   @ApiProperty({ description: 'From the password step of the same portal\'s sign-in.' })
   @IsString()
   @MaxLength(2048)
   challengeToken!: string;
+}
 
+export class LoginTwoFactorDto extends LoginChallengeDto {
   @ApiProperty({ description: 'Six digits from the authenticator, or a recovery code.', example: '123456' })
   @IsString()
   @MaxLength(32)

@@ -6,6 +6,7 @@ import { DECORATORS } from "@nestjs/swagger";
 import { InstallerPortalController } from "../../../apps/auth/src/installer-portal.controller";
 import { InstallerJobWorkController } from "../../../apps/auth/src/installer-job-work.controller";
 import { InstallerSettingsController } from "../../../apps/auth/src/installer-settings.controller";
+import { InstallerPasskeysController } from "../../../apps/auth/src/installer-passkeys.controller";
 import { InstallerNotificationsController } from "../../../apps/auth/src/installer-notifications.controller";
 import {
   InstallerPasswordChangedResponse,
@@ -23,6 +24,9 @@ const DOCUMENTED: Array<[string, object, string]> = [
   ),
   ...["changePassword", "display", "updateDisplay", "work"].map(
     (name) => ["InstallerSettingsController", InstallerSettingsController.prototype, name] as [string, object, string],
+  ),
+  ...["list", "start", "finish"].map(
+    (name) => ["InstallerPasskeysController", InstallerPasskeysController.prototype, name] as [string, object, string],
   ),
   ...["preferences", "updatePreferences"].map(
     (name) => ["InstallerNotificationsController", InstallerNotificationsController.prototype, name] as [string, object, string],

@@ -12,6 +12,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * completing this login, and carries no role.
  */
 export const CHALLENGE_TTL_SECONDS = 300;
+/** Long enough to install an authenticator, or to save the recovery codes, before going on. */
+export const ENROLMENT_TTL_SECONDS = 900;
 
 export type TwoFactorChallenge = {
   userId: string;
@@ -29,10 +31,11 @@ export function issueChallengeToken(
   challenge: Omit<TwoFactorChallenge, 'expiresAt'>,
   secret: string,
   nowMs = Date.now(),
+  ttlSeconds = CHALLENGE_TTL_SECONDS,
 ): string {
   const payload: TwoFactorChallenge = {
     ...challenge,
-    expiresAt: Math.floor(nowMs / 1000) + CHALLENGE_TTL_SECONDS,
+    expiresAt: Math.floor(nowMs / 1000) + ttlSeconds,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${encoded}.${sign(encoded, secret)}`;

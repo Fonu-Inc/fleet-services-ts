@@ -4,6 +4,7 @@ import { DevicePartnerRepository } from '@auth/device-partner/infrastructure/dev
 import { SqlInstallerPool } from '@auth/device-partner/infrastructure/sql-installer-pool';
 import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
 import { MikroInstallerRepository } from '@auth/installation/infrastructure/persistence/mikro-installation.repositories';
+import { MikroPasskeyRepository } from '../../apps/auth/src/passkey.repository';
 import { MikroPinRepository } from '../../apps/auth/src/pin.repository';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
@@ -41,6 +42,40 @@ describe.skipIf(!dbEnabled)("installer app data (PostgreSQL)", () => {
     const [candidate] = await new SqlInstallerPool(partners).eligible([i]);
     expect(candidate?.schedule).toEqual({ workingDays: ['sat', 'sun'], timeSlots: ['08:00-10:00'] });
     expect(await partners.kyc('installer', i.id)).toMatchObject({ status: 'verified', fields: { city: 'Ikeja' } });
+  });
+
+  it('keeps passkeys to their owner, counts uses forward and spends each ticket once', async () => {
+    const passkeys = new MikroPasskeyRepository(config);
+    const [owner, other] = [randomUUID(), randomUUID()];
+    const passkey = { id: randomUUID(), userId: owner, credentialId: randomUUID(), publicKey: 'pk', signCount: 0, name: 'Chrome on Mac', createdAt: new Date(), lastUsedAt: null };
+    expect((await Promise.all([passkeys.add(passkey), passkeys.add({ ...passkey, id: randomUUID() })])).filter(Boolean)).toHaveLength(1);
+    const [saved] = await passkeys.listFor(owner);
+    expect(await passkeys.findByCredentialId(passkey.credentialId)).toEqual(saved);
+    expect(saved).toMatchObject({ userId: owner, signCount: 0, lastUsedAt: null, createdAt: passkey.createdAt });
+
+    const uses = [];
+    for (const count of [0, 0, 4_294_967_295, 4_294_967_295, 0]) uses.push(await passkeys.markUsed(saved!.id, count, new Date()));
+    expect(uses).toEqual([true, true, true, false, false]);
+    expect((await passkeys.listFor(owner))[0]!.lastUsedAt).toBeInstanceOf(Date);
+
+    expect(await passkeys.remove(other, saved!.id)).toBeNull();
+    expect(await passkeys.remove(owner, saved!.id)).toMatchObject({ name: 'Chrome on Mac' });
+    expect(await passkeys.listFor(owner)).toEqual([]);
+
+    const ticket = (purpose: 'add' | 'password', ms: number, key: string = randomUUID()) => ({ key, purpose, userId: owner, expiresAt: new Date(Date.now() + ms) });
+    const live = ticket('add', 60_000);
+    await passkeys.saveTicket(live);
+    expect(await passkeys.takeTicket(live.key, 'password')).toBeNull();
+    expect((await Promise.all([passkeys.takeTicket(live.key, 'add'), passkeys.takeTicket(live.key, 'add')])).filter(Boolean)).toEqual([{ userId: owner }]);
+
+    const recent = ticket('password', 60_000);
+    await passkeys.saveTicket(recent);
+    await passkeys.saveTicket(recent);
+    expect([await passkeys.hasTicket(recent.key, 'password', owner), await passkeys.hasTicket(recent.key, 'password', other)]).toEqual([true, false]);
+
+    const old = ticket('add', -1000);
+    await passkeys.saveTicket(old);
+    expect(await passkeys.takeTicket(old.key, 'add')).toBeNull();
   });
 
   it('counts PIN tries against one sign-in challenge and spends it once', async () => {

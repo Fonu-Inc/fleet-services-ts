@@ -13,6 +13,8 @@ import {
   TwoFactorNotEnrolledError,
   TwoFactorRequiredError,
 } from '../../../apps/auth/src/two-factor.use-cases';
+import { InMemoryPasskeyRepository } from '../../../apps/auth/src/passkey.repository';
+import { withoutAuthenticator } from '../../../apps/auth/src/two-factor.repository';
 import { InMemoryTwoFactorRepository } from '../../../apps/auth/src/mikro-two-factor.repository';
 import { TwoFactorCooldownError } from '../../../apps/auth/src/two-factor-attempts';
 import { Migration20260927120000 } from '../../../apps/auth/src/migrations/Migration20260927120000';
@@ -57,13 +59,16 @@ function settings(requireTwoFactor = false) {
 
 function build(requireTwoFactor = false) {
   const repository = new InMemoryTwoFactorRepository();
+  const passkeys = new InMemoryPasskeyRepository();
   return {
     repository,
+    passkeys,
     begin: new BeginTwoFactorEnrolmentUseCase(
       actor() as never,
       users() as never,
       repository,
       cipher() as never,
+      passkeys,
     ),
     confirm: new ConfirmTwoFactorEnrolmentUseCase(
       actor() as never,
@@ -77,6 +82,7 @@ function build(requireTwoFactor = false) {
       repository,
       cipher() as never,
       settings(requireTwoFactor) as never,
+      passkeys,
     ),
     status: new GetTwoFactorStatusUseCase(
       actor() as never,
@@ -93,6 +99,32 @@ async function enrol(kit: ReturnType<typeof build>) {
   const confirmed = await kit.confirm.execute(TOKEN, totpCodeAt(secret, Date.now()));
   return { secret, recoveryCodes: confirmed.data.recoveryCodes };
 }
+
+describe('An authenticator beside a passkey', () => {
+  async function withPasskey() {
+    const kit = build();
+    await kit.passkeys.add({ id: 'p1', userId: 'user-1', credentialId: 'c1', publicKey: 'k', signCount: 0, name: 'Chrome on Mac', createdAt: new Date(), lastUsedAt: null });
+    await kit.repository.save(withoutAuthenticator(null, 'user-1', ['aa', 'bb']));
+    return kit;
+  }
+
+  it('has nothing pending, and cannot be confirmed, before it is begun', async () => {
+    const kit = await withPasskey();
+    expect((await kit.status.execute(TOKEN)).data).toMatchObject({ enrolled: false, pendingConfirmation: false, recoveryCodesRemaining: 2 });
+    await expect(kit.confirm.execute(TOKEN, '123456')).rejects.toBeInstanceOf(TwoFactorNotEnrolledError);
+  });
+
+  it('keeps the recovery codes when it is turned on and off again', async () => {
+    const kit = await withPasskey();
+    const { secret, recoveryCodes } = await enrol(kit);
+    expect(recoveryCodes).toEqual([]);
+    expect((await kit.status.execute(TOKEN)).data).toMatchObject({ enrolled: true, recoveryCodesRemaining: 2 });
+
+    await kit.disable.execute(TOKEN, totpCodeAt(secret, Date.now()));
+    expect((await kit.status.execute(TOKEN)).data).toMatchObject({ enrolled: false, pendingConfirmation: false, recoveryCodesRemaining: 2 });
+    expect((await kit.repository.findByUserId('user-1'))?.secretCiphertext).toBe('');
+  });
+});
 
 describe('Two-factor enrolment', () => {
   it('hands the secret over once, as a scannable URI', async () => {

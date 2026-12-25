@@ -14,12 +14,13 @@ function responses(prototype: object, name: string): Record<string, Documented> 
 
 describe('Login OpenAPI contract', () => {
   it.each([
-    ['AuthController.login', AuthController.prototype, 'login', []],
-    ['InstallerAuthController.login', InstallerAuthController.prototype, 'login', ['#/components/schemas/PinChallengeResponse']],
+    ['AuthController.login', AuthController.prototype, 'login', ['TwoFactorChallengeResponse']],
+    ['InstallerAuthController.login', InstallerAuthController.prototype, 'login', ['InstallerCodeChallengeResponse', 'OptionalEnrolmentResponse']],
+    ['InstallerAuthController.loginTwoFactor', InstallerAuthController.prototype, 'loginTwoFactor', ['PinChallengeResponse']],
   ])('%s documents the session and each challenge', (_, prototype, name, more) => {
     const refs = responses(prototype, name)['201']?.schema?.oneOf?.map((entry) => entry.$ref) ?? [];
 
-    expect(refs).toEqual(['#/components/schemas/LoginSessionResponse', '#/components/schemas/TwoFactorChallengeResponse', ...more]);
+    expect(refs).toEqual(['LoginSessionResponse', ...more].map((schema) => `#/components/schemas/${schema}`));
   });
 
   it.each([
@@ -28,7 +29,7 @@ describe('Login OpenAPI contract', () => {
   ])('%s documents the session and its refusals', (_, prototype, name) => {
     const documented = responses(prototype, name);
 
-    expect(documented['201']?.type).toBeTruthy();
+    expect(documented['201']?.type ?? documented['201']?.schema).toBeTruthy();
     for (const status of ['400', '401', '403']) expect(documented[status]?.type).toBeTruthy();
   });
 

@@ -22,11 +22,12 @@ export class PinLogin {
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  async begin(user: AuthUser): Promise<PinChallenge> {
+  /** Only once the second factor is settled: whoever holds this challenge needs nothing but the PIN. */
+  async begin(user: AuthUser, ttlSeconds?: number): Promise<PinChallenge> {
     const stored = await this.pins.findForLogin(user.id);
     const step = stored ? 'pin' : 'set_pin';
     const challenge = { userId: user.id, audience: STEP_AUDIENCES[step], version: stored?.version ?? 0 };
-    return { kind: 'pin', step, challengeToken: issueChallengeToken(challenge, this.config.auth.jwtSecret) };
+    return { kind: 'pin', step, challengeToken: issueChallengeToken(challenge, this.config.auth.jwtSecret, Date.now(), ttlSeconds) };
   }
 
   async read(challengeToken: string): Promise<PinStep> {
