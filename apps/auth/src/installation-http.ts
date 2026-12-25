@@ -3,6 +3,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -25,6 +27,7 @@ import { DeviceCommandError } from './contexts/installation/domain/device-comman
 import { TrackerPortSettingsError } from './contexts/installation/domain/tracker-ports';
 import { DeviceCommandSendFailedError } from './contexts/installation/application/use-cases/installer-device-commands.use-cases';
 import { SetupModelNotFoundError, SetupValueError } from './contexts/installation/application/services/model-setup-values.service';
+import { NoDrivingRouteError, RouteLimitError, RoutingUnavailableError } from './contexts/installation/domain/ports/road-router.port';
 import { InstallerNotFoundError, InstallerStateError } from './contexts/installation/domain/installer';
 import { InvalidEvidenceError } from './contexts/installation/domain/installation-evidence';
 import { InstallerNotificationNotFoundError } from './contexts/installation/domain/installer-notification';
@@ -79,6 +82,9 @@ export const installationRules: readonly ErrorRule[] = [
   on(InvalidInstallationTransitionError, (e) => new ConflictException(e.message)),
   on(DeviceSetupRequestNotInProgressError, (e) => new ConflictException(e.message)),
   on(InvalidStageTransitionError, (e) => new ConflictException(e.message)),
+  on(NoDrivingRouteError, (e) => new UnprocessableEntityException({ message: e.message, code: e.code })),
+  on(RouteLimitError, (e) => new HttpException({ message: e.message, retryAfterSeconds: e.retryAfterSeconds }, HttpStatus.TOO_MANY_REQUESTS)),
+  on(RoutingUnavailableError, (e) => new ServiceUnavailableException(e.message)),
   on(FleetUnavailableError, (e) => new ServiceUnavailableException(e.message)),
   on(ForbiddenError, (e) => new ForbiddenException(e.message)),
   on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message)),

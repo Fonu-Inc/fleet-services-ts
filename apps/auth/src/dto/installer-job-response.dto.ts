@@ -296,3 +296,27 @@ export class InstallerOptionsSchema {
 export class InstallerOptionsResponse extends StandardApiResponse<InstallerOptionsSchema> {
   @ApiProperty({ type: InstallerOptionsSchema }) data!: InstallerOptionsSchema;
 }
+
+export class RouteTurnSchema {
+  @ApiProperty({ example: 10, description: "Valhalla's maneuver number, for the arrow icon: 10 is right, 15 is left, 26 enters a roundabout, 4 to 6 arrive." }) type!: number;
+  @ApiProperty({ example: 'Turn right onto Obafemi Awolowo Way.' }) text!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'What to say well before the turn.' }) spokenAhead!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'What to say at the turn. May also name the next turn when it follows closely.' }) spoken!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'Obafemi Awolowo Way' }) street!: string | null;
+  @ApiProperty({ example: 2192, description: 'Distance from this turn to the next one.' }) distanceMeters!: number;
+  @ApiProperty({ example: 303, description: 'Driving time from this turn to the next one.' }) durationSeconds!: number;
+  @ApiProperty({ example: 51, description: 'Index of the point in the decoded shape where this turn begins.' }) shapeIndex!: number;
+  @ApiProperty({ type: Number, nullable: true, example: 2, description: 'Which exit to take, on the turn that enters a roundabout.' }) roundaboutExit!: number | null;
+}
+
+export class JobRouteSchema {
+  @ApiProperty({ description: 'The road line as one encoded polyline, precision 6 (divide by 1,000,000).' }) shape!: string;
+  @ApiProperty({ enum: ['polyline6'] }) shapeEncoding!: 'polyline6';
+  @ApiProperty({ example: 21.4 }) distanceKm!: number;
+  @ApiProperty({ example: 1860, description: 'Driving time by car, without live traffic.' }) durationSeconds!: number;
+  @ApiProperty({ type: [RouteTurnSchema], description: 'The turns in driving order, from setting off to arriving.' }) turns!: RouteTurnSchema[];
+}
+
+export class JobRouteResponse extends StandardApiResponse<JobRouteSchema> {
+  @ApiProperty({ type: JobRouteSchema }) data!: JobRouteSchema;
+}

@@ -22,12 +22,13 @@ import { ReportJobIssueUseCase } from './contexts/installation/application/use-c
 import { InstallerJobsUseCases } from './contexts/installation/application/use-cases/installer-jobs.use-cases';
 import { InstallerJobActionsUseCases } from './contexts/installation/application/use-cases/installer-job-actions.use-cases';
 import { InstallerJobRecordsUseCases } from './contexts/installation/application/use-cases/installer-job-records.use-cases';
+import { InstallerJobRouteUseCase } from './contexts/installation/application/use-cases/installer-job-route.use-case';
 import { RejectJobOfferUseCase } from './contexts/installation/application/use-cases/reject-job-offer.use-case';
 import { InstallerDeviceCommandsUseCases } from './contexts/installation/application/use-cases/installer-device-commands.use-cases';
 import type { JobKnown } from './contexts/installation/application/use-cases/support/installation-job.views';
 import type { UploadedDocumentFile } from './contexts/onboarding/domain/onboarding-document-file';
-import { RejectJobOfferDto, SaveInstallerNotesDto, SendDeviceCommandDto, SetChecklistItemDto } from './dto/installer-portal.dto';
-import { EvidenceLinkResponse, EvidenceUploadResponse, InstallerJobDetailResponse, RejectedOfferResponse } from './dto/installer-job-response.dto';
+import { JobRouteDto, RejectJobOfferDto, SaveInstallerNotesDto, SendDeviceCommandDto, SetChecklistItemDto } from './dto/installer-portal.dto';
+import { EvidenceLinkResponse, EvidenceUploadResponse, InstallerJobDetailResponse, JobRouteResponse, RejectedOfferResponse } from './dto/installer-job-response.dto';
 import { ApiErrorResponse } from './dto/api-error.dto';
 import { bearer, mapped, ok } from './installation-http';
 import { InstallerErrors, InvalidInstallerBody, JOB_CHANGED, JOB_NOT_FOUND } from './installer-openapi';
@@ -49,6 +50,7 @@ export class InstallerJobWorkController {
     @Inject(ReportJobIssueUseCase) private readonly issues: ReportJobIssueUseCase,
     @Inject(RejectJobOfferUseCase) private readonly rejections: RejectJobOfferUseCase,
     @Inject(InstallerDeviceCommandsUseCases) private readonly commands: InstallerDeviceCommandsUseCases,
+    @Inject(InstallerJobRouteUseCase) private readonly routes: InstallerJobRouteUseCase,
   ) {}
 
   @Post('device-commands')
@@ -131,6 +133,19 @@ export class InstallerJobWorkController {
   @ApiErrorResponse(409, `"A job that is <status> cannot be marked on the way", or ${JOB_CHANGED}`)
   async setOff(@Param('jobId') jobId: string, @Headers('authorization') authorization?: string) {
     return this.changed(authorization, jobId, (token) => this.actions.setOff(token, jobId), 'Customer told you are on the way');
+  }
+
+  @Post('route')
+  @ApiOperation({ summary: "The driving route from the installer's position to the job. Ask when the map opens and after leaving the route, not on every location update" })
+  @ApiCreatedResponse({ description: 'The road line, distance, driving time and turns', type: JobRouteResponse })
+  @InvalidInstallerBody('latitude, longitude and heading must be numbers in range.')
+  @InstallerErrors(JOB_NOT_FOUND)
+  @ApiErrorResponse(409, '"A job that is <status> has no driving route": only scheduled, overdue, en_route and in_progress jobs have one')
+  @ApiErrorResponse(422, 'code "job_position_missing": "This job has no map position"; code "no_route": "No driving route to this job was found"')
+  @ApiErrorResponse(429, '"Too many route requests, try again in <n> seconds", with retryAfterSeconds')
+  @ApiErrorResponse(503, '"Routes are unavailable right now. Try again shortly"')
+  async route(@Param('jobId') jobId: string, @Body() body: JobRouteDto, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.routes.execute(bearer(authorization), jobId, body)));
   }
 
   @Post('start')

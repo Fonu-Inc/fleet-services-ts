@@ -82,6 +82,8 @@ export {
 export { InvalidInstallerPhotoError, MAX_INSTALLER_PHOTO_BYTES } from "./domain/installer-photo";
 export { JOB_DEVICE_LOOKUP, type JobDeviceLookup } from "./domain/ports/job-device-lookup.port";
 export { JOB_DEVICE_GUIDES, type JobDeviceGuide, type JobDeviceGuides } from "./domain/ports/job-device-guides.port";
+export { ROAD_ROUTER, type DrivingRoute, type RoadRouter } from "./domain/ports/road-router.port";
+export { ValhallaRoadRouter } from "./infrastructure/routing/valhalla-road.router";
 export { SqlJobDeviceGuides } from "./infrastructure/device-guides/sql-job-device-guides";
 export { DEVICE_COMMAND_LOG } from "./domain/ports/device-command-log.port";
 export { DEVICE_LINK } from "./domain/ports/device-link.port";
@@ -176,6 +178,7 @@ export { ChangeInstallerPasswordUseCase } from "./application/use-cases/change-i
 export { InstallerPreferencesUseCases } from "./application/use-cases/installer-preferences.use-cases";
 export { InstallerJobActionsUseCases } from "./application/use-cases/installer-job-actions.use-cases";
 export { RejectJobOfferUseCase } from "./application/use-cases/reject-job-offer.use-case";
+export { InstallerJobRouteUseCase } from "./application/use-cases/installer-job-route.use-case";
 export { InstallerJobRecordsUseCases } from "./application/use-cases/installer-job-records.use-cases";
 export { InstallerDeviceScopeUseCase } from "./application/use-cases/installer-device-scope.use-case";
 export { ManageInstallationOrdersUseCases } from "./application/use-cases/manage-installation-orders.use-cases";

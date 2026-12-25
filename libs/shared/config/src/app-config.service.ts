@@ -174,6 +174,10 @@ export class AppConfigService {
     };
   }
 
+  get valhallaUrl(): string {
+    return this.config.get<string>("VALHALLA_URL", "http://valhalla:8002");
+  }
+
   /** On: harsh cornering comes from tracking's road-matched detections and the GPS-only estimate stops. */
   get valhallaCorneringEnabled(): boolean {
     return this.config.get<string>("VALHALLA_CORNERING_ENABLED", "false") === "true";

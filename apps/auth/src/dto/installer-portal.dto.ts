@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { NIGERIAN_STATES } from '@shared/nigeria';
 import {
   INSTALLATION_TIME_SLOTS,
@@ -285,4 +285,25 @@ export class UpdateInstallationOrderDto {
   @IsString()
   @MaxLength(20)
   siteContactPhone?: string;
+}
+
+export class JobRouteDto {
+  @ApiProperty({ example: 6.4541, description: "The installer's current latitude" })
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude!: number;
+
+  @ApiProperty({ example: 3.3947, description: "The installer's current longitude" })
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude!: number;
+
+  @ApiPropertyOptional({ example: 90, minimum: 0, maximum: 360, description: 'Direction of travel in degrees clockwise from north. Send it while moving, so a new route does not begin with a U-turn' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(360)
+  heading?: number;
 }
