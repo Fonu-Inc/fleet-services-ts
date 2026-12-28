@@ -28,7 +28,7 @@ function setup(held: number) {
 describe('approving a device request', () => {
   it('prices the held devices and waits for the customer to pay', async () => {
     const { service, repo, checkouts, pricing } = setup(2);
-    await service.approveSetupStock(request, 'u1', null, undefined, { partnerId: 'p1', imeis: ['358657106993442', '358657106993443'] });
+    await service.approvePartnerUnits(request, 'u1', null, { partnerId: 'p1', imeis: ['358657106993442', '358657106993443'] });
 
     expect(pricing.chargesFor).toHaveBeenLastCalledWith('t1', 2, expect.anything());
     expect(checkouts.priceHeldSetupOffers).toHaveBeenCalledWith(expect.anything(), 'r1', 5_500_000);

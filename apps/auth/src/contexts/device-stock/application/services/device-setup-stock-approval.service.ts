@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import type { StoredDeviceSetupRequest } from '../../../../device-setup-request.repository';
 import { DeviceSetupRequestPricingService } from './device-setup-request-pricing.service';
-import { DeviceStockWaitlistRepository } from '../../infrastructure/persistence/device-stock-waitlist.repository';
+import { DeviceStockWaitlistRepository, type PartnerChoice } from '../../infrastructure/persistence/device-stock-waitlist.repository';
 import { DeviceStockCheckoutRepository } from '../../infrastructure/persistence/device-stock-checkout.repository';
 
 /** Holds stock for a tenant's device setup request on approval, or a tenant's own activation request. */
@@ -15,10 +15,17 @@ export class DeviceSetupStockApprovalService {
   ) {}
   get enabled() { return this.repo.enabled; }
   /** Admin approval is the first time the tenant's reviewed selection can hold stock. */
-  /** `chosen`: a device partner approving with its own picked units, which replace the reviewed mix. */
-  async approveSetupStock(
-    request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string, chosen?: { partnerId: string; imeis: string[] },
-  ) {
+  async approveSetupStock(request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string) {
+    await this.approve(request, actorId, note, confirmedPlanCode);
+    return true;
+  }
+  /** A device partner approving with its own units, which replace the reviewed mix; resolves to the number of units held. */
+  approvePartnerUnits(request: StoredDeviceSetupRequest, actorId: string, note: string | null, chosen: PartnerChoice) {
+    return this.approve(request, actorId, note, undefined, chosen);
+  }
+  private approve(
+    request: StoredDeviceSetupRequest, actorId: string, note: string | null, confirmedPlanCode?: string, chosen?: PartnerChoice,
+  ): Promise<number> {
     return this.repo.atomic(async tx => {
       if (await this.checkouts.setupRequestStatus(tx, request.id) !== 'under_review') {
         throw new ConflictException(chosen ? 'Another partner already took this request.' : 'This device request is no longer under review.');
@@ -40,7 +47,7 @@ export class DeviceSetupStockApprovalService {
       };
       await this.repo.insert({ ...base, id: request.id, catalog_id: plan.model_id, requested: request.quantity }, false, tx);
       let reserved = 0;
-      const lines = chosen ? [{ modelId: plan.model_id, quantity: chosen.imeis.length, replacement: false }] : plan.reviewed_mix;
+      const lines = chosen ? [{ modelId: plan.model_id, quantity: chosen.fillRest ? request.quantity : chosen.imeis.length, replacement: false }] : plan.reviewed_mix;
       for (const line of lines) {
         const id = line.replacement ? randomUUID() : request.id;
         if (line.replacement) await this.repo.insert({ ...base, id, catalog_id: line.modelId, requested: line.quantity, replaces_request_id: request.id }, false, tx);
@@ -50,6 +57,11 @@ export class DeviceSetupStockApprovalService {
           else await this.checkouts.joinWithHeld(tx, id, held);
         }
         reserved += held;
+      }
+      if (chosen?.fillRest && !reserved) throw new ConflictException('None of your units of this model are in stock.');
+      if (chosen?.fillRest && reserved < request.quantity && !plan.wait_for_remainder) {
+        const short = request.quantity - reserved;
+        throw new ConflictException(`Not enough of your units in stock: ${short} more needed, and this customer did not agree to wait for the rest.`);
       }
       if (reserved < request.quantity && !plan.wait_for_remainder)
         throw new ConflictException('Stock changed since the customer reviewed it. Do not approve this quantity; ask the customer to review and submit again.');
@@ -63,7 +75,7 @@ export class DeviceSetupStockApprovalService {
       // Last before commit, so a fleet refusal rolls back the holds and offers made above.
       await this.repo.setupRequests.decide({ id: request.id, tenantId: request.tenantId },
         { status: 'awaiting_payment', decidedBy: actorId, reason: note, charges, note: decisionNote });
-      return true;
+      return reserved;
     });
   }
   async tenantActivationRequest(tenantId: string, email: string, catalogId: string, quantity: number) {
