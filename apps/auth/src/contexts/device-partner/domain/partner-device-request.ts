@@ -6,18 +6,19 @@ export type ChosenUnitsProblem =
 
 export type OwnUnit = { imei: string; modelId: string; state: string };
 
-/** The IMEIs a partner picked for a request, checked against its own units before any stock is held. */
+/** The IMEIs a partner picked for a request, checked against its own units before any stock is held; with `fillRest` the system adds the rest. */
 export function chosenUnitsProblem(
   request: { quantity: number; waitForRemainder: boolean },
   imeis: string[],
   own: OwnUnit[],
   modelIds: Set<string>,
+  fillRest = false,
 ): ChosenUnitsProblem | null {
   const picked = [...new Set(imeis)];
   if (picked.length !== imeis.length) return { kind: 'count', message: 'Pick each unit once' };
-  if (!picked.length) return { kind: 'count', message: 'Pick the units to send this customer' };
+  if (!picked.length && !fillRest) return { kind: 'count', message: 'Pick the units to send this customer' };
   if (picked.length > request.quantity) return { kind: 'count', message: `This request is for ${request.quantity} unit${request.quantity === 1 ? '' : 's'}` };
-  if (picked.length < request.quantity && !request.waitForRemainder) {
+  if (picked.length < request.quantity && !request.waitForRemainder && !fillRest) {
     return { kind: 'count', message: `Pick ${request.quantity} units: this customer did not agree to wait for the rest` };
   }
   const byImei = new Map(own.map((u) => [u.imei, u]));

@@ -378,4 +378,115 @@ describe.skipIf(!dbEnabled)('tenant device request stock and payment review', ()
     expect(await run("select tenant_id from fleet_devices where id=?",[physical])).toEqual([{tenant_id:cmd.tenantId}]);
   });
 
+  describe('a device partner approving with the system filling the rest', () => {
+    const minute = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+    const stocked = async (m: Awaited<ReturnType<typeof model>>, count: number, from: number, owner?: string) => {
+      const imeis: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const id = await unit(m);
+        const [row] = await run('update fleet_devices set created_at=? where id=? returning imei', [minute(from + i), id]) as { imei: string }[];
+        if (owner) {
+          const [own] = await run('select id from device_partner_models where partner_id=?', [owner]) as { id: string }[];
+          await run(`insert into device_partner_restocks (id,partner_id,partner_model_id,imei,sim_number,status)
+            values (?,?,?,?,'2348000000000','approved')`, [randomUUID(), owner, own!.id, row!.imei]);
+        }
+        imeis.push(row!.imei);
+      }
+      return imeis;
+    };
+    const partner = async (m: Awaited<ReturnType<typeof model>>) => {
+      const id = randomUUID();
+      await run(`insert into device_partners (id,company_name,contact_name,email,phone_number,status)
+        values (?,'Test partner','Test contact',?,'+2348000000000','active')`, [id, `partner-${id}@example.test`]);
+      await run(`insert into device_partner_models (id,partner_id,catalog_id,brand,manufacturer,model,device_type,status)
+        values (?,?,?,?,?,?,'Tracker','approved')`, [randomUUID(), id, m.id, m.manufacturer, m.manufacturer, m.name]);
+      return id;
+    };
+    const submitted = async (m: Awaited<ReturnType<typeof model>>, quantity: number, waitForRemainder = false) => {
+      const cmd = command(m.id, quantity);
+      const checked = await submit.review(cmd.stockModelId, cmd.quantity, cmd.useCase, []);
+      return (await requests.findById((await submit.execute({ ...cmd, stockFingerprint: checked.fingerprint, waitForRemainder })).id))!;
+    };
+    const heldFor = async (requestId: string) => (await run(`select d.imei from device_stock_offers o
+      join device_stock_offer_units u on u.offer_id=o.id join fleet_devices d on d.id=u.device_id
+      where o.request_id=? and u.state='held' and d.hold_cause='stock_offer' order by d.imei`, [requestId]) as { imei: string }[]).map(r => r.imei);
+    const approve = (request: Awaited<ReturnType<typeof submitted>>, partnerId: string, imeis: string[], fillRest = true) =>
+      service.approvals.approvePartnerUnits(request, 'partner-user', null, { partnerId, imeis, fillRest });
+    const sorted = (imeis: string[]) => [...imeis].sort();
+
+    it('fills 0, 10 or 50 picks of a 50-unit request with only its own oldest units', async () => {
+      const m = await model('Fill-' + randomUUID().slice(0, 8), 'fifty');
+      const owner = await partner(m);
+      const rival = await partner(m);
+      await stocked(m, 20, 0);
+      await stocked(m, 20, 1, rival);
+      const own = await stocked(m, 150, 100, owner);
+
+      const none = await submitted(m, 50);
+      expect(await approve(none, owner, [])).toBe(50);
+      expect(await heldFor(none.id)).toEqual(sorted(own.slice(0, 50)));
+
+      const picks = own.slice(140, 150);
+      const some = await submitted(m, 50);
+      expect(await approve(some, owner, picks)).toBe(50);
+      expect(await heldFor(some.id)).toEqual(sorted([...picks, ...own.slice(50, 90)]));
+
+      const all = await submitted(m, 50);
+      expect(await approve(all, owner, own.slice(90, 140))).toBe(50);
+      expect(await heldFor(all.id)).toEqual(sorted(own.slice(90, 140)));
+      expect(await requests.findById(all.id)).toMatchObject({ status: 'awaiting_payment' });
+    });
+
+    it('approves nothing when a picked unit is gone, and holds exactly the picks without fillRest', async () => {
+      const m = await model('Fill-' + randomUUID().slice(0, 8), 'gone');
+      const owner = await partner(m);
+      const own = await stocked(m, 4, 0, owner);
+      const request = await submitted(m, 2);
+      await run("update fleet_devices set lifecycle_status='faulty' where imei=?", [own[3]]);
+      await expect(approve(request, owner, [own[3]!])).rejects.toThrow(/no longer in stock/i);
+      expect(await heldFor(request.id)).toEqual([]);
+      expect(await requests.findById(request.id)).toMatchObject({ status: 'under_review' });
+
+      expect(await approve(request, owner, [own[2]!, own[1]!], false)).toBe(2);
+      expect(await heldFor(request.id)).toEqual(sorted([own[1]!, own[2]!]));
+    });
+
+    it('holds what there is when the customer waits, and says how many are missing when not', async () => {
+      const m = await model('Fill-' + randomUUID().slice(0, 8), 'short');
+      const owner = await partner(m);
+      const own = await stocked(m, 5, 0, owner);
+      const waits = await submitted(m, 5, true);
+      const strict = await submitted(m, 5);
+      await run("update fleet_devices set lifecycle_status='faulty' where imei in (?,?)", [own[3], own[4]]);
+
+      await expect(approve(strict, owner, [])).rejects.toThrow(/2 more needed/);
+      expect(await requests.findById(strict.id)).toMatchObject({ status: 'under_review' });
+      expect(await heldFor(strict.id)).toEqual([]);
+
+      expect(await approve(waits, owner, [own[0]!])).toBe(3);
+      expect(await heldFor(waits.id)).toEqual(sorted(own.slice(0, 3)));
+      expect(await repo.row(waits.id)).toMatchObject({ requested: 5, offered: 3, waiting: 2 });
+
+      const empty = await submitted(m, 1, true);
+      await expect(approve(empty, owner, [])).rejects.toThrow(/none of your units/i);
+    });
+
+    it('never gives one unit to two approvals running at once', async () => {
+      const m = await model('Fill-' + randomUUID().slice(0, 8), 'race');
+      const owner = await partner(m);
+      const [rival, third] = [await partner(m), await partner(m)];
+      await stocked(m, 4, 0, owner);
+      await stocked(m, 2, 10, rival);
+      await stocked(m, 2, 20, third);
+      const [first, second, contested] = [await submitted(m, 3, true), await submitted(m, 3, true), await submitted(m, 1)];
+      const results = await Promise.allSettled([
+        approve(first, owner, []), approve(second, owner, []), approve(contested, rival, []), approve(contested, third, []),
+      ]);
+      const [a, b] = [await heldFor(first.id), await heldFor(second.id)];
+      expect(a.length + b.length).toBe(4);
+      expect(new Set([...a, ...b]).size).toBe(4);
+      expect(results.slice(2).filter(r => r.status === 'rejected')).toHaveLength(1);
+      expect(await heldFor(contested.id)).toHaveLength(1);
+    });
+  });
 });

@@ -27,6 +27,14 @@ describe('the units a partner picks', () => {
     expect(chosenUnitsProblem({ quantity: 1, waitForRemainder: true }, [], own, models)?.kind).toBe('count');
   });
 
+  it('accepts none or some picks when the system fills the rest, but never too many or repeats', () => {
+    expect(chosenUnitsProblem({ quantity: 2, waitForRemainder: false }, [], own, models, true)).toBeNull();
+    expect(chosenUnitsProblem({ quantity: 2, waitForRemainder: false }, [IMEI_A], own, models, true)).toBeNull();
+    expect(chosenUnitsProblem({ quantity: 1, waitForRemainder: false }, [IMEI_A, IMEI_B], own, models, true)?.kind).toBe('count');
+    expect(chosenUnitsProblem({ quantity: 2, waitForRemainder: false }, [IMEI_A, IMEI_A], own, models, true)?.kind).toBe('count');
+    expect(chosenUnitsProblem({ quantity: 2, waitForRemainder: false }, ['358657106993475'], own, models, true)?.kind).toBe('unavailable');
+  });
+
   it('refuses units that are not its own, of another model, or no longer free', () => {
     expect(chosenUnitsProblem({ quantity: 1, waitForRemainder: false }, ['490154203237518'], own, models)?.kind).toBe('not_owned');
     expect(chosenUnitsProblem({ quantity: 1, waitForRemainder: false }, [IMEI_C], own, models)?.kind).toBe('wrong_model');
@@ -49,13 +57,14 @@ describe('a partner deciding a customer device request', () => {
       stockByModel: vi.fn(async () => [{ model_id: 'm1', available: 1 }]),
       ownUnits: vi.fn(async () => [unit(IMEI_A)]),
     };
-    const approval = { enabled: true, approveSetupStock: vi.fn(async () => true) };
+    const approval = { enabled: true, approvePartnerUnits: vi.fn(async (_r: unknown, _u: string, _n: unknown, c: { imeis: string[]; fillRest?: boolean }) => (c.fillRest ? 2 : c.imeis.length)) };
     const requests = { findById: vi.fn(async () => ({ id: 'r1', status: requestStatus })) };
+    const activity = { record: vi.fn() };
     const uc = new PartnerDeviceRequestsUseCases(
-      repo as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, requests as never, approval as never,
+      repo as never, {} as never, {} as never, {} as never, activity as never, requests as never, approval as never,
     );
     vi.spyOn(uc as never, 'caller').mockResolvedValue({ partner: { id: 'p1' }, userId: 'u1', email: 'p@x.test' } as never);
-    return { uc, repo, approval };
+    return { uc, repo, approval, activity };
   }
 
   it('lists a waiting request with the units it can pick', async () => {
@@ -67,13 +76,23 @@ describe('a partner deciding a customer device request', () => {
   it('holds exactly the picked units for the partner', async () => {
     const { uc, approval } = setup();
     await uc.approve('t', 'r1', { imeis: [IMEI_A] }).catch(() => undefined);
-    expect(approval.approveSetupStock).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'u1', null, undefined, { partnerId: 'p1', imeis: [IMEI_A] });
+    expect(approval.approvePartnerUnits).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'u1', null, { partnerId: 'p1', imeis: [IMEI_A], fillRest: false });
   });
 
   it('refuses a bad pick before holding anything', async () => {
     const { uc, approval } = setup();
     await expect(uc.approve('t', 'r1', { imeis: [] })).rejects.toBeInstanceOf(OnboardingValidationError);
-    expect(approval.approveSetupStock).not.toHaveBeenCalled();
+    expect(approval.approvePartnerUnits).not.toHaveBeenCalled();
+  });
+
+  it('lets the system assign the rest and logs how many were picked and assigned', async () => {
+    const { uc, approval, activity } = setup([{ ...waiting, quantity: 2 }]);
+    await uc.approve('t', 'r1', { imeis: [], fillRest: true }).catch(() => undefined);
+    expect(approval.approvePartnerUnits).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }), 'u1', null, { partnerId: 'p1', imeis: [], fillRest: true });
+    expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'DVR-598241 approved with 2 units: 0 picked, 2 assigned by the system',
+      metadata: { partnerId: 'p1', picked: 0, assigned: 2 },
+    }));
   });
 
   it('answers conflict once another partner has taken it', async () => {

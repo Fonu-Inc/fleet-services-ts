@@ -35,20 +35,25 @@ export class PartnerDeviceRequestsUseCases {
     return { requests: await this.visible(partner.id) };
   }
 
-  async approve(token: string, id: string, input: { imeis?: unknown; note?: unknown }) {
+  async approve(token: string, id: string, input: { imeis?: unknown; note?: unknown; fillRest?: unknown }) {
     const caller = await this.caller(token, 'installer.stock.manage');
     const imeis = Array.isArray(input.imeis) ? input.imeis.map((i) => String(i).replace(/\s+/g, '')) : [];
+    const fillRest = input.fillRest === true;
     const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : null;
     const row = await this.waiting(caller.partner.id, id);
     const models = modelsFor(row, await this.repo.models({ partnerId: caller.partner.id, status: 'approved' }));
-    const problem = chosenUnitsProblem(row, imeis, await this.repo.ownUnits(caller.partner.id, imeis), new Set(models.map((m) => m.id)));
+    const problem = chosenUnitsProblem(row, imeis, await this.repo.ownUnits(caller.partner.id, imeis), new Set(models.map((m) => m.id)), fillRest);
     if (problem?.kind === 'unavailable') throw new DevicePartnerStateError(problem.message);
     if (problem) throw new OnboardingValidationError('imeis', problem.message);
     if (!this.approval.enabled) throw new ServiceUnavailableException('Device stock is not available');
     const request = await this.requests.findById(id);
     if (!request) throw new DevicePartnerNotFoundError();
-    await this.approval.approveSetupStock(request, caller.userId, note, undefined, { partnerId: caller.partner.id, imeis });
-    await this.audit(caller, 'installer.device_partner.device_request_approved', `${row.referenceNumber} approved with ${imeis.length} units`, id);
+    const held = await this.approval.approvePartnerUnits(request, caller.userId, note, { partnerId: caller.partner.id, imeis, fillRest });
+    const assigned = held - imeis.length;
+    const summary = assigned
+      ? `${row.referenceNumber} approved with ${held} units: ${imeis.length} picked, ${assigned} assigned by the system`
+      : `${row.referenceNumber} approved with ${imeis.length} units`;
+    await this.audit(caller, 'installer.device_partner.device_request_approved', summary, id, { picked: imeis.length, assigned });
     return this.one(caller.partner.id, id);
   }
 
@@ -87,10 +92,10 @@ export class PartnerDeviceRequestsUseCases {
     return requirePartner({ tokens: this.tokens, access: this.access, users: this.users, repo: this.repo }, token, permission);
   }
 
-  private audit(caller: PartnerCaller, action: string, summary: string, entityId: string) {
+  private audit(caller: PartnerCaller, action: string, summary: string, entityId: string, extra: Record<string, unknown> = {}) {
     return this.activity.record({
       tenantId: SYSTEM_TENANT_ID, service: 'auth', action, entityType: 'device_setup_request', entityId, summary,
-      actorId: caller.userId, actorRole: 'DEVICE_PARTNER', actorEmail: caller.email, metadata: { partnerId: caller.partner.id },
+      actorId: caller.userId, actorRole: 'DEVICE_PARTNER', actorEmail: caller.email, metadata: { partnerId: caller.partner.id, ...extra },
     });
   }
 }

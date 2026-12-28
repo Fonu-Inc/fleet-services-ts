@@ -398,10 +398,10 @@ export class PartnerPortalController {
   @Post('device-requests/:id/approve')
   @OnResource('installer.stock')
   @ApiOperation({
-    summary: "Approve with the partner's own units: { imeis, note? }. Holds exactly those units and sends the customer the payment step. 409 if another partner took it or a unit left stock.",
+    summary: "Approve with the partner's own units: { imeis, note?, fillRest? }. Holds exactly those units and sends the customer the payment step. With fillRest true, imeis may be empty or partial and the partner's oldest spare units of the model make up the quantity. 409 if another partner took it, a picked unit left stock or there is too little stock.",
   })
   async approveDeviceRequest(
-    @Param('id') id: string, @Body() body: { imeis?: unknown; note?: unknown }, @Headers('authorization') authorization?: string,
+    @Param('id') id: string, @Body() body: { imeis?: unknown; note?: unknown; fillRest?: unknown }, @Headers('authorization') authorization?: string,
   ) {
     return ok(await mapped(() => this.deviceRequests.approve(bearer(authorization), id, body ?? {})), 'Device request approved');
   }
