@@ -17,6 +17,7 @@ import { PartnerDeviceRequestsUseCases } from './contexts/device-partner/applica
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
 import type { JobSort } from './contexts/installation/domain/installation-job.reader';
 import { mapped, oneOf } from './device-partner-http';
+import { orderErrors } from './device-orders.controller';
 
 const JOB_SORTS: readonly JobSort[] = ['newest', 'scheduled', 'completion'];
 const TENANT_TYPES = ['enterprise', 'owner_operator'] as const;
@@ -384,6 +385,32 @@ export class PartnerPortalController {
   @ApiOperation({ summary: 'Move paid units whose automatic assignment failed to the customer: { deviceIds }' })
   async assignWaitlist(@Param('id') id: string, @Body() body: { deviceIds?: unknown }, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.assignWaitlistRequest(bearer(authorization), id, body?.deviceIds)), 'Devices assigned');
+  }
+
+  @Get('orders')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'Paid device orders the platform filled with this partner\'s units, with those units and whether installation started on each' })
+  async listOrders(@Headers('authorization') authorization?: string) {
+    return ok(await orderErrors(mapped(() => this.deviceRequests.orders(bearer(authorization)))));
+  }
+
+  @Get('orders/:id/units/:deviceId/replacements')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: 'This partner\'s free units of the same model that can replace the unit' })
+  async listReplacements(@Param('id') id: string, @Param('deviceId') deviceId: string, @Headers('authorization') authorization?: string) {
+    return ok(await orderErrors(mapped(() => this.deviceRequests.replacements(bearer(authorization), id, deviceId))));
+  }
+
+  @Post('orders/:id/units/:deviceId/swap')
+  @OnResource('installer.stock')
+  @ApiOperation({
+    summary: 'Swap the unit for another free unit of this partner of the same model: { replacementDeviceId, reason? }. The old unit goes back to stock. 409 INSTALLATION_STARTED once the installer starts on site, UNIT_ALREADY_SWAPPED, REPLACEMENT_UNAVAILABLE.',
+  })
+  async swapUnit(
+    @Param('id') id: string, @Param('deviceId') deviceId: string, @Body() body: { replacementDeviceId?: unknown; reason?: unknown },
+    @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await orderErrors(mapped(() => this.deviceRequests.swap(bearer(authorization), id, deviceId, body ?? {}))), 'Unit swapped');
   }
 
   @Get('device-requests')

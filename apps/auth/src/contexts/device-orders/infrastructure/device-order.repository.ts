@@ -40,7 +40,7 @@ const READY_PARTNERS = `select p.id, array_agg(distinct lower(trim(a))) filter (
       and lower(m.manufacturer) = lower(?) and lower(m.model) = lower(?))
   group by p.id`;
 
-const FREE_UNITS = `select d.id, d.imei, d.created_at, r.partner_id from fleet_devices d
+export const FREE_UNITS = `select d.id, d.imei, d.created_at, r.partner_id from fleet_devices d
   left join device_partner_restocks r on r.imei = d.imei and r.status = 'approved'
   where ${freePlatformStockSql('d')} and lower(trim(d.manufacturer)) = lower(?) and lower(trim(d.model)) = lower(?)`;
 

@@ -15,7 +15,7 @@ export const MAX_ORDER_QUANTITY = 500;
 export type OrderActor = { tenantId: string; email: string };
 export type CreateOrderInput = { modelId: unknown; quantity: unknown; pickupLocationId: unknown; expectedAmountKobo: unknown; redirectUrl?: unknown };
 export type ChargeReport = { state: ChargeState; amountKobo?: number | null; currency?: string | null; reason: string };
-type Allocated = (order: DeviceOrderRow, tx: OrderTx) => Promise<void>;
+type Allocated = (order: DeviceOrderRow) => Promise<void>;
 
 /**
  * Pay-first device orders. Pressing Pay reserves a quantity (never units) under the model lock
@@ -33,7 +33,7 @@ export class DeviceOrderService {
     @Optional() @Inject(PlatformAlertPublisher) private readonly alerts?: PlatformAlertPublisher,
   ) {}
 
-  /** Work that must commit with the allocation, such as the partner's notice and the move to the customer. */
+  /** Work that follows a committed allocation, such as the move to the customer and the partner's notice. Hooks must not throw. */
   onAllocated(hook: Allocated) { this.allocatedHooks.push(hook); }
 
   async stock(tenantId: string, pickupLocationId: unknown) {
@@ -127,7 +127,8 @@ export class DeviceOrderService {
   async report(orderId: string, event: ChargeReport): Promise<DeviceOrderState | null> {
     const peek = await this.orders.find(orderId);
     if (!peek) return null;
-    return this.orders.transaction(async (tx) => {
+    let allocated: DeviceOrderRow | null = null;
+    const state = await this.orders.transaction(async (tx) => {
       await this.orders.lockModel(tx, peek.manufacturer, peek.model);
       const order = (await this.orders.lockOrder(tx, orderId))!;
       await this.expireIfDue(tx, order);
@@ -140,12 +141,14 @@ export class DeviceOrderService {
           await this.refund(tx, order, `paid ${paid ?? 'an unknown amount'} ${event.currency ?? ''} against ${order.amount_kobo} kobo`.trim(), paid ?? 0);
           return order.state;
         }
-        await this.allocate(tx, order);
+        if (await this.allocate(tx, order)) allocated = order;
         return order.state;
       }
       await this.orders.move(tx, order, next, event.reason);
       return order.state;
     });
+    if (allocated) for (const hook of this.allocatedHooks) await hook(allocated);
+    return state;
   }
 
   async expire(orderId: string) {
@@ -176,7 +179,7 @@ export class DeviceOrderService {
     const plan = planAllocation(suppliers, others, me) ?? (order.state === 'paid' ? planAllocation(suppliers, [], me) : null);
     if (!plan) {
       await this.refund(tx, order, order.state === 'paid_late' ? 'paid after the reservation ended and the stock is gone' : 'units could not be allocated', Number(order.paid_kobo));
-      return;
+      return false;
     }
     let taken = 0;
     for (const [partnerId, count] of plan) taken += (await this.orders.takeUnits(tx, order, partnerId, count)).length;
@@ -184,7 +187,7 @@ export class DeviceOrderService {
     if (taken !== order.quantity) throw new StaleOrderError(order.id, order.state);
     await this.orders.move(tx, order, 'allocated', `${taken} units allocated`, { allocated_at: new Date() });
     if (order.tenant_id) await this.recordPurchase(tx, order);
-    for (const hook of this.allocatedHooks) await hook(order, tx);
+    return true;
   }
 
   /** Invoice, payment row and licence devices, as a paid stock offer had them. Only for units the customer actually gets. */

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { SYSTEM_TENANT_ID } from "@shared/identity";
+import { deviceStatusFromLifecycle } from "@shared/devices";
 import { DEVICE_REPOSITORY, type DeviceRepository } from "../../domain/repositories/device.repository";
 import { UNHEALTHY_LIFECYCLE, claimFromStock } from "../../domain/platform-stock";
 
@@ -35,5 +36,19 @@ export class StockOfferHoldUseCases {
       return (await this.devices.claimStockDevice(device, next)) ? device.id : null;
     }));
     return [...already, ...moved.filter((id): id is string => id !== null)];
+  }
+
+  /** Takes unfitted, unheld units back from a tenant into platform stock. A unit already back counts as returned. */
+  async returnUnits(tenantId: string, deviceIds: string[]): Promise<string[]> {
+    if (tenantId === SYSTEM_TENANT_ID) return [];
+    const already = (await this.devices.findByIds(SYSTEM_TENANT_ID, deviceIds)).map((device) => device.id);
+    const returned = await Promise.all((await this.devices.findByIds(tenantId, deviceIds)).map(async (device) => {
+      if (device.vehicleId || device.holdCause || device.lifecycleStatus !== "assignable") return null;
+      const back = device.update({
+        tenantId: SYSTEM_TENANT_ID, lifecycleStatus: "assignable", status: deviceStatusFromLifecycle("assignable"), assignedAt: null, vehicleId: null, holdCause: null,
+      });
+      return (await this.devices.claimStockDevice(device, back)) ? device.id : null;
+    }));
+    return [...already, ...returned.filter((id): id is string => id !== null)];
   }
 }

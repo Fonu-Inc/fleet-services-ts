@@ -36,6 +36,7 @@ import {
   PlatformSetupRequestAssignDto,
   PlatformSetupRequestDecisionDto,
   PlatformSetupRequestStepDto,
+  PlatformPaidOrderDto,
 } from "./dto/device-setup-request.dto";
 import { BeginJobVerificationDto, InstalledUnitDto, VehiclePapersDto } from "./dto/device-installation.dto";
 import { VehicleNotFoundError, VehicleQuotaExceededError } from "./contexts/fleet/vehicles";
@@ -290,6 +291,13 @@ export class InternalDevicesController extends InternalFleetControllerBase {
     return { status: true, message: "Stock transferred", data: { deviceIds } };
   }
 
+  @Post("devices/stock-offers/return")
+  @UseGuards(PlatformActorGuard)
+  async returnStockOfferUnits(@Body() payload: StockOfferTransferDto) {
+    const deviceIds = await this.requireStockOffers().returnUnits(payload.tenantId, payload.deviceIds);
+    return { status: true, message: "Stock returned", data: { deviceIds } };
+  }
+
   /** Auth's platform queue changes setup request status here; fleet is the only writer of the row. */
   @Post("device-setup-requests/:id/decision")
   @UseGuards(PlatformActorGuard)
@@ -313,6 +321,13 @@ export class InternalDevicesController extends InternalFleetControllerBase {
   async confirmSetupRequestPayment(@Param("id") id: string, @Body() p: PlatformSetupRequestStepDto) {
     const data = await this.requireSetupRequests().confirmPayment(id, p.tenantId, p.note?.trim() || "Payment confirmed");
     return { status: true, message: "Payment confirmed", data };
+  }
+
+  @Post("device-setup-requests/:id/paid-order")
+  @UseGuards(PlatformActorGuard)
+  async recordPaidOrder(@Param("id") id: string, @Body() p: PlatformPaidOrderDto) {
+    const data = await this.requireSetupRequests().recordPaidOrder(id, { ...p, note: p.note?.trim() || "Paid order" });
+    return { status: true, message: "Paid order recorded", data };
   }
 
   @Post("device-setup-requests/:id/completed")

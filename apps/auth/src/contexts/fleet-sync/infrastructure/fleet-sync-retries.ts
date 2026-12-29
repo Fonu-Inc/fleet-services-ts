@@ -35,7 +35,7 @@ export class FleetSyncRetries {
 
   /** Never throws: the caller's commit already stands. */
   async run(call: FleetSyncCall): Promise<void> {
-    if (call.kind === 'release-units' && !call.deviceIds.length) return;
+    if ('deviceIds' in call && !call.deviceIds.length) return;
     const outcome = await this.trySend(call);
     if (outcome === 'sent' || outcome === 'dropped') return;
     this.logger.warn(`fleet_sync_queued:${call.kind}:${outcome}`);
@@ -96,14 +96,37 @@ export class FleetSyncRetries {
     return errorMessage(error) || 'failed';
   }
 
-  private send(call: FleetSyncCall): Promise<void> {
+  private async send(call: FleetSyncCall): Promise<void> {
     switch (call.kind) {
       case 'release-units':
         return this.stock.releaseUnits(call.deviceIds);
+      case 'transfer-units': {
+        const ids = call.orderId ? await this.stillInOrder(call.orderId, call.deviceIds) : call.deviceIds;
+        return this.unitsMoved(ids, await this.stock.transferUnits(call.tenantId, ids));
+      }
+      case 'return-units':
+        return this.unitsMoved(call.deviceIds, await this.stock.returnUnits(call.tenantId, call.deviceIds));
       case 'confirm-payment':
         return this.setupRequests.confirmPayment({ id: call.requestId, tenantId: call.tenantId }, call.note);
       case 'setup-request-step':
         return this.installation.advanceSetupRequest(call.tenantId, call.requestId, call.step, call.note);
+      case 'paid-order':
+        return this.setupRequests.recordPaidOrder({ id: call.requestId, tenantId: call.order.tenantId }, call.order);
     }
+  }
+
+  /** A unit swapped out since the call was queued may be held for another order by now, so it must not move. */
+  private async stillInOrder(orderId: string, deviceIds: string[]) {
+    const em = (await getAuthOrm(this.config.db)).em.fork();
+    const rows = await em.execute<{ device_id: string }[]>(
+      `select device_id from device_order_units where order_id = ? and removed_at is null and device_id in (select jsonb_array_elements_text(?::jsonb))`,
+      [orderId, JSON.stringify(deviceIds)]);
+    return rows.map((r) => r.device_id);
+  }
+
+  /** A unit fleet would not move is a refusal: it was fitted, faulty or moved elsewhere, and a retry would not change that. */
+  private unitsMoved(asked: string[], moved: string[]) {
+    const missing = asked.filter((id) => !moved.includes(id));
+    if (missing.length) throw new ConflictException(`fleet did not move ${missing.join(', ')}`);
   }
 }

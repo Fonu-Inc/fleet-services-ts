@@ -1,9 +1,10 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { sweepSafely } from '@shared/observability';
 import { DeviceOrderService } from '../application/device-order.service';
+import { DeviceOrderFulfilment } from '../application/device-order-fulfilment';
 import { DeviceOrderRepository } from './device-order.repository';
 
-/** Expires orders whose time ran out and asks the provider about late callbacks. Each order is locked on its own, so every pod may run it. */
+/** Expires orders whose time ran out, asks the provider about late callbacks and finishes unfinished handovers. Each order is locked on its own, so every pod may run it. */
 @Injectable()
 export class DeviceOrderWorker implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(DeviceOrderWorker.name);
@@ -12,6 +13,7 @@ export class DeviceOrderWorker implements OnApplicationBootstrap, OnApplicationS
   constructor(
     @Inject(DeviceOrderService) private readonly orders: DeviceOrderService,
     @Inject(DeviceOrderRepository) private readonly repo: DeviceOrderRepository,
+    @Inject(DeviceOrderFulfilment) private readonly fulfilment: DeviceOrderFulfilment,
   ) {}
   onApplicationBootstrap() {
     if (!this.repo.enabled) return;
@@ -25,6 +27,7 @@ export class DeviceOrderWorker implements OnApplicationBootstrap, OnApplicationS
     try {
       await this.orders.expireDue();
       await this.orders.checkProviders();
+      await this.fulfilment.handOverDue();
     } finally { this.running = false; }
   }
 }

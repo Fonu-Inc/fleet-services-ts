@@ -31,6 +31,11 @@ export class HttpFleetStockAdapter implements FleetStockPort {
     return (await this.post<{ deviceIds?: string[] }>('stock-offers/transfer', { tenantId, deviceIds })).deviceIds ?? [];
   }
 
+  async returnUnits(tenantId: string, deviceIds: string[]): Promise<string[]> {
+    if (!deviceIds.length) return [];
+    return (await this.post<{ deviceIds?: string[] }>('stock-offers/return', { tenantId, deviceIds })).deviceIds ?? [];
+  }
+
   private async post<T>(path: string, body: unknown, timeout = 30000): Promise<T> {
     const headers = this.caller.headers('fleet', { legacyRole: 'PLATFORM_ADMIN' });
     if (!headers) throw new ServiceUnavailableException('Device service is not configured');

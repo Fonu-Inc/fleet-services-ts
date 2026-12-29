@@ -193,3 +193,15 @@ export class PlatformSetupRequestDecisionDto extends PlatformSetupRequestStepDto
   @IsObject()
   charges?: Record<string, unknown> | null;
 }
+
+export class PlatformPaidOrderDto {
+  @IsString() @IsNotEmpty() @MaxLength(64) tenantId!: string;
+  @IsOptional() @IsString() @MaxLength(255) organisationName!: string | null;
+  @IsOptional() @IsString() @MaxLength(320) requestingEmail!: string | null;
+  @IsString() @IsNotEmpty() @MaxLength(120) manufacturer!: string;
+  @IsString() @IsNotEmpty() @MaxLength(120) model!: string;
+  @IsInt() @Min(1) quantity!: number;
+  @IsOptional() @IsString() @MaxLength(64) pickupLocationId!: string | null;
+  @IsOptional() @IsString() @MaxLength(64) state!: string | null;
+  @IsOptional() @IsString() @MaxLength(2000) note?: string | null;
+}

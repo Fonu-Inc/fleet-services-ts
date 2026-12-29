@@ -1,6 +1,11 @@
 import type { DeviceSetupRequestCharges } from '@shared/devices';
 
 export type SetupRequestRef = { id: string; tenantId: string };
+/** A paid, allocated device order that fleet records as a request ready for installation. */
+export type PaidOrderRecord = {
+  tenantId: string; organisationName: string | null; requestingEmail: string | null; manufacturer: string; model: string;
+  quantity: number; pickupLocationId: string | null; state: string | null; note: string;
+};
 export type SetupRequestDecision = {
   status: 'awaiting_payment' | 'rejected';
   decidedBy: string;
@@ -19,6 +24,7 @@ export interface FleetSetupRequestPort {
   startInstallation(ref: SetupRequestRef, installerId: string | null, note: string | null): Promise<void>;
   confirmPayment(ref: SetupRequestRef, note: string): Promise<void>;
   completeInstallation(ref: SetupRequestRef, note: string | null): Promise<void>;
+  recordPaidOrder(ref: SetupRequestRef, order: PaidOrderRecord): Promise<void>;
 }
 
 export const FLEET_SETUP_REQUEST_PORT = Symbol('FLEET_SETUP_REQUEST_PORT');

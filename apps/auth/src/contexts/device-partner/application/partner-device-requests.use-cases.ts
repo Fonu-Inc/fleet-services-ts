@@ -14,6 +14,7 @@ import { modelsFor } from '../domain/device-request-notice';
 import { chosenUnitsProblem } from '../domain/partner-device-request';
 import { DevicePartnerRepository } from '../infrastructure/device-partner.repository';
 import { requirePartner, type PartnerCaller } from './partner-caller';
+import { DeviceOrderSwaps } from '../../device-orders/application/device-order-swaps';
 
 const TAKEN = 'Another partner already took this request.';
 
@@ -28,7 +29,28 @@ export class PartnerDeviceRequestsUseCases {
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) private readonly requests: DeviceSetupRequestRepository,
     @Inject(DeviceSetupStockApprovalService) private readonly approval: DeviceSetupStockApprovalService,
+    @Inject(DeviceOrderSwaps) private readonly swaps: DeviceOrderSwaps,
   ) {}
+
+  /** Paid orders the platform filled with this partner's units. */
+  async orders(token: string) {
+    const { partner } = await this.caller(token, 'installer.stock.read');
+    return this.swaps.list(partner.id);
+  }
+
+  async replacements(token: string, orderId: string, deviceId: string) {
+    const { partner } = await this.caller(token, 'installer.stock.read');
+    return this.swaps.replacements(partner.id, orderId, deviceId);
+  }
+
+  async swap(token: string, orderId: string, deviceId: string, input: { replacementDeviceId?: unknown; reason?: unknown }) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const result = await this.swaps.swap(caller.partner.id, caller.userId, { orderId, deviceId, replacementDeviceId: input.replacementDeviceId, reason: input.reason });
+    const last = result.swaps.at(-1);
+    await this.audit(caller, 'device_order.unit_swapped', `Swapped ${last?.old_imei} for ${last?.new_imei} in order ${orderId}`, orderId,
+      { oldDeviceId: deviceId, newDeviceId: input.replacementDeviceId });
+    return result;
+  }
 
   async list(token: string) {
     const { partner } = await this.caller(token, 'installer.stock.read');

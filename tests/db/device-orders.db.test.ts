@@ -8,6 +8,10 @@ import { DeviceOrderService } from '../../apps/auth/src/contexts/device-orders/a
 import { DEVICE_ORDER_STATES, DEVICE_ORDER_TRANSITIONS, canMove, type DeviceOrderState } from '../../apps/auth/src/contexts/device-orders/domain/device-order-state';
 import { DeviceOrderError } from '../../apps/auth/src/contexts/device-orders/domain/device-order-errors';
 import { StubPaymentGateway } from '../../apps/auth/src/contexts/payments/stub.gateway';
+import { DeviceOrderFulfilment } from '../../apps/auth/src/contexts/device-orders/application/device-order-fulfilment';
+import { DeviceOrderSwaps } from '../../apps/auth/src/contexts/device-orders/application/device-order-swaps';
+import { StockInstallationRepository } from '../../apps/auth/src/contexts/device-stock/infrastructure/persistence/stock-installation.repository';
+import type { FleetSyncCall } from '../../apps/auth/src/contexts/fleet-sync/domain/fleet-sync-call';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
 describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
@@ -23,6 +27,11 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
     activateFirstStockPurchase: async () => undefined,
   };
   const service = new DeviceOrderService(repo, pricing as never, stub);
+  const synced: FleetSyncCall[] = [];
+  const mails: { recipient: string; content: string }[] = [];
+  const fleet = { run: async (call: FleetSyncCall) => { synced.push(call); } };
+  new DeviceOrderFulfilment(repo, service, fleet as never, { notify: async (n: { recipient: string; content: string }) => { mails.push(n); } } as never);
+  const swaps = new DeviceOrderSwaps(repo, service, fleet as never);
   const installers = new MikroInstallerRepository(config as never);
   let lagos: string;
   let kano: string;
@@ -287,5 +296,106 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
     await units(m, 1);
     const refusal = await service.create(customer(), { ...order(m, 1), expectedAmountKobo: 999 }).catch((e: DeviceOrderError) => e);
     expect(refusal).toMatchObject({ code: 'PRICE_CHANGED', extra: { amountKobo: 1000 } });
+  });
+  describe('after payment', () => {
+    async function paidOrder(count = 2, spare = 2) {
+      const m = await catalog();
+      const p = await partner(m, ['Lagos']);
+      const ids = await units(m, count + spare, p);
+      const buyer = customer();
+      const created = (await service.create(buyer, order(m, count))).order;
+      await pay(created.id);
+      return { m, p, ids, buyer, id: created.id, picked: await unitsOf(created.id) };
+    }
+    const callsFor = (id: string) => synced.filter((c) => ('orderId' in c && c.orderId === id) || (c.kind === 'paid-order' && c.requestId === id));
+    const holdOf = async (id: string) => (await run<{ tenant_id: string; hold_cause: string | null }>('select tenant_id, hold_cause from fleet_devices where id = ?', [id]))[0];
+    const swap = (p: { id: string }, id: string, deviceId: string, replacementDeviceId: string) =>
+      swaps.swap(p.id, 'partner-user', { orderId: id, deviceId, replacementDeviceId, reason: 'test' });
+
+    it('moves the units to the customer, records a paid request in fleet and tells the partner which units', async () => {
+      const { p, buyer, id, picked } = await paidOrder();
+      const calls = callsFor(id);
+      expect(calls.find((c) => c.kind === 'transfer-units')).toMatchObject({ tenantId: buyer.tenantId, orderId: id });
+      expect([...(calls.find((c) => c.kind === 'transfer-units') as { deviceIds: string[] }).deviceIds].sort()).toEqual(picked);
+      expect(calls.find((c) => c.kind === 'paid-order')).toMatchObject({ order: { tenantId: buyer.tenantId, quantity: 2 } });
+      const imeis = (await repo.units([id])).map((u) => u.imei);
+      const mail = mails.find((x) => x.recipient === `p-${p.id}@example.test`)!;
+      for (const imei of imeis) expect(mail.content).toContain(imei);
+      expect((await run<{ handed_over_at: Date | null }>('select handed_over_at from device_orders where id = ?', [id]))[0].handed_over_at).not.toBeNull();
+    });
+
+    it('swaps a held unit for the partner\'s own free unit of the same model and puts the old one back in stock', async () => {
+      const { p, ids, id, picked } = await paidOrder();
+      const spares = ids.filter((u) => !picked.includes(u));
+      expect((await swaps.replacements(p.id, id, picked[0])).replacements.map((r) => r.deviceId).sort()).toEqual(spares.sort());
+      expect((await swaps.list(p.id)).orders).toMatchObject([{ id, quantity: 2, units: expect.arrayContaining([expect.objectContaining({ deviceId: picked[0], installationStarted: false })]) }]);
+      const spare = spares[0];
+      const result = await swap(p, id, picked[0], spare);
+      expect(await unitsOf(id)).toEqual([picked[1], spare].sort());
+      expect(await holdOf(picked[0])).toMatchObject({ tenant_id: SYSTEM_TENANT_ID, hold_cause: null });
+      expect(await holdOf(spare)).toMatchObject({ hold_cause: 'stock_offer' });
+      expect(result.swaps).toHaveLength(1);
+      expect(synced.at(-1)).toMatchObject({ kind: 'transfer-units', deviceIds: [spare], orderId: id });
+      expect((await repo.find(id))!.quantity).toBe(2);
+    });
+
+    it('refuses another partner\'s unit, another model and a unit not in the partner\'s orders', async () => {
+      const { m, p, id, picked } = await paidOrder();
+      const other = await partner(m, ['Lagos']);
+      const [theirs] = await units(m, 1, other);
+      const m2 = await catalog();
+      const [otherModel] = await units(m2, 1, await partner(m2, ['Lagos']));
+      expect(await code(swap(p, id, picked[0], theirs))).toBe('REPLACEMENT_UNAVAILABLE');
+      expect(await code(swap(p, id, picked[0], otherModel))).toBe('REPLACEMENT_UNAVAILABLE');
+      expect(await code(swap(other, id, picked[0], theirs))).toBe('ORDER_NOT_FOUND');
+      expect(await unitsOf(id)).toEqual(picked);
+    });
+
+    it('after the move to the customer, returns the old unit, sends the new one and updates a booked job', async () => {
+      const { p, ids, buyer, id, picked } = await paidOrder();
+      await run(`update fleet_devices set tenant_id = ?, hold_cause = null, lifecycle_status = 'assignable' where id in (?, ?)`, [buyer.tenantId, ...picked]);
+      const booking = new StockInstallationRepository();
+      const tx = orm.em.fork();
+      expect(await booking.paidOffer(tx, id, buyer.tenantId, id)).toMatchObject({ id, quantity: 2, order_id: null });
+      expect((await booking.installableDevices(tx, id, buyer.tenantId)).map((d) => d.id).sort()).toEqual(picked);
+      expect(await booking.partnersOf(tx, buyer.tenantId, id, id)).toEqual([p.id]);
+      expect(await booking.paidBatches(tx, buyer.tenantId, id)).toMatchObject([{ id, assigned: 2 }]);
+      const job = await bookJob(buyer.tenantId, id, picked[0], 'scheduled');
+      const spare = ids.find((u) => !picked.includes(u))!;
+      synced.length = 0;
+      await swap(p, id, picked[0], spare);
+      expect(synced).toEqual([
+        { kind: 'return-units', tenantId: buyer.tenantId, deviceIds: [picked[0]] },
+        { kind: 'transfer-units', tenantId: buyer.tenantId, deviceIds: [spare], orderId: id },
+      ]);
+      expect((await run<{ fleet_device_id: string }>('select fleet_device_id from installation_device_assignments where order_id = ?', [job]))[0].fleet_device_id).toBe(spare);
+    });
+
+    it('refuses a swap once installation started on the unit', async () => {
+      const { p, ids, buyer, id, picked } = await paidOrder();
+      await bookJob(buyer.tenantId, id, picked[0], 'in_progress');
+      expect(await code(swap(p, id, picked[0], ids.find((u) => !picked.includes(u))!))).toBe('INSTALLATION_STARTED');
+      expect(await unitsOf(id)).toEqual(picked);
+    });
+
+    it('lets only one of two swaps of the same unit through', async () => {
+      const { p, ids, id, picked } = await paidOrder(1, 2);
+      const [a, b] = ids.filter((u) => !picked.includes(u));
+      const results = await Promise.all([code(swap(p, id, picked[0], a)), code(swap(p, id, picked[0], b))]);
+      expect(results.sort((x, y) => String(x).localeCompare(String(y)))).toEqual(['UNIT_ALREADY_SWAPPED', null].sort((x, y) => String(x).localeCompare(String(y))));
+      expect(await unitsOf(id)).toHaveLength(1);
+      expect(await swaps.swaps(id)).toHaveLength(1);
+    });
+
+    async function bookJob(tenantId: string, orderId: string, deviceId: string, status: string) {
+      const jobId = randomUUID();
+      await run(`insert into installation_orders(id, order_number, tenant_id, scheduled_date, time_slot, address_line, city, state, site_contact_name,
+          site_contact_phone, status, stock_offer_id, stock_installation)
+        values (?, ?, ?, now(), 'morning', '1 Road', 'Ikeja', 'Lagos', 'Site', '+2348000000000', ?, ?, ?::jsonb)`,
+      [jobId, 'INS-' + jobId.slice(0, 8), tenantId, status, orderId, JSON.stringify({ requestId: orderId })]);
+      await run(`insert into installation_device_assignments(id, order_id, device_index, vehicle_id, fleet_device_id) values (?, ?, 0, 'vehicle-1', ?)`,
+        [randomUUID(), jobId, deviceId]);
+      return jobId;
+    }
   });
 });
