@@ -33,7 +33,7 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
       created_at timestamptz not null default now(), updated_at timestamptz not null default now()
     )`);
     fleet=sqlFleetStock((sql,params)=>orm.em.getConnection().execute(sql,params as unknown[]));
-    stock=new DeviceStockWaitlistRepository({db:getConfig(),persistence:{backend:'mikro-orm'}} as never,fleet,{} as never,
+    stock=new DeviceStockWaitlistRepository({db:getConfig(),persistence:{backend:'mikro-orm'}} as never,{} as never,
       fleetSync({db:getConfig(),persistence:{backend:'mikro-orm'}},fleet,{} as never));
     const config={db:getConfig(),persistence:{backend:'mikro-orm'}} as never;
     service=new ManufacturerStockImportService(stock,fleet,new MikroDeviceModelCatalogRepository(config),new ManufacturerStockImportRepository());
@@ -96,12 +96,12 @@ describe.skipIf(!dbEnabled)('manufacturer stock CSV (PostgreSQL)',()=>{
     expect(await run('select count(*)::int total from fleet_devices where imei=?',[next])).toEqual([{total:1}]);
   });
 
-  it('reports a single restocked unit held for an older waitlist without counting it as available',async()=>{
+  it('leaves a restocked unit free for an older waitlist, since nothing is held before payment',async()=>{
     const holdModel='WAIT-'+randomUUID().slice(0,8);
     const id=randomUUID();
     await run("insert into system_device_models (id,manufacturer,model,protocol_type,status,created_by_user_id) values (?,'TrackerKing',?,'TCP','supported',?)",[id,holdModel,actor]);
     await stock.atomic(tx=>stock.insert({id:randomUUID(),tenant_id:'test-waiting',application_id:null,reference:'TEST',organisation:'Test',email:'test@example.test',catalog_id:id,requested:1},true,tx));
-    expect(await upload(csv(holdModel,[imei()]))).toMatchObject([{mode:'restock',added:1,held:1,available:0}]);
+    expect(await upload(csv(holdModel,[imei()]))).toMatchObject([{mode:'restock',added:1,held:0,available:1}]);
   });
 
   it('removes an already-created model if fleet imports none of its devices',async()=>{

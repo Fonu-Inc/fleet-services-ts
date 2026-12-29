@@ -23,7 +23,7 @@ const EMAIL_LOCK = 8246113070040;
 const emailSubject = 'Devices are available for your FleetPro request';
 const html = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-/** The periodic pass: releases and allocation, offer emails, installer notices, automatic assignment and payment rechecks. */
+/** The periodic pass: releases, paid fills, offer emails, installer notices, automatic assignment and payment rechecks. */
 @Injectable()
 export class DeviceStockSweepService {
   private readonly logger = new Logger(DeviceStockSweepService.name);
@@ -46,13 +46,12 @@ export class DeviceStockSweepService {
     if (!this.enabled) return;
     const orm = await getAuthOrm(this.config.db);
     await runIfLockFree(orm, EMAIL_LOCK, async () => {
-      // Paid units first: waitlisted shortfalls and unclaimed paid orders take stock before any unpaid offer.
+      // Paid units only: nothing is held for unpaid customers; waiting customers are told by the device order waitlist.
       await this.repo.releaseUnpaidApprovalHolds().catch(error => this.logger.warn(`stock_legacy_hold_release_retry:${String(error)}`));
       await this.holdService?.fillWaitlisted().catch(error => this.logger.warn(`stock_paid_fill_retry:${String(error)}`));
       for (const reference of await this.repo.unallocatedPaidReferences().catch(() => [] as string[])) {
         await this.confirmOnboarding.execute(reference, true).catch(error => this.logger.warn(`stock_paid_allocation_retry:${reference}:${String(error)}`));
       }
-      await this.repo.atomic(tx => this.repo.allocate(tx)).catch(error => this.logger.warn(`stock_allocation_retry:${String(error)}`));
       await this.sendPending().catch(error => this.logger.warn(`stock_offer_email_retry:${String(error)}`));
       await this.sendInstallerNotices().catch(error => this.logger.warn(`stock_installation_notices_retry:${String(error)}`));
       await this.assignPending();

@@ -47,4 +47,17 @@ describe("stock offer holds", () => {
     expect(await repo.findByIdAcrossTenants("1")).toMatchObject({ tenantId: "tenant-a", holdCause: null, status: "assigned" });
     expect(await holds.transfer("tenant-a", ["1"])).toEqual(["1"]);
   });
+
+  it("returns only unfitted, unheld units from the tenant, and treats a repeat return as done", async () => {
+    const { repo, holds } = await seeded();
+    await holds.hold("TrackerKing", "EC33", 2);
+    await holds.transfer("tenant-a", ["1", "2"]);
+    const fitted = (await repo.findByIdAcrossTenants("2"))!;
+    await repo.save(fitted.update({ vehicleId: "vehicle-1", lifecycleStatus: "assigned" }));
+
+    expect(await holds.returnUnits("tenant-a", ["1", "2"])).toEqual(["1"]);
+    expect(await repo.findByIdAcrossTenants("1")).toMatchObject({ tenantId: SYSTEM_TENANT_ID, holdCause: null, assignedAt: null });
+    expect(await holds.returnUnits("tenant-a", ["1"])).toEqual(["1"]);
+    expect(await holds.returnUnits(SYSTEM_TENANT_ID, ["3"])).toEqual([]);
+  });
 });

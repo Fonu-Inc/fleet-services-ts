@@ -51,6 +51,9 @@ const REFUND_EVENTS = ['refund.pending', 'refund.processed', 'refund.failed'];
 
 const REFUND_TIMEOUT_MS = 15_000;
 
+/** Paystack's own words for a charge the customer has started but not finished. */
+const IN_PROGRESS = new Set(['ongoing', 'pending', 'processing', 'queued', 'send_otp', 'send_pin', 'send_birthday', 'send_phone', 'open_url', 'pay_offline']);
+
 @Injectable()
 export class PaystackGateway implements PaymentGateway {
   readonly name = 'paystack';
@@ -149,7 +152,7 @@ export class PaystackGateway implements PaymentGateway {
     const data = body.data;
     if (data?.status === 'failed') return { ...unpaid, unpaidStatus: 'failed' };
     if (data?.status === 'abandoned') return { ...unpaid, unpaidStatus: 'abandoned' };
-    if (data?.status !== 'success') return unpaid;
+    if (data?.status !== 'success') return { ...unpaid, inProgress: IN_PROGRESS.has(String(data?.status)) };
     return {
       paid: true,
       amountKobo: Number.isInteger(data.amount) ? (data.amount as number) : null,

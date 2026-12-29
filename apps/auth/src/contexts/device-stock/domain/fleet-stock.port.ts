@@ -10,6 +10,8 @@ export interface FleetStockPort {
   releaseUnits(deviceIds: string[]): Promise<void>;
   /** Moves held units to the tenant; returns the ids now with that tenant, including ones moved earlier. */
   transferUnits(tenantId: string, deviceIds: string[]): Promise<string[]>;
+  /** Takes unfitted units back from the tenant into platform stock; returns the ids now in stock, including ones returned earlier. */
+  returnUnits(tenantId: string, deviceIds: string[]): Promise<string[]>;
 }
 
 export const FLEET_STOCK_PORT = Symbol('FLEET_STOCK_PORT');

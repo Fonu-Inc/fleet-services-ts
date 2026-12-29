@@ -169,6 +169,8 @@ import { RenewalAudit } from './renewal-audit';
 import { KycModule } from '@auth/kyc';
 import { simsProviders } from '@auth/sims/sims.module';
 import { deviceStockProviders } from '@auth/device-stock/device-stock.module';
+import { deviceOrderProviders } from './contexts/device-orders/device-orders.module';
+import { DeviceOrdersController } from './device-orders.controller';
 import { devicePartnerProviders } from '@auth/device-partner/device-partner.module';
 import { SystemDevicePartnersController } from './system-device-partners.controller';
 import { PartnerPortalController } from './partner-portal.controller';
@@ -1046,6 +1048,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
   ],
   controllers: [
     DeviceStockWaitlistController,
+    DeviceOrdersController,
     TenantVehiclePapersController,
     SystemSupportPartnersController,
     AuthController,
@@ -1167,6 +1170,7 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     EncryptedDocumentStore,
     DocumentEncryptionBackfillService,
     ...deviceStockProviders,
+    ...deviceOrderProviders,
     ...devicePartnerProviders,
     ...fleetSyncProviders,
     {

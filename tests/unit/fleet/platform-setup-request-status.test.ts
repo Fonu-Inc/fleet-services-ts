@@ -32,4 +32,17 @@ describe("platform setup request status changes", () => {
     const { useCases } = await seeded("ready_for_installation");
     expect(await useCases.completeInstallation("r1", "t1", "Installation completed")).toMatchObject({ status: "completed" });
   });
+
+  it("records a paid pay-first order as ready for installation, once", async () => {
+    const repo = new InMemoryDeviceSetupRequestRepository();
+    const useCases = new PlatformSetupRequestStatusUseCases(repo);
+    const order = {
+      tenantId: "t1", organisationName: "Acme", requestingEmail: "a@example.test", manufacturer: "TrackerKing", model: "EC33",
+      quantity: 2, pickupLocationId: "pickup-1", state: "Lagos", note: "Paid device order ORD-1",
+    };
+    const first = await useCases.recordPaidOrder("ORD-1", order);
+    expect(first).toMatchObject({ id: "ORD-1", status: "ready_for_installation", quantity: 2, pickupLocationId: "pickup-1" });
+    const again = await useCases.recordPaidOrder("ORD-1", order);
+    expect(again.referenceNumber).toBe(first.referenceNumber);
+  });
 });

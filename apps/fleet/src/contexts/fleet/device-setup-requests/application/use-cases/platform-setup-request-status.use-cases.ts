@@ -1,10 +1,17 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { DeviceSetupRequestCharges } from "@shared/devices";
-import { setupRequestView, type DeviceSetupRequest } from "../../domain/entities/device-setup-request.entity";
+import { DeviceSetupRequest, setupRequestView } from "../../domain/entities/device-setup-request.entity";
+import { nextSetupRequestReference } from "../../domain/device-setup-request-reference";
 import {
   DEVICE_SETUP_REQUEST_REPOSITORY,
   type DeviceSetupRequestRepository,
 } from "../../domain/repositories/device-setup-request.repository";
+
+/** A pay-first device order, recorded once its units are allocated so installation follows the usual request. */
+export type PaidOrder = {
+  tenantId: string; organisationName: string | null; requestingEmail: string | null;
+  manufacturer: string; model: string; quantity: number; pickupLocationId: string | null; state: string | null; note: string;
+};
 
 export type PlatformDecision = {
   status: "awaiting_payment" | "rejected";
@@ -36,6 +43,21 @@ export class PlatformSetupRequestStatusUseCases {
 
   completeInstallation(id: string, tenantId: string, note: string | null) {
     return this.change(id, tenantId, (r) => r.completeInstallation(note));
+  }
+
+  /** Creates the request already cleared for installation; recording the same order again returns it unchanged. */
+  async recordPaidOrder(id: string, order: PaidOrder) {
+    const existing = await this.repository.findById(id, order.tenantId);
+    if (existing) return setupRequestView(existing);
+    const referenceNumber = await nextSetupRequestReference((reference) => this.repository.referenceExists(reference));
+    const request = DeviceSetupRequest.create({
+      id, tenantId: order.tenantId, requestedByUserId: null, organisationName: order.organisationName, requestingEmail: order.requestingEmail,
+      referenceNumber, manufacturer: order.manufacturer, model: order.model, trackerType: null, quantity: order.quantity,
+      simRequired: false, carrierId: null, planType: null, bundleId: null, vehicleId: null, state: order.state, city: null,
+      preferredDate: null, preferredTime: null, pickupLocationId: order.pickupLocationId, useCase: "device_order", notes: null,
+    }).decide("awaiting_payment", "platform", null, { note: order.note }).confirmPayment(order.note);
+    await this.repository.save(request);
+    return setupRequestView(request);
   }
 
   private async change(id: string, tenantId: string, step: (r: DeviceSetupRequest) => DeviceSetupRequest) {

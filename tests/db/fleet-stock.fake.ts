@@ -51,6 +51,11 @@ export function sqlFleetStock(run: Run): FleetStockPort {
       }
       return moved;
     },
+    async returnUnits(tenantId, deviceIds) {
+      return ids(await run(`update fleet_devices set tenant_id=?,status='active',assigned_at=null,updated_at=now()
+        where id in (select jsonb_array_elements_text(?::jsonb)) and tenant_id=? and vehicle_id is null returning id`,
+      [SYSTEM_TENANT_ID, JSON.stringify(deviceIds), tenantId]));
+    },
   };
 }
 
@@ -75,6 +80,7 @@ export function sqlFleetSetupRequests(run: Run): FleetSetupRequestPort & Pick<In
       if (installerId) await assign(r.id, r.tenantId, note, [installerId]);
       else await start(r.id, r.tenantId, note);
     },
+    async recordPaidOrder() {},
     async confirmPayment(r: { id: string; tenantId: string }, note: string) {
       await step("ready_for_installation", ["awaiting_payment", "completed"])(r.id, r.tenantId, note);
     },

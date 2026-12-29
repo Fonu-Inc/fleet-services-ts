@@ -1,4 +1,5 @@
 import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
+import { SignupDeviceOrders } from '../../../device-orders/application/signup-device-orders';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseStockSelections } from '@auth/device-stock/domain/onboarding-stock-alternatives';
 import { gateShortLines, proposeMix } from '@auth/device-stock/domain/onboarding-stock-holds';
@@ -196,6 +197,7 @@ export class CreateApplicationPaymentUseCase {
     @Inject(OnboardingDeviceInventoryService)
     private readonly inventory?: OnboardingDeviceInventoryService,
     @Inject(DeviceStockWaitlistRepository) private readonly stockWaitlist?: DeviceStockWaitlistRepository,
+    @Optional() @Inject(SignupDeviceOrders) private readonly signupOrders?: SignupDeviceOrders,
   ) {}
 
   async execute(
@@ -313,13 +315,19 @@ export class CreateApplicationPaymentUseCase {
     if(gateShortLines(displayed.lines).length) throw new ApplicationNotPayableError('Some of the devices you picked are no longer available. Choose another option before paying.');
     const amountKobo=toKobo(summary.totalNgn);
     const quotation=await this.quotations.ensure(application,summary);
-    // Nothing is reserved here: units are claimed when the payment is confirmed, first paid first served.
+    // Pay reserves each model's quantity, never units: units are claimed when the payment is confirmed.
+    const orders=this.signupOrders?.enabled ? this.signupOrders : null;
     const payment=await stock.perApplication(application.id,async tx=>{
       if(await this.payments.findPaidForApplication(application.id) || (await this.payments.findLatestForApplication(application.id))?.status==='pending') {
         throw new ApplicationNotPayableError('A payment is already in progress. Refresh the order before paying.');
       }
       const pending=this.pendingRow(application,summary,amountKobo,quotation.id,demo?'demo':this.gateway.name);
       await stock.insertReviewedPayment(pending,tx);
+      await orders?.reserve(tx,{
+        applicationId:application.id, reference:pending.reference, email:pending.billingEmail, organisation:application.organizationName,
+        pickupLocationId:application.fulfilment?.method==='pickup' ? application.fulfilment.pickupLocationId : null, amountKobo, deviceCount:summary.deviceCount,
+        lines:(summary.deviceLines ?? []).filter(l=>l.modelId).map(l=>({modelId:l.modelId!,quantity:l.quantity})),
+      });
       return pending;
     });
     if (demo) return this.respond(payment.reference,null,'demo',summary);
@@ -327,6 +335,7 @@ export class CreateApplicationPaymentUseCase {
     const charge=await this.initiateCharge({reference:payment.reference,amountKobo,customerEmail:payment.billingEmail,
       redirectUrl,metadata:{applicationId:application.id,kind:'onboarding'}});
     await this.payments.setAuthorizationUrl(payment.id,charge.authorizationUrl);
+    await orders?.started(payment.reference);
     return this.respond(payment.reference,charge.authorizationUrl,charge.provider,summary);
   }
 
@@ -434,6 +443,7 @@ export class ConfirmApplicationPaymentUseCase {
     private readonly alerts: PlatformAlertPublisher,
     @Inject(DeviceStockWaitlistRepository) private readonly waitlist?: DeviceStockWaitlistRepository,
     @Optional() @Inject(OnboardingStockHoldService) private readonly holds?: OnboardingStockHoldService,
+    @Optional() @Inject(SignupDeviceOrders) private readonly signupOrders?: SignupDeviceOrders,
   ) {}
 
   /** Acts on a callback the gateway already proved genuine. Idempotent: a retried callback never advances twice or counts as a second payment. */
@@ -442,6 +452,7 @@ export class ConfirmApplicationPaymentUseCase {
     if (!payment) return;
     if (payment.status === 'paid') {
       const now = new Date();
+      await this.signupOrders?.settle(reference, 'paid', 'sign-up payment confirmed');
       const allocated = payment.reference.startsWith('DSO-') || await this.allocate(payment);
       if (allocated && (await this.holds?.readyToAdvance(payment.applicationId, payment.reference) ?? true)) await this.advanceApplication(payment.applicationId, now);
       await this.billing.repair(payment, now);
@@ -457,6 +468,7 @@ export class ConfirmApplicationPaymentUseCase {
         autoReconciled: true,
       });
       if (failed && legacyHold) await this.waitlist?.releaseReviewedPayment(reference);
+      if (failed) await this.signupOrders?.settle(reference, 'failed', 'sign-up payment failed');
       this.logger.warn(`onboarding_payment_failed:${reference}`);
       return;
     }
@@ -499,6 +511,7 @@ export class ConfirmApplicationPaymentUseCase {
       pendingOnly: legacyHold,
     });
     if (!settled) return;
+    await this.signupOrders?.settle(reference, 'paid', 'sign-up payment confirmed');
     const allocated = payment.reference.startsWith('DSO-') || await this.allocate(payment);
     if (allocated && (await this.holds?.readyToAdvance(payment.applicationId, payment.reference) ?? true)) await this.advanceApplication(payment.applicationId, now);
     await this.billing.paymentReceived(payment, now);
@@ -540,6 +553,7 @@ export class ConfirmApplicationPaymentUseCase {
     });
     if (!settled) return;
     if (payment.orderSummary?.deviceLines && !payment.reference.startsWith('DSO-') && !this.holds?.paidLines(payment)) await this.waitlist?.releaseReviewedPayment(payment.reference);
+    await this.signupOrders?.settle(payment.reference, 'failed', duplicateOf ? 'duplicate sign-up payment' : 'sign-up payment amount did not match');
     this.logger.error(
       `onboarding_payment_mismatch:${payment.reference}:expected=${payment.amountKobo}:paid=${paid?.amountKobo ?? 'unknown'}:${paid?.currency ?? 'unknown'}:duplicate_of=${duplicateOf ?? 'none'}`,
     );

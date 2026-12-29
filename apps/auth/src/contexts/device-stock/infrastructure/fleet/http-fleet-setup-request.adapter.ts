@@ -2,7 +2,7 @@ import { ConflictException, Inject, Injectable, Logger, NotFoundException, Servi
 import axios from 'axios';
 import { AppConfigService } from '@shared/config';
 import { type ServiceCaller, createServiceCaller } from '@shared/identity';
-import type { FleetSetupRequestPort, SetupRequestDecision, SetupRequestRef } from '../../domain/fleet-setup-request.port';
+import type { FleetSetupRequestPort, PaidOrderRecord, SetupRequestDecision, SetupRequestRef } from '../../domain/fleet-setup-request.port';
 
 @Injectable()
 export class HttpFleetSetupRequestAdapter implements FleetSetupRequestPort {
@@ -27,6 +27,10 @@ export class HttpFleetSetupRequestAdapter implements FleetSetupRequestPort {
 
   completeInstallation(ref: SetupRequestRef, note: string | null) {
     return this.post(ref, 'completed', { note });
+  }
+
+  recordPaidOrder(ref: SetupRequestRef, order: PaidOrderRecord) {
+    return this.post(ref, 'paid-order', { ...order });
   }
 
   private async post(ref: SetupRequestRef, step: string, body: Record<string, unknown>): Promise<void> {

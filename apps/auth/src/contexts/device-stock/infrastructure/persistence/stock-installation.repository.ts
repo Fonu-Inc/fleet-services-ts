@@ -11,8 +11,9 @@ export type PaidStockOffer = { id: string; quantity: number; organisation: strin
 /** Installation booking queries for paid tenant stock; every method runs in the caller's transaction. */
 @Injectable()
 export class StockInstallationRepository {
+  /** Paid stock offers of the request, or the pay-first order that is both its own request and its own offer. */
   paidBatches(tx: StockTx, tenantId: string, requestId: string) {
-    return tx.execute<PaidStockBatch[]>(`select o.id, o.quantity, m.manufacturer, m.model, j.id order_id, j.status order_status,
+    return tx.execute<PaidStockBatch[]>(`(select o.id, o.quantity, m.manufacturer, m.model, j.id order_id, j.status order_status,
         j.scheduled_date date, j.time_slot,
         (select count(*)::int from device_stock_offer_units u join fleet_devices d on d.id = u.device_id
           where u.offer_id = o.id and u.state = 'assigned' and d.tenant_id = r.tenant_id
@@ -21,7 +22,14 @@ export class StockInstallationRepository {
         from device_stock_waitlist r join device_stock_offers o on o.request_id = r.id
         join system_device_models m on m.id = r.catalog_id left join installation_orders j on j.stock_offer_id = o.id
         where r.tenant_id = ? and (r.id = ? or r.replaces_request_id = ?) and r.application_id is null
-          and o.state = 'paid' order by o.paid_at, o.id`, [tenantId, requestId, requestId]);
+          and o.state = 'paid' order by o.paid_at, o.id)
+        union all
+        select o.id, o.quantity, o.manufacturer, o.model, j.id order_id, j.status order_status, j.scheduled_date date, j.time_slot,
+        (select count(*)::int from device_order_units u join fleet_devices d on d.id = u.device_id
+          where u.order_id = o.id and u.removed_at is null and d.tenant_id = o.tenant_id and d.vehicle_id is null and d.lifecycle_status not in ('faulty','suspended','decommissioned')
+          and not exists (select 1 from installation_device_assignments a where a.fleet_device_id = d.id)) assigned
+        from device_orders o left join installation_orders j on j.stock_offer_id = o.id
+        where o.tenant_id = ? and o.id = ? and o.state = 'allocated'`, [tenantId, requestId, requestId, tenantId, requestId]);
   }
 
   activeBookingsOn(tx: StockTx, day: Date) {
@@ -43,7 +51,11 @@ export class StockInstallationRepository {
           from device_stock_offers o join device_stock_waitlist r on r.id = o.request_id
           join system_device_models m on m.id = r.catalog_id left join installation_orders j on j.stock_offer_id = o.id
           where o.id = ? and r.tenant_id = ? and (r.id = ? or r.replaces_request_id = ?) and o.state = 'paid'
-            and r.application_id is null`, [offerId, tenantId, requestId, requestId]);
+            and r.application_id is null
+        union all
+        select o.id, o.quantity, o.organisation, o.email, o.manufacturer, o.model, j.id order_id
+          from device_orders o left join installation_orders j on j.stock_offer_id = o.id
+          where o.id = ? and o.tenant_id = ? and o.id = ? and o.state = 'allocated'`, [offerId, tenantId, requestId, requestId, offerId, tenantId, requestId]);
     return offer;
   }
 
@@ -53,7 +65,11 @@ export class StockInstallationRepository {
         join fleet_devices d on d.id = u.device_id where u.offer_id = ? and u.state = 'assigned'
           and d.tenant_id = ? and d.vehicle_id is null and d.lifecycle_status not in ('faulty','suspended','decommissioned')
           and not exists (select 1 from installation_device_assignments a where a.fleet_device_id = d.id)
-        order by d.id`, [offerId, tenantId]);
+        union
+        select d.id from device_order_units u join device_orders o on o.id = u.order_id join fleet_devices d on d.id = u.device_id
+          where u.order_id = ? and u.removed_at is null and o.tenant_id = ? and d.tenant_id = o.tenant_id and d.vehicle_id is null and d.lifecycle_status not in ('faulty','suspended','decommissioned')
+          and not exists (select 1 from installation_device_assignments a where a.fleet_device_id = d.id)
+        order by id`, [offerId, tenantId, offerId, tenantId]);
   }
 
   async nextOrderNumber(tx: StockTx) {
@@ -67,12 +83,16 @@ export class StockInstallationRepository {
 
   /** The device partners whose units are on the request's paid offers, most units first; empty for unpartnered stock. */
   async partnersOf(tx: StockTx, tenantId: string, requestId: string, offerId?: string): Promise<string[]> {
-    const rows = await tx.execute<{ partner_id: string }[]>(`select p.partner_id from device_stock_waitlist r
-      join device_stock_offers o on o.request_id = r.id join device_stock_offer_units u on u.offer_id = o.id
-      join fleet_devices d on d.id = u.device_id join device_partner_restocks p on p.imei = d.imei and p.status = 'approved'
-      where r.tenant_id = ? and (r.id = ? or r.replaces_request_id = ?) and o.state = 'paid' and (?::text is null or o.id = ?)
-      group by p.partner_id order by count(*) desc, p.partner_id`,
-    [tenantId, requestId, requestId, offerId ?? null, offerId ?? null]);
+    const rows = await tx.execute<{ partner_id: string }[]>(`select partner_id from (
+        select p.partner_id::text partner_id from device_stock_waitlist r
+        join device_stock_offers o on o.request_id = r.id join device_stock_offer_units u on u.offer_id = o.id
+        join fleet_devices d on d.id = u.device_id join device_partner_restocks p on p.imei = d.imei and p.status = 'approved'
+        where r.tenant_id = ? and (r.id = ? or r.replaces_request_id = ?) and o.state = 'paid' and (?::text is null or o.id = ?)
+        union all
+        select u.partner_id from device_orders o join device_order_units u on u.order_id = o.id and u.removed_at is null
+        where o.tenant_id = ? and o.id = ? and o.state = 'allocated' and u.partner_id is not null and (?::text is null or o.id = ?)
+      ) units group by partner_id order by count(*) desc, partner_id`,
+    [tenantId, requestId, requestId, offerId ?? null, offerId ?? null, tenantId, requestId, offerId ?? null, offerId ?? null]);
     return rows.map(r => r.partner_id);
   }
 

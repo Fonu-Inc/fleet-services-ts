@@ -98,9 +98,7 @@ export class ManufacturerStockImportService {
         throw error;
       }
     }
-    // Waitlisted requests get first claim on the new units. Re-running is safe: allocation only fills what each request still waits for.
     return this.stock.atomic(async tx => {
-      await this.stock.allocate(tx);
       const counts = await this.stockCounts(tx, r.groups);
       const held = new Set(await this.inventory.heldOnOffers(tx, r.groups.flatMap(g => g.fresh)));
       return r.view.map((view, i) => {

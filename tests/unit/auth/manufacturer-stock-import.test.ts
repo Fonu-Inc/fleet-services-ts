@@ -21,7 +21,6 @@ function harness(importUnits: (rows: unknown[]) => Promise<{ created: number; sk
   };
   const stock = {
     atomic: async (fn: (t: typeof tx) => unknown) => fn(tx),
-    allocate: vi.fn(async () => { calls.push("allocate"); }),
   };
   const fleet = { importUnits: vi.fn(async (rows: unknown[]) => { calls.push("import"); return importUnits(rows); }) };
   const catalog = { save: vi.fn(async () => { calls.push("model"); }), deleteById: vi.fn(async () => undefined) };
@@ -30,18 +29,18 @@ function harness(importUnits: (rows: unknown[]) => Promise<{ created: number; sk
 }
 
 describe("manufacturer stock import through fleet", () => {
-  it("creates the model, imports the units through fleet, then allocates", async () => {
+  it("creates the model and imports the units through fleet, holding nothing", async () => {
     const { service, calls, fleet } = harness(async (rows) => ({ created: rows.length, skippedExisting: 0, rejectedTotal: 0 }));
     const { fingerprint } = await service.preview(csv);
 
     const result = await service.commit(csv, fingerprint, "staff-1");
 
-    expect(calls).toEqual(["model", "import", "allocate"]);
+    expect(calls).toEqual(["model", "import"]);
     expect(fleet.importUnits).toHaveBeenCalledWith(units.map((u) => ({ imei: u, manufacturer: "TrackerKing", model: "EC33" })));
     expect(result).toMatchObject([{ mode: "new", added: 2, held: 0 }]);
   });
 
-  it("does not allocate and removes the new model when fleet imports nothing", async () => {
+  it("removes the new model when fleet imports nothing", async () => {
     const { service, calls, catalog } = harness(async () => { throw new Error("fleet down"); });
     const { fingerprint } = await service.preview(csv);
 

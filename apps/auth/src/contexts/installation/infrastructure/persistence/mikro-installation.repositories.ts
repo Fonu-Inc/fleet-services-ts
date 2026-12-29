@@ -711,8 +711,11 @@ export class MikroInstallationCompletion extends MikroSetupRequestBase implement
       `select o.id from device_stock_waitlist w join device_stock_offers o on o.request_id = w.id
         left join installation_orders j on j.stock_offer_id = o.id
         where (w.id = ? or w.replaces_request_id = ?) and o.state = 'paid'
-          and (j.id is null or j.status <> 'completed') limit 1`,
-      [requestId, requestId],
+          and (j.id is null or j.status <> 'completed')
+       union all
+       select o.id from device_orders o left join installation_orders j on j.stock_offer_id = o.id
+        where o.id = ? and o.state = 'allocated' and (j.id is null or j.status <> 'completed') limit 1`,
+      [requestId, requestId, requestId],
     );
     return !open;
   }

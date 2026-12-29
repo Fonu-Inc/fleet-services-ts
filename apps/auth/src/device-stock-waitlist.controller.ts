@@ -12,7 +12,7 @@ import { ApplicationNotFoundError } from '@auth/onboarding/domain/onboarding-app
 import { ensureSystemActor } from './system-authz';
 import { DeviceStockWaitlistService } from '@auth/device-stock/application/services/device-stock-waitlist.service';
 import { DeviceStockOfferCheckoutService } from '@auth/device-stock/application/services/device-stock-offer-checkout.service';
-import { DeviceSetupStockApprovalService } from '@auth/device-stock/application/services/device-setup-stock-approval.service';
+import { ordersArePayFirst } from './contexts/device-orders/domain/device-order-errors';
 import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
 import { Role, normalizeRole } from '@shared/rbac';
 import { OnboardingStockHoldService } from '@auth/device-stock/application/services/onboarding-stock-hold.service';
@@ -32,7 +32,6 @@ export class DeviceStockWaitlistController {
     @Inject(OnboardingStockHoldService) private readonly holds: OnboardingStockHoldService,
     @Inject(ConfirmApplicationPaymentUseCase) private readonly confirmPayment: ConfirmApplicationPaymentUseCase,
     @Inject(DeviceStockOfferCheckoutService) private readonly offers: DeviceStockOfferCheckoutService,
-    @Inject(DeviceSetupStockApprovalService) private readonly approvals: DeviceSetupStockApprovalService,
   ) {}
 
   private async staff(header: string | undefined) {
@@ -179,12 +178,9 @@ export class DeviceStockWaitlistController {
   @Portals('tenant')
   @OnResource('tenant.onboarding')
   @Post('onboarding/devices/provision')
-  async provision(@Headers('authorization') auth: string | undefined, @Body() input: SubmitDeviceProvisioningRequestDto) {
-    const { tenantId, user } = await this.tenantUser(auth);
-    if (!input || !Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 500) throw new BadRequestException('Choose a quantity between 1 and 500');
-    const model = (await this.catalog.findAll()).find(m => m.status === 'supported' && m.manufacturer === input.manufacturer && m.model === input.model);
-    if (!model) throw new BadRequestException('Select a supported device model');
-    return response(await this.approvals.tenantActivationRequest(tenantId, user.email, model.id, input.quantity));
+  async provision(@Headers('authorization') auth: string | undefined, @Body() _input: SubmitDeviceProvisioningRequestDto) {
+    await this.tenantUser(auth);
+    throw ordersArePayFirst();
   }
 
   private async resolveApplication(id: string, token: string | undefined) {
