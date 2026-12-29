@@ -327,14 +327,16 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
     it('swaps a held unit for the partner\'s own free unit of the same model and puts the old one back in stock', async () => {
       const { p, ids, id, picked } = await paidOrder();
       const spares = ids.filter((u) => !picked.includes(u));
-      expect((await swaps.replacements(p.id, id, picked[0])).replacements.map((r) => r.deviceId).sort()).toEqual(spares.sort());
-      expect((await swaps.list(p.id)).orders).toMatchObject([{ id, quantity: 2, units: expect.arrayContaining([expect.objectContaining({ deviceId: picked[0], installationStarted: false })]) }]);
+      expect((await swaps.replacements(p.id, id, picked[0])).units.map((r) => r.deviceId).sort()).toEqual(spares.sort());
+      expect((await swaps.list(p.id)).orders).toMatchObject([{ id, state: 'allocated', quantity: 2, customer: { name: expect.any(String) },
+        units: expect.arrayContaining([expect.objectContaining({ deviceId: picked[0], installationStarted: false, swappable: true })]) }]);
       const spare = spares[0];
       const result = await swap(p, id, picked[0], spare);
       expect(await unitsOf(id)).toEqual([picked[1], spare].sort());
       expect(await holdOf(picked[0])).toMatchObject({ tenant_id: SYSTEM_TENANT_ID, hold_cause: null });
       expect(await holdOf(spare)).toMatchObject({ hold_cause: 'stock_offer' });
-      expect(result.swaps).toHaveLength(1);
+      expect(result.order!.units.map((u) => u.deviceId).sort()).toEqual([picked[1], spare].sort());
+      expect(await swaps.swaps(id)).toHaveLength(1);
       expect(synced.at(-1)).toMatchObject({ kind: 'transfer-units', deviceIds: [spare], orderId: id });
       expect((await repo.find(id))!.quantity).toBe(2);
     });
@@ -345,8 +347,9 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       const [theirs] = await units(m, 1, other);
       const m2 = await catalog();
       const [otherModel] = await units(m2, 1, await partner(m2, ['Lagos']));
-      expect(await code(swap(p, id, picked[0], theirs))).toBe('REPLACEMENT_UNAVAILABLE');
-      expect(await code(swap(p, id, picked[0], otherModel))).toBe('REPLACEMENT_UNAVAILABLE');
+      expect(await code(swap(p, id, picked[0], theirs))).toBe('INVALID_REPLACEMENT');
+      expect(await code(swap(p, id, picked[0], otherModel))).toBe('INVALID_REPLACEMENT');
+      expect(await code(swap(p, id, picked[0], picked[1]))).toBe('REPLACEMENT_UNAVAILABLE');
       expect(await code(swap(other, id, picked[0], theirs))).toBe('ORDER_NOT_FOUND');
       expect(await unitsOf(id)).toEqual(picked);
     });
@@ -374,6 +377,7 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
     it('refuses a swap once installation started on the unit', async () => {
       const { p, ids, buyer, id, picked } = await paidOrder();
       await bookJob(buyer.tenantId, id, picked[0], 'in_progress');
+      expect((await swaps.list(p.id, 'allocated', id)).orders[0].units.find((u) => u.deviceId === picked[0])).toMatchObject({ installationStarted: true, swappable: false });
       expect(await code(swap(p, id, picked[0], ids.find((u) => !picked.includes(u))!))).toBe('INSTALLATION_STARTED');
       expect(await unitsOf(id)).toEqual(picked);
     });

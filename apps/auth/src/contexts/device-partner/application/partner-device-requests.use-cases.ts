@@ -33,9 +33,9 @@ export class PartnerDeviceRequestsUseCases {
   ) {}
 
   /** Paid orders the platform filled with this partner's units. */
-  async orders(token: string) {
+  async orders(token: string, state?: string) {
     const { partner } = await this.caller(token, 'installer.stock.read');
-    return this.swaps.list(partner.id);
+    return this.swaps.list(partner.id, state ?? 'allocated');
   }
 
   async replacements(token: string, orderId: string, deviceId: string) {
@@ -46,10 +46,9 @@ export class PartnerDeviceRequestsUseCases {
   async swap(token: string, orderId: string, deviceId: string, input: { replacementDeviceId?: unknown; reason?: unknown }) {
     const caller = await this.caller(token, 'installer.stock.manage');
     const result = await this.swaps.swap(caller.partner.id, caller.userId, { orderId, deviceId, replacementDeviceId: input.replacementDeviceId, reason: input.reason });
-    const last = result.swaps.at(-1);
-    await this.audit(caller, 'device_order.unit_swapped', `Swapped ${last?.old_imei} for ${last?.new_imei} in order ${orderId}`, orderId,
-      { oldDeviceId: deviceId, newDeviceId: input.replacementDeviceId });
-    return result;
+    await this.audit(caller, 'device_order.unit_swapped', `Swapped ${result.swap.oldImei} for ${result.swap.newImei} in order ${orderId}`, orderId,
+      { oldDeviceId: deviceId, newDeviceId: input.replacementDeviceId }, 'device_order');
+    return result.order;
   }
 
   async list(token: string) {
@@ -114,9 +113,9 @@ export class PartnerDeviceRequestsUseCases {
     return requirePartner({ tokens: this.tokens, access: this.access, users: this.users, repo: this.repo }, token, permission);
   }
 
-  private audit(caller: PartnerCaller, action: string, summary: string, entityId: string, extra: Record<string, unknown> = {}) {
+  private audit(caller: PartnerCaller, action: string, summary: string, entityId: string, extra: Record<string, unknown> = {}, entityType = 'device_setup_request') {
     return this.activity.record({
-      tenantId: SYSTEM_TENANT_ID, service: 'auth', action, entityType: 'device_setup_request', entityId, summary,
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action, entityType, entityId, summary,
       actorId: caller.userId, actorRole: 'DEVICE_PARTNER', actorEmail: caller.email, metadata: { partnerId: caller.partner.id, ...extra },
     });
   }

@@ -389,14 +389,14 @@ export class PartnerPortalController {
 
   @Get('orders')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Paid device orders the platform filled with this partner\'s units, with those units and whether installation started on each' })
-  async listOrders(@Headers('authorization') authorization?: string) {
-    return ok(await orderErrors(mapped(() => this.deviceRequests.orders(bearer(authorization)))));
+  @ApiOperation({ summary: 'Paid device orders the platform filled with this partner\'s units (state=allocated, the default) or paid orders waiting for units (state=paid), with this partner\'s units only' })
+  async listOrders(@Query('state') state?: string, @Headers('authorization') authorization?: string) {
+    return ok(await orderErrors(mapped(() => this.deviceRequests.orders(bearer(authorization), oneOf('state', state, ['allocated', 'paid'] as const)))));
   }
 
   @Get('orders/:id/units/:deviceId/replacements')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'This partner\'s free units of the same model that can replace the unit' })
+  @ApiOperation({ summary: 'This partner\'s free units of the same model that can replace the unit, oldest first: { units: [{ deviceId, imei, addedAt }] }' })
   async listReplacements(@Param('id') id: string, @Param('deviceId') deviceId: string, @Headers('authorization') authorization?: string) {
     return ok(await orderErrors(mapped(() => this.deviceRequests.replacements(bearer(authorization), id, deviceId))));
   }
@@ -404,7 +404,7 @@ export class PartnerPortalController {
   @Post('orders/:id/units/:deviceId/swap')
   @OnResource('installer.stock')
   @ApiOperation({
-    summary: 'Swap the unit for another free unit of this partner of the same model: { replacementDeviceId, reason? }. The old unit goes back to stock. 409 INSTALLATION_STARTED once the installer starts on site, UNIT_ALREADY_SWAPPED, REPLACEMENT_UNAVAILABLE.',
+    summary: 'Swap the unit for another free unit of this partner of the same model: { replacementDeviceId, reason? }; returns the order as in the list. The old unit goes back to stock. 409 INSTALLATION_STARTED once the installer starts on site, UNIT_ALREADY_SWAPPED, REPLACEMENT_UNAVAILABLE when the unit was just taken; 422 INVALID_REPLACEMENT when it is not one of this partner\'s units of the model.',
   })
   async swapUnit(
     @Param('id') id: string, @Param('deviceId') deviceId: string, @Body() body: { replacementDeviceId?: unknown; reason?: unknown },

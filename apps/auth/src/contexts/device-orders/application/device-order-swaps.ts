@@ -20,35 +20,35 @@ export class DeviceOrderSwaps {
     @Inject(FleetSyncRetries) private readonly fleet: FleetSyncRetries,
   ) {}
 
-  /** Paid orders holding this partner's units, with only those units. */
-  async list(partnerId: string) {
+  /** Orders holding this partner's units, with only those units: allocated ones by default, or paid ones still waiting for units. */
+  async list(partnerId: string, state: unknown = 'allocated', only?: string) {
+    const wanted = state === 'paid' ? ['paid', 'paid_late'] : ['allocated'];
     const em = await this.orders.em();
-    const ids = await em.execute<{ order_id: string }[]>(
-      `select distinct u.order_id, o.allocated_at from device_order_units u join device_orders o on o.id = u.order_id
-       where u.partner_id = ? and u.removed_at is null and o.state = 'allocated' order by o.allocated_at desc limit 200`, [partnerId]);
-    if (!ids.length) return { orders: [] };
     const rows = await em.execute<DeviceOrderRow[]>(
-      `select * from device_orders where id in (${ids.map(() => '?').join(',')}) order by allocated_at desc`, ids.map((i) => i.order_id));
+      `select o.* from device_orders o where o.state in (${wanted.map(() => '?').join(',')}) and (?::text is null or o.id = ?)
+         and (o.state <> 'allocated' or exists (select 1 from device_order_units u where u.order_id = o.id and u.partner_id = ? and u.removed_at is null))
+       order by coalesce(o.allocated_at, o.paid_at) desc, o.id limit 200`, [...wanted, only ?? null, only ?? null, partnerId]);
+    if (!rows.length) return { orders: [] };
     const mine = new Set((await this.orders.units(rows.map((r) => r.id))).filter((u) => u.partner_id === partnerId).map((u) => u.device_id));
     const views = await this.service.present(rows);
     return {
       orders: views.map((v) => ({
-        id: v.id, manufacturer: v.manufacturer, model: v.model, quantity: v.quantity, pickup: v.pickup, allocatedAt: v.allocatedAt,
-        customer: rows.find((r) => r.id === v.id)!.organisation,
-        units: v.units.filter((u) => mine.has(u.deviceId)),
+        id: v.id, state: v.state, customer: { name: rows.find((r) => r.id === v.id)!.organisation },
+        manufacturer: v.manufacturer, model: v.model, quantity: v.quantity, pickup: v.pickup, paidAt: v.paidAt, allocatedAt: v.allocatedAt,
+        units: v.units.filter((u) => mine.has(u.deviceId)).map((u) => ({ ...u, swappable: v.state === 'allocated' && !u.installationStarted })),
       })),
     };
   }
 
-  /** This partner's free units that could replace the given one. */
+  /** This partner's free units of the same model that could replace the given one, oldest first. */
   async replacements(partnerId: string, orderId: string, deviceId: string) {
     const order = await this.orders.find(orderId);
     if (!order) throw notFound();
     await this.ownUnit(await this.orders.em(), orderId, deviceId, partnerId);
-    const units = await (await this.orders.em()).execute<{ id: string; imei: string }[]>(
-      `select f.id, f.imei from (${FREE_UNITS}) f where f.partner_id = ? order by f.created_at, f.imei limit 200`,
+    const units = await (await this.orders.em()).execute<{ id: string; imei: string; created_at: Date }[]>(
+      `select f.id, f.imei, f.created_at from (${FREE_UNITS}) f where f.partner_id = ? order by f.created_at, f.imei limit 200`,
       [SYSTEM_TENANT_ID, order.manufacturer, order.model, partnerId]);
-    return { replacements: units.map((u) => ({ deviceId: u.id, imei: u.imei })) };
+    return { units: units.map((u) => ({ deviceId: u.id, imei: u.imei, addedAt: u.created_at })) };
   }
 
   async swap(partnerId: string, actorId: string, input: SwapInput) {
@@ -77,7 +77,14 @@ export class DeviceOrderSwaps {
          update fleet_devices d set hold_cause = 'stock_offer', held_at = now(), hold_reason = ?, updated_at = now()
          from picked where d.id = picked.id and ${freePlatformStockSql('d')} returning d.id, d.imei`,
         [SYSTEM_TENANT_ID, order.manufacturer, order.model, replacementId, partnerId, `device order ${order.id}`, SYSTEM_TENANT_ID]);
-      if (!fresh) throw new DeviceOrderError('REPLACEMENT_UNAVAILABLE', 'That unit is not a free unit of yours of this model.');
+      if (!fresh) {
+        const [own] = await tx.execute<{ id: string }[]>(`select d.id from fleet_devices d
+            join device_partner_restocks r on r.imei = d.imei and r.status = 'approved' and r.partner_id::text = ?
+          where d.id = ? and lower(trim(d.manufacturer)) = lower(?) and lower(trim(d.model)) = lower(?)`,
+        [partnerId, replacementId, order.manufacturer, order.model]);
+        if (!own) throw new DeviceOrderError('INVALID_REPLACEMENT', 'That is not one of your units of this model.');
+        throw new DeviceOrderError('REPLACEMENT_UNAVAILABLE', 'That unit was just taken. Pick another one.');
+      }
       if (!withCustomer) {
         await tx.execute(`update fleet_devices set hold_cause = null, held_at = null, hold_reason = null, updated_at = now()
           where id = ? and tenant_id = ? and hold_cause = 'stock_offer'`, [unit.device_id, SYSTEM_TENANT_ID]);
@@ -89,14 +96,14 @@ export class DeviceOrderSwaps {
         where a.order_id = o.id and a.fleet_device_id = ? and o.status not in ('completed','cancelled')`, [fresh.id, unit.device_id]);
       await tx.execute(`insert into device_order_swaps(order_id, old_device_id, old_imei, new_device_id, new_imei, partner_id, swapped_by, reason)
         values (?,?,?,?,?,?,?,?)`, [order.id, unit.device_id, unit.imei, fresh.id, fresh.imei, partnerId, actorId, reason]);
-      return { order, oldId: unit.device_id, newId: fresh.id, withCustomer };
+      return { order, oldId: unit.device_id, newId: fresh.id, oldImei: unit.imei, newImei: fresh.imei, withCustomer };
     });
     // The new unit always follows the customer: a handover running at the same time may have read the old list.
     if (moved.order.tenant_id) {
       if (moved.withCustomer) await this.fleet.run({ kind: 'return-units', tenantId: moved.order.tenant_id, deviceIds: [moved.oldId] });
       await this.fleet.run({ kind: 'transfer-units', tenantId: moved.order.tenant_id, deviceIds: [moved.newId], orderId: moved.order.id });
     }
-    return { order: (await this.list(partnerId)).orders.find((o) => o.id === moved.order.id) ?? null, swaps: await this.swaps(moved.order.id) };
+    return { order: (await this.list(partnerId, 'allocated', moved.order.id)).orders[0] ?? null, swap: { oldImei: moved.oldImei, newImei: moved.newImei } };
   }
 
   async swaps(orderId: string) {
