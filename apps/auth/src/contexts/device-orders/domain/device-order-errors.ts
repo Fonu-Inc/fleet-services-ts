@@ -1,3 +1,5 @@
+import { HttpException } from '@nestjs/common';
+
 export type DeviceOrderErrorCode =
   | 'NOT_ENOUGH_STOCK' | 'PRICE_CHANGED' | 'ORDER_IN_PROGRESS' | 'INVALID_ORDER' | 'ORDER_NOT_FOUND'
   | 'ALREADY_WAITING' | 'STOCK_AVAILABLE' | 'REPLACEMENT_UNAVAILABLE' | 'INSTALLATION_STARTED'
@@ -9,10 +11,14 @@ const STATUS: Record<DeviceOrderErrorCode, number> = {
   UNIT_ALREADY_SWAPPED: 409, INVALID_REPLACEMENT: 422, ORDERS_ARE_PAY_FIRST: 409, PAYMENT_UNAVAILABLE: 503,
 };
 
-export class DeviceOrderError extends Error {
-  readonly status: number;
+/** An HTTP error too, so any route it escapes from answers with its code. */
+export class DeviceOrderError extends HttpException {
   constructor(readonly code: DeviceOrderErrorCode, message: string, readonly extra: Record<string, unknown> = {}) {
-    super(message);
-    this.status = STATUS[code];
+    super({ statusCode: STATUS[code], message, code, ...extra }, STATUS[code]);
   }
+}
+
+export function ordersArePayFirst() {
+  return new DeviceOrderError('ORDERS_ARE_PAY_FIRST',
+    'Customers now pay before any units are set aside, and the platform picks the units once they have paid. Nothing was approved.');
 }

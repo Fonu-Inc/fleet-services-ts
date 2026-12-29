@@ -487,7 +487,6 @@ export class AdminDevicePartnersUseCases {
       await this.repo.reviewRestocks(units.map((u) => u.id), 'approved', reviewerId, null);
       approved += units.length;
     }
-    await this.stock.atomic((tx) => this.stock.allocate(tx)).catch((e) => this.logger.warn(`partner_restock_allocation_retry:${String(e)}`));
     return { approved, rejected: taken.length };
   }
 

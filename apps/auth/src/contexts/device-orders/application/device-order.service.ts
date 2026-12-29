@@ -186,6 +186,7 @@ export class DeviceOrderService {
     // Only code outside the model lock could have taken a unit in between; the whole payment retries.
     if (taken !== order.quantity) throw new StaleOrderError(order.id, order.state);
     await this.orders.move(tx, order, 'allocated', `${taken} units allocated`, { allocated_at: new Date() });
+    await this.orders.leaveWaitlist(tx, order);
     if (order.tenant_id) await this.recordPurchase(tx, order);
     return true;
   }
@@ -270,7 +271,7 @@ export class DeviceOrderService {
     return new Set(rows.map((r) => r.device_id));
   }
 
-  private async model(modelId: unknown) {
+  async model(modelId: unknown) {
     if (typeof modelId !== 'string' || !modelId) throw new DeviceOrderError('INVALID_ORDER', 'Pick a device model.');
     const [m] = await (await this.orders.em()).execute<{ id: string; manufacturer: string; model: string }[]>(
       `select id, manufacturer, model from system_device_models where id = ? and status = 'supported'`, [modelId]);
@@ -278,7 +279,7 @@ export class DeviceOrderService {
     return m;
   }
 
-  private async pickup(id: unknown) {
+  async pickup(id: unknown) {
     if (typeof id !== 'string' || !id) throw new DeviceOrderError('INVALID_ORDER', 'Pick a pickup location.');
     const [p] = await (await this.orders.em()).execute<{ id: string; state: string }[]>(
       'select id, state from pickup_locations where id = ? and active', [id]);

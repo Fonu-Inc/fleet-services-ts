@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { getAuthOrm } from '@auth/session/infrastructure/persistence/auth-orm';
 import { activeStockModelsSql } from './device-request-stock.sql';
 import type { OnboardingStockModel, OriginalStockRequest } from '../../domain/onboarding-stock-alternatives';
 import type { PaidStockLine } from '../../domain/onboarding-stock-holds';
+import { SignupDeviceOrders } from '../../../device-orders/application/signup-device-orders';
 
 type Orm = Awaited<ReturnType<typeof getAuthOrm>>;
 export type HoldTx = ReturnType<Orm['em']['fork']>;
@@ -42,7 +43,10 @@ const SHORTFALLS = `select s.id, s.application_id "applicationId", s.payment_ref
  */
 @Injectable()
 export class OnboardingStockHoldRepository {
-  constructor(@Inject(AppConfigService) private readonly config: AppConfigService) {}
+  constructor(
+    @Inject(AppConfigService) private readonly config: AppConfigService,
+    @Optional() @Inject(SignupDeviceOrders) private readonly orders?: SignupDeviceOrders,
+  ) {}
 
   get enabled() { return this.config.persistence.backend === 'mikro-orm'; }
 
@@ -176,11 +180,18 @@ export class OnboardingStockHoldRepository {
       select ?, jsonb_array_elements_text(?::jsonb), 'paid'`, [id, JSON.stringify(deviceIds)]);
   }
 
-  /** Claims and records units for each paid line; each line takes what is left, the rest becomes a shortfall. */
+  /**
+   * Claims and records units for each paid line; each line takes what is left, the rest becomes a shortfall.
+   * With device orders on, units come only from what live reservations of other customers leave free.
+   */
   async fill(tx: HoldTx, applicationId: string, reference: string, lines: PaidStockLine[]) {
     const claimed: { line: PaidStockLine; got: number }[] = [];
+    const orders = this.orders?.enabled ? this.orders : null;
+    if (orders) await orders.lockModels(tx, lines.map((l) => l.modelId));
     for (const line of lines) {
-      const ids = await this.claim(tx, line.modelId, line.quantity);
+      const ids = orders
+        ? await orders.take(tx, applicationId, reference, line.modelId, line.quantity)
+        : await this.claim(tx, line.modelId, line.quantity);
       if (ids.length) await this.paidOffer(tx, await this.waitlistRow(tx, applicationId, line), reference, ids);
       claimed.push({ line, got: ids.length });
     }
@@ -198,6 +209,11 @@ export class OnboardingStockHoldRepository {
         return { fresh: false, allocated: done.allocated, shortfalls: await this.shortfallsFor(reference, tx), modelIds: [] };
       }
       const claimed = await this.fill(tx, applicationId, reference, lines);
+      if (this.orders?.enabled) {
+        const got = new Map<string, number>();
+        for (const c of claimed) got.set(c.line.modelId, (got.get(c.line.modelId) ?? 0) + c.got);
+        await this.orders.finish(tx, reference, got);
+      }
       const owed = new Map<string, { modelId: string; paid: number; short: number }>();
       for (const { line, got } of claimed) {
         const entry = owed.get(line.requestId) ?? { modelId: line.modelId, paid: 0, short: 0 };

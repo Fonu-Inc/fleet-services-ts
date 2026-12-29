@@ -15,6 +15,7 @@ export type DeviceOrderRow = {
   email: string; organisation: string; state: DeviceOrderState; amount_kobo: string; provider: string | null;
   authorization_url: string | null; reserved_at: Date; paid_kobo: string | null; paid_at: Date | null;
   allocated_at: Date | null; refund_kobo: string | null; refunded_at: Date | null; created_at: Date;
+  payment_reference?: string | null;
 };
 export type OrderUnit = { order_id: string; device_id: string; imei: string; partner_id: string | null; added_at: Date; removed_at: Date | null };
 export type NewOrder = Pick<DeviceOrderRow, 'id' | 'tenant_id' | 'application_id' | 'catalog_id' | 'manufacturer' | 'model'
@@ -91,13 +92,20 @@ export class DeviceOrderRepository {
     return row ?? null;
   }
 
-  async insert(tx: OrderTx, order: NewOrder) {
+  async insert(tx: OrderTx, order: NewOrder, paymentReference: string | null = null) {
     await this.reason(tx, 'customer reserved stock and started payment');
     await tx.execute(`insert into device_orders(id, tenant_id, application_id, catalog_id, manufacturer, model, quantity,
-        pickup_location_id, place_state, email, organisation, state, amount_kobo)
-      values (?,?,?,?,?,?,?,?,?,?,?,'reserved',?)`,
+        pickup_location_id, place_state, email, organisation, state, amount_kobo, payment_reference)
+      values (?,?,?,?,?,?,?,?,?,?,?,'reserved',?,?)`,
     [order.id, order.tenant_id, order.application_id, order.catalog_id, order.manufacturer, order.model, order.quantity,
-      order.pickup_location_id, order.place_state, order.email, order.organisation, order.amount_kobo]);
+      order.pickup_location_id, order.place_state, order.email, order.organisation, order.amount_kobo, paymentReference]);
+  }
+
+  /** A paid order for a model ends its owner's wait for that model. */
+  async leaveWaitlist(tx: OrderTx, order: Pick<DeviceOrderRow, 'tenant_id' | 'application_id' | 'catalog_id'>) {
+    await tx.execute(`update device_order_waitlist set left_at = now() where catalog_id = ? and left_at is null
+      and (application_id = ? or (? is null and tenant_id = ? and application_id is null))`,
+    [order.catalog_id, order.application_id, order.application_id, order.tenant_id]);
   }
 
   /** The one place an order changes state. The caller holds the row lock; the trigger refuses anything this misses. */
@@ -142,26 +150,33 @@ export class DeviceOrderRepository {
   }
 
   /** Quantities other live orders of the model still hold, by pickup state. */
-  async heldDemands(tx: OrderTx, catalogId: string, exceptId?: string): Promise<Demand[]> {
+  async heldDemands(tx: OrderTx, catalogId: string, exceptId?: string, exceptApplicationId?: string): Promise<Demand[]> {
     const rows = await tx.execute<{ place_state: string | null; quantity: number }[]>(
-      `select place_state, quantity from device_orders o where catalog_id = ? and ${LIVE_RESERVATION()} and id <> ?`,
-      [catalogId, exceptId ?? '']);
+      `select place_state, quantity from device_orders o where catalog_id = ? and ${LIVE_RESERVATION()} and id <> ?
+         and (o.application_id is null or o.application_id <> ?)`,
+      [catalogId, exceptId ?? '', exceptApplicationId ?? '']);
     return rows.map((r) => ({ place: r.place_state, quantity: Number(r.quantity) }));
   }
 
   /** Takes the supplier's oldest free units for an order; fewer than asked means a unit went between read and write. */
   async takeUnits(tx: OrderTx, order: DeviceOrderRow, partnerId: string | null, count: number) {
-    const units = await tx.execute<{ id: string; imei: string }[]>(
+    const units = await this.takeFree(tx, order.manufacturer, order.model, partnerId, count, `device order ${order.id}`);
+    for (const u of units) {
+      await tx.execute('insert into device_order_units(order_id, device_id, imei, partner_id) values (?,?,?,?)', [order.id, u.id, u.imei, partnerId]);
+    }
+    return units;
+  }
+
+  /** The supplier's oldest free units of the model, moved to stock-offer hold. */
+  async takeFree(tx: OrderTx, manufacturer: string, model: string, partnerId: string | null, count: number, reason: string) {
+    if (count < 1) return [];
+    return tx.execute<{ id: string; imei: string }[]>(
       `with picked as (select f.id, f.imei from (${FREE_UNITS}) f where f.partner_id is not distinct from ?
          order by f.created_at, f.imei limit ?),
        taken as (update fleet_devices d set hold_cause = 'stock_offer', held_at = now(), hold_reason = ?, updated_at = now()
          from picked where d.id = picked.id and ${freePlatformStockSql('d')} returning d.id, d.imei)
        select id, imei from taken`,
-      [SYSTEM_TENANT_ID, order.manufacturer, order.model, partnerId, count, `device order ${order.id}`, SYSTEM_TENANT_ID]);
-    for (const u of units) {
-      await tx.execute('insert into device_order_units(order_id, device_id, imei, partner_id) values (?,?,?,?)', [order.id, u.id, u.imei, partnerId]);
-    }
-    return units;
+      [SYSTEM_TENANT_ID, manufacturer, model, partnerId, count, reason, SYSTEM_TENANT_ID]);
   }
 
   async units(orderIds: string[], tx?: OrderTx): Promise<OrderUnit[]> {
@@ -179,7 +194,7 @@ export class DeviceOrderRepository {
   /** Orders still waiting on the provider, for a status check when a callback is late. */
   async awaitingProvider(limit = 50) {
     return (await this.em()).execute<{ id: string }[]>(
-      `select id from device_orders o where o.state in ('reserved','paying') and o.provider is not null and o.reserved_at < now() - interval '2 minutes'
+      `select id from device_orders o where o.state in ('reserved','paying') and o.provider is not null and o.application_id is null and o.reserved_at < now() - interval '2 minutes'
        order by reserved_at limit ?`, [limit]);
   }
 

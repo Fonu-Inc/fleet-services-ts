@@ -38,6 +38,8 @@ const FORWARDED_SUBJECTS = [
   // A tracker checked in without a GPS fix; keeps its vehicle from reading offline.
   'tm.*.device.heartbeat.received',
   'tm.*.device.communicating',
+  // Stock a customer was waiting for can be ordered; nothing is held for them.
+  'tm.*.device_order.stock_available',
 ] as const;
 
 const SUSPENDED_EVENT = 'tenant.suspended';

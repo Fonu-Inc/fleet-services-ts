@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Headers, HttpException, Inject, Param, Post, Query, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, HttpException, Inject, Param, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { TOKEN_SERVICE, USER_REPOSITORY } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import type { UserRepository } from '@auth/session/domain/ports/user-repository.port';
@@ -7,7 +7,7 @@ import { OnResource, Portals, Requires } from '@shared/access';
 import { Role, normalizeRole } from '@shared/rbac';
 import { ensureSystemActor } from './system-authz';
 import { DeviceOrderService, type CreateOrderInput } from './contexts/device-orders/application/device-order.service';
-import { DeviceOrderError } from './contexts/device-orders/domain/device-order-errors';
+import { DeviceOrderWaitlist } from './contexts/device-orders/application/device-order-waitlist';
 import { StubPaymentGateway, type StubChargeState } from './contexts/payments/stub.gateway';
 import { AppConfigService } from '@shared/config';
 
@@ -15,20 +15,11 @@ const response = <T>(data: T) => ({ status: true, message: 'success', data });
 const ORDERING_ROLES = [Role.ENTERPRISE_ADMIN, Role.OWNER_OPERATOR, Role.OPERATIONS_MANAGER, Role.DISPATCHER];
 const STUB_STATES: StubChargeState[] = ['not_started', 'in_progress', 'paid', 'failed', 'cancelled'];
 
-/** Order errors keep their code next to the message, so screens can branch on it. */
-export async function orderErrors<T>(work: Promise<T>): Promise<T> {
-  try { return await work; } catch (error) {
-    if (error instanceof DeviceOrderError) {
-      throw new HttpException({ statusCode: error.status, message: error.message, code: error.code, ...error.extra }, error.status);
-    }
-    throw error;
-  }
-}
-
 @Controller()
 export class DeviceOrdersController {
   constructor(
     @Inject(DeviceOrderService) private readonly orders: DeviceOrderService,
+    @Inject(DeviceOrderWaitlist) private readonly waitlist: DeviceOrderWaitlist,
     @Inject(StubPaymentGateway) private readonly stub: StubPaymentGateway,
     @Inject(AppConfigService) private readonly config: AppConfigService,
     @Inject(TOKEN_SERVICE) private readonly tokens: TokenService,
@@ -49,14 +40,36 @@ export class DeviceOrdersController {
   @Get('device-orders/stock')
   async stock(@Query('pickupLocationId') pickupLocationId: string, @Headers('authorization') auth?: string) {
     const { tenantId } = await this.customer(auth);
-    return response(await orderErrors(this.orders.stock(tenantId, pickupLocationId)));
+    return response(await this.orders.stock(tenantId, pickupLocationId));
   }
 
   @Portals('tenant')
   @Requires('tenant.devices.read')
   @Post('device-orders')
   async create(@Body() body: CreateOrderInput, @Headers('authorization') auth?: string) {
-    return response(await orderErrors(this.orders.create(await this.customer(auth), body ?? {} as CreateOrderInput)));
+    return response(await this.orders.create(await this.customer(auth), body ?? {} as CreateOrderInput));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Post('device-orders/waitlist')
+  async joinWaitlist(@Body() body: { modelId?: unknown; quantity?: unknown; pickupLocationId?: unknown }, @Headers('authorization') auth?: string) {
+    return response(await this.waitlist.join(await this.customer(auth), body ?? {}));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Get('device-orders/waitlist')
+  async waiting(@Headers('authorization') auth?: string) {
+    return response(await this.waitlist.list((await this.customer(auth)).tenantId));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Delete('device-orders/waitlist/:id')
+  @HttpCode(204)
+  async leaveWaitlist(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    await this.waitlist.leave((await this.customer(auth)).tenantId, id);
   }
 
   @Portals('tenant')
@@ -70,14 +83,14 @@ export class DeviceOrdersController {
   @Requires('tenant.devices.read')
   @Get('device-orders/:id')
   async get(@Param('id') id: string, @Headers('authorization') auth?: string) {
-    return response(await orderErrors(this.orders.view(id, (await this.customer(auth)).tenantId)));
+    return response(await this.orders.view(id, (await this.customer(auth)).tenantId));
   }
 
   @Portals('tenant')
   @Requires('tenant.devices.read')
   @Post('device-orders/:id/verify')
   async verify(@Param('id') id: string, @Headers('authorization') auth?: string) {
-    return response(await orderErrors(this.orders.verify(id, (await this.customer(auth)).tenantId)));
+    return response(await this.orders.verify(id, (await this.customer(auth)).tenantId));
   }
 
   /** Dev only: sets what the stub provider says about a charge, then settles the order as a callback would. */
@@ -92,6 +105,6 @@ export class DeviceOrdersController {
     if (this.config.payment.deviceOrderProvider !== 'stub') throw new ForbiddenException('The payment stub is off');
     if (body?.state && !STUB_STATES.includes(body.state)) throw new HttpException({ statusCode: 422, message: `state must be one of ${STUB_STATES.join(', ')}` }, 422);
     if (!await this.stub.set(reference, body ?? {})) throw new HttpException({ statusCode: 404, message: 'No stub charge with that reference', code: 'ORDER_NOT_FOUND' }, 404);
-    return response(await orderErrors(this.orders.verify(reference)));
+    return response(await this.orders.verify(reference));
   }
 }

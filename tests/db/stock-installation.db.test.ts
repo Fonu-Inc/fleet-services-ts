@@ -12,6 +12,7 @@ import { dbEnabled, getConfig, getOrm } from './helper';
 import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 import { StockInstallationRepository } from '@auth/device-stock/infrastructure/persistence/stock-installation.repository';
 import { deviceStockServices } from './device-stock-services.fake';
+import { legacyHeldOffer } from './legacy-stock-offer.fake';
 
 describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)', () => {
   let orm: Awaited<ReturnType<typeof getOrm>>;
@@ -30,7 +31,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
   const run = <T = unknown>(sql: string, params: unknown[] = []) => orm.em.getConnection().execute(sql, params) as Promise<T>;
   const setupRequests = sqlFleetSetupRequests(run);
   const sync = fleetSync(config, sqlFleetStock(run), setupRequests);
-  const repo = new DeviceStockWaitlistRepository(config as never, sqlFleetStock(run), setupRequests, sync);
+  const repo = new DeviceStockWaitlistRepository(config as never, setupRequests, sync);
   const orders = new MikroInstallationOrderRepository(config as never, sync);
   const installers = new MikroInstallerRepository(config as never);
   const ready = vi.fn();
@@ -102,16 +103,19 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     offerId,date:day(2),timeSlot,vehicleIds:[vehicleId],contactName:'Test buyer',contactPhone:'08000000000',
   });
 
-  it('automatically offers stock by email, takes dev payment and books each paid batch once', async () => {
+  it('emails a held offer left from before pay first, takes dev payment and books each paid batch once', async () => {
     await stock.sweep.sweep();
     expect(await stock.offers.tenantPaymentOffers(tenant,request)).toEqual([]);
     expect(send.mock.calls.filter(([mail]) => mail.to === email && mail.template.includes('Review offer and pay'))).toHaveLength(0);
     const firstDevice = await importOne();
-    send.mockImplementationOnce(async () => { throw new Error('test email broker unavailable'); });
     await stock.sweep.sweep();
+    expect(await repo.offers(request)).toEqual([]);
+    await legacyHeldOffer(run, repo, request);
+    send.mockImplementationOnce(async () => { throw new Error('test email broker unavailable'); });
+    await stock.sweep.sendPending();
     expect((await repo.offers(request))[0].email_status).toBe('Failed');
     await run("update device_stock_email set updated_at=now() - interval '3 minutes' where request_id=? and offer_id is not null", [request]);
-    await stock.sweep.sweep();
+    await stock.sweep.sendPending();
     const [first] = await repo.offers(request);
     const link = `https://customer.example.test/stock-offer/${request}?request=${request}`;
     expect(first.state).toBe('held');
@@ -156,7 +160,7 @@ describe.skipIf(!dbEnabled)('paid device requests and installation (PostgreSQL)'
     expect(emailNotices[0][1]).toBe(emailNotices[1][1]);
 
     const secondDevice = await importOne();
-    await stock.sweep.sweep();
+    await legacyHeldOffer(run, repo, request);
     const second = (await repo.offers(request)).find(offer => offer.id !== first.id)!;
     expect(second.state).toBe('held');
     await pay(second.id);

@@ -10,6 +10,8 @@ import { DeviceOrderError } from '../../apps/auth/src/contexts/device-orders/dom
 import { StubPaymentGateway } from '../../apps/auth/src/contexts/payments/stub.gateway';
 import { DeviceOrderFulfilment } from '../../apps/auth/src/contexts/device-orders/application/device-order-fulfilment';
 import { DeviceOrderSwaps } from '../../apps/auth/src/contexts/device-orders/application/device-order-swaps';
+import { SignupDeviceOrders } from '../../apps/auth/src/contexts/device-orders/application/signup-device-orders';
+import { DeviceOrderWaitlist } from '../../apps/auth/src/contexts/device-orders/application/device-order-waitlist';
 import { StockInstallationRepository } from '../../apps/auth/src/contexts/device-stock/infrastructure/persistence/stock-installation.repository';
 import type { FleetSyncCall } from '../../apps/auth/src/contexts/fleet-sync/domain/fleet-sync-call';
 import { dbEnabled, getConfig, getOrm } from './helper';
@@ -401,5 +403,106 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
         [randomUUID(), jobId, deviceId]);
       return jobId;
     }
+  });
+
+  describe('sign-up orders', () => {
+    const signup = new SignupDeviceOrders(repo);
+    const application = () => ({ applicationId: 'APP-' + randomUUID(), reference: 'PAY-' + randomUUID() });
+    const reserve = (a: { applicationId: string; reference: string }, lines: { modelId: string; quantity: number }[]) =>
+      repo.transaction((tx) => signup.reserve(tx, { ...a, email: 'applicant@example.test', organisation: 'Applicant', pickupLocationId: lagos,
+        amountKobo: lines.reduce((n, l) => n + l.quantity * 1000, 0), deviceCount: lines.reduce((n, l) => n + l.quantity, 0), lines }));
+    const claim = (a: { applicationId: string; reference: string }, modelId: string, quantity: number) => repo.transaction(async (tx) => {
+      const ids = await signup.take(tx, a.applicationId, a.reference, modelId, quantity);
+      await signup.finish(tx, a.reference, new Map([[modelId, ids.length]]));
+      return ids;
+    });
+
+    it('counts an existing customer reservation and refuses a sign-up with every short line', async () => {
+      const [m, other] = [await catalog(), await catalog()];
+      await units(m, 3);
+      await units(other, 1);
+      await service.create(customer(), order(m, 2));
+      const a = application();
+      const refusal = await reserve(a, [{ modelId: m.id, quantity: 2 }, { modelId: other.id, quantity: 2 }]).catch((e: DeviceOrderError) => e);
+      expect(refusal).toMatchObject({ code: 'NOT_ENOUGH_STOCK' });
+      expect((refusal as DeviceOrderError).extra).toEqual({ lines: expect.arrayContaining([
+        { modelId: m.id, available: 1, requested: 2 }, { modelId: other.id, available: 1, requested: 2 }]) });
+      expect(await signup.forApplication(a.applicationId)).toEqual([]);
+      await reserve(a, [{ modelId: m.id, quantity: 1 }]);
+      expect(await code(service.create(customer(), order(m, 1)))).toBe('NOT_ENOUGH_STOCK');
+    });
+
+    it('allocates a paid sign-up once, however often the payment is confirmed, and drops it from the waitlist', async () => {
+      const m = await catalog();
+      const ids = await units(m, 2);
+      const a = application();
+      await run(`insert into device_order_waitlist(id, application_id, catalog_id, quantity, email, organisation) values (?, ?, ?, 2, 'a@example.test', 'A')`,
+        ['WL-' + randomUUID(), a.applicationId, m.id]);
+      await reserve(a, [{ modelId: m.id, quantity: 2 }]);
+      await signup.started(a.reference);
+      await Promise.all([signup.settle(a.reference, 'paid', 'test'), signup.settle(a.reference, 'paid', 'test')]);
+      const [paid] = await signup.forApplication(a.applicationId);
+      expect(paid!.state).toBe('paid');
+      expect((await claim(a, m.id, 2)).sort()).toEqual(ids.sort());
+      expect(await stateOf(paid!.id)).toBe('allocated');
+      expect(await run('select left_at is not null gone from device_order_waitlist where application_id = ?', [a.applicationId])).toEqual([{ gone: true }]);
+    });
+
+    it('sends a late sign-up payment whose units went to someone else to refunding for the missing part', async () => {
+      const m = await catalog();
+      await units(m, 2);
+      const a = application();
+      await reserve(a, [{ modelId: m.id, quantity: 2 }]);
+      const [mine] = await signup.forApplication(a.applicationId);
+      await age(mine!.id, 16);
+      const rival = (await service.create(customer(), order(m, 1))).order;
+      await pay(rival.id);
+      await signup.settle(a.reference, 'paid', 'test');
+      expect(await stateOf(mine!.id)).toBe('paid_late');
+      expect(await claim(a, m.id, 2)).toHaveLength(1);
+      expect(await repo.find(mine!.id)).toMatchObject({ state: 'refunding', refund_kobo: '1000' });
+    });
+  });
+
+  describe('waitlist', () => {
+    const notices: { recipient: string; content: string }[] = [];
+    const events: string[] = [];
+    const waitlist = new DeviceOrderWaitlist(repo, service, { app: { tenantAppUrl: 'https://customer.example.test' }, eventSigningSecret: '' } as never,
+      { notify: async (n: { recipient: string; content: string }) => { notices.push(n); } } as never,
+      { publish: async (subject: string) => { events.push(subject); } } as never);
+    const waiter = () => ({ tenantId: 'tenant-' + randomUUID(), email: `w-${randomUUID()}@example.test` });
+
+    it('refuses to wait while stock is free or twice for one model, and lets a customer leave', async () => {
+      const m = await catalog();
+      await units(m, 1);
+      const w = waiter();
+      expect(await code(waitlist.join(w, { modelId: m.id, quantity: 1, pickupLocationId: lagos }))).toBe('STOCK_AVAILABLE');
+      const entry = await waitlist.join(w, { modelId: m.id, quantity: 2, pickupLocationId: lagos });
+      expect(entry).toMatchObject({ modelId: m.id, quantity: 2, pickup: { id: lagos, state: 'Lagos' }, notifiedAt: null });
+      const again = await waitlist.join(w, { modelId: m.id, quantity: 3, pickupLocationId: lagos }).catch((e: DeviceOrderError) => e);
+      expect(again).toMatchObject({ code: 'ALREADY_WAITING', extra: { id: entry.id } });
+      expect((await waitlist.list(w.tenantId)).entries.map((e) => e.id)).toEqual([entry.id]);
+      await waitlist.leave(w.tenantId, entry.id);
+      expect(await code(waitlist.leave(w.tenantId, entry.id))).toBe('ORDER_NOT_FOUND');
+      expect((await waitlist.list(w.tenantId)).entries).toEqual([]);
+    });
+
+    it('tells waiting customers in joining order, skips one who does not fit, holds nothing, and drops a customer once their order is allocated', async () => {
+      const m = await catalog();
+      const [first, big, small] = [waiter(), waiter(), waiter()];
+      const entries = [];
+      for (const [w, q] of [[first, 1], [big, 3], [small, 1]] as const) entries.push(await waitlist.join(w, { modelId: m.id, quantity: q, pickupLocationId: lagos }));
+      await units(m, 2);
+      await waitlist.notifyDue();
+      await waitlist.notifyDue();
+      expect(notices.filter((n) => [first.email, big.email, small.email].includes(n.recipient)).map((n) => n.recipient)).toEqual([first.email, small.email]);
+      expect(events).toEqual(expect.arrayContaining([`tm.${first.tenantId}.device_order.stock_available`, `tm.${small.tenantId}.device_order.stock_available`]));
+      expect((await service.stock(big.tenantId, lagos)).models.find((x) => x.modelId === m.id)!.available).toBe(2);
+      const bought = (await service.create(small, order(m, 1))).order;
+      await pay(bought.id);
+      expect(await stateOf(bought.id)).toBe('allocated');
+      expect((await waitlist.list(small.tenantId)).entries).toEqual([]);
+      expect((await waitlist.list(first.tenantId)).entries).toMatchObject([{ id: entries[0]!.id, notifiedAt: expect.anything() }]);
+    });
   });
 });

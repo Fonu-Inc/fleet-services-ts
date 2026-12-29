@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { errorMessage, orFallback } from '@shared/errors';
 import { ManageInstallationOrdersUseCases } from '@auth/installation';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
@@ -14,6 +14,7 @@ import { PlatformAlertPublisher } from '../../../../platform-alert.publisher';
 import { OnboardingDeviceInventoryService } from './onboarding-device-inventory.service';
 import { ApplicationDeviceAllocationLedger } from '../../infrastructure/persistence/application-device-allocation.ledger';
 import { owedDevices, shouldRaiseShortfallAlert } from './application-device-allocation.logic';
+import { SignupDeviceOrders } from '../../../device-orders/application/signup-device-orders';
 
 const SYSTEM_ACTOR_ID = 'system';
 
@@ -41,6 +42,7 @@ export class ApplicationDeviceAllocationService {
     private readonly installations: ManageInstallationOrdersUseCases,
     @Inject(ApplicationDeviceAllocationLedger)
     private readonly ledger: ApplicationDeviceAllocationLedger,
+    @Optional() @Inject(SignupDeviceOrders) private readonly payFirst?: SignupDeviceOrders,
   ) {}
 
   async summary(application: StoredOnboardingApplication): Promise<DeviceAllocationSummary> {
@@ -60,6 +62,11 @@ export class ApplicationDeviceAllocationService {
   private async run(application: StoredOnboardingApplication, target: number): Promise<number | null> {
     const tenantId = application.tenantId;
     if (!tenantId) return null;
+    // Pay first: nothing moves to a customer before payment, so approval takes no stock.
+    if (this.payFirst?.enabled) {
+      this.logger.log(`device_allocation_skipped_pay_first:${application.id}`);
+      return null;
+    }
     const requests = await this.applications.findDeviceRequestsByApplicationId(application.id);
     const requested = requestedDeviceCount(requests);
     if (requested < 1) return null;

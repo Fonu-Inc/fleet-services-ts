@@ -1,8 +1,11 @@
-import { Body, Controller, Headers, Inject, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Optional, Param, Post, Put, UseGuards, UseInterceptors } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiErrorBody, ApiErrorResponse, ApiValidationErrorBody, OnboardingFieldErrorBody } from './dto/api-error.dto';
 import { ActivityLogService } from './activity-log.service';
+import { DeviceOrderService } from './contexts/device-orders/application/device-order.service';
+import { SignupDeviceOrders } from './contexts/device-orders/application/signup-device-orders';
+import { GetOnboardingApplicationUseCase } from './contexts/onboarding/application/use-cases/get-onboarding-application.use-case';
 import { BaseAuthController } from './base.controller';
 import { Portals } from '@shared/access';
 import {
@@ -65,6 +68,10 @@ export class OnboardingApplicationPaymentController extends BaseAuthController {
     private readonly setBillingEmail: SetBillingEmailUseCase,
     @Inject(ScheduleInstallationUseCase)
     private readonly scheduleInstallation: ScheduleInstallationUseCase,
+    @Inject(GetOnboardingApplicationUseCase)
+    private readonly getApplication: GetOnboardingApplicationUseCase,
+    @Optional() @Inject(DeviceOrderService) private readonly deviceOrders?: DeviceOrderService,
+    @Optional() @Inject(SignupDeviceOrders) private readonly signupOrders?: SignupDeviceOrders,
   ) {
     super(activityLogService);
   }
@@ -198,7 +205,7 @@ export class OnboardingApplicationPaymentController extends BaseAuthController {
   @TokenErrors()
   @ApiErrorResponse(
     409,
-    '"An application at the <stage> stage cannot be paid for", "This application is already paid", "No M2M licence plan was chosen", "The chosen M2M licence plan is no longer available", or "No devices were requested"',
+    '"An application at the <stage> stage cannot be paid for", "This application is already paid", "No M2M licence plan was chosen", "The chosen M2M licence plan is no longer available", "No devices were requested", or code NOT_ENOUGH_STOCK with { lines: [{ modelId, available, requested }] } when the reviewed devices cannot all be reserved',
   )
   @ApiErrorResponse(
     402,
@@ -226,6 +233,30 @@ export class OnboardingApplicationPaymentController extends BaseAuthController {
       return this.appConfig.payment.demoMode
         ? this.completePayment.execute(input)
         : this.startPayment.execute(input);
+    });
+  }
+
+  @Get(':applicationId/device-orders')
+  @ApiOperation({
+    summary: 'Device orders of this sign-up',
+    description: 'One order per model, reserved when Pay is pressed and allocated once the payment is confirmed. Newest first: { orders: [Order] }.',
+  })
+  @ApiOkResponse({
+    description: 'The sign-up\'s device orders',
+    schema: { type: 'object', properties: { status: { type: 'boolean' }, message: { type: 'string' },
+      data: { type: 'object', properties: { orders: { type: 'array', items: { type: 'object' } } } } } },
+  })
+  @TokenErrors()
+  @ApplicationTokenHeader()
+  async deviceOrdersOf(
+    @Param('applicationId') applicationId: string,
+    @Headers(APPLICATION_TOKEN_HEADER) applicationToken?: string,
+  ) {
+    const token = requireApplicationToken(applicationToken);
+    return runOnboarding(async () => {
+      const application = await this.getApplication.resolve(applicationId, token);
+      const rows = this.signupOrders?.enabled ? await this.signupOrders.forApplication(application.id) : [];
+      return { status: true, message: 'success', data: { orders: rows.length && this.deviceOrders ? await this.deviceOrders.present(rows) : [] } };
     });
   }
 

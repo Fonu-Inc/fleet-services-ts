@@ -240,14 +240,14 @@ export class SystemDeviceSetupController extends BaseAuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Approve a device setup request',
-    description: 'Approves an under_review request, holds available units from the reviewed selection, and prices only the reserved quantity. Provider-verified payment and paid devices are required before assigning an installer.',
+    description: 'Old approval. With persistent stock it answers 409 ORDERS_ARE_PAY_FIRST and changes nothing: customers order and pay first through device-orders.',
   })
   @ApiOkResponse({ type: SystemDeviceSetupRequestDetailResponse })
   @ApiUnauthorizedResponse({ description: 'Missing or invalid bearer token' })
   @ApiForbiddenResponse({ description: 'Caller is not permitted to approve device setup requests' })
   @ApiNotFoundResponse({ description: 'Device setup request not found' })
   @ApiBadRequestResponse({ description: 'The request has already been decided' })
-  @ApiConflictResponse({ description: '"This device request cannot be priced: <reason>", e.g. the tenant has no active licence plan. Nothing is approved.' })
+  @ApiConflictResponse({ description: 'ORDERS_ARE_PAY_FIRST, or "This device request cannot be priced: <reason>". Nothing is approved.' })
   async approveSystemDeviceSetupRequest(
     @Param('requestId') requestId: string,
     @Body(BodyOrDataPipe) payload: ApproveDeviceSetupRequestDto,
@@ -262,7 +262,6 @@ export class SystemDeviceSetupController extends BaseAuthController {
         accessToken,
         requestId,
         payload?.note,
-        payload?.m2mPlanCode,
       );
       await this.tryRecordActivityFromAccessToken(accessToken, {
         service: 'auth',
@@ -270,7 +269,6 @@ export class SystemDeviceSetupController extends BaseAuthController {
         entityType: 'device_setup_request',
         entityId: requestId,
         summary: 'Device setup request approved',
-        metadata: payload?.m2mPlanCode ? { m2mPlanCode: payload.m2mPlanCode } : undefined,
       });
       return result;
     }, deviceSetupRules);

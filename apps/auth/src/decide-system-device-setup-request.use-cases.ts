@@ -1,4 +1,5 @@
-import { DeviceSetupStockApprovalService } from '@auth/device-stock/application/services/device-setup-stock-approval.service';
+import { DeviceOrderRepository } from './contexts/device-orders/infrastructure/device-order.repository';
+import { ordersArePayFirst } from './contexts/device-orders/domain/device-order-errors';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { canTransitionSetupRequest, type DeviceSetupRequestCharges } from '@shared/devices';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
@@ -66,11 +67,12 @@ abstract class DecideDeviceSetupRequestUseCase {
     private readonly repo: DeviceSetupRequestRepository,
   ) {}
 
-  protected async applyStockApproval(_request: StoredDeviceSetupRequest, _actor: string, _note: string | null, _planCode?: string) { return false; }
+  /** Refuses before anything is written. */
+  protected async guard(_request: StoredDeviceSetupRequest) {}
 
   protected abstract outcome(request: StoredDeviceSetupRequest, note: string | null): Promise<DecisionOutcome>;
 
-  protected async decide(accessToken: string, requestId: string, reason: string | null, planCode?: string) {
+  protected async decide(accessToken: string, requestId: string, reason: string | null) {
     const actor = await ensureSystemActor(
       accessToken,
       this.tokenService,
@@ -85,7 +87,8 @@ abstract class DecideDeviceSetupRequestUseCase {
     }
 
     const trimmed = reason?.trim() || null;
-    if (!(await this.applyStockApproval(request, actor.id, trimmed, planCode))) await this.repo.recordDecision({
+    await this.guard(request);
+    await this.repo.recordDecision({
       id: requestId,
       decidedBy: actor.id,
       reason: trimmed,
@@ -119,19 +122,20 @@ export class ApproveSystemDeviceSetupRequestUseCase extends DecideDeviceSetupReq
     @Inject(USER_REPOSITORY) userRepository: UserRepository,
     @Inject(DEVICE_SETUP_REQUEST_REPOSITORY) repo: DeviceSetupRequestRepository,
     @Inject(DeviceSetupRequestPricingService) private readonly pricing: DeviceSetupRequestPricingService,
-    @Inject(DeviceSetupStockApprovalService) private readonly stock?: DeviceSetupStockApprovalService,
+    @Optional() @Inject(DeviceOrderRepository) private readonly orders?: DeviceOrderRepository,
     @Optional() @Inject(DeviceRequestRouting) private readonly routing?: DeviceRequestRouting,
   ) {
     super(tokenService, userRepository, repo);
   }
 
-  async execute(accessToken: string, requestId: string, note?: string, planCode?: string) {
-    return this.decide(accessToken, requestId, note ?? null, planCode?.trim());
+  async execute(accessToken: string, requestId: string, note?: string) {
+    return this.decide(accessToken, requestId, note ?? null);
   }
 
-  protected override async applyStockApproval(request: StoredDeviceSetupRequest, actor: string, note: string | null, planCode?: string) {
+  protected override async guard(request: StoredDeviceSetupRequest) {
+    // With persistent stock, customers order and pay first; approving would only hold units for nobody.
+    if (this.orders?.enabled) throw ordersArePayFirst();
     if (!(await needsPlatform(this.routing, [request])).has(request.id)) throw new DeviceSetupRequestPartnerCanFillError();
-    return this.stock?.enabled ? this.stock.approveSetupStock(request, actor, note, planCode) : false;
   }
 
   // Priced before anything is written, so an unpriceable request stays under review.

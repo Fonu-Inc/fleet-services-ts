@@ -10,6 +10,7 @@ import { DeviceStockCheckoutRepository } from '../../infrastructure/persistence/
 import { DeviceStockAssignmentRepository } from '../../infrastructure/persistence/device-stock-assignment.repository';
 import { DeviceStockInventoryRepository } from '../../infrastructure/persistence/device-stock-inventory.repository';
 import { OnboardingStockHoldRepository } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
+import { DeviceOrderWaitlist } from '../../../device-orders/application/device-order-waitlist';
 
 /** The stock waitlist as staff and applicants see it: inventory, requests, joining and manual assignment. */
 @Injectable()
@@ -24,6 +25,7 @@ export class DeviceStockWaitlistService {
     @Inject(ManageInstallationOrdersUseCases) private readonly installations: ManageInstallationOrdersUseCases,
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly onboardingPayments: OnboardingPaymentRepository,
     @Optional() @Inject(OnboardingStockHoldRepository) private readonly holds?: OnboardingStockHoldRepository,
+    @Optional() @Inject(DeviceOrderWaitlist) private readonly waitlist?: DeviceOrderWaitlist,
   ) {}
   get enabled() { return this.repo.enabled; }
   async modelsInInventory() {
@@ -93,8 +95,13 @@ export class DeviceStockWaitlistService {
       if (pending?.status === 'pending' || pending?.status === 'paid') throw new ConflictException('A payment already exists for this application');
       const rows = (await this.repo.forApplication(app.id, tx)).filter(r => !r.replaces_request_id);
       if (!rows.length) throw new NotFoundException('No model-specific requests found');
-      for (const r of rows) await this.repo.join(r, tx);
-      await this.repo.allocate(tx);
+      for (const r of rows) {
+        await this.repo.join(r, tx);
+        // Nothing is held: the applicant is told when the model can be ordered again.
+        if (r.waiting > 0) await this.waitlist?.joinApplication(tx, {
+          applicationId: app.id, tenantId: app.tenantId, catalogId: r.catalog_id, quantity: r.waiting, email: r.email, organisation: r.organisation,
+        });
+      }
       return (await this.repo.forApplication(app.id, tx)).map(r => ({ ...presentWaitlistRow(r), availableNow: 0, offerUrl: this.links.link(r.id) }));
     });
   }
