@@ -12,16 +12,13 @@ import {
   type OnboardingPaymentRepository,
   type StoredOnboardingPayment,
 } from '@auth/onboarding/domain/onboarding-payment.repository';
-import { accountChargeKobo } from '@auth/onboarding/domain/onboarding-order';
 import { sendWithRotatedToken } from '@auth/onboarding/application/services/send-with-rotated-token';
 import type { MailDelivery } from '@auth/onboarding/domain/ports/onboarding-decision-notifier.port';
-import { TENANT_WALLET_REPOSITORY, type TenantWalletRepository } from '../../../../tenant-wallet.repository';
 import { parseStockSelections, reviewOnboardingStock, type OriginalStockRequest } from '../../domain/onboarding-stock-alternatives';
 import {
   dropNoticeDue,
   isPaidStockLine,
   proposeMix,
-  shortfallRefundKobo,
   type PaidStockLine,
 } from '../../domain/onboarding-stock-holds';
 import {
@@ -32,10 +29,10 @@ import {
 } from '../../infrastructure/persistence/onboarding-stock-hold.repository';
 
 const html = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-const ngn = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const devices = (n: number) => `${n} device${n === 1 ? '' : 's'}`;
+const ngn = (kobo: number) => `₦${(kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
-export type ShortfallChoice = { selections: unknown; remainder: unknown };
+export type ShortfallChoice = { selections: unknown; remainder?: unknown };
 
 @Injectable()
 export class OnboardingStockHoldService {
@@ -47,7 +44,6 @@ export class OnboardingStockHoldService {
     @Inject(MailerService) private readonly mailer: MailerService,
     @Inject(ONBOARDING_APPLICATION_REPOSITORY) private readonly applications: OnboardingApplicationRepository,
     @Inject(ONBOARDING_PAYMENT_REPOSITORY) private readonly payments: OnboardingPaymentRepository,
-    @Optional() @Inject(TENANT_WALLET_REPOSITORY) private readonly wallet?: TenantWalletRepository,
   ) {}
 
   get enabled() { return this.repo.enabled; }
@@ -106,9 +102,9 @@ export class OnboardingStockHoldService {
     return this.repo.hasOpenShortfall(applicationId);
   }
 
-  /** Whether the stage may move on: no choice left open, and not a payment that is being refunded in full. */
-  async readyToAdvance(applicationId: string, reference: string) {
-    return !(await this.repo.hasOpenShortfall(applicationId)) && !(await this.repo.refundingEverything(reference));
+  /** Whether the stage may move on: no choice left open. Waiting for the same model does not hold the account back. */
+  async readyToAdvance(applicationId: string, _reference: string) {
+    return !(await this.repo.hasOpenShortfall(applicationId));
   }
 
   private async shortfallRequests(applicationId: string, tx?: HoldTx) {
@@ -125,7 +121,6 @@ export class OnboardingStockHoldService {
     if (!all.length) return null;
     const { open, requests } = await this.shortfallRequests(application.id);
     const review = requests.length ? reviewOnboardingStock(requests, await this.repo.freeStock(), []) : null;
-    const payment = all[0] ? await this.payments.findByReference(all[0].paymentReference) : null;
     const openShort = open.reduce((n, s) => n + s.short, 0);
     return {
       paymentReference: all[0]!.paymentReference,
@@ -133,22 +128,25 @@ export class OnboardingStockHoldService {
       open: openShort > 0,
       lines: review?.lines ?? [],
       proposal: review ? proposeMix(review.lines) : [],
-      refundKobo: payment ? shortfallRefundKobo(payment.amountKobo, payment.deviceCount, openShort, accountChargeKobo(payment.orderSummary)) : 0,
     };
   }
 
   private presentShortfall(s: Shortfall) {
     return {
       id: s.id, requestId: s.requestId, modelId: s.modelId, manufacturer: s.manufacturer, model: s.model,
-      paid: s.paid, allocated: s.paid - s.short, short: s.short, status: s.status, refundKobo: s.refundKobo,
+      paid: s.paid, allocated: s.paid - s.short, short: s.short, status: s.status,
     };
   }
 
-  /** Selected replacements are claimed now; whatever they leave goes to the waitlist or back to the wallet. */
+  /**
+   * The trackers already paid for are chosen again: selected replacements are claimed now, with nothing more to pay, and
+   * whatever they leave waits for the same model. The payment stays as it is; nothing is refunded.
+   */
   async resolve(application: StoredOnboardingApplication, choice: ShortfallChoice): Promise<string | null> {
     const selections = parseStockSelections(choice.selections ?? []);
-    if (choice.remainder !== 'refund' && choice.remainder !== 'waitlist') throw new BadRequestException('Choose a refund or the waitlist for any devices left over');
-    const remainder = choice.remainder;
+    if (choice.remainder !== undefined && choice.remainder !== null && choice.remainder !== 'waitlist') {
+      throw new BadRequestException('Devices left over can only wait for the same model; there is no refund');
+    }
     const reference = await this.repo.transaction(application.id, async (tx) => {
       const { open, requests } = await this.shortfallRequests(application.id, tx);
       if (!requests.length) throw new ConflictException('There is nothing left to choose for this payment.');
@@ -165,20 +163,17 @@ export class OnboardingStockHoldService {
         const claimed = await this.repo.fill(tx, application.id, row.paymentReference, paid);
         if (claimed.some((c) => c.got < c.line.quantity)) throw new ConflictException('Stock changed. Review the options again.');
         if (line.waiting < 1) await this.repo.setShortfall(tx, row.id, 0, 'resolved');
-        else if (remainder === 'waitlist') {
+        else {
           await this.repo.setShortfall(tx, row.id, line.waiting, 'waitlist');
           await this.repo.joinWaitlist(tx, row.requestId);
-        } else {
-          await this.repo.setShortfall(tx, row.id, line.waiting, 'refund_pending', shortfallRefundKobo(payment.amountKobo, payment.deviceCount, line.waiting, accountChargeKobo(payment.orderSummary)));
         }
       }
       return payment.reference;
     });
-    await this.creditRefunds(application.id);
     return reference;
   }
 
-  /** Waitlisted paid units take new stock before any unpaid offer; pending refunds are retried. */
+  /** Waitlisted paid units take new stock before any unpaid offer. */
   async fillWaitlisted() {
     for (const row of await this.repo.waitingShortfalls()) {
       await orFallback(() => this.fillOne(row), undefined, (error) => this.warn(`fill:${row.id}`, error));
@@ -186,7 +181,6 @@ export class OnboardingStockHoldService {
   }
 
   private async fillOne(row: Shortfall) {
-    if (row.status === 'refund_pending') return this.creditRefunds(row.applicationId);
     const filled = await this.repo.transaction(row.applicationId, async (tx) => {
       const [got] = await this.repo.fill(tx, row.applicationId, row.paymentReference, [{
         requestId: row.requestId, modelId: row.modelId, manufacturer: row.manufacturer, model: row.model, quantity: row.short, replacement: false,
@@ -196,37 +190,6 @@ export class OnboardingStockHoldService {
       return left === 0;
     });
     if (filled) await this.notifyFilled(row).catch((error) => this.warn('filled_notice', error));
-  }
-
-  private async creditRefunds(applicationId: string) {
-    if (!this.wallet) return;
-    const application = await this.applications.findById(applicationId);
-    if (!application?.tenantId) return;
-    for (const row of (await this.repo.applicationShortfalls(applicationId)).filter((s) => s.status === 'refund_pending' && s.refundKobo)) {
-      const tenantId = application.tenantId;
-      const wallet = this.wallet;
-      await orFallback(
-        async () => {
-          await wallet.ensure(tenantId);
-          const credited = await wallet.credit(tenantId, row.refundKobo!, {
-            category: 'refund',
-            quantity: row.short,
-            unitRateKobo: Math.floor(row.refundKobo! / row.short),
-            reason: `Refund: ${devices(row.short)} (${row.manufacturer} ${row.model}) out of stock for application ${application.reference}`,
-            reference: row.paymentReference,
-            idempotencyKey: `onboarding-shortfall:${row.id}`,
-          });
-          if (!credited.ok) throw new Error('wallet refused the credit');
-          await this.repo.transaction(applicationId, (tx) => this.repo.setShortfall(tx, row.id, row.short, 'refunded'));
-        },
-        undefined,
-        (error) => this.warn(`refund:${row.id}`, error),
-      );
-    }
-    for (const reference of new Set((await this.repo.applicationShortfalls(applicationId)).map((s) => s.paymentReference))) {
-      // Nothing allocated and all of it back in the wallet: the order is void, so the applicant can pick and pay again.
-      if (await this.repo.voidFullyRefundedPayment(reference)) this.logger.log(`onboarding_stock_payment_voided:${reference}`);
-    }
   }
 
   private link(applicationId: string, token: string) {
@@ -258,7 +221,7 @@ export class OnboardingStockHoldService {
       body: [
         emailParagraph(html(`Your payment of ${ngn(payment.amountKobo)} went through, but someone else paid for some of the same devices just before you. Your money is safe.`)),
         emailList(lines),
-        emailParagraph('Choose what to do with the rest: take a different model, accept the mix we suggest, wait for the same model to come back in stock, or get a refund to your FleetPro wallet.'),
+        emailParagraph('Your plan is settled and your payment covers these devices. Choose again for the rest: take a different model, accept the mix we suggest, or wait for the same model to come back in stock. There is nothing more to pay.'),
         emailButton('Choose an option', html(link)),
         emailMeta(html(`Application reference: ${application.reference} · Payment reference: ${payment.reference}`)),
       ].join('\n'),

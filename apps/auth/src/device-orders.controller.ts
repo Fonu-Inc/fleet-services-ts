@@ -6,7 +6,7 @@ import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { OnResource, Portals, Requires } from '@shared/access';
 import { Role, normalizeRole } from '@shared/rbac';
 import { ensureSystemActor } from './system-authz';
-import { DeviceOrderService, type CreateOrderInput } from './contexts/device-orders/application/device-order.service';
+import { DeviceOrderService, type ChooseInput, type CreateOrderInput } from './contexts/device-orders/application/device-order.service';
 import { DeviceOrderWaitlist } from './contexts/device-orders/application/device-order-waitlist';
 import { StubPaymentGateway, type StubChargeState } from './contexts/payments/stub.gateway';
 import { AppConfigService } from '@shared/config';
@@ -84,6 +84,27 @@ export class DeviceOrdersController {
   @Get('device-orders/:id')
   async get(@Param('id') id: string, @Headers('authorization') auth?: string) {
     return response(await this.orders.view(id, (await this.customer(auth)).tenantId));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Post('device-orders/:id/choose')
+  async choose(@Param('id') id: string, @Body() body: ChooseInput, @Headers('authorization') auth?: string) {
+    return response(await this.orders.choose((await this.customer(auth)).tenantId, id, body ?? {}));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Post('device-orders/:id/wait')
+  async wait(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    return response(await this.waitlist.waitFor((await this.customer(auth)).tenantId, id));
+  }
+
+  @Portals('tenant')
+  @Requires('tenant.devices.read')
+  @Delete('device-orders/:id/wait')
+  async stopWaiting(@Param('id') id: string, @Headers('authorization') auth?: string) {
+    return response(await this.waitlist.stopWaiting((await this.customer(auth)).tenantId, id));
   }
 
   @Portals('tenant')

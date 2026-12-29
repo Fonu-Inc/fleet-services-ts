@@ -7,9 +7,9 @@ import { availableAt, fits, planAllocation, type SupplierStock } from '../../../
 const ALLOWED: [DeviceOrderState, DeviceOrderState][] = [
   ['reserved', 'paying'], ['reserved', 'paid'], ['reserved', 'failed'], ['reserved', 'expired'],
   ['paying', 'paid'], ['paying', 'failed'], ['paying', 'expired'],
-  ['paid', 'allocated'], ['paid', 'refunding'],
+  ['paid', 'allocated'], ['paid', 'choosing'], ['paid', 'refunding'],
   ['failed', 'paid_late'], ['expired', 'paid_late'],
-  ['paid_late', 'allocated'], ['paid_late', 'refunding'],
+  ['paid_late', 'allocated'], ['paid_late', 'choosing'], ['paid_late', 'refunding'], ['choosing', 'allocated'],
   ['refunding', 'refunded'],
 ];
 
@@ -41,6 +41,7 @@ describe('device order state machine', () => {
     expect(moveForCharge('paid', 'paid')).toBeNull();
     expect(moveForCharge('allocated', 'paid')).toBeNull();
     expect(moveForCharge('refunding', 'paid')).toBeNull();
+    expect(moveForCharge('choosing', 'paid')).toBeNull();
     expect(moveForCharge('paying', 'cancelled')).toBe('failed');
     expect(moveForCharge('paid', 'failed')).toBeNull();
     expect(moveForCharge('reserved', 'not_started')).toBeNull();

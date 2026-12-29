@@ -16,7 +16,7 @@ export type DeviceOrderRow = {
   authorization_url: string | null; reserved_at: Date; paid_kobo: string | null; paid_at: Date | null;
   allocated_at: Date | null; refund_kobo: string | null; refunded_at: Date | null; created_at: Date;
   payment_reference?: string | null; handed_over_at?: Date | null;
-  transfer_failed_at?: Date | null; transfer_problem?: string | null;
+  transfer_failed_at?: Date | null; transfer_problem?: string | null; missing_quantity?: number | null;
 };
 export type OrderUnit = { order_id: string; device_id: string; imei: string; partner_id: string | null; added_at: Date; removed_at: Date | null };
 export type NewOrder = Pick<DeviceOrderRow, 'id' | 'tenant_id' | 'application_id' | 'catalog_id' | 'manufacturer' | 'model'

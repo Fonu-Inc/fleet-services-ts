@@ -22,6 +22,18 @@ export class DeviceOrderFulfilment {
     @Optional() @Inject(TenantNotificationPublisher) private readonly notices?: TenantNotificationPublisher,
   ) {
     service.onAllocated((order) => this.handOver(order).catch((e: unknown) => this.logger.warn(`device_order_handover_failed:${order.id}:${errorMessage(e)}`)));
+    service.onChoosing((order) => this.tellSoldOut(order).catch((e: unknown) => this.logger.warn(`device_order_sold_out_notice_failed:${order.id}:${errorMessage(e)}`)));
+  }
+
+  /** Sign-up orders are told through the sign-up's own shortfall email. */
+  private async tellSoldOut(order: DeviceOrderRow) {
+    if (!order.tenant_id || !this.notices) return;
+    await this.notices.notify({
+      tenantId: order.tenant_id, notificationType: 'device_order_choose_again', channel: 'email', recipient: order.email,
+      content: `Choose your trackers again for order ${order.id}\n\nYour payment went through, but the ${order.quantity} ${order.manufacturer} ${order.model} `
+        + 'sold out before it arrived. Your payment stays on the order. Pick any model in stock for the same number of trackers, '
+        + 'with nothing more to pay, or wait for this model to come back.',
+    });
   }
 
   /** Sign-up orders have no tenant yet; their handover waits for the account to exist. */
@@ -54,7 +66,7 @@ export class DeviceOrderFulfilment {
         tenantId: SYSTEM_TENANT_ID, notificationType: 'device_order_allocated', channel: 'email', recipient: p.email,
         content: `${imeis.length} of your units were sold in order ${order.id}\n\n`
           + `${order.organisation} paid for ${order.quantity} ${order.manufacturer} ${order.model}. These units from your stock go to them:\n`
-          + `${imeis.map((i) => `- ${i}`).join('\n')}\n\nYou can swap any of them for another free unit of the same model until installation starts.`,
+          + `${imeis.map((i) => `- ${i}`).join('\n')}\n\nYou can swap any of them for another free unit of the same model until the installer sets out.`,
       });
     }
   }

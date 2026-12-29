@@ -14,8 +14,10 @@ export const MAX_ORDER_QUANTITY = 500;
 
 export type OrderActor = { tenantId: string; email: string };
 export type CreateOrderInput = { modelId: unknown; quantity: unknown; pickupLocationId: unknown; expectedAmountKobo: unknown; redirectUrl?: unknown };
+export type ChooseInput = { modelId?: unknown; pickupLocationId?: unknown };
 export type ChargeReport = { state: ChargeState; amountKobo?: number | null; currency?: string | null; reason: string };
 type Allocated = (order: DeviceOrderRow) => Promise<void>;
+type Outcome = 'allocated' | 'choosing';
 
 /**
  * Pay-first device orders. Pressing Pay reserves a quantity (never units) under the model lock
@@ -25,6 +27,7 @@ type Allocated = (order: DeviceOrderRow) => Promise<void>;
 export class DeviceOrderService {
   private readonly logger = new Logger(DeviceOrderService.name);
   private readonly allocatedHooks: Allocated[] = [];
+  private readonly choosingHooks: Allocated[] = [];
 
   constructor(
     @Inject(DeviceOrderRepository) private readonly orders: DeviceOrderRepository,
@@ -35,6 +38,9 @@ export class DeviceOrderService {
 
   /** Work that follows a committed allocation, such as the move to the customer and the partner's notice. Hooks must not throw. */
   onAllocated(hook: Allocated) { this.allocatedHooks.push(hook); }
+
+  /** Work that follows a paid order running out of trackers, such as telling the customer to choose again. Hooks must not throw. */
+  onChoosing(hook: Allocated) { this.choosingHooks.push(hook); }
 
   async stock(tenantId: string, pickupLocationId: unknown) {
     const place = await this.pickup(pickupLocationId);
@@ -127,7 +133,7 @@ export class DeviceOrderService {
   async report(orderId: string, event: ChargeReport): Promise<DeviceOrderState | null> {
     const peek = await this.orders.find(orderId);
     if (!peek) return null;
-    let allocated: DeviceOrderRow | null = null;
+    let settled: { order: DeviceOrderRow; outcome: Outcome } | null = null;
     const state = await this.orders.transaction(async (tx) => {
       await this.orders.lockModel(tx, peek.manufacturer, peek.model);
       const order = (await this.orders.lockOrder(tx, orderId))!;
@@ -141,13 +147,13 @@ export class DeviceOrderService {
           await this.refund(tx, order, `paid ${paid ?? 'an unknown amount'} ${event.currency ?? ''} against ${order.amount_kobo} kobo`.trim(), paid ?? 0);
           return order.state;
         }
-        if (await this.allocate(tx, order)) allocated = order;
+        settled = { order, outcome: await this.allocate(tx, order) };
         return order.state;
       }
       await this.orders.move(tx, order, next, event.reason);
       return order.state;
     });
-    if (allocated) for (const hook of this.allocatedHooks) await hook(allocated);
+    if (settled) await this.after(settled);
     return state;
   }
 
@@ -168,27 +174,71 @@ export class DeviceOrderService {
     }
   }
 
+  private async after({ order, outcome }: { order: DeviceOrderRow; outcome: Outcome }) {
+    for (const hook of outcome === 'allocated' ? this.allocatedHooks : this.choosingHooks) await hook(order);
+  }
+
   /**
    * Picks exact units: the ready partner with most free units first, its oldest units first, while
-   * every other live reservation still fits. A late payment never takes units another order holds.
+   * every other live reservation still fits. A late payment never takes units another order holds;
+   * when none are left the payment stays on the order and the customer chooses again.
    */
-  private async allocate(tx: OrderTx, order: DeviceOrderRow) {
+  private async allocate(tx: OrderTx, order: DeviceOrderRow): Promise<Outcome> {
     const suppliers = await this.orders.suppliers(tx, order.manufacturer, order.model);
     const others = await this.orders.heldDemands(tx, order.catalog_id, order.id);
     const me = { place: order.place_state, quantity: order.quantity };
     const plan = planAllocation(suppliers, others, me) ?? (order.state === 'paid' ? planAllocation(suppliers, [], me) : null);
     if (!plan) {
-      await this.refund(tx, order, order.state === 'paid_late' ? 'paid after the reservation ended and the stock is gone' : 'units could not be allocated', Number(order.paid_kobo));
-      return false;
+      await this.orders.move(tx, order, 'choosing', order.state === 'paid_late'
+        ? 'paid after the reservation ended and the trackers are gone; the customer chooses again'
+        : 'units could not be allocated; the customer chooses again', { missing_quantity: order.quantity });
+      return 'choosing';
     }
+    await this.take(tx, order, plan, `${order.quantity} units allocated`);
+    return 'allocated';
+  }
+
+  private async take(tx: OrderTx, order: DeviceOrderRow, plan: Map<string | null, number>, reason: string) {
     let taken = 0;
     for (const [partnerId, count] of plan) taken += (await this.orders.takeUnits(tx, order, partnerId, count)).length;
     // Only code outside the model lock could have taken a unit in between; the whole payment retries.
     if (taken !== order.quantity) throw new StaleOrderError(order.id, order.state);
-    await this.orders.move(tx, order, 'allocated', `${taken} units allocated`, { allocated_at: new Date() });
+    await this.orders.move(tx, order, 'allocated', reason, { allocated_at: new Date(), missing_quantity: null });
     await this.orders.leaveWaitlist(tx, order);
+    await tx.execute('update device_order_waitlist set left_at = now() where order_id = ? and left_at is null', [order.id]);
     if (order.tenant_id) await this.recordPurchase(tx, order);
-    return true;
+  }
+
+  /**
+   * A paid order whose trackers ran out takes any model in stock for the same quantity, with nothing
+   * more to pay, since the price depends only on the quantity. Checked and allocated under the model lock.
+   */
+  async choose(tenantId: string, orderId: string, input: ChooseInput) {
+    const current = await this.owned(orderId, tenantId);
+    if (current.state !== 'choosing' || current.application_id) throw nothingToChoose();
+    const model = await this.model(input.modelId);
+    const place = await this.pickup(input.pickupLocationId ?? current.pickup_location_id);
+    const order = await this.orders.transaction(async (tx) => {
+      await this.orders.lockModel(tx, model.manufacturer, model.model);
+      const locked = (await this.orders.lockOrder(tx, orderId))!;
+      if (locked.state !== 'choosing') throw nothingToChoose();
+      const suppliers = await this.orders.suppliers(tx, model.manufacturer, model.model);
+      const others = await this.orders.heldDemands(tx, model.id, locked.id);
+      const plan = planAllocation(suppliers, others, { place: place.state, quantity: locked.quantity });
+      if (!plan) {
+        const available = availableAt(suppliers, others, place.state);
+        throw new DeviceOrderError('NOT_ENOUGH_STOCK', available
+          ? `Only ${available} ${model.model} available. Pick another model or wait.`
+          : `${model.model} has just run out. Pick another model or wait.`, { available, requested: locked.quantity });
+      }
+      const chosen = { catalog_id: model.id, manufacturer: model.manufacturer, model: model.model, pickup_location_id: place.id, place_state: place.state };
+      await this.orders.update(tx, locked.id, chosen);
+      Object.assign(locked, chosen);
+      await this.take(tx, locked, plan, `customer chose ${locked.quantity} ${model.manufacturer} ${model.model} after the trackers ran out`);
+      return locked;
+    });
+    await this.after({ order, outcome: 'allocated' });
+    return this.view(orderId, tenantId);
   }
 
   /** Invoice, payment row and licence devices, as a paid stock offer had them. Only for units the customer actually gets. */
@@ -248,6 +298,9 @@ export class DeviceOrderService {
       `select id, name, state from pickup_locations where id in (${rows.map(() => '?').join(',') || "''"})`,
       rows.map((r) => r.pickup_location_id))).map((p) => [p.id, p]));
     const started = await this.startedUnits(units.map((u) => u.device_id));
+    const choosing = rows.filter((r) => r.state === 'choosing').map((r) => r.id);
+    const waiting = new Set(choosing.length ? (await em.execute<{ order_id: string }[]>(
+      `select order_id from device_order_waitlist where left_at is null and order_id in (${choosing.map(() => '?').join(',')})`, choosing)).map((w) => w.order_id) : []);
     return rows.map((o) => {
       const ends = reservationEndsAt(o.state, new Date(o.reserved_at));
       return {
@@ -257,6 +310,7 @@ export class DeviceOrderService {
         paymentReference: o.provider ? o.id : null, authorizationUrl: o.authorization_url,
         units: units.filter((u) => u.order_id === o.id).map((u) => ({ deviceId: u.device_id, imei: u.imei, installationStarted: started.has(u.device_id) })),
         refund: o.refund_kobo === null ? null : { amountKobo: Number(o.refund_kobo), state: o.state === 'refunded' ? 'done' : 'pending', at: o.refunded_at },
+        missingQuantity: o.state === 'choosing' ? o.missing_quantity ?? o.quantity : 0, waiting: waiting.has(o.id),
         createdAt: o.created_at, paidAt: o.paid_at, allocatedAt: o.allocated_at,
       };
     });
@@ -296,3 +350,4 @@ export function chargeReport(charge: ChargeVerification): Omit<ChargeReport, 're
   return { state: 'not_started' };
 }
 
+export const nothingToChoose = () => new DeviceOrderError('NOTHING_TO_CHOOSE', 'This order has nothing left to choose here.');

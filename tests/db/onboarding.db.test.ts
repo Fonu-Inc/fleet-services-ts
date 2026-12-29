@@ -1,4 +1,5 @@
 import { DEFAULT_PLAN_SETTINGS } from "@auth/onboarding/domain/m2m-license-plan.repository";
+import { BILLING_SETTING_KEYS } from "@auth/onboarding/domain/billing-settings.repository";
 import { InMemoryBillingSettingsRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-billing-settings.repository";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -30,6 +31,7 @@ import type { PaymentGateway } from "../../apps/auth/src/contexts/payments";
 
 const SLICE = "onboarding";
 const INSTALL_PER_DEVICE_NGN = 15_000;
+const TRACKER_NGN = 25_000;
 
 describe.skipIf(!dbEnabled)("onboarding application payment (db)", () => {
   let orm: MikroORM;
@@ -131,7 +133,7 @@ describe.skipIf(!dbEnabled)("onboarding application payment (db)", () => {
       updatedAt: now,
     });
     const totalKobo =
-      (perDeviceNgn + INSTALL_PER_DEVICE_NGN) * quantity * 100;
+      (perDeviceNgn + (TRACKER_NGN + INSTALL_PER_DEVICE_NGN) * quantity) * 100;
     return { id, totalKobo, token };
   }
 
@@ -172,6 +174,11 @@ describe.skipIf(!dbEnabled)("onboarding application payment (db)", () => {
     let n = 0;
     const config = { db: getConfig() } as never;
     const settings = new InMemoryBillingSettingsRepository();
+    void settings.savePriced([
+      { key: BILLING_SETTING_KEYS.installationFeeEnterprise, value: INSTALL_PER_DEVICE_NGN },
+      { key: BILLING_SETTING_KEYS.installationFeeOwnerOperator, value: INSTALL_PER_DEVICE_NGN },
+      { key: BILLING_SETTING_KEYS.trackingDevice, value: TRACKER_NGN },
+    ], "test", []);
     const quotationRepo = new MikroQuotationRepository(config);
     const quotations = new OrderQuotationService(
       quotationRepo,
@@ -212,7 +219,7 @@ describe.skipIf(!dbEnabled)("onboarding application payment (db)", () => {
   const paidFor = (amountKobo: number) => ({ amountKobo, currency: "NGN" });
 
   it("round-trips amounts above 2^31 kobo", async () => {
-    const { id, totalKobo, token } = await seed(12_000_000, 2);
+    const { id, totalKobo, token } = await seed(24_000_000, 2);
     expect(totalKobo).toBeGreaterThan(2 ** 31);
     const { pay } = useCases();
 

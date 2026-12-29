@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
-import { MikroInstallerRepository } from '@auth/installation/infrastructure/persistence/mikro-installation.repositories';
+import { MikroInstallationOrderRepository, MikroInstallerRepository } from '@auth/installation/infrastructure/persistence/mikro-installation.repositories';
+import { InstallerAssignmentService } from '@auth/installation/application/services/installer-assignment.service';
+import { DeviceStockWaitlistRepository } from '@auth/device-stock/infrastructure/persistence/device-stock-waitlist.repository';
+import { StockInstallationService } from '@auth/device-stock/application/services/stock-installation.service';
+import { lagosToday } from '@shared/devices';
+import { DevicePartnerRepository } from '@auth/device-partner/infrastructure/device-partner.repository';
+import { SqlInstallerPool } from '@auth/device-partner/infrastructure/sql-installer-pool';
 import type { StoredInstaller } from '@auth/installation/domain/installer.repository';
 import { DeviceOrderRepository } from '../../apps/auth/src/contexts/device-orders/infrastructure/device-order.repository';
 import { DeviceOrderService } from '../../apps/auth/src/contexts/device-orders/application/device-order.service';
@@ -257,19 +263,71 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
     expect(await unitsOf(o.id)).toHaveLength(2);
   });
 
-  it('refunds a late payment when its units have gone to someone else', async () => {
-    const m = await catalog();
-    await units(m, 2);
-    const late = (await service.create(customer(), order(m, 2))).order;
-    await age(late.id, 16);
-    await service.expireDue();
-    const other = (await service.create(customer(), order(m, 2))).order;
-    await pay(late.id);
-    expect(await stateOf(late.id)).toBe('refunding');
-    expect((await repo.find(late.id))!.refund_kobo).toBe('2000');
-    expect(await unitsOf(late.id)).toEqual([]);
-    await pay(other.id);
-    expect(await stateOf(other.id)).toBe('allocated');
+  describe('choosing again after the trackers ran out', () => {
+    async function soldOut(count = 2) {
+      const m = await catalog();
+      await units(m, count);
+      const buyer = customer();
+      const late = (await service.create(buyer, order(m, count))).order;
+      await age(late.id, 16);
+      await service.expireDue();
+      const rival = (await service.create(customer(), order(m, count))).order;
+      await pay(late.id);
+      return { m, buyer, late, rival };
+    }
+
+    it('keeps a late payment on the order and asks the customer to choose again, with no refund', async () => {
+      const { buyer, late, rival } = await soldOut();
+      expect(await repo.find(late.id)).toMatchObject({ state: 'choosing', missing_quantity: 2, refund_kobo: null });
+      expect((await repo.transitions(late.id)).map((l) => l.to_state)).toEqual(['reserved', 'expired', 'paid_late', 'choosing']);
+      expect(await unitsOf(late.id)).toEqual([]);
+      expect(await service.view(late.id, buyer.tenantId)).toMatchObject({ state: 'choosing', missingQuantity: 2, waiting: false, refund: null });
+      expect(mails.find((x) => x.recipient === buyer.email && x.content.includes(late.id))?.content).toContain('stays on the order');
+      await pay(rival.id);
+      expect(await stateOf(rival.id)).toBe('allocated');
+    });
+
+    it('allocates any model in stock for the same number, with nothing more to pay, in one go', async () => {
+      const { buyer, late } = await soldOut();
+      const other = await catalog();
+      const ids = await units(other, 3);
+      const chosen = await service.choose(buyer.tenantId, late.id, { modelId: other.id });
+      expect(chosen).toMatchObject({ state: 'allocated', modelId: other.id, model: other.model, quantity: 2, missingQuantity: 0, amountKobo: 2000 });
+      expect(await unitsOf(late.id)).toEqual(ids.slice(0, 2).sort());
+      expect(purchases).toContain(late.id);
+      expect(synced.find((c) => c.kind === 'transfer-units' && c.orderId === late.id)).toMatchObject({ tenantId: buyer.tenantId });
+      expect(await code(service.choose(buyer.tenantId, late.id, { modelId: other.id }))).toBe('NOTHING_TO_CHOOSE');
+      expect(await code(service.choose(customer().tenantId, late.id, { modelId: other.id }))).toBe('ORDER_NOT_FOUND');
+    });
+
+    it('keeps the customer choosing when the chosen model has just run out', async () => {
+      const { buyer, late } = await soldOut();
+      const other = await catalog();
+      await units(other, 2);
+      const taker = (await service.create(customer(), order(other, 1))).order;
+      await pay(taker.id);
+      const refused = await service.choose(buyer.tenantId, late.id, { modelId: other.id }).catch((e: DeviceOrderError) => e);
+      expect(refused).toMatchObject({ code: 'NOT_ENOUGH_STOCK', extra: { available: 1, requested: 2 } });
+      expect(await stateOf(late.id)).toBe('choosing');
+    });
+
+    it('gives the last units to one of two paid customers choosing at once', async () => {
+      const [a, b] = [await soldOut(1), await soldOut(1)];
+      const other = await catalog();
+      await units(other, 1);
+      const results = await Promise.all([a, b].map((x) => code(service.choose(x.buyer.tenantId, x.late.id, { modelId: other.id }))));
+      expect([...results].sort()).toEqual(['NOT_ENOUGH_STOCK', null].sort());
+      expect([await stateOf(a.late.id), await stateOf(b.late.id)].sort()).toEqual(['allocated', 'choosing']);
+    });
+
+    it('changes nothing when the payment confirmation repeats while choosing', async () => {
+      const { buyer, late } = await soldOut();
+      await pay(late.id);
+      await service.report(late.id, { state: 'paid', amountKobo: 2000, currency: 'NGN', reason: 'repeated callback' });
+      expect(await stateOf(late.id)).toBe('choosing');
+      expect((await repo.transitions(late.id)).filter((l) => l.to_state === 'choosing')).toHaveLength(1);
+      expect(mails.filter((x) => x.recipient === buyer.email && x.content.includes(late.id))).toHaveLength(1);
+    });
   });
 
   it('refunds a payment for the wrong amount instead of allocating', async () => {
@@ -310,6 +368,47 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       await pay(created.id);
       return { m, p, ids, buyer, id: created.id, picked: await unitsOf(created.id) };
     }
+    it('books the installation of an allocated order with an installer of the partner whose units it holds, once', async () => {
+      await run(`create table if not exists fleet_device_setup_requests (
+        id varchar(64) primary key, tenant_id varchar(64), status varchar(32), preferred_date varchar(32), vehicle_id varchar(64),
+        pickup_location_id varchar(64), updated_at timestamptz, timeline jsonb default '[]')`);
+      await run("alter table fleet_device_setup_requests add column if not exists preferred_date varchar(32), add column if not exists vehicle_id varchar(64), add column if not exists pickup_location_id varchar(64)");
+      await run(`create table if not exists fleet_vehicles (id varchar(64) primary key, tenant_id varchar(64), plate_number varchar(64), make varchar(64),
+        model varchar(128), year int, vin varchar(32), type varchar(32), status varchar(16))`);
+      await run('alter table fleet_vehicles add column if not exists papers_required boolean not null default false');
+      const cfg = { ...config, app: { tenantAppUrl: 'https://customer.example.test' }, fleet: { installerMaxScheduledJobs: 3 } };
+      const setupRequests = sqlFleetSetupRequests(run);
+      const sync = fleetSync(cfg, sqlFleetStock(run), setupRequests);
+      const jobs = new MikroInstallationOrderRepository(cfg as never, sync);
+      const notify = async () => {};
+      const installation = new StockInstallationService(new DeviceStockWaitlistRepository(cfg as never, setupRequests, sync), installers, jobs,
+        new InstallerAssignmentService(installers, jobs, cfg as never, new SqlInstallerPool(new DevicePartnerRepository(cfg as never))), { notify } as never, cfg as never, new StockInstallationRepository());
+      const other = await partner(await catalog(), ['Lagos']);
+      const { p, buyer, id, picked } = await paidOrder(2, 0);
+      await run(`update fleet_devices set tenant_id = ? where id in (?, ?)`, [buyer.tenantId, ...picked]);
+      await run(`insert into fleet_device_setup_requests (id, tenant_id, status, pickup_location_id) values (?, ?, 'paid', ?)`, [id, buyer.tenantId, lagos]);
+      const vehicles = [randomUUID(), randomUUID()];
+      for (const [i, v] of vehicles.entries()) {
+        await run("insert into fleet_vehicles (id, tenant_id, plate_number, make, model, status) values (?, ?, ?, 'Test', 'Vehicle', 'active')", [v, buyer.tenantId, `PF-${i}-${v.slice(0, 4)}`]);
+      }
+      const day = new Date(lagosToday(new Date()).getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+
+      expect((await installation.options(buyer.tenantId, id)).batches).toMatchObject([{ offerId: id, quantity: 2, canBook: true }]);
+      await expect(installation.options(customer().tenantId, id)).rejects.toThrow('Device request not found');
+      expect(await installation.slots(buyer.tenantId, id, day)).toContain('morning');
+      const input = { offerId: id, date: day, timeSlot: 'morning' as const, vehicleIds: vehicles, contactName: 'Buyer', contactPhone: '08000000000' };
+      const [one, again] = await Promise.all([installation.book(buyer.tenantId, id, input), installation.book(buyer.tenantId, id, input)]);
+      expect(again.id).toBe(one.id);
+      expect((await installation.book(buyer.tenantId, id, input)).id).toBe(one.id);
+      const job = (await jobs.findById(one.id))!;
+      expect(job).toMatchObject({ stockOfferId: id, applicationId: null });
+      const [{ partner_id, installer_partner }] = await run<{ partner_id: string; installer_partner: string }>(
+        'select o.partner_id, i.partner_id installer_partner from installation_orders o join installers i on i.id = o.installer_id where o.id = ?', [one.id]);
+      expect([partner_id, installer_partner]).toEqual([p.id, p.id]);
+      expect(installer_partner).not.toBe(other.id);
+      expect((await jobs.findAssignments(one.id)).map((a) => a.fleetDeviceId).sort()).toEqual(picked);
+    });
+
     const callsFor = (id: string) => synced.filter((c) => ('orderId' in c && c.orderId === id) || (c.kind === 'paid-order' && c.requestId === id));
     const holdOf = async (id: string) => (await run<{ tenant_id: string; hold_cause: string | null }>('select tenant_id, hold_cause from fleet_devices where id = ?', [id]))[0];
     const swap = (p: { id: string }, id: string, deviceId: string, replacementDeviceId: string) =>
@@ -325,6 +424,31 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       const mail = mails.find((x) => x.recipient === `p-${p.id}@example.test`)!;
       for (const imei of imeis) expect(mail.content).toContain(imei);
       expect((await run<{ handed_over_at: Date | null }>('select handed_over_at from device_orders where id = ?', [id]))[0].handed_over_at).not.toBeNull();
+    });
+
+    it('lists to a partner only the orders holding its units, so paid orders waiting for units are listed to no partner', async () => {
+      const { p, id } = await paidOrder(1, 1);
+      const m = await catalog();
+      await units(m, 1, await partner(m, ['Lagos']));
+      const late = (await service.create(customer(), order(m, 1))).order;
+      await age(late.id, 16);
+      await service.expireDue();
+      await pay((await service.create(customer(), order(m, 1))).order.id);
+      await pay(late.id);
+      expect(await stateOf(late.id)).toBe('choosing');
+      const other = await catalog();
+      await units(other, 1);
+      const waitingPaid = (await service.create(customer(), order(other, 1))).order;
+      for (const to of ['paying', 'paid']) {
+        await orm.em.fork().transactional(async (tx) => {
+          await tx.execute(`select set_config('device_order.reason', 'test', true)`);
+          await tx.execute('update device_orders set state = ? where id = ?', [to, waitingPaid.id]);
+        });
+      }
+      expect(await stateOf(waitingPaid.id)).toBe('paid');
+      expect((await swaps.list(p.id, { state: 'paid', limit: 100 })).orders).toEqual([]);
+      expect((await swaps.list(p.id, { limit: 100 })).orders.map((o) => o.id)).toContain(id);
+      expect((await swaps.list(p.id, { limit: 100 })).orders.map((o) => o.id)).not.toContain(late.id);
     });
 
     it('swaps a held unit for the partner\'s own free unit of the same model and puts the old one back in stock', async () => {
@@ -551,19 +675,65 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       expect(await run('select left_at is not null gone from device_order_waitlist where application_id = ?', [a.applicationId])).toEqual([{ gone: true }]);
     });
 
-    it('sends a late sign-up payment whose units went to someone else to refunding for the missing part', async () => {
+    async function lateSignup(free: number, taken: number, quantity = 2) {
       const m = await catalog();
-      await units(m, 2);
+      await units(m, free);
       const a = application();
-      await reserve(a, [{ modelId: m.id, quantity: 2 }]);
+      await reserve(a, [{ modelId: m.id, quantity }]);
       const [mine] = await signup.forApplication(a.applicationId);
       await age(mine!.id, 16);
-      const rival = (await service.create(customer(), order(m, 1))).order;
-      await pay(rival.id);
+      if (taken) await pay((await service.create(customer(), order(m, taken))).order.id);
       await signup.settle(a.reference, 'paid', 'test');
       expect(await stateOf(mine!.id)).toBe('paid_late');
+      return { m, a, mine: mine! };
+    }
+    const shortfall = (a: { applicationId: string; reference: string }, modelId: string, paid: number, short: number) => {
+      const id = randomUUID();
+      return run(`insert into onboarding_stock_shortfalls (id, application_id, payment_reference, request_id, model_id, paid, short)
+        values (?, ?, ?, ?, ?, ?, ?)`, [id, a.applicationId, a.reference, 'REQ-' + id, modelId, paid, short]).then(() => id);
+    };
+
+    it('keeps a sign-up payment whose trackers partly ran out, and asks again only for the missing ones', async () => {
+      const { m, a, mine } = await lateSignup(2, 1);
       expect(await claim(a, m.id, 2)).toHaveLength(1);
-      expect(await repo.find(mine!.id)).toMatchObject({ state: 'refunding', refund_kobo: '1000' });
+      expect(await repo.find(mine.id)).toMatchObject({ state: 'choosing', missing_quantity: 1, refund_kobo: null });
+      const id = await shortfall(a, m.id, 2, 1);
+      await repo.transaction(async (tx) => {
+        await run("update onboarding_stock_shortfalls set short = 0, status = 'resolved' where id = ?", [id]);
+        await signup.shortfallResolved(tx, id);
+      });
+      expect(await repo.find(mine.id)).toMatchObject({ state: 'allocated', missing_quantity: null });
+    });
+
+    it('keeps a sign-up payment whose trackers all ran out in choosing while it waits, and allocates once every line is settled', async () => {
+      const { m, a, mine } = await lateSignup(2, 2);
+      expect(await claim(a, m.id, 2)).toHaveLength(0);
+      expect(await repo.find(mine.id)).toMatchObject({ state: 'choosing', missing_quantity: 2 });
+      const [one, two] = [await shortfall(a, m.id, 1, 1), await shortfall(a, m.id, 1, 1)];
+      await run("update onboarding_stock_shortfalls set status = 'waitlist' where id = ?", [two]);
+      await repo.transaction(async (tx) => {
+        await run("update onboarding_stock_shortfalls set short = 0, status = 'resolved' where id = ?", [one]);
+        await signup.shortfallResolved(tx, one);
+      });
+      expect(await stateOf(mine.id)).toBe('choosing');
+      await repo.transaction(async (tx) => {
+        await run("update onboarding_stock_shortfalls set short = 0, status = 'resolved' where id = ?", [two]);
+        await signup.shortfallResolved(tx, two);
+      });
+      expect(await stateOf(mine.id)).toBe('allocated');
+    });
+
+    it('settles two sign-up payments over the same two models at once without a deadlock', async () => {
+      const [m1, m2] = [await catalog(), await catalog()];
+      await units(m1, 40);
+      await units(m2, 40);
+      for (let round = 0; round < 12; round++) {
+        const [a, b] = [application(), application()];
+        await reserve(a, [{ modelId: m1.id, quantity: 1 }, { modelId: m2.id, quantity: 1 }]);
+        await reserve(b, [{ modelId: m2.id, quantity: 1 }, { modelId: m1.id, quantity: 1 }]);
+        const results = await Promise.all([a, b].map((x) => code(signup.settle(x.reference, 'paid', 'test'))));
+        expect(results).toEqual([null, null]);
+      }
     });
   });
 
@@ -606,6 +776,61 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       expect(await stateOf(bought.id)).toBe('allocated');
       expect((await waitlist.list(small.tenantId)).entries).toEqual([]);
       expect((await waitlist.list(first.tenantId)).entries).toMatchObject([{ id: entries[0]!.id, notifiedAt: expect.anything() }]);
+    });
+
+    it('tells a waiting customer again when new units come in after their day of first call', async () => {
+      const m = await catalog();
+      const w = waiter();
+      await waitlist.join(w, { modelId: m.id, quantity: 1, pickupLocationId: lagos });
+      const [first] = await units(m, 1);
+      await waitlist.notifyDue();
+      const told = () => notices.filter((n) => n.recipient === w.email).length;
+      expect(told()).toBe(1);
+      await pay((await service.create(customer(), order(m, 1))).order.id);
+      await run(`update device_order_waitlist set notified_at = now() - interval '3 days' where tenant_id = ?`, [w.tenantId]);
+      await waitlist.notifyDue();
+      expect(told()).toBe(1);
+      await units(m, 5);
+      await waitlist.notifyDue();
+      expect(told()).toBe(2);
+      await waitlist.notifyDue();
+      expect(told()).toBe(2);
+      expect(first).toBeDefined();
+    });
+
+    it('lets a paid order whose trackers ran out wait for its own model and tells the customer to choose them', async () => {
+      const m = await catalog();
+      await units(m, 1);
+      const buyer = waiter();
+      const late = (await service.create(buyer, order(m, 1))).order;
+      await age(late.id, 16);
+      await service.expireDue();
+      await pay((await service.create(customer(), order(m, 1))).order.id);
+      await pay(late.id);
+      expect(await stateOf(late.id)).toBe('choosing');
+      expect(await waitlist.waitFor(buyer.tenantId, late.id)).toMatchObject({ state: 'choosing', waiting: true });
+      expect(await waitlist.waitFor(buyer.tenantId, late.id)).toMatchObject({ waiting: true });
+      expect(await code(waitlist.waitFor(customer().tenantId, late.id))).toBe('ORDER_NOT_FOUND');
+      await units(m, 1);
+      await waitlist.notifyDue();
+      expect(notices.find((n) => n.recipient === buyer.email)?.content).toContain(`order ${late.id} is already paid`);
+      expect(await code(waitlist.waitFor(buyer.tenantId, late.id))).toBe('STOCK_AVAILABLE');
+      expect(await service.choose(buyer.tenantId, late.id, { modelId: m.id })).toMatchObject({ state: 'allocated', waiting: false });
+      expect(await run('select count(*)::int n from device_order_waitlist where order_id = ? and left_at is null', [late.id])).toEqual([{ n: 0 }]);
+      expect(await code(waitlist.waitFor(buyer.tenantId, late.id))).toBe('NOTHING_TO_CHOOSE');
+    });
+
+    it('lets a choosing customer stop waiting', async () => {
+      const m = await catalog();
+      await units(m, 1);
+      const buyer = waiter();
+      const late = (await service.create(buyer, order(m, 1))).order;
+      await age(late.id, 16);
+      await service.expireDue();
+      await pay((await service.create(customer(), order(m, 1))).order.id);
+      await pay(late.id);
+      await waitlist.waitFor(buyer.tenantId, late.id);
+      expect(await waitlist.stopWaiting(buyer.tenantId, late.id)).toMatchObject({ state: 'choosing', waiting: false });
     });
   });
 });
