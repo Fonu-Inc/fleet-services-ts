@@ -95,13 +95,18 @@ export class NatsLink implements OnApplicationShutdown {
     }
   }
 
+  /** A subject the server refuses ends only that subscription; the rest keep running. */
   private async pump(subscription: Subscription, handler: (subject: string, body: unknown) => void): Promise<void> {
-    for await (const message of subscription) {
-      try {
-        handler(message.subject, message.json());
-      } catch (error) {
-        this.logger.warn(`nats_bad_message:${message.subject}:${error instanceof Error ? error.message : 'unknown'}`);
+    try {
+      for await (const message of subscription) {
+        try {
+          handler(message.subject, message.json());
+        } catch (error) {
+          this.logger.warn(`nats_bad_message:${message.subject}:${error instanceof Error ? error.message : 'unknown'}`);
+        }
       }
+    } catch (error) {
+      this.logger.error(`nats_subscription_ended:${subscription.getSubject()}:${errorMessage(error)}`);
     }
   }
 
