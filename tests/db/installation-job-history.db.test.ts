@@ -23,15 +23,15 @@ describe.skipIf(!dbEnabled)('installation job history (PostgreSQL)', () => {
   const history = new MikroJobHistory(config as never, sync);
   const assignment = new InstallerAssignmentService(installers, orders, config as never, undefined, undefined, history);
   const run = (sql: string, params: unknown[] = []) => orm.em.getConnection().execute(sql, params);
-  const actor = { id: randomUUID(), name: 'partner@example.test' };
+  const actor = { type: 'partner' as const, id: randomUUID(), name: 'partner@example.test', partnerId: randomUUID() };
 
   beforeAll(async () => { orm = await getOrm(); });
   afterAll(async () => { await orm?.close(); });
 
-  async function installer(state: string, name: string) {
+  async function installer(state: string, name: string, partnerId: string | null = null) {
     const id = randomUUID();
     await installers.save({
-      id, userId: randomUUID(), partnerId: null, code: `INS-${id.slice(0, 6)}`, firstName: name, lastName: 'Test', fullName: `${name} Test`,
+      id, userId: randomUUID(), partnerId, code: `INS-${id.slice(0, 6)}`, firstName: name, lastName: 'Test', fullName: `${name} Test`,
       email: `${id}@example.test`, phoneNumber: '+2348000000000', team: '', state, city: 'Ikeja', serviceAreas: [state],
       capabilities: ['device_installation'], photoKey: null, notificationPreferences: null, displayPreferences: null, status: 'active',
       maxActiveJobs: 3, lastActivityAt: null, createdAt: new Date(), updatedAt: new Date(),
@@ -89,11 +89,14 @@ describe.skipIf(!dbEnabled)('installation job history (PostgreSQL)', () => {
       'booked', 'asked', 'declined', 'no_one_left', 'picked', 'set_out', 'started', 'problem_reported', 'resumed', 'completed',
     ]);
     const entries = await history.list(order.id);
-    expect(entries.find((e) => e.step === 'declined')).toMatchObject({ installerId: ada, reason: 'Too far' });
+    expect(entries.find((e) => e.step === 'declined')).toMatchObject({ installerId: ada, reason: 'Too far', actorType: 'installer', actorId: ada });
     expect(entries.find((e) => e.step === 'no_one_left')).toMatchObject({
       attentionReason: 'no_free_installer', skipped: [{ installerId: ada, name: 'Ada Test', why: 'declined' }],
     });
-    expect(entries.find((e) => e.step === 'picked')).toMatchObject({ installerId: bola, actorId: actor.id, actorName: actor.name });
+    expect(entries.find((e) => e.step === 'picked')).toMatchObject({
+      installerId: bola, installerName: 'Bola Test', actorType: 'partner', actorPartnerId: actor.partnerId, actorId: actor.id, actorName: actor.name,
+    });
+    expect(entries.find((e) => e.step === 'booked')).toMatchObject({ actorType: 'system', actorId: null });
 
     const cancelled = await job(state);
     await move(cancelled, 'cancelled');
@@ -162,25 +165,70 @@ describe.skipIf(!dbEnabled)('installation job history (PostgreSQL)', () => {
     }
   });
 
-  it("shows the history on the owning partner's job and hides the job from every other partner", async () => {
+  async function partnerViews() {
     const [mine, theirs] = [randomUUID(), randomUUID()];
     for (const id of [mine, theirs]) {
       await run(`insert into device_partners (id,company_name,contact_name,email,phone_number,status)
         values (?,'Test partner','Test contact',?,'+2348000000000','active')`, [id, `${id}@example.test`]);
     }
-    const state = `Hist-${randomUUID().slice(0, 8)}`;
-    const order = await job(state, mine);
-    await (await assignment.assigner())(order, new Date());
     const views = new ManageInstallationOrdersUseCases(
       orders, new MikroInstallationJobReader(config as never), installers, { forTenant: async () => new Map() } as never,
       {} as never, {} as never, {} as never, {} as never, { findByRelatedOrders: async () => [] } as never,
       { findById: async () => null, findLatestByTenantId: async () => null, findVehiclesByApplicationId: async () => [] } as never,
       { findByDeviceIds: async () => [] } as never, undefined, config as never, history,
     );
+    const admin = (orderId: string) => (views as unknown as { detailOf(id: string): ReturnType<typeof views.detailForPartner> }).detailOf(orderId);
+    return { mine, theirs, views, admin };
+  }
+
+  it("shows the history on the owning partner's job and hides the job from every other partner", async () => {
+    const { mine, theirs, views } = await partnerViews();
+    const order = await job(`Hist-${randomUUID().slice(0, 8)}`, mine);
+    await (await assignment.assigner())(order, new Date());
 
     const detail = await views.detailForPartner(mine, order.id);
     expect(detail).toMatchObject({ canPickInstaller: true, problem: null });
     expect(detail.history.map((e) => e.step)).toEqual(['no_one_left', 'booked']);
     await expect(views.detailForPartner(theirs, order.id)).rejects.toBeInstanceOf(InstallationJobNotFoundError);
+  });
+
+  it('names only the partner\'s own people to the partner, and every actor to FleetPro staff', async () => {
+    const { mine, theirs, views, admin } = await partnerViews();
+    const state = `Hist-${randomUUID().slice(0, 8)}`;
+    const own = await installer(state, 'Own', mine);
+    const outsider = await installer(`Elsewhere-${randomUUID().slice(0, 8)}`, 'Outsider', theirs);
+    const order = await job(state, mine);
+    await (await assignment.assigner())(order, new Date());
+    const offered = (await orders.findById(order.id))!;
+    await orders.rejectOffer(unassignOrder(offered, new Date()), { orderId: order.id, installerId: own, reason: 'Sick', rejectedAt: new Date() });
+    await (await assignment.assigner())((await orders.findById(order.id))!, new Date(), new Set([own]));
+    const staff = { type: 'platform' as const, id: randomUUID(), name: 'staff@fleetpro.test' };
+    expect(await history.pick({ ...pick((await orders.findById(order.id))!, outsider, false), actor: staff })).toBe('picked');
+    const partnerPick = await job(state, mine);
+    await (await assignment.assigner())(partnerPick, new Date());
+    const nobody = (await orders.findById(partnerPick.id))!;
+    await orders.rejectOffer(unassignOrder(nobody, new Date()), { orderId: nobody.id, installerId: own, reason: 'Sick', rejectedAt: new Date() });
+    await (await assignment.assigner())((await orders.findById(nobody.id))!, new Date(), new Set([own]));
+    const spare = await installer(`Elsewhere-${randomUUID().slice(0, 8)}`, 'Spare', mine);
+    expect(await history.pick({ ...pick((await orders.findById(nobody.id))!, spare), actor: { ...actor, partnerId: mine } })).toBe('picked');
+
+    const seen = (await views.detailForPartner(mine, order.id)).history;
+    expect(seen.find((e) => e.step === 'picked')).toMatchObject({ actorType: 'platform', actor: null, installer: { id: outsider, name: 'Outsider Test' } });
+    expect(seen.find((e) => e.step === 'declined')).toMatchObject({ actorType: 'installer', actor: { id: own, name: 'Own Test' } });
+    expect((await admin(order.id)).history.find((e) => e.step === 'picked'))
+      .toMatchObject({ actorType: 'platform', actor: { id: staff.id, name: staff.name } });
+    expect((await views.detailForPartner(mine, nobody.id)).history.find((e) => e.step === 'picked'))
+      .toMatchObject({ actorType: 'partner', actor: { id: actor.id, name: actor.name } });
+  });
+
+  it('still reads the history, with the name, after an installer is removed', async () => {
+    const { admin } = await partnerViews();
+    const state = `Hist-${randomUUID().slice(0, 8)}`;
+    const gone = await installer(state, 'Gone');
+    const order = await job(state);
+    await (await assignment.assigner())(order, new Date());
+    await run('delete from installers where id = ?', [gone]);
+    const read = (await admin(order.id)).history;
+    expect(read.find((e) => e.step === 'asked')).toMatchObject({ installer: { id: gone, name: 'Gone Test' } });
   });
 });

@@ -17,6 +17,9 @@ export class Migration20270107000000 extends Migration {
       "step" varchar(32) not null check ("step" in (${JOB_HISTORY_STEPS.map((s) => `'${s}'`).join(', ')})),
       "at" timestamptz not null default clock_timestamp(),
       "installer_id" varchar(64) null,
+      "installer_name" varchar(200) null,
+      "actor_type" varchar(16) not null check ("actor_type" in ('system', 'installer', 'partner', 'platform')),
+      "actor_partner_id" varchar(64) null,
       "actor_id" varchar(64) null,
       "actor_name" varchar(200) null,
       "reason" text null,
@@ -29,20 +32,42 @@ export class Migration20270107000000 extends Migration {
     this.addSql(`drop trigger if exists "installation_job_history_append_only" on "installation_job_history";
       create trigger "installation_job_history_append_only" before update or delete on "installation_job_history"
       for each row when (pg_trigger_depth() = 0) execute function installation_job_history_deny();`);
+    // Names are kept with the row so the history still reads after an installer leaves. With no one named, the
+    // installer's own steps are theirs and anything else is the system's.
+    this.addSql(`create or replace function installation_job_history_fill() returns trigger language plpgsql as $$
+      begin
+        if new.installer_id is not null and new.installer_name is null then
+          select trim(first_name || ' ' || last_name) into new.installer_name from installers where id = new.installer_id;
+        end if;
+        if new.actor_type is null then
+          if new.actor_id is null and new.step in ('declined', 'accepted', 'set_out', 'started', 'problem_reported', 'completed') then
+            new.actor_type := 'installer'; new.actor_id := new.installer_id; new.actor_name := new.installer_name;
+          else
+            new.actor_type := 'system';
+          end if;
+        end if;
+        return new;
+      end $$;`);
+    this.addSql(`drop trigger if exists "installation_job_history_fill" on "installation_job_history";
+      create trigger "installation_job_history_fill" before insert on "installation_job_history"
+      for each row execute function installation_job_history_fill();`);
     this.addSql(`create or replace function installation_job_history_write() returns trigger language plpgsql as $$
       declare
         context text := nullif(current_setting('installation_job.step', true), '');
         actor_id text := nullif(current_setting('installation_job.actor_id', true), '');
         actor_name text := nullif(current_setting('installation_job.actor_name', true), '');
+        actor_type text := nullif(current_setting('installation_job.actor_type', true), '');
+        actor_partner text := nullif(current_setting('installation_job.actor_partner_id', true), '');
         why text := nullif(current_setting('installation_job.reason', true), '');
         kind text;
         who text := new.installer_id;
       begin
         if tg_op = 'INSERT' then
-          insert into installation_job_history (order_id, step, actor_id, actor_name) values (new.id, 'booked', actor_id, actor_name);
+          insert into installation_job_history (order_id, step, actor_type, actor_partner_id, actor_id, actor_name)
+          values (new.id, 'booked', actor_type, actor_partner, actor_id, actor_name);
           if new.installer_id is not null then
-            insert into installation_job_history (order_id, step, installer_id, actor_id, actor_name)
-            values (new.id, case when context = 'picked' then 'picked' else 'asked' end, new.installer_id, actor_id, actor_name);
+            insert into installation_job_history (order_id, step, installer_id, actor_type, actor_partner_id, actor_id, actor_name)
+            values (new.id, case when context = 'picked' then 'picked' else 'asked' end, new.installer_id, actor_type, actor_partner, actor_id, actor_name);
           end if;
           return new;
         end if;
@@ -52,6 +77,7 @@ export class Migration20270107000000 extends Migration {
           kind := case when context = 'declined' then 'declined' else 'returned' end; who := old.installer_id;
         elsif old.status = 'issue_reported' and new.status <> 'cancelled' then kind := 'resumed';
         elsif new.status = 'assigned' and new.installer_id is distinct from old.installer_id then kind := 'asked';
+        elsif new.status = old.status and new.installer_id is null then kind := 'returned'; who := old.installer_id;
         elsif new.status = old.status then kind := 'picked';
         else
           kind := case new.status
@@ -67,8 +93,9 @@ export class Migration20270107000000 extends Migration {
           if new.installer_id is null then who := old.installer_id; end if;
         end if;
         if kind is null then return new; end if;
-        insert into installation_job_history (order_id, step, installer_id, actor_id, actor_name, reason)
-        values (new.id, kind, who, actor_id, actor_name, case when kind in ('declined', 'problem_reported', 'cancelled') then why end);
+        insert into installation_job_history (order_id, step, installer_id, actor_type, actor_partner_id, actor_id, actor_name, reason)
+        values (new.id, kind, who, actor_type, actor_partner, actor_id, actor_name,
+          case when kind in ('declined', 'problem_reported', 'cancelled') then why end);
         return new;
       end $$;`);
     this.addSql(`drop trigger if exists "installation_job_history_write" on "installation_orders";
@@ -96,6 +123,7 @@ export class Migration20270107000000 extends Migration {
     this.addSql('drop trigger if exists "installation_job_history_write" on "installation_orders";');
     this.addSql('drop function if exists installation_job_history_write();');
     this.addSql('drop table if exists "installation_job_history";');
+    this.addSql('drop function if exists installation_job_history_fill();');
     this.addSql('drop function if exists installation_job_history_deny();');
   }
 }

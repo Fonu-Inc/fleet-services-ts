@@ -39,7 +39,7 @@ import {
 import { AccessResolver } from '../../../../access-resolver';
 import { ActivityLogService } from '../../../../activity-log.service';
 import { requireStaff, type Staff } from './support/platform-staff';
-import { JOB_HISTORY, type HandPickOutcome, type JobHistory } from '@auth/installation/domain/ports/job-history.port';
+import { JOB_HISTORY, actingAs, type HandPickOutcome, type JobActor, type JobHistory } from '@auth/installation/domain/ports/job-history.port';
 import { DEFAULT_MAX_ACTIVE_JOBS } from '@auth/installation/domain/installer';
 import { JOB_CHANGED_MESSAGE, moveJob } from './support/job-transition';
 import { validateTimeSlot } from './schedule-installation.use-case';
@@ -132,6 +132,8 @@ export class HandPickNotAllowedError extends Error {
   }
 }
 
+const platformActor = (staff: Staff): JobActor => ({ type: 'platform', id: staff.id, name: staff.email });
+
 const PICKABLE_STATUSES = ['unassigned', 'assigned', 'scheduled', 'overdue'] as const;
 
 function assignmentConflict(outcome: Exclude<HandPickOutcome, 'picked' | 'not_allowed'>): string {
@@ -208,14 +210,15 @@ export class AdminJobChangesUseCases {
       if (!(await this.pool!.eligible([installer])).length) {
         throw new InstallerStateError('Only an installer who has passed KYC can be assigned a job');
       }
-    }, true);
+    }, partnerId);
   }
 
   private async place(
-    staff: Staff, orderId: string, installerId: string, now: Date, vet?: (installer: StoredInstaller) => Promise<void>, partner = false,
+    staff: Staff, orderId: string, installerId: string, now: Date, vet?: (installer: StoredInstaller) => Promise<void>, partnerId?: string,
   ) {
     const order = await this.order(orderId);
     if (TERMINAL_JOB_STATUSES.includes(order.status)) throw new InstallationJobClosedError();
+    const partner = partnerId !== undefined;
     if (partner && order.status !== 'unassigned') throw new HandPickNotAllowedError();
     if (!(PICKABLE_STATUSES as readonly string[]).includes(order.status)) {
       throw new InstallationJobConflictError(`A job that is ${order.status} cannot be assigned`);
@@ -232,7 +235,7 @@ export class AdminJobChangesUseCases {
     const outcome = await this.history.pick({
       order,
       installerId: installer.id,
-      actor: { id: staff.id, name: staff.email },
+      actor: partner ? { type: 'partner', id: staff.id, name: staff.email, partnerId } : platformActor(staff),
       from: PICKABLE_STATUSES,
       onlyWhenNoOneLeft: partner,
       maxActiveJobs: installer.maxActiveJobs ?? DEFAULT_MAX_ACTIVE_JOBS,
@@ -269,7 +272,7 @@ export class AdminJobChangesUseCases {
     }
     const next = outcome === 'cancel' ? 'cancelled' : order.preExceptionStatus;
     if (!next) throw new InstallationJobConflictError('This job has no status to resume');
-    const moved = await moveJob(this.orders, order, next, now);
+    const moved = await actingAs(platformActor(staff), () => moveJob(this.orders, order, next, now));
     await this.audit(staff, moved, 'system.installation.issue_resolved', `Issue on ${order.orderNumber} resolved: ${outcome}`, {
       outcome,
       note: text,
@@ -289,7 +292,8 @@ export class AdminJobChangesUseCases {
     }
     const changed = changedDetails(change, order, now);
     const updated = afterDetailsChange(order, changed, now);
-    const saved = await this.orders.saveDetails(updated, order.status, { clearReminder: isReschedule(order, changed) });
+    const saved = await actingAs(platformActor(staff),
+      () => this.orders.saveDetails(updated, order.status, { clearReminder: isReschedule(order, changed) }));
     if (!saved) throw new InstallationJobConflictError(JOB_CHANGED_MESSAGE);
     await this.audit(staff, updated, 'system.installation.updated', `${order.orderNumber} details updated`, {
       fields: Object.keys(changed),

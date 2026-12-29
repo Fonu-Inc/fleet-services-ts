@@ -497,7 +497,10 @@ export class InMemoryJobHistory implements JobHistory {
       if (outcome !== 'assigned') return outcome === 'taken' ? 'changed' : outcome;
     }
     await this.orders.save({ ...placed, status: ['unassigned', 'assigned'].includes(current.status) ? 'scheduled' : current.status });
-    this.add({ orderId: current.id, step: 'picked', installerId: pick.installerId, actorId: pick.actor.id, actorName: pick.actor.name });
+    this.add({
+      orderId: current.id, step: 'picked', installerId: pick.installerId, actorType: pick.actor.type, actorPartnerId: pick.actor.partnerId ?? null,
+      actorId: pick.actor.id, actorName: pick.actor.name,
+    });
     return 'picked';
   }
 
@@ -507,7 +510,8 @@ export class InMemoryJobHistory implements JobHistory {
 
   private add(entry: Partial<StoredJobHistoryEntry> & Pick<StoredJobHistoryEntry, 'orderId' | 'step'>) {
     this.entries.push({
-      id: String(this.entries.length + 1), at: new Date(), installerId: null, actorId: null, actorName: null, reason: null,
+      id: String(this.entries.length + 1), at: new Date(), installerId: null, installerName: null, actorType: 'system', actorPartnerId: null,
+      actorId: null, actorName: null, reason: null,
       attentionReason: null, skipped: [], ...entry,
     });
   }

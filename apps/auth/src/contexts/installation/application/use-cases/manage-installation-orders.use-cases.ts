@@ -1,4 +1,4 @@
-import { JOB_HISTORY, type JobHistory } from '@auth/installation/domain/ports/job-history.port';
+import { JOB_HISTORY, type JobHistory, type StoredJobHistoryEntry } from '@auth/installation/domain/ports/job-history.port';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
@@ -252,7 +252,7 @@ export class ManageInstallationOrdersUseCases {
       this.orders.findEvidence(order.id),
       this.orders.findOfferRejections([order.id]),
       this.orders.findFeedback(order.id),
-      this.historyOf(order.id),
+      this.historyOf(order.id, partnerId),
       this.latestIssues([order]),
       this.pickable([order]),
     ]);
@@ -391,16 +391,26 @@ export class ManageInstallationOrdersUseCases {
     return this.history ? this.history.pickable(ids) : new Set();
   }
 
-  /** Newest first, with names; older jobs carry only the steps that were really recorded. */
-  private async historyOf(orderId: string) {
+  /**
+   * Newest first, with names; older jobs carry only the steps that were really recorded. A partner sees who
+   * acted only when it was one of its own people; FleetPro staff show as platform with no name.
+   */
+  private async historyOf(orderId: string, partnerId?: string) {
     const entries = this.history ? await this.history.list(orderId) : [];
-    const installers = await this.installersById(entries.flatMap((e) => (e.installerId ? [e.installerId] : [])));
+    const installers = await this.installersById(entries.flatMap((e) => [e.installerId, e.actorType === 'installer' ? e.actorId : null])
+      .filter((id): id is string => !!id));
+    const ownedBy = (e: StoredJobHistoryEntry) => partnerId === undefined
+      || (e.actorType === 'partner' && e.actorPartnerId === partnerId)
+      || (e.actorType === 'installer' && installers.get(e.actorId ?? '')?.partnerId === partnerId);
     return entries.map((e) => ({
       id: e.id,
       step: e.step,
       at: e.at.toISOString(),
-      installer: e.installerId ? { id: e.installerId, name: installers.get(e.installerId)?.fullName ?? null } : null,
-      actor: e.actorId ? { id: e.actorId, name: e.actorName } : null,
+      installer: e.installerId ? { id: e.installerId, name: installers.get(e.installerId)?.fullName ?? e.installerName } : null,
+      actorType: partnerId !== undefined && e.actorType === 'partner' && e.actorPartnerId !== partnerId ? 'platform' : e.actorType,
+      actor: e.actorId && ownedBy(e)
+        ? { id: e.actorId, name: (e.actorType === 'installer' ? installers.get(e.actorId)?.fullName : null) ?? e.actorName }
+        : null,
       reason: e.reason,
       attentionReason: e.attentionReason,
       skipped: e.skipped,

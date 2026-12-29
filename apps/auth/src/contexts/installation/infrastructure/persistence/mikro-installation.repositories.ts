@@ -42,7 +42,7 @@ import type {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
-import type { HandPick, HandPickOutcome, JobHistory, SkippedInstaller, StoredJobHistoryEntry } from '@auth/installation/domain/ports/job-history.port';
+import { currentJobActor, type HandPick, type HandPickOutcome, type JobActor, type JobHistory, type SkippedInstaller, type StoredJobHistoryEntry } from '@auth/installation/domain/ports/job-history.port';
 import type { WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
 import type { SetupRequestStep } from '@auth/installation/domain/ports/installation-fleet.port';
 import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
@@ -230,10 +230,21 @@ function detailFields(order: StoredInstallationOrder) {
 }
 
 /** Who acted and why, for the job history trigger; local to the transaction. */
-async function stepContext(tx: EntityManager, context: { step?: string; actorId?: string; actorName?: string; reason?: string | null }) {
+async function stepContext(tx: EntityManager, context: { step?: string; actor?: JobActor; reason?: string | null }) {
+  const actor = context.actor ?? currentJobActor();
   await tx.execute(`select set_config('installation_job.step', ?, true), set_config('installation_job.actor_id', ?, true),
-    set_config('installation_job.actor_name', ?, true), set_config('installation_job.reason', ?, true)`,
-  [context.step ?? '', context.actorId ?? '', context.actorName ?? '', context.reason ?? '']);
+    set_config('installation_job.actor_name', ?, true), set_config('installation_job.actor_type', ?, true),
+    set_config('installation_job.actor_partner_id', ?, true), set_config('installation_job.reason', ?, true)`,
+  [context.step ?? '', actor?.id ?? '', actor?.name ?? '', actor?.type ?? '', actor?.partnerId ?? '', context.reason ?? '']);
+}
+
+/** A write that changes a job's status or installer, done as the person acting, when someone is. */
+async function asActor(em: EntityManager, work: (em: EntityManager) => Promise<number>): Promise<number> {
+  if (!currentJobActor()) return work(em);
+  return em.transactional(async (tx) => {
+    await stepContext(tx as EntityManager, {});
+    return work(tx as EntityManager);
+  });
 }
 
 abstract class MikroBase {
@@ -420,7 +431,7 @@ export class MikroInstallationOrderRepository
   async rejectOffer(order: StoredInstallationOrder, rejection: StoredOfferRejection): Promise<boolean> {
     const em = await this.em();
     return em.transactional(async (tx) => {
-      await stepContext(tx as EntityManager, { step: 'declined', actorId: rejection.installerId, reason: rejection.reason });
+      await stepContext(tx as EntityManager, { step: 'declined', reason: rejection.reason });
       const changed = await tx.nativeUpdate(
         InstallationOrderRecord,
         { id: order.id, status: 'assigned', installerId: rejection.installerId },
@@ -487,8 +498,8 @@ export class MikroInstallationOrderRepository
   }
 
   async transition(order: StoredInstallationOrder, from: InstallationOrderStatus): Promise<boolean> {
-    const em = await this.em();
-    const changed = await em.nativeUpdate(InstallationOrderRecord, { id: order.id, status: from }, transitionFields(order));
+    const changed = await asActor(await this.em() as EntityManager,
+      (em) => em.nativeUpdate(InstallationOrderRecord, { id: order.id, status: from }, transitionFields(order)));
     return changed > 0;
   }
 
@@ -497,13 +508,12 @@ export class MikroInstallationOrderRepository
     from: InstallationOrderStatus,
     options: { clearReminder?: boolean } = {},
   ): Promise<boolean> {
-    const em = await this.em();
     const reminder = options.clearReminder ? { reminderSentAt: null } : {};
-    const changed = await em.nativeUpdate(
+    const changed = await asActor(await this.em() as EntityManager, (em) => em.nativeUpdate(
       InstallationOrderRecord,
       { id: order.id, status: from },
       { ...detailFields(order), ...transitionFields(order), ...reminder },
-    );
+    ));
     return changed > 0;
   }
 
@@ -772,7 +782,8 @@ export class MikroJobIssueRecorder extends MikroBase implements JobIssueRecorder
 }
 
 type HistoryRow = {
-  id: string; order_id: string; step: StoredJobHistoryEntry['step']; at: Date | string; installer_id: string | null; actor_id: string | null;
+  id: string; order_id: string; step: StoredJobHistoryEntry['step']; at: Date | string; installer_id: string | null; installer_name: string | null;
+  actor_type: StoredJobHistoryEntry['actorType']; actor_partner_id: string | null; actor_id: string | null;
   actor_name: string | null; reason: string | null; attention_reason: WaitlistAttentionReason | null; skipped: SkippedInstaller[] | null;
 };
 
@@ -784,7 +795,8 @@ export class MikroJobHistory extends MikroSetupRequestBase implements JobHistory
     const rows = await (await this.em()).execute<HistoryRow[]>(
       'select * from installation_job_history where order_id = ? order by at desc, id desc', [orderId]);
     return rows.map((r) => ({
-      id: String(r.id), orderId: r.order_id, step: r.step, at: new Date(r.at), installerId: r.installer_id, actorId: r.actor_id,
+      id: String(r.id), orderId: r.order_id, step: r.step, at: new Date(r.at), installerId: r.installer_id, installerName: r.installer_name,
+      actorType: r.actor_type, actorPartnerId: r.actor_partner_id, actorId: r.actor_id,
       actorName: r.actor_name, reason: r.reason, attentionReason: r.attention_reason, skipped: r.skipped ?? [],
     }));
   }
@@ -830,7 +842,7 @@ export class MikroJobHistory extends MikroSetupRequestBase implements JobHistory
           [pick.installerId, order.scheduled_date, order.time_slot, [...ACTIVE_JOB_STATUSES]]);
         if (Number(slot?.n) > 0) return 'conflict';
       }
-      await stepContext(tx as EntityManager, { step: 'picked', actorId: pick.actor.id, actorName: pick.actor.name });
+      await stepContext(tx as EntityManager, { step: 'picked', actor: pick.actor });
       await tx.execute(`update installation_orders set installer_id = ?,
           status = case when status in ('unassigned', 'assigned') then 'scheduled' else status end,
           assigned_at = coalesce(assigned_at, ?), accepted_at = coalesce(accepted_at, ?), updated_at = ?

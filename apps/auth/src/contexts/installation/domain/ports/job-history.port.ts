@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { WaitlistAttentionReason } from '../assign-installer';
 import type { InstallationOrderStatus } from '../installation-order';
 import type { StoredInstallationOrder } from '../installation-order.repository';
@@ -8,6 +9,22 @@ export const JOB_HISTORY_STEPS = [
 ] as const;
 export type JobHistoryStep = (typeof JOB_HISTORY_STEPS)[number];
 
+export type JobActorType = 'system' | 'installer' | 'partner' | 'platform';
+
+/** A person changing a job by hand: a partner user, or FleetPro staff. */
+export type JobActor = { type: 'partner' | 'platform'; id: string; name: string; partnerId?: string | null };
+
+const acting = new AsyncLocalStorage<JobActor>();
+
+/** Job changes made inside `work` are recorded as done by `actor`. */
+export function actingAs<T>(actor: JobActor, work: () => Promise<T>): Promise<T> {
+  return acting.run(actor, work);
+}
+
+export function currentJobActor(): JobActor | undefined {
+  return acting.getStore();
+}
+
 export type SkippedInstaller = { installerId: string; name: string; why: 'busy' | 'full' | 'declined' };
 
 export type StoredJobHistoryEntry = {
@@ -16,6 +33,9 @@ export type StoredJobHistoryEntry = {
   step: JobHistoryStep;
   at: Date;
   installerId: string | null;
+  installerName: string | null;
+  actorType: JobActorType;
+  actorPartnerId: string | null;
   actorId: string | null;
   actorName: string | null;
   reason: string | null;
@@ -26,7 +46,7 @@ export type StoredJobHistoryEntry = {
 export type HandPick = {
   order: StoredInstallationOrder;
   installerId: string;
-  actor: { id: string; name: string };
+  actor: JobActor;
   /** The statuses a pick may start from; anything else means the job moved since it was read. */
   from: readonly InstallationOrderStatus[];
   /** A device partner may pick only when the system has run out of installers. */
