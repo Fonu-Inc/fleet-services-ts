@@ -51,7 +51,7 @@ export class DeviceOrderWaitlist {
     await this.orders.transaction(async (tx) => {
       await this.orders.lockModel(tx, model.manufacturer, model.model);
       const [waiting] = await tx.execute<{ id: string }[]>(
-        'select id from device_order_waitlist where tenant_id = ? and application_id is null and catalog_id = ? and left_at is null', [actor.tenantId, model.id]);
+        'select id from device_order_waitlist where tenant_id = ? and application_id is null and order_id is null and catalog_id = ? and left_at is null', [actor.tenantId, model.id]);
       if (waiting) throw new DeviceOrderError('ALREADY_WAITING', 'You are already waiting for this model.', { id: waiting.id });
       const available = availableAt(await this.orders.suppliers(tx, model.manufacturer, model.model), await this.orders.heldDemands(tx, model.id), place.state);
       if (available >= quantity) throw new DeviceOrderError('STOCK_AVAILABLE', `${available} available now. Place your order instead.`, { available });
@@ -62,12 +62,12 @@ export class DeviceOrderWaitlist {
   }
 
   async list(tenantId: string) {
-    return { entries: (await this.rows('w.tenant_id = ? and w.application_id is null and w.left_at is null', [tenantId])).map((r) => this.present(r)) };
+    return { entries: (await this.rows('w.tenant_id = ? and w.application_id is null and w.order_id is null and w.left_at is null', [tenantId])).map((r) => this.present(r)) };
   }
 
   async leave(tenantId: string, id: string) {
     const left = await (await this.orders.em()).execute<{ id: string }[]>(
-      'update device_order_waitlist set left_at = now() where id = ? and tenant_id = ? and application_id is null and left_at is null returning id', [id, tenantId]);
+      'update device_order_waitlist set left_at = now() where id = ? and tenant_id = ? and application_id is null and order_id is null and left_at is null returning id', [id, tenantId]);
     if (!left.length) throw new DeviceOrderError('ORDER_NOT_FOUND', 'You are not waiting for this.');
   }
 
@@ -126,7 +126,10 @@ export class DeviceOrderWaitlist {
         const demands: Demand[] = [...await this.orders.heldDemands(tx, m.catalog_id),
           ...rows.filter((r) => r.first_call).map((r) => ({ place: r.place_state, quantity: r.quantity }))];
         const due: WaitlistRow[] = [];
-        for (const row of rows.filter((r) => !r.notified_at || (!r.first_call && r.restocked))) {
+        // While a paid order of theirs waits for the model, the customer's own entry is not told to pay for the same units.
+        const paidWaits = new Set(rows.filter((r) => r.order_id).map((r) => r.tenant_id));
+        const askable = rows.filter((r) => r.order_id || !paidWaits.has(r.tenant_id));
+        for (const row of askable.filter((r) => !r.notified_at || (!r.first_call && r.restocked))) {
           if (availableAt(suppliers, demands, row.place_state) < row.quantity) continue;
           demands.push({ place: row.place_state, quantity: row.quantity });
           due.push(row);

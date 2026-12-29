@@ -16,9 +16,16 @@ export class Migration20270106000000 extends Migration {
     this.addSql(`alter table "device_orders" add column if not exists "missing_quantity" int null check ("missing_quantity" > 0);`);
     this.addSql(`alter table "device_order_waitlist" add column if not exists "order_id" varchar(40) null references "device_orders" ("id");`);
     this.addSql(`create unique index if not exists "device_order_waitlist_order" on "device_order_waitlist" ("order_id") where "order_id" is not null and "left_at" is null;`);
+    // A paid order's wait sits beside the customer's own entry for the model, and beside another paid order's.
+    this.addSql('drop index if exists "device_order_waitlist_one_per_model";');
+    this.addSql(`create unique index "device_order_waitlist_one_per_model" on "device_order_waitlist"
+      (coalesce("application_id", "tenant_id"), "catalog_id") where "left_at" is null and "order_id" is null;`);
   }
 
   override async down(): Promise<void> {
+    this.addSql('drop index if exists "device_order_waitlist_one_per_model";');
+    this.addSql(`create unique index "device_order_waitlist_one_per_model" on "device_order_waitlist"
+      (coalesce("application_id", "tenant_id"), "catalog_id") where "left_at" is null;`);
     this.addSql('drop index if exists "device_order_waitlist_order";');
     this.addSql('alter table "device_order_waitlist" drop column if exists "order_id";');
     this.addSql('alter table "device_orders" drop column if exists "missing_quantity";');

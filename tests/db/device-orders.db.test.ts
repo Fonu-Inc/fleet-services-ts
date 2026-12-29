@@ -820,6 +820,31 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       expect(await code(waitlist.waitFor(buyer.tenantId, late.id))).toBe('NOTHING_TO_CHOOSE');
     });
 
+    it('saves the wait beside the customer\'s own entry and another paid order, and tells only the paid orders', async () => {
+      const m = await catalog();
+      await units(m, 2);
+      const buyer = waiter();
+      const late = [];
+      for (let i = 0; i < 2; i++) {
+        late.push((await service.create(buyer, order(m, 1))).order);
+        await age(late[i]!.id, 16);
+        await service.expireDue();
+      }
+      await pay((await service.create(customer(), order(m, 2))).order.id);
+      await waitlist.join(buyer, { modelId: m.id, quantity: 1, pickupLocationId: lagos });
+      for (const o of late) await pay(o.id);
+      for (const o of late) {
+        expect(await stateOf(o.id)).toBe('choosing');
+        expect(await waitlist.waitFor(buyer.tenantId, o.id)).toMatchObject({ waiting: true });
+      }
+      await units(m, 3);
+      await waitlist.notifyDue();
+      const told = notices.filter((n) => n.recipient === buyer.email).map((n) => n.content);
+      expect(told).toHaveLength(2);
+      expect(told.every((c) => c.includes('is already paid'))).toBe(true);
+      expect((await waitlist.list(buyer.tenantId)).entries).toHaveLength(1);
+    });
+
     it('lets a choosing customer stop waiting', async () => {
       const m = await catalog();
       await units(m, 1);
