@@ -1,7 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { DEFAULT_MAX_ACTIVE_JOBS } from '@auth/installation/domain/installer';
-import { chooseInstaller, waitlistAttention, type WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
+import { chooseInstaller, skippedInstallers, waitlistAttention, type WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
+import { JOB_HISTORY, type JobHistory } from '@auth/installation/domain/ports/job-history.port';
+import { PARTNER_JOB_ALERTS, type PartnerJobAlerts } from '@auth/installation/domain/ports/partner-job-alerts.port';
 import { INSTALLATION_SLOT_LABELS, assignOrder } from '@auth/installation/domain/installation-order';
 import {
   INSTALLATION_ORDER_REPOSITORY,
@@ -56,6 +58,8 @@ export class InstallerAssignmentService {
     @Inject(AppConfigService) private readonly config?: AppConfigService,
     @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
     @Optional() @Inject(PlatformAlertPublisher) private readonly alerts?: PlatformAlertPublisher,
+    @Optional() @Inject(JOB_HISTORY) private readonly history?: JobHistory,
+    @Optional() @Inject(PARTNER_JOB_ALERTS) private readonly partnerAlerts?: PartnerJobAlerts,
   ) {}
 
   /**
@@ -118,6 +122,7 @@ export class InstallerAssignmentService {
     maxActiveJobs: number,
     excluded: Set<string>,
   ): Promise<Assignment | null> {
+    const declined = new Set(excluded);
     let installer = chooseInstaller(candidates, order, load, excluded, maxActiveJobs);
     while (installer) {
       const assigned = assignOrder(order, installer.id, now);
@@ -127,10 +132,31 @@ export class InstallerAssignmentService {
         load.set(installer.id, (load.get(installer.id) ?? 0) + 1);
         return { order: assigned, installer };
       }
+      if (outcome === 'declined') declined.add(installer.id);
       if (outcome === 'declined' || outcome === 'conflict') excluded.add(installer.id);
       else load.set(installer.id, maxActiveJobs);
       installer = chooseInstaller(candidates, order, load, excluded, maxActiveJobs);
     }
+    await this.noOneLeft(order, candidates, load, excluded, declined, maxActiveJobs);
     return null;
+  }
+
+  /** The history says once that the system ran out of installers, which is what lets a partner pick by hand. */
+  private async noOneLeft(
+    order: StoredInstallationOrder,
+    candidates: InstallerCandidate[],
+    load: Map<string, number>,
+    excluded: Set<string>,
+    declined: Set<string>,
+    maxActiveJobs: number,
+  ) {
+    if (!this.history) return;
+    const reason = waitlistAttention(candidates, order, load, excluded, maxActiveJobs) ?? 'no_free_installer';
+    const skipped = skippedInstallers(candidates, order, load, declined, maxActiveJobs);
+    if (!(await this.history.noOneLeft(order.id, reason, skipped))) return;
+    await this.partnerAlerts?.send({
+      kind: 'no_installer', orderId: order.id, orderNumber: order.orderNumber, title: 'No installer found',
+      body: `The system could not find an installer for ${order.orderNumber}. You can pick one now.`, stamp: new Date().toISOString(),
+    });
   }
 }

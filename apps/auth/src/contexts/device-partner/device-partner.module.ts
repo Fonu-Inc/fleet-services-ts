@@ -19,6 +19,8 @@ import { SqlInstallerPool } from './infrastructure/sql-installer-pool';
 import { SqlInstallerProfiles } from './infrastructure/sql-installer-profiles';
 import { SqlInstallerReports } from './infrastructure/sql-installer-reports';
 import { INSTALLER_POOL } from '@auth/installation/domain/ports/installer-pool.port';
+import { PARTNER_JOB_ALERTS } from '@auth/installation/domain/ports/partner-job-alerts.port';
+import { PartnerJobAlertsService } from './application/partner-job-alerts.service';
 import { INSTALLER_PROFILES } from '@auth/installation/domain/ports/installer-profiles.port';
 import { INSTALLER_REPORTS } from '@auth/installation/domain/ports/installer-reports.port';
 
@@ -41,4 +43,5 @@ export const devicePartnerProviders: Provider[] = [
   { provide: INSTALLER_POOL, useClass: SqlInstallerPool },
   { provide: INSTALLER_PROFILES, useClass: SqlInstallerProfiles },
   { provide: INSTALLER_REPORTS, useClass: SqlInstallerReports },
+  { provide: PARTNER_JOB_ALERTS, useClass: PartnerJobAlertsService },
 ];

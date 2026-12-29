@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { PARTNER_JOB_ALERTS, type PartnerJobAlerts } from '@auth/installation/domain/ports/partner-job-alerts.port';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { TOKEN_SERVICE } from '@auth/session';
@@ -90,6 +91,7 @@ export class ReportJobIssueUseCase {
     @Inject(ActivityLogService) private readonly activity: ActivityLogService,
     @Inject(AppConfigService) config: AppConfigService,
     @Inject(PlatformAlertPublisher) private readonly alerts: PlatformAlertPublisher,
+    @Optional() @Inject(PARTNER_JOB_ALERTS) private readonly partnerAlerts?: PartnerJobAlerts,
   ) {
     this.scanRequired = config.fleet.documentScanRequired;
   }
@@ -116,6 +118,10 @@ export class ReportJobIssueUseCase {
     const moved = transitionOrder(order, 'issue_reported', now);
     await this.recordOrUndo(() => this.recorder.record({ order: moved, from: order.status, ticket, attachment: stored?.attachment ?? null }), stored);
     await this.alerts.raise(issueAlert(installer, order, ticket));
+    await this.partnerAlerts?.send({
+      kind: 'problem', orderId: order.id, orderNumber: order.orderNumber, title: 'Problem reported',
+      body: `${installer.fullName} reported a problem on ${order.orderNumber}: ${description}`, stamp: ticket.id,
+    });
 
     await announceInstallerTicket({ activity: this.activity, notifier: this.notifier }, installer, ticket, 'installer.installation.issue_reported');
     return toJobIssueView(ticket);

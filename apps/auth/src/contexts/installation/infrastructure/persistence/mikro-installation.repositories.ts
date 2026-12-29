@@ -42,6 +42,8 @@ import type {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
+import type { HandPick, HandPickOutcome, JobHistory, SkippedInstaller, StoredJobHistoryEntry } from '@auth/installation/domain/ports/job-history.port';
+import type { WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
 import type { SetupRequestStep } from '@auth/installation/domain/ports/installation-fleet.port';
 import { FleetSyncRetries } from '@auth/fleet-sync/infrastructure/fleet-sync-retries';
 import { OnboardingApplicationRecord } from '@auth/onboarding/infrastructure/persistence/onboarding-orm';
@@ -225,6 +227,13 @@ function transitionFields(order: StoredInstallationOrder) {
 function detailFields(order: StoredInstallationOrder) {
   const { scheduledDate, timeSlot, addressLine, lga, city, state, latitude, longitude, siteContactName, siteContactPhone } = order;
   return { scheduledDate, timeSlot, addressLine, lga, city, state, latitude, longitude, siteContactName, siteContactPhone };
+}
+
+/** Who acted and why, for the job history trigger; local to the transaction. */
+async function stepContext(tx: EntityManager, context: { step?: string; actorId?: string; actorName?: string; reason?: string | null }) {
+  await tx.execute(`select set_config('installation_job.step', ?, true), set_config('installation_job.actor_id', ?, true),
+    set_config('installation_job.actor_name', ?, true), set_config('installation_job.reason', ?, true)`,
+  [context.step ?? '', context.actorId ?? '', context.actorName ?? '', context.reason ?? '']);
 }
 
 abstract class MikroBase {
@@ -411,6 +420,7 @@ export class MikroInstallationOrderRepository
   async rejectOffer(order: StoredInstallationOrder, rejection: StoredOfferRejection): Promise<boolean> {
     const em = await this.em();
     return em.transactional(async (tx) => {
+      await stepContext(tx as EntityManager, { step: 'declined', actorId: rejection.installerId, reason: rejection.reason });
       const changed = await tx.nativeUpdate(
         InstallationOrderRecord,
         { id: order.id, status: 'assigned', installerId: rejection.installerId },
@@ -745,6 +755,7 @@ export class MikroJobIssueRecorder extends MikroBase implements JobIssueRecorder
   async record(issue: JobIssueRecord): Promise<boolean> {
     const em = await this.em();
     return em.transactional(async (tx) => {
+      await stepContext(tx as EntityManager, { reason: issue.ticket.description });
       const moved = await tx.nativeUpdate(
         InstallationOrderRecord,
         { id: issue.order.id, status: issue.from },
@@ -757,5 +768,78 @@ export class MikroJobIssueRecorder extends MikroBase implements JobIssueRecorder
       }
       return true;
     });
+  }
+}
+
+type HistoryRow = {
+  id: string; order_id: string; step: StoredJobHistoryEntry['step']; at: Date | string; installer_id: string | null; actor_id: string | null;
+  actor_name: string | null; reason: string | null; attention_reason: WaitlistAttentionReason | null; skipped: SkippedInstaller[] | null;
+};
+
+const LATEST_STEP = `(select h.step from installation_job_history h where h.order_id = o.id order by h.at desc, h.id desc limit 1)`;
+
+@Injectable()
+export class MikroJobHistory extends MikroSetupRequestBase implements JobHistory {
+  async list(orderId: string): Promise<StoredJobHistoryEntry[]> {
+    const rows = await (await this.em()).execute<HistoryRow[]>(
+      'select * from installation_job_history where order_id = ? order by at desc, id desc', [orderId]);
+    return rows.map((r) => ({
+      id: String(r.id), orderId: r.order_id, step: r.step, at: new Date(r.at), installerId: r.installer_id, actorId: r.actor_id,
+      actorName: r.actor_name, reason: r.reason, attentionReason: r.attention_reason, skipped: r.skipped ?? [],
+    }));
+  }
+
+  async noOneLeft(orderId: string, reason: WaitlistAttentionReason, skipped: SkippedInstaller[]): Promise<boolean> {
+    const em = await this.em();
+    return em.transactional(async (tx) => {
+      const [order] = await tx.execute<{ status: string; latest: string | null }[]>(
+        `select o.status, ${LATEST_STEP} latest from installation_orders o where o.id = ? for update`, [orderId]);
+      if (!order || order.status !== 'unassigned' || order.latest === 'no_one_left') return false;
+      await tx.execute(`insert into installation_job_history (order_id, step, attention_reason, skipped) values (?, 'no_one_left', ?, ?::jsonb)`,
+        [orderId, reason, JSON.stringify(skipped)]);
+      return true;
+    });
+  }
+
+  async pickable(orderIds: string[]): Promise<Set<string>> {
+    if (!orderIds.length) return new Set();
+    const rows = await (await this.em()).execute<{ id: string }[]>(
+      `select o.id from installation_orders o where o.id in (?) and o.status = 'unassigned' and ${LATEST_STEP} = 'no_one_left'`, [orderIds]);
+    return new Set(rows.map((r) => r.id));
+  }
+
+  async pick(pick: HandPick): Promise<HandPickOutcome> {
+    const em = await this.em();
+    const outcome = await em.transactional(async (tx): Promise<HandPickOutcome> => {
+      await tx.execute('select id from installers where id = ? for update', [pick.installerId]);
+      const [order] = await tx.execute<{ status: string; installer_id: string | null; scheduled_date: Date; time_slot: string; latest: string | null }[]>(
+        `select o.status, o.installer_id, o.scheduled_date, o.time_slot, ${LATEST_STEP} latest from installation_orders o where o.id = ? for update`,
+        [pick.order.id]);
+      if (!order) return 'changed';
+      if (pick.onlyWhenNoOneLeft && (order.status !== 'unassigned' || order.latest !== 'no_one_left')) return 'not_allowed';
+      if (!pick.from.includes(order.status as HandPick['from'][number]) || order.status !== pick.order.status) return 'changed';
+      if (order.status === 'unassigned') {
+        const [declined] = await tx.execute<{ n: number }[]>(
+          'select count(*)::int n from installation_offer_rejections where order_id = ? and installer_id = ?', [pick.order.id, pick.installerId]);
+        if (Number(declined?.n) > 0) return 'declined';
+        const [active] = await tx.execute<{ n: number }[]>(
+          'select count(*)::int n from installation_orders where installer_id = ? and status in (?)', [pick.installerId, [...ACTIVE_JOB_STATUSES]]);
+        if (Number(active?.n) >= pick.maxActiveJobs) return 'full';
+        const [slot] = await tx.execute<{ n: number }[]>(
+          `select count(*)::int n from installation_orders where installer_id = ? and scheduled_date = ? and time_slot = ? and status in (?)`,
+          [pick.installerId, order.scheduled_date, order.time_slot, [...ACTIVE_JOB_STATUSES]]);
+        if (Number(slot?.n) > 0) return 'conflict';
+      }
+      await stepContext(tx as EntityManager, { step: 'picked', actorId: pick.actor.id, actorName: pick.actor.name });
+      await tx.execute(`update installation_orders set installer_id = ?,
+          status = case when status in ('unassigned', 'assigned') then 'scheduled' else status end,
+          assigned_at = coalesce(assigned_at, ?), accepted_at = coalesce(accepted_at, ?), updated_at = ?
+        where id = ?`, [pick.installerId, pick.now, pick.now, pick.now, pick.order.id]);
+      return 'picked';
+    });
+    if (outcome === 'picked' && pick.order.status === 'unassigned') {
+      await this.advanceSetupRequest(pick.order, 'installation-started', 'Installer picked by hand');
+    }
+    return outcome;
   }
 }

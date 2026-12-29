@@ -231,7 +231,7 @@ export class PartnerAccountUseCases {
       if (j.status === 'issue_reported') {
         const ticket = issues.find((t) => t.relatedOrderId === j.id);
         push({ id: `job_issue:${j.id}:${ticket?.id ?? ''}`, type: 'installation_issue', preference: 'installationIssues', title: 'Issue reported',
-          message: `${j.jobNumber}${ticket ? ` (${ticketDisplayId(ticket.ticketNumber)}): ${ticket.subject}` : ''}`, href: '/installations',
+          message: `${j.jobNumber}${ticket ? ` (${ticketDisplayId(ticket.ticketNumber)}): ${ticket.subject}. ${ticket.description}` : ''}`, href: '/installations',
           at: ticket?.createdAt ?? new Date(j.createdAt) });
       } else {
         push({ id: `job_attention:${j.id}:${j.status}`, type: 'installation_attention', preference: 'requiresAttention',
@@ -245,10 +245,15 @@ export class PartnerAccountUseCases {
         message: `${v.name} completed verification`, href: '/installations?tab=installers', at: new Date(v.at) });
     }
     const rejections = await this.orderRepo.findOfferRejections(created.items.map((j) => j.id));
+    const names = new Map((rejections.length
+      ? await this.repo.sql<{ id: string; name: string }>(`select id::text id, trim(first_name || ' ' || last_name) name from installers where id in (?)`,
+        [[...new Set(rejections.map((r) => r.installerId))]])
+      : []).map((row) => [row.id, row.name]));
     for (const r of rejections) {
       const job = created.items.find((j) => j.id === r.orderId);
       push({ id: `offer_rejected:${r.orderId}:${r.installerId}`, type: 'offer_rejected', preference: 'offerResponses', title: 'Installation offer declined',
-        message: `${job?.jobNumber ?? 'An installation'} was declined${r.reason ? `: ${r.reason}` : ''}`, href: '/installations', at: r.rejectedAt });
+        message: `${names.get(r.installerId) ?? 'An installer'} declined ${job?.jobNumber ?? 'an installation'}${r.reason ? `: ${r.reason}` : ''}`,
+        href: '/installations', at: r.rejectedAt });
     }
     const threads = await Promise.all(partnerTickets.items.map((t) => this.messages.findByTicketId(t.id)));
     partnerTickets.items.forEach((t, i) => {

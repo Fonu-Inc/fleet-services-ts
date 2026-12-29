@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AdminJobChangesUseCases,
+  InMemoryJobHistory,
   InMemoryInstallationJobReader,
   InstallerStateError,
   InMemoryInstallationOrderRepository,
@@ -112,7 +113,7 @@ async function harness() {
   await users.save({ id: "platform", email: "p@co.com", passwordHash: "x", role: "PLATFORM_ADMIN", tenantId: "system" });
   const access = new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository());
   const installerNotifier = { notify: vi.fn(async () => {}) };
-  const changes = new AdminJobChangesUseCases(orders, installers, tokens as never, users, access, activity as never, installerNotifier as never);
+  const changes = new AdminJobChangesUseCases(orders, installers, tokens as never, users, access, activity as never, installerNotifier as never, undefined, new InMemoryJobHistory(orders));
   const admin = new ManageInstallationOrdersUseCases(orders, reader, installers, lookup, tokens as never, users, access, activity as never, tickets, applications, sims);
 
   await installers.save(installer("ada"));

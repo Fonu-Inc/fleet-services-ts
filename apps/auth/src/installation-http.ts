@@ -22,6 +22,7 @@ import {
   InstallationJobConflictError,
   InstallationJobNotFoundError,
 } from './contexts/installation/domain/installation-job.errors';
+import { HandPickNotAllowedError } from './contexts/installation/application/use-cases/admin-job-changes.use-cases';
 import { InvalidInstallerPhotoError } from './contexts/installation/domain/installer-photo';
 import { DeviceCommandError } from './contexts/installation/domain/device-command';
 import { TrackerPortSettingsError } from './contexts/installation/domain/tracker-ports';
@@ -78,6 +79,7 @@ export const installationRules: readonly ErrorRule[] = [
   on(InstallerNotificationNotFoundError, (e) => new NotFoundException(e.message)),
   on(DeviceSetupRequestNotFoundError, (e) => new NotFoundException(e.message)),
   on(InstallationJobClosedError, (e) => new ConflictException(e.message)),
+  on(HandPickNotAllowedError, (e) => new ConflictException({ message: e.message, code: e.code })),
   on(InstallationJobConflictError, (e) => new ConflictException(e.message)),
   on(InvalidInstallationTransitionError, (e) => new ConflictException(e.message)),
   on(DeviceSetupRequestNotInProgressError, (e) => new ConflictException(e.message)),

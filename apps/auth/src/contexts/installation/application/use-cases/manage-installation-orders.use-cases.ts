@@ -1,3 +1,4 @@
+import { JOB_HISTORY, type JobHistory } from '@auth/installation/domain/ports/job-history.port';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
@@ -143,6 +144,7 @@ export class ManageInstallationOrdersUseCases {
     @Inject(SIM_REPOSITORY) private readonly sims: SimRepository,
     @Optional() @Inject(INSTALLER_POOL) private readonly pool?: InstallerPool,
     @Optional() @Inject(AppConfigService) private readonly config?: AppConfigService,
+    @Optional() @Inject(JOB_HISTORY) private readonly history?: JobHistory,
   ) {}
 
   async list(accessToken: string, query: ListInstallationOrdersQuery) {
@@ -241,7 +243,7 @@ export class ManageInstallationOrdersUseCases {
     if (!row) throw new InstallationJobNotFoundError();
     const order = row.order;
 
-    const [application, account, assignments, vehicles, ticks, evidence, rejections, feedback] = await Promise.all([
+    const [application, account, assignments, vehicles, ticks, evidence, rejections, feedback, history, issues, pickable] = await Promise.all([
       (order.applicationId ? this.applications.findById(order.applicationId) : Promise.resolve(null)),
       this.applications.findLatestByTenantId(order.tenantId),
       this.orders.findAssignments(order.id),
@@ -250,7 +252,11 @@ export class ManageInstallationOrdersUseCases {
       this.orders.findEvidence(order.id),
       this.orders.findOfferRejections([order.id]),
       this.orders.findFeedback(order.id),
+      this.historyOf(order.id),
+      this.latestIssues([order]),
+      this.pickable([order]),
     ]);
+    const problem = issues.get(order.id);
     const deviceIds = assignments.flatMap((assignment) => (assignment.fleetDeviceId ? [assignment.fleetDeviceId] : []));
     const [devices, sims, installers] = await Promise.all([
       devicesForJobs(this.devices, deviceIds.map((deviceId) => ({ tenantId: order.tenantId, deviceId }))),
@@ -290,6 +296,17 @@ export class ManageInstallationOrdersUseCases {
         rejectedAt: rejection.rejectedAt.toISOString(),
       })),
       feedback: toFeedbackView(feedback),
+      history,
+      canPickInstaller: pickable.has(order.id),
+      problem: problem
+        ? {
+          ticketId: problem.id,
+          displayId: ticketDisplayId(problem.ticketNumber),
+          subject: problem.subject,
+          description: problem.description,
+          reportedAt: (order.issueReportedAt ?? problem.createdAt).toISOString(),
+        }
+        : null,
     };
   }
 
@@ -348,11 +365,12 @@ export class ManageInstallationOrdersUseCases {
 
   private async items(rows: JobRow[], judging: Attention | Promise<Attention> = new Map()) {
     const orders = rows.map((row) => row.order);
-    const [attention, devices, installers, issues] = await Promise.all([
+    const [attention, devices, installers, issues, pickable] = await Promise.all([
       judging,
       devicesForJobs(this.devices, rows.map((row) => ({ tenantId: row.order.tenantId, deviceId: row.firstFleetDeviceId }))),
       this.installersById(orders.flatMap((order) => (order.installerId ? [order.installerId] : []))),
       this.latestIssues(orders),
+      this.pickable(orders),
     ]);
     return rows.map((row) => ({
       ...toJobListItem(row, devices),
@@ -364,6 +382,28 @@ export class ManageInstallationOrdersUseCases {
       partner: row.partner,
       requiresAttention: row.order.status === 'unassigned' ? (attention.get(row.order.id) ?? null) !== null : false,
       attentionReason: row.order.status === 'unassigned' ? (attention.get(row.order.id) ?? null) : null,
+      canPickInstaller: pickable.has(row.order.id),
+    }));
+  }
+
+  private async pickable(orders: StoredInstallationOrder[]): Promise<Set<string>> {
+    const ids = orders.filter((order) => order.status === 'unassigned').map((order) => order.id);
+    return this.history ? this.history.pickable(ids) : new Set();
+  }
+
+  /** Newest first, with names; older jobs carry only the steps that were really recorded. */
+  private async historyOf(orderId: string) {
+    const entries = this.history ? await this.history.list(orderId) : [];
+    const installers = await this.installersById(entries.flatMap((e) => (e.installerId ? [e.installerId] : [])));
+    return entries.map((e) => ({
+      id: e.id,
+      step: e.step,
+      at: e.at.toISOString(),
+      installer: e.installerId ? { id: e.installerId, name: installers.get(e.installerId)?.fullName ?? null } : null,
+      actor: e.actorId ? { id: e.actorId, name: e.actorName } : null,
+      reason: e.reason,
+      attentionReason: e.attentionReason,
+      skipped: e.skipped,
     }));
   }
 
