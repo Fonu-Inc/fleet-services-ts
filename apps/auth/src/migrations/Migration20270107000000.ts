@@ -71,7 +71,13 @@ export class Migration20270107000000 extends Migration {
           end if;
           return new;
         end if;
-        if new.status is not distinct from old.status and new.installer_id is not distinct from old.installer_id then return new; end if;
+        if new.status is not distinct from old.status and new.installer_id is not distinct from old.installer_id then
+          if new.scheduled_date is distinct from old.scheduled_date or new.time_slot is distinct from old.time_slot then
+            insert into installation_job_history (order_id, step, installer_id, actor_type, actor_partner_id, actor_id, actor_name)
+            values (new.id, 'rescheduled', new.installer_id, actor_type, actor_partner, actor_id, actor_name);
+          end if;
+          return new;
+        end if;
         if context = 'picked' and new.installer_id is not null then kind := 'picked';
         elsif old.status = 'assigned' and new.status = 'unassigned' then
           kind := case when context = 'declined' then 'declined' else 'returned' end; who := old.installer_id;
@@ -99,7 +105,7 @@ export class Migration20270107000000 extends Migration {
         return new;
       end $$;`);
     this.addSql(`drop trigger if exists "installation_job_history_write" on "installation_orders";
-      create trigger "installation_job_history_write" after insert or update of "status", "installer_id" on "installation_orders"
+      create trigger "installation_job_history_write" after insert or update of "status", "installer_id", "scheduled_date", "time_slot" on "installation_orders"
       for each row execute function installation_job_history_write();`);
     // Older jobs: only what the job row and the declines really show. No "asked" time was kept, so none is made up.
     this.addSql(`insert into installation_job_history (order_id, step, at, installer_id, reason)

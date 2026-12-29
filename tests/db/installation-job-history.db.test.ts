@@ -4,7 +4,7 @@ import { InstallerAssignmentService } from '@auth/installation/application/servi
 import { ManageInstallationOrdersUseCases } from '@auth/installation/application/use-cases/manage-installation-orders.use-cases';
 import { transitionOrder, unassignOrder, type InstallationOrderStatus } from '@auth/installation/domain/installation-order';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
-import type { HandPick } from '@auth/installation/domain/ports/job-history.port';
+import { actingAs, type HandPick } from '@auth/installation/domain/ports/job-history.port';
 import { MikroInstallationJobReader } from '@auth/installation/infrastructure/persistence/mikro-installation-job.reader';
 import {
   MikroInstallationOrderRepository,
@@ -230,5 +230,25 @@ describe.skipIf(!dbEnabled)('installation job history (PostgreSQL)', () => {
     await run('delete from installers where id = ?', [gone]);
     const read = (await admin(order.id)).history;
     expect(read.find((e) => e.step === 'asked')).toMatchObject({ installer: { id: gone, name: 'Gone Test' } });
+  });
+  it('records a date or slot move as rescheduled, by the staff member, and keeps the hand-pick open', async () => {
+    const { mine, views, admin } = await partnerViews();
+    const state = `Hist-${randomUUID().slice(0, 8)}`;
+    const ada = await installer(state, 'Ada');
+    const booked = await job(state);
+    await (await assignment.assigner())(booked, new Date());
+    await run(`update installation_orders set status = 'scheduled' where id = ?`, [booked.id]);
+    const staff = { type: 'platform' as const, id: randomUUID(), name: 'Staff Person' };
+    const current = (await orders.findById(booked.id))!;
+    await actingAs(staff, () => orders.saveDetails({ ...current, timeSlot: current.timeSlot === 'morning' ? 'afternoon' : 'morning' }, 'scheduled'));
+    expect((await history.list(booked.id))[0]).toMatchObject({ step: 'rescheduled', installerId: ada, actorType: 'platform', actorName: 'Staff Person' });
+    expect((await admin(booked.id)).history[0]).toMatchObject({ step: 'rescheduled', actor: { id: staff.id, name: 'Staff Person' } });
+
+    const waiting = await job(`Hist-${randomUUID().slice(0, 8)}`, mine);
+    await (await assignment.assigner())(waiting, new Date());
+    await run(`update installation_orders set scheduled_date = scheduled_date + interval '1 day' where id = ?`, [waiting.id]);
+    const detail = await views.detailForPartner(mine, waiting.id);
+    expect(detail.history.map((e) => e.step)).toEqual(['rescheduled', 'no_one_left', 'booked']);
+    expect(detail.canPickInstaller).toBe(true);
   });
 });

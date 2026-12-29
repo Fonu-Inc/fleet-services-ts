@@ -45,7 +45,7 @@ async function setup() {
     eligible: vi.fn(async (list: StoredInstaller[]) => list.filter((i) => i.id !== "unverified")),
   };
   const history = new InMemoryJobHistory(orders);
-  const changes = new AdminJobChangesUseCases(orders, installers, {} as never, {} as never, {} as never, { record: vi.fn(async () => ({})) } as never, notifier, pool, history);
+  const changes = new AdminJobChangesUseCases(orders, installers, {} as never, { findById: async () => null } as never, {} as never, { record: vi.fn(async () => ({})) } as never, notifier, pool, history);
   for (const i of [installer("ada", "p1"), installer("unverified", "p1"), installer("other", "p2")]) await installers.save(i);
   await orders.save(order("own"));
   await orders.save(order("theirs"));

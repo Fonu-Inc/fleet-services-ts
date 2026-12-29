@@ -132,8 +132,6 @@ export class HandPickNotAllowedError extends Error {
   }
 }
 
-const platformActor = (staff: Staff): JobActor => ({ type: 'platform', id: staff.id, name: staff.email });
-
 const PICKABLE_STATUSES = ['unassigned', 'assigned', 'scheduled', 'overdue'] as const;
 
 function assignmentConflict(outcome: Exclude<HandPickOutcome, 'picked' | 'not_allowed'>): string {
@@ -235,7 +233,7 @@ export class AdminJobChangesUseCases {
     const outcome = await this.history.pick({
       order,
       installerId: installer.id,
-      actor: partner ? { type: 'partner', id: staff.id, name: staff.email, partnerId } : platformActor(staff),
+      actor: partner ? { type: 'partner', id: staff.id, name: await this.nameOf(staff), partnerId } : await this.platformActor(staff),
       from: PICKABLE_STATUSES,
       onlyWhenNoOneLeft: partner,
       maxActiveJobs: installer.maxActiveJobs ?? DEFAULT_MAX_ACTIVE_JOBS,
@@ -262,6 +260,15 @@ export class AdminJobChangesUseCases {
     };
   }
 
+  /** A person's name where their profile has one, else how they sign in. */
+  private async nameOf(staff: Staff): Promise<string> {
+    return (await this.users.findById(staff.id))?.profile?.fullName?.trim() || staff.email;
+  }
+
+  private async platformActor(staff: Staff): Promise<JobActor> {
+    return { type: 'platform', id: staff.id, name: await this.nameOf(staff) };
+  }
+
   async resolveIssue(accessToken: string, orderId: string, requested: unknown, note?: unknown, now: Date = new Date()) {
     const staff = await this.staff(accessToken);
     const outcome = issueOutcome(requested);
@@ -272,7 +279,7 @@ export class AdminJobChangesUseCases {
     }
     const next = outcome === 'cancel' ? 'cancelled' : order.preExceptionStatus;
     if (!next) throw new InstallationJobConflictError('This job has no status to resume');
-    const moved = await actingAs(platformActor(staff), () => moveJob(this.orders, order, next, now));
+    const moved = await actingAs(await this.platformActor(staff), () => moveJob(this.orders, order, next, now));
     await this.audit(staff, moved, 'system.installation.issue_resolved', `Issue on ${order.orderNumber} resolved: ${outcome}`, {
       outcome,
       note: text,
@@ -292,7 +299,7 @@ export class AdminJobChangesUseCases {
     }
     const changed = changedDetails(change, order, now);
     const updated = afterDetailsChange(order, changed, now);
-    const saved = await actingAs(platformActor(staff),
+    const saved = await actingAs(await this.platformActor(staff),
       () => this.orders.saveDetails(updated, order.status, { clearReminder: isReschedule(order, changed) }));
     if (!saved) throw new InstallationJobConflictError(JOB_CHANGED_MESSAGE);
     await this.audit(staff, updated, 'system.installation.updated', `${order.orderNumber} details updated`, {

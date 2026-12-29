@@ -505,7 +505,7 @@ export class InMemoryJobHistory implements JobHistory {
   }
 
   private latest(orderId: string) {
-    return this.entries.filter((e) => e.orderId === orderId).at(-1)?.step;
+    return this.entries.filter((e) => e.orderId === orderId && e.step !== 'rescheduled').at(-1)?.step;
   }
 
   private add(entry: Partial<StoredJobHistoryEntry> & Pick<StoredJobHistoryEntry, 'orderId' | 'step'>) {

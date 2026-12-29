@@ -787,7 +787,9 @@ type HistoryRow = {
   actor_name: string | null; reason: string | null; attention_reason: WaitlistAttentionReason | null; skipped: SkippedInstaller[] | null;
 };
 
-const LATEST_STEP = `(select h.step from installation_job_history h where h.order_id = o.id order by h.at desc, h.id desc limit 1)`;
+// A date move doesn't end the wait for a hand-pick, so it is passed over here.
+const LATEST_STEP = `(select h.step from installation_job_history h where h.order_id = o.id and h.step <> 'rescheduled'
+  order by h.at desc, h.id desc limit 1)`;
 
 @Injectable()
 export class MikroJobHistory extends MikroSetupRequestBase implements JobHistory {
