@@ -72,6 +72,7 @@ export class FleetSyncRetries {
         const attempts = row.attempts + 1;
         if (attempts >= MAX_ATTEMPTS) {
           this.logger.error(`fleet_sync_parked:${row.id}:${JSON.stringify(row.call)}:${outcome}`);
+          await this.noteTransfer(row.call, outcome);
           await tx.execute('update fleet_sync_retries set attempts = ?, last_error = ?, next_attempt_at = null where id = ?', [attempts, outcome, row.id]);
         } else {
           await tx.execute(
@@ -87,10 +88,14 @@ export class FleetSyncRetries {
   /** 'sent', 'dropped', or the error to retry on. */
   private async trySend(call: FleetSyncCall): Promise<string> {
     const sent = await attempt(() => this.send(call));
-    if (sent.ok) return 'sent';
+    if (sent.ok) {
+      await this.noteTransfer(call, null);
+      return 'sent';
+    }
     const { error } = sent;
     if (error instanceof ConflictException || error instanceof NotFoundException || error instanceof FleetDeviceRefusedError) {
       this.logger.warn(`fleet_sync_dropped:${call.kind}:${errorMessage(error)}`);
+      await this.noteTransfer(call, errorMessage(error));
       return 'dropped';
     }
     return errorMessage(error) || 'failed';
@@ -113,6 +118,33 @@ export class FleetSyncRetries {
       case 'paid-order':
         return this.setupRequests.recordPaidOrder({ id: call.requestId, tenantId: call.order.tenantId }, call.order);
     }
+  }
+
+  /**
+   * Sends a paid order's units to the customer now, for the partner's Send again. Returns the units
+   * fleet still would not move; a failure to reach fleet at all throws.
+   */
+  async transferNow(tenantId: string, orderId: string, deviceIds: string[]): Promise<string[]> {
+    const ids = await this.stillInOrder(orderId, deviceIds);
+    const moved = ids.length ? await this.stock.transferUnits(tenantId, ids) : [];
+    const missing = ids.filter((id) => !moved.includes(id));
+    await this.noteTransfer({ kind: 'transfer-units', tenantId, deviceIds: ids, orderId }, missing.length ? `fleet did not move ${missing.join(', ')}` : null);
+    return missing;
+  }
+
+  /** A paid order shows when its units did not reach the customer, so the partner can send them again. */
+  private async noteTransfer(call: FleetSyncCall, problem: string | null) {
+    if (call.kind !== 'transfer-units' || !call.orderId || !this.enabled) return;
+    const text = problem && `The units did not reach the customer's account (${problem.slice(0, 300)}). Send them again, or contact support if it keeps failing.`;
+    await orFallback(async () => {
+      const em = (await getAuthOrm(this.config.db)).em.fork();
+      await em.execute(text
+        ? 'update device_orders set transfer_failed_at = coalesce(transfer_failed_at, now()), transfer_problem = ? where id = ?'
+        : `update device_orders o set transfer_failed_at = null, transfer_problem = null where o.id = ? and o.transfer_failed_at is not null
+            and not exists (select 1 from device_order_units u join fleet_devices d on d.id = u.device_id
+              where u.order_id = o.id and u.removed_at is null and d.tenant_id is distinct from o.tenant_id)`,
+      text ? [text, call.orderId] : [call.orderId]);
+    }, undefined, (error) => this.logger.warn(`device_order_transfer_note_failed:${call.orderId}:${errorMessage(error)}`));
   }
 
   /** A unit swapped out since the call was queued may be held for another order by now, so it must not move. */

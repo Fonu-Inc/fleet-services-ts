@@ -14,6 +14,7 @@ import { SignupDeviceOrders } from '../../apps/auth/src/contexts/device-orders/a
 import { DeviceOrderWaitlist } from '../../apps/auth/src/contexts/device-orders/application/device-order-waitlist';
 import { StockInstallationRepository } from '../../apps/auth/src/contexts/device-stock/infrastructure/persistence/stock-installation.repository';
 import type { FleetSyncCall } from '../../apps/auth/src/contexts/fleet-sync/domain/fleet-sync-call';
+import { fleetSync, sqlFleetSetupRequests, sqlFleetStock } from './fleet-stock.fake';
 import { dbEnabled, getConfig, getOrm } from './helper';
 
 describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
@@ -376,31 +377,133 @@ describe.skipIf(!dbEnabled)('pay-first device orders (PostgreSQL)', () => {
       expect((await run<{ fleet_device_id: string }>('select fleet_device_id from installation_device_assignments where order_id = ?', [job]))[0].fleet_device_id).toBe(spare);
     });
 
-    it('refuses a swap once installation started on the unit', async () => {
+    const unitOf = async (p: { id: string }, id: string, deviceId: string) =>
+      (await swaps.list(p.id, { only: id })).orders[0].units.find((u) => u.deviceId === deviceId)!;
+    const lockCases: [string, Record<string, unknown>, string][] = [
+      ['unassigned', {}, 'none'], ['assigned', {}, 'none'], ['scheduled', {}, 'none'], ['overdue', {}, 'none'],
+      ['issue_reported', { pre_exception_status: 'scheduled' }, 'none'],
+      ['en_route', {}, 'set_out'], ['issue_reported', { pre_exception_status: 'en_route' }, 'set_out'],
+      ['in_progress', { started_at: new Date() }, 'being_fitted'],
+      ['issue_reported', { pre_exception_status: 'in_progress', started_at: new Date() }, 'being_fitted'],
+      ['completed', { started_at: new Date(), completed_at: new Date() }, 'fitted'],
+      ['cancelled', {}, 'none'], ['cancelled', { started_at: new Date() }, 'being_fitted'],
+    ];
+    it.each(lockCases)('a unit on a %s job %j locks as %s, and its whole job with it', async (status, extra, lock) => {
       const { p, ids, buyer, id, picked } = await paidOrder();
-      await bookJob(buyer.tenantId, id, picked[0], 'in_progress');
-      expect((await swaps.list(p.id, 'allocated', id)).orders[0].units.find((u) => u.deviceId === picked[0])).toMatchObject({ installationStarted: true, swappable: false });
-      expect(await code(swap(p, id, picked[0], ids.find((u) => !picked.includes(u))!))).toBe('INSTALLATION_STARTED');
+      const job = await bookJob(buyer.tenantId, id, picked[0], status, extra, picked[1]);
+      for (const unit of picked) {
+        expect(await unitOf(p, id, unit)).toMatchObject({ lock, swappable: lock === 'none',
+          installation: status === 'cancelled' && lock === 'none' ? null : { jobId: job, status, installerName: null } });
+      }
+      const spare = ids.find((u) => !picked.includes(u))!;
+      if (lock === 'none') {
+        expect(await code(swap(p, id, picked[1], spare))).toBeNull();
+      } else {
+        expect(await swap(p, id, picked[1], spare).then(() => null, (e: DeviceOrderError) => ({ code: e.code, ...e.extra })))
+          .toEqual({ code: 'INSTALLATION_STARTED', lock, deviceId: picked[1] });
+        expect(await unitsOf(id)).toEqual(picked);
+      }
+    });
+
+    it('shows the job, installer and vehicle of a booked unit and when the last unit was fitted', async () => {
+      const { p, buyer, id, picked } = await paidOrder();
+      const fittedAt = new Date('2026-12-20T10:00:00Z');
+      const job = await bookJob(buyer.tenantId, id, picked[0], 'completed', { started_at: fittedAt, completed_at: fittedAt }, picked[1]);
+      const [listed] = (await swaps.list(p.id, { only: id })).orders;
+      expect(listed).toMatchObject({ status: 'finished', lastFittedAt: fittedAt, transferFailedAt: null,
+        pickup: { id: lagos, name: 'Ikeja store', city: 'Ikeja', state: 'Lagos' } });
+      expect(listed.units[0]).toMatchObject({ lock: 'fitted', installation: { jobId: job, status: 'completed',
+        vehicle: { registration: 'ABC-123', make: 'Toyota', model: 'Hilux' } } });
+      expect((await swaps.list(p.id, { status: 'finished', limit: 100 })).orders.map((o) => o.id)).toContain(id);
+      expect((await swaps.list(p.id, { status: 'new', limit: 100 })).orders.map((o) => o.id)).not.toContain(id);
+    });
+
+    it('makes a swap and an installer setting out at the same time take turns', async () => {
+      const { p, ids, buyer, id, picked } = await paidOrder();
+      const job = await bookJob(buyer.tenantId, id, picked[0], 'scheduled');
+      const spare = ids.find((u) => !picked.includes(u))!;
+      const installer = orm.em.fork();
+      await installer.begin();
+      await installer.execute('select id from installation_orders where id = ? for update', [job]);
+      const swapping = code(swap(p, id, picked[0], spare));
+      await new Promise((r) => setTimeout(r, 300));
+      await installer.execute(`update installation_orders set status = 'en_route' where id = ?`, [job]);
+      await installer.commit();
+      expect(await swapping).toBe('INSTALLATION_STARTED');
       expect(await unitsOf(id)).toEqual(picked);
     });
 
-    it('lets only one of two swaps of the same unit through', async () => {
-      const { p, ids, id, picked } = await paidOrder(1, 2);
-      const [a, b] = ids.filter((u) => !picked.includes(u));
-      const results = await Promise.all([code(swap(p, id, picked[0], a)), code(swap(p, id, picked[0], b))]);
-      expect(results.sort((x, y) => String(x).localeCompare(String(y)))).toEqual(['UNIT_ALREADY_SWAPPED', null].sort((x, y) => String(x).localeCompare(String(y))));
-      expect(await unitsOf(id)).toHaveLength(1);
-      expect(await swaps.swaps(id)).toHaveLength(1);
+    it('puts a swapped-out unit back in the same partner\'s free stock', async () => {
+      const { p, ids, id, picked } = await paidOrder();
+      const spare = ids.find((u) => !picked.includes(u))!;
+      await swap(p, id, picked[0], spare);
+      const replacements = (await swaps.replacements(p.id, id, picked[1])).units;
+      expect(replacements.map((r) => r.deviceId)).toContain(picked[0]);
+      expect(replacements[0].addedAt).toBeInstanceOf(Date);
+      const imei = (await run<{ imei: string }>('select imei from fleet_devices where id = ?', [picked[0]]))[0].imei;
+      expect((await swaps.replacements(p.id, id, picked[1], { q: imei.slice(-6) })).units).toEqual([expect.objectContaining({ deviceId: picked[0] })]);
+      expect((await swaps.replacements(p.id, id, picked[1], { limit: 1 }))).toMatchObject({ total: replacements.length, units: [expect.anything()] });
     });
 
-    async function bookJob(tenantId: string, orderId: string, deviceId: string, status: string) {
+    it('swaps several units all or nothing and names the unit it refused', async () => {
+      const { m, p, ids, buyer, id, picked } = await paidOrder(2, 2);
+      const spares = ids.filter((u) => !picked.includes(u));
+      const [theirs] = await units(m, 1, await partner(m, ['Lagos']));
+      const refused = await swaps.swapMany(p.id, 'partner-user', id, [
+        { deviceId: picked[0], replacementDeviceId: spares[0] }, { deviceId: picked[1], replacementDeviceId: theirs },
+      ]).then(() => null, (e: DeviceOrderError) => ({ code: e.code, ...e.extra }));
+      expect(refused).toEqual({ code: 'INVALID_REPLACEMENT', deviceId: picked[1] });
+      expect(await unitsOf(id)).toEqual(picked);
+      expect(await holdOf(spares[0])).toMatchObject({ hold_cause: null });
+      await bookJob(buyer.tenantId, id, picked[1], 'en_route');
+      expect(await swaps.swapMany(p.id, 'partner-user', id, [
+        { deviceId: picked[0], replacementDeviceId: spares[0] }, { deviceId: picked[1], replacementDeviceId: spares[1] },
+      ]).then(() => null, (e: DeviceOrderError) => ({ code: e.code, ...e.extra }))).toEqual({ code: 'INSTALLATION_STARTED', lock: 'set_out', deviceId: picked[1] });
+      expect(await unitsOf(id)).toEqual(picked);
+      const p2 = await paidOrder(2, 2);
+      const spares2 = p2.ids.filter((u) => !p2.picked.includes(u));
+      const done = await swaps.swapMany(p2.p.id, 'partner-user', p2.id, p2.picked.map((d, i) => ({ deviceId: d, replacementDeviceId: spares2[i] })));
+      expect(await unitsOf(p2.id)).toEqual([...spares2].sort());
+      expect(done.swaps).toHaveLength(2);
+      expect(await swaps.swaps(p2.id)).toHaveLength(2);
+    });
+
+    it('flags a refused move to the customer and sends the units again when asked, safely more than once', async () => {
+      const stock = sqlFleetStock(run);
+      const refuse = new Set<string>();
+      const real = fleetSync(config, { ...stock, transferUnits: async (t, d) => stock.transferUnits(t, d.filter((x) => !refuse.has(x))) },
+        sqlFleetSetupRequests(run));
+      const live = new DeviceOrderSwaps(repo, service, real);
+      const { p, buyer, id, picked } = await paidOrder();
+      refuse.add(picked[1]);
+      await real.run({ kind: 'transfer-units', tenantId: buyer.tenantId, deviceIds: picked, orderId: id });
+      let [listed] = (await live.list(p.id, { only: id })).orders;
+      expect(listed).toMatchObject({ status: 'transfer_failed', transferFailedAt: expect.any(Date), transferProblem: expect.stringContaining(picked[1]) });
+      expect((await live.list(p.id, { status: 'transfer_failed', limit: 100 })).orders.map((o) => o.id)).toContain(id);
+      expect(await live.resend(p.id, id).then(() => null, (e: DeviceOrderError) => ({ code: e.code, ...e.extra })))
+        .toEqual({ code: 'TRANSFER_REFUSED', deviceIds: [picked[1]] });
+      refuse.clear();
+      listed = await live.resend(p.id, id);
+      expect(listed).toMatchObject({ status: 'new', transferFailedAt: null, transferProblem: null });
+      expect(await live.resend(p.id, id)).toMatchObject({ transferFailedAt: null });
+      for (const unit of picked) expect(await holdOf(unit)).toMatchObject({ tenant_id: buyer.tenantId, hold_cause: null });
+      const other = await partner((await catalog()), ['Lagos']);
+      expect(await code(live.resend(other.id, id))).toBe('ORDER_NOT_FOUND');
+    });
+
+    async function bookJob(tenantId: string, orderId: string, deviceId: string, status: string,
+      extra: Record<string, unknown> = {}, ...more: string[]) {
       const jobId = randomUUID();
+      const vehicles = [deviceId, ...more].map((_, i) => ({ id: `vehicle-${i + 1}`, registrationNumber: 'ABC-123', make: 'Toyota', model: 'Hilux' }));
       await run(`insert into installation_orders(id, order_number, tenant_id, scheduled_date, time_slot, address_line, city, state, site_contact_name,
-          site_contact_phone, status, stock_offer_id, stock_installation)
-        values (?, ?, ?, now(), 'morning', '1 Road', 'Ikeja', 'Lagos', 'Site', '+2348000000000', ?, ?, ?::jsonb)`,
-      [jobId, 'INS-' + jobId.slice(0, 8), tenantId, status, orderId, JSON.stringify({ requestId: orderId })]);
-      await run(`insert into installation_device_assignments(id, order_id, device_index, vehicle_id, fleet_device_id) values (?, ?, 0, 'vehicle-1', ?)`,
-        [randomUUID(), jobId, deviceId]);
+          site_contact_phone, status, stock_offer_id, stock_installation, pre_exception_status, started_at, completed_at, cancelled_at)
+        values (?, ?, ?, now(), 'morning', '1 Road', 'Ikeja', 'Lagos', 'Site', '+2348000000000', ?, ?, ?::jsonb, ?, ?, ?, ?)`,
+      [jobId, 'INS-' + jobId.slice(0, 8), tenantId, status, orderId, JSON.stringify({ requestId: orderId, vehicles }),
+        extra.pre_exception_status ?? null, extra.started_at ?? null, extra.completed_at ?? null, status === 'cancelled' ? new Date() : null]);
+      for (const [i, unit] of [deviceId, ...more].entries()) {
+        await run(`insert into installation_device_assignments(id, order_id, device_index, vehicle_id, fleet_device_id) values (?, ?, ?, ?, ?)`,
+          [randomUUID(), jobId, i, `vehicle-${i + 1}`, unit]);
+      }
       return jobId;
     }
   });

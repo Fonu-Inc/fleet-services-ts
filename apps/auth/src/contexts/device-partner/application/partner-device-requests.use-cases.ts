@@ -28,20 +28,35 @@ export class PartnerDeviceRequestsUseCases {
   ) {}
 
   /** Paid orders the platform filled with this partner's units. */
-  async orders(token: string, state?: string) {
+  async orders(token: string, query: { state?: string; status?: string; page?: unknown; limit?: unknown } = {}) {
     const { partner } = await this.caller(token, 'installer.stock.read');
-    return this.swaps.list(partner.id, state ?? 'allocated');
+    return this.swaps.list(partner.id, query);
   }
 
-  async replacements(token: string, orderId: string, deviceId: string) {
+  async replacements(token: string, orderId: string, deviceId: string, query: { q?: unknown; page?: unknown; limit?: unknown } = {}) {
     const { partner } = await this.caller(token, 'installer.stock.read');
-    return this.swaps.replacements(partner.id, orderId, deviceId);
+    return this.swaps.replacements(partner.id, orderId, deviceId, query);
+  }
+
+  async swapMany(token: string, orderId: string, input: { swaps?: unknown; reason?: unknown }) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const result = await this.swaps.swapMany(caller.partner.id, caller.userId, orderId, input.swaps, input.reason);
+    await this.audit(caller, 'device_order.unit_swapped',
+      `Swapped ${result.swaps.map((x) => `${x.oldImei} for ${x.newImei}`).join(', ')} in order ${orderId}`, orderId, { swaps: input.swaps }, 'device_order');
+    return result.order;
+  }
+
+  async resend(token: string, orderId: string) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const order = await this.swaps.resend(caller.partner.id, orderId);
+    await this.audit(caller, 'device_order.units_resent', `Sent the units of order ${orderId} to the customer again`, orderId, {}, 'device_order');
+    return order;
   }
 
   async swap(token: string, orderId: string, deviceId: string, input: { replacementDeviceId?: unknown; reason?: unknown }) {
     const caller = await this.caller(token, 'installer.stock.manage');
     const result = await this.swaps.swap(caller.partner.id, caller.userId, { orderId, deviceId, replacementDeviceId: input.replacementDeviceId, reason: input.reason });
-    await this.audit(caller, 'device_order.unit_swapped', `Swapped ${result.swap.oldImei} for ${result.swap.newImei} in order ${orderId}`, orderId,
+    await this.audit(caller, 'device_order.unit_swapped', `Swapped ${result.swaps[0]!.oldImei} for ${result.swaps[0]!.newImei} in order ${orderId}`, orderId,
       { oldDeviceId: deviceId, newDeviceId: input.replacementDeviceId }, 'device_order');
     return result.order;
   }

@@ -388,28 +388,59 @@ export class PartnerPortalController {
 
   @Get('orders')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Paid device orders the platform filled with this partner\'s units (state=allocated, the default) or paid orders waiting for units (state=paid), with this partner\'s units only' })
-  async listOrders(@Query('state') state?: string, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.deviceRequests.orders(bearer(authorization), oneOf('state', state, ['allocated', 'paid'] as const))));
+  @ApiOperation({
+    summary: 'Paid device orders filled with this partner\'s units, with those units only',
+    description: 'state=allocated (default) or paid (waiting for units); status=new|in_progress|finished|transfer_failed; page, limit (25, max 100). '
+      + 'Returns { orders, total, page, limit }. Each unit gives lock none|set_out|being_fitted|fitted, swappable, and its installation or null.',
+  })
+  async listOrders(
+    @Query('state') state?: string, @Query('status') status?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await mapped(() => this.deviceRequests.orders(bearer(authorization), {
+      state: oneOf('state', state, ['allocated', 'paid'] as const),
+      status: oneOf('status', status, ['new', 'in_progress', 'finished', 'transfer_failed'] as const), page, limit,
+    })));
   }
 
   @Get('orders/:id/units/:deviceId/replacements')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'This partner\'s free units of the same model that can replace the unit, oldest first: { units: [{ deviceId, imei, addedAt }] }' })
-  async listReplacements(@Param('id') id: string, @Param('deviceId') deviceId: string, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.deviceRequests.replacements(bearer(authorization), id, deviceId)));
+  @ApiOperation({ summary: 'This partner\'s free units of the same model that can replace the unit, oldest first; q matches the IMEI\'s last digits: { units: [{ deviceId, imei, addedAt }], total, page, limit }' })
+  async listReplacements(
+    @Param('id') id: string, @Param('deviceId') deviceId: string, @Query('q') q?: string, @Query('page') page?: string, @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await mapped(() => this.deviceRequests.replacements(bearer(authorization), id, deviceId, { q, page, limit })));
   }
 
   @Post('orders/:id/units/:deviceId/swap')
   @OnResource('installer.stock')
   @ApiOperation({
-    summary: 'Swap the unit for another free unit of this partner of the same model: { replacementDeviceId, reason? }; returns the order as in the list. The old unit goes back to stock. 409 INSTALLATION_STARTED once the installer starts on site, UNIT_ALREADY_SWAPPED, REPLACEMENT_UNAVAILABLE when the unit was just taken; 422 INVALID_REPLACEMENT when it is not one of this partner\'s units of the model.',
+    summary: 'Swap the unit for another free unit of this partner of the same model: { replacementDeviceId, reason? }; returns the order as in the list. The old unit goes back to this partner\'s free stock. 409 INSTALLATION_STARTED { lock } once the installer sets out, UNIT_ALREADY_SWAPPED, REPLACEMENT_UNAVAILABLE when the unit was just taken; 422 INVALID_REPLACEMENT when it is not one of this partner\'s units of the model.',
   })
   async swapUnit(
     @Param('id') id: string, @Param('deviceId') deviceId: string, @Body() body: { replacementDeviceId?: unknown; reason?: unknown },
     @Headers('authorization') authorization?: string,
   ) {
     return ok(await mapped(() => this.deviceRequests.swap(bearer(authorization), id, deviceId, body ?? {})), 'Unit swapped');
+  }
+
+  @Post('orders/:id/swaps')
+  @OnResource('installer.stock')
+  @ApiOperation({
+    summary: 'Several swaps in one order, all or nothing: { swaps: [{ deviceId, replacementDeviceId }], reason? }; returns the order. On any refusal nothing changed and the error carries { deviceId } naming the unit; codes as for a single swap.',
+  })
+  async swapUnits(@Param('id') id: string, @Body() body: { swaps?: unknown; reason?: unknown }, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.deviceRequests.swapMany(bearer(authorization), id, body ?? {})), 'Units swapped');
+  }
+
+  @Post('orders/:id/resend')
+  @OnResource('installer.stock')
+  @ApiOperation({
+    summary: 'Send the order\'s units to the customer again after the move failed; safe to repeat. Returns the order. 409 TRANSFER_NOT_FAILED before the order is handed over, TRANSFER_REFUSED { deviceIds } when units still did not move; 404 ORDER_NOT_FOUND.',
+  })
+  async resendOrder(@Param('id') id: string, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.deviceRequests.resend(bearer(authorization), id)), 'Units sent again');
   }
 
   @Get('device-requests')
