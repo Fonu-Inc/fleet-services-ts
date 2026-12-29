@@ -1,3 +1,4 @@
+import { DeviceOrderService } from './contexts/device-orders/application/device-order.service';
 import { duplicateIdentityRule } from './organization-name-conflict';
 import { DEVICE_STOCK_PAYMENT_KIND, DeviceStockOfferCheckoutService } from '@auth/device-stock/application/services/device-stock-offer-checkout.service';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +26,7 @@ import {
   RawBodyRequest,
   UseInterceptors,
   Delete,
+  Optional,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MAX_DOCUMENT_UPLOAD_BYTES, uploadLimits } from '@shared/http';
@@ -149,6 +151,7 @@ export class OnboardingController extends BaseAuthController {
     @Inject(CompleteOnboardingUseCase) private readonly completeOnboardingUseCase: CompleteOnboardingUseCase,
     @Inject(SYSTEM_SETTINGS_REPOSITORY) private readonly systemSettings: SystemSettingsRepository,
     @Inject(DeviceStockOfferCheckoutService) private readonly stockWaitlist?: DeviceStockOfferCheckoutService,
+    @Optional() @Inject(DeviceOrderService) private readonly deviceOrders?: DeviceOrderService,
   ) {
     super(activityLogService);
   }
@@ -243,6 +246,14 @@ export class OnboardingController extends BaseAuthController {
       currency: callback.currency,
       channel: callback.channel,
     };
+    if (callback.metadata['kind'] === 'device_order') {
+      if (callback.succeeded || callback.failed) {
+        await this.deviceOrders?.report(callback.reference, callback.succeeded
+          ? { state: 'paid', amountKobo: callback.amountKobo, currency: callback.currency, reason: `${callback.provider} reported the payment succeeded` }
+          : { state: 'failed', reason: `${callback.provider} reported the payment failed` });
+      }
+      return { received: true };
+    }
     if (callback.metadata['kind'] === DEVICE_STOCK_PAYMENT_KIND) {
       if (callback.succeeded || callback.failed) await this.stockWaitlist?.settle(callback.reference, callback.provider, callback.succeeded, paid);
       return { received: true };

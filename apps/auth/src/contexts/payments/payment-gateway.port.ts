@@ -26,7 +26,11 @@ export type RefundResult = {
 };
 
 /** The provider's own record of a charge, asked for by reference. */
-export type ChargeVerification = PaidAmount & { paid: boolean; unpaidStatus?: 'failed'|'abandoned'|'missing' };
+export type ChargeVerification = PaidAmount & {
+  paid: boolean; unpaidStatus?: 'failed'|'abandoned'|'missing';
+  /** True when the provider says the customer is part way through paying. Adapters that cannot tell leave it out. */
+  inProgress?: boolean;
+};
 
 export type RefundLookup = {
   status: RefundStatus | 'unknown';

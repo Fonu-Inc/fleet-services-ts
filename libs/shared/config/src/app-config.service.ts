@@ -529,6 +529,8 @@ export class AppConfigService {
       paystackSecretKey: this.config.get<string>("PAYSTACK_SECRET_KEY", ""),
       // Settles server-side instead of at Paystack; set false to take real money.
       demoMode: this.config.get<string>("PAYMENT_DEMO_MODE", "true") === "true",
+      // "stub" routes device orders through a staff-driven fake provider, for exercising every payment state.
+      deviceOrderProvider: this.config.get<string>("DEVICE_ORDER_PAYMENT_PROVIDER", "default"),
     };
   }
 }
