@@ -420,6 +420,7 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
       const plan = newPlan({ perDeviceYear1Ngn: 10000, perDeviceRenewalNgn: 7000 });
       await plans.save(plan);
       const devices = [{ quantity: 2 }, { quantity: 1 }];
+      await settings.savePriced([{ key: BILLING_SETTING_KEYS.trackingDevice, value: 5000 }], "u-1", []);
       const build = (applicantType: string) =>
         new GetApplicationOrderUseCase(
           { findDeviceRequestsByApplicationId: async () => devices } as any,
@@ -442,17 +443,18 @@ describe.skipIf(!dbEnabled)("billing plans on real postgres", () => {
       expect(enterprise).toMatchObject({
         deviceCount: 3,
         perDeviceNgn: 10000,
-        devicesNgn: 30000,
+        devicesNgn: 10000,
+        trackingDevicesNgn: 15000,
         installationNgn: 54000,
-        totalNgn: 84000,
+        totalNgn: 79000,
         renewalPerDeviceNgn: 7000,
       });
       const operator = (await build("owner_operator").execute("app-1", "tok")).data.order;
-      expect(operator).toMatchObject({ installationNgn: 36000, totalNgn: 66000 });
+      expect(operator).toMatchObject({ installationNgn: 36000, totalNgn: 61000 });
 
       await setPrice().execute(actor, { enterpriseNgn: 20000, ownerOperatorNgn: 12000, reason: "again" });
       const repriced = (await build("enterprise").execute("app-1", "tok")).data.order;
-      expect(repriced).toMatchObject({ installationNgn: 60000, totalNgn: 90000 });
+      expect(repriced).toMatchObject({ installationNgn: 60000, totalNgn: 85000 });
     });
   });
 });

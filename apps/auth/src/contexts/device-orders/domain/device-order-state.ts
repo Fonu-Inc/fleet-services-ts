@@ -1,17 +1,22 @@
 export const DEVICE_ORDER_STATES = [
-  'reserved', 'paying', 'paid', 'allocated', 'failed', 'expired', 'paid_late', 'refunding', 'refunded',
+  'reserved', 'paying', 'paid', 'allocated', 'failed', 'expired', 'paid_late', 'refunding', 'refunded', 'choosing',
 ] as const;
 export type DeviceOrderState = typeof DEVICE_ORDER_STATES[number];
 
-/** The only moves an order can make. The database trigger in Migration20270102000000 holds the same list. */
+/**
+ * The only moves an order can make; the database trigger (Migration20270106000000) holds the same list.
+ * A paid order whose trackers ran out goes to choosing and keeps its payment until the customer picks again.
+ * Refunds are only for a payment of the wrong amount.
+ */
 export const DEVICE_ORDER_TRANSITIONS: Readonly<Record<DeviceOrderState, readonly DeviceOrderState[]>> = {
   reserved: ['paying', 'paid', 'failed', 'expired'],
   paying: ['paid', 'failed', 'expired'],
-  paid: ['allocated', 'refunding'],
+  paid: ['allocated', 'choosing', 'refunding'],
   failed: ['paid_late'],
   expired: ['paid_late'],
-  paid_late: ['allocated', 'refunding'],
+  paid_late: ['allocated', 'choosing', 'refunding'],
   refunding: ['refunded'],
+  choosing: ['allocated'],
   allocated: [],
   refunded: [],
 };

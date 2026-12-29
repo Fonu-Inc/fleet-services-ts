@@ -168,6 +168,7 @@ describe.skipIf(!dbEnabled)("billing documents on real postgres", () => {
         { key: BILLING_SETTING_KEYS.installationFeeEnterprise, value: INSTALL_NGN },
         { key: BILLING_SETTING_KEYS.installationFeeOwnerOperator, value: INSTALL_NGN },
         { key: BILLING_SETTING_KEYS.defaultTaxRatePct, value: 7.5 },
+        { key: BILLING_SETTING_KEYS.trackingDevice, value: 0 },
       ],
       "test",
       [],

@@ -63,8 +63,9 @@ export class SignupDeviceOrders {
   async settle(reference: string, charge: 'in_progress' | 'paid' | 'failed', reason: string) {
     if (!this.enabled) return;
     await this.orders.transaction(async (tx) => {
-      for (const order of await this.forPayment(tx, reference)) {
-        await this.orders.lockModel(tx, order.manufacturer, order.model);
+      const orders = await this.forPayment(tx, reference);
+      await this.lockModels(tx, orders.map((o) => o.catalog_id));
+      for (const order of orders) {
         const locked = (await this.orders.lockOrder(tx, order.id))!;
         const ends = reservationEndsAt(locked.state, new Date(locked.reserved_at));
         if (ends && ends.getTime() <= Date.now()) await this.orders.move(tx, locked, 'expired', 'sign-up payment not finished in time');
@@ -97,7 +98,10 @@ export class SignupDeviceOrders {
     return ids;
   }
 
-  /** After the claim, in its transaction: a fully claimed order is allocated; a short one goes to the sign-up shortfall flow. */
+  /**
+   * After the claim, in its transaction: a fully claimed order is allocated. A short one keeps its payment and waits in
+   * choosing while the applicant picks other models or waits in the sign-up's shortfall step; the plan stands.
+   */
   async finish(tx: OrderTx, reference: string, got: Map<string, number>) {
     for (const order of await this.forPayment(tx, reference)) {
       if (order.state !== 'paid' && order.state !== 'paid_late') continue;
@@ -107,10 +111,24 @@ export class SignupDeviceOrders {
         await this.orders.move(tx, locked, 'allocated', `${locked.quantity} units claimed for sign-up payment ${reference}`, { allocated_at: new Date() });
         await this.orders.leaveWaitlist(tx, locked);
       } else {
-        await this.orders.move(tx, locked, 'refunding',
-          `${locked.quantity - units} of ${locked.quantity} units short at sign-up; the sign-up shortfall flow refunds or waits`,
-          { refund_kobo: Math.round(Number(locked.amount_kobo) * (locked.quantity - units) / locked.quantity) });
+        await this.orders.move(tx, locked, 'choosing',
+          `${locked.quantity - units} of ${locked.quantity} units short at sign-up; the applicant chooses again`,
+          { missing_quantity: locked.quantity - units });
       }
+    }
+  }
+
+  /** A shortfall row was settled: once nothing of its payment and model is still short, the order is allocated. */
+  async shortfallResolved(tx: OrderTx, shortfallId: string) {
+    const orders = await tx.execute<DeviceOrderRow[]>(`select o.* from device_orders o join onboarding_stock_shortfalls s
+        on s.payment_reference = o.payment_reference and s.model_id = o.catalog_id
+      where s.id = ? and o.state = 'choosing'
+        and not exists (select 1 from onboarding_stock_shortfalls x where x.payment_reference = s.payment_reference
+          and x.model_id = s.model_id and x.short > 0 and x.status <> 'resolved')
+      for update of o`, [shortfallId]);
+    for (const order of orders) {
+      await this.orders.move(tx, order, 'allocated', 'the applicant chose again for the trackers that ran out',
+        { allocated_at: new Date(), missing_quantity: null });
     }
   }
 

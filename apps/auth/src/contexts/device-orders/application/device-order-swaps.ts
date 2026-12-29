@@ -52,7 +52,7 @@ export class DeviceOrderSwaps {
     @Inject(FleetSyncRetries) private readonly fleet: FleetSyncRetries,
   ) {}
 
-  /** Orders holding this partner's units, with only those units: allocated ones by default, or paid ones still waiting for units. */
+  /** Orders holding this partner's units, with only those units. A paid order with no units yet belongs to no partner, so state=paid lists nothing. */
   async list(partnerId: string, query: PartnerOrderQuery = {}) {
     const paid = query.state === 'paid';
     const status = STATUSES.includes(query.status as PartnerOrderStatus) ? query.status as PartnerOrderStatus : null;
@@ -62,7 +62,7 @@ export class DeviceOrderSwaps {
     const em = await this.orders.em();
     const rows = await em.execute<DeviceOrderRow[]>(
       `select o.* from device_orders o where o.state in (${wanted.map(() => '?').join(',')}) and (?::text is null or o.id = ?)
-         and (o.state <> 'allocated' or exists (select 1 from device_order_units u where u.order_id = o.id and u.partner_id = ? and u.removed_at is null))
+         and exists (select 1 from device_order_units u where u.order_id = o.id and u.partner_id = ? and u.removed_at is null)
        order by coalesce(o.allocated_at, o.paid_at) desc, o.id limit 2000`, [...wanted, query.only ?? null, query.only ?? null, partnerId]);
     const views = await this.present(partnerId, rows);
     const matching = status ? views.filter((v) => v.status === status) : views;

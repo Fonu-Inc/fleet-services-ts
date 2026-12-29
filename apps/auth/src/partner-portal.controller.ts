@@ -390,7 +390,7 @@ export class PartnerPortalController {
   @OnResource('installer.stock')
   @ApiOperation({
     summary: 'Paid device orders filled with this partner\'s units, with those units only',
-    description: 'state=allocated (default) or paid (waiting for units); status=new|in_progress|finished|transfer_failed; page, limit (25, max 100). '
+    description: 'Only orders holding this partner\'s units: state=paid, kept for old callers, lists none. status=new|in_progress|finished|transfer_failed; page, limit (25, max 100). '
       + 'Returns { orders, total, page, limit }. Each unit gives lock none|set_out|being_fitted|fitted, swappable, and its installation or null.',
   })
   async listOrders(
