@@ -113,6 +113,7 @@ export {
   type InstallationCompletion,
 } from "./domain/ports/installation-completion.port";
 export { JOB_ISSUE_RECORDER, type JobIssueRecorder } from "./domain/ports/job-issue-recorder.port";
+export { JOB_HISTORY, type JobHistory } from "./domain/ports/job-history.port";
 export {
   INSTALLER_NOTIFICATION_TYPES,
   InstallerNotificationNotFoundError,
@@ -208,12 +209,14 @@ export {
   InMemoryInstallationOrderRepository,
   InMemoryInstallerRepository,
   InMemoryJobIssueRecorder,
+  InMemoryJobHistory,
 } from "./infrastructure/persistence/in-memory-installation.repositories";
 export {
   MikroInstallationCompletion,
   MikroInstallationOrderRepository,
   MikroInstallerRepository,
   MikroJobIssueRecorder,
+  MikroJobHistory,
 } from "./infrastructure/persistence/mikro-installation.repositories";
 export {
   InstallationChecklistTickRecordSchema,

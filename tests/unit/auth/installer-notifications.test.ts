@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import {
   AdminJobChangesUseCases,
+  InMemoryJobHistory,
   DeviceVerificationListener,
   InMemoryInstallationOrderRepository,
   InMemoryInstallerNotificationRepository,
@@ -70,7 +71,7 @@ async function harness() {
   await users.save({ id: "platform", email: "p@co.com", passwordHash: "x", role: "PLATFORM_ADMIN", tenantId: "system" });
   const access = new AccessResolver(new InMemoryTenantRoleRepository(), new InMemoryPermissionRemovalRepository());
   const activity = { record: vi.fn(async () => ({})) };
-  const changes = new AdminJobChangesUseCases(orders, installers, tokens as never, users, access, activity as never, notifier);
+  const changes = new AdminJobChangesUseCases(orders, installers, tokens as never, users, access, activity as never, notifier, undefined, new InMemoryJobHistory(orders));
   const assignment = new InstallerAssignmentService(installers, orders);
   const sweep = new SweepInstallationOrdersUseCase(orders, assignment, notifier);
   const verification = new NotifyDeviceVerificationUseCase(orders, notifier);

@@ -338,6 +338,9 @@ import {
   JOB_ISSUE_RECORDER,
   InMemoryJobIssueRecorder,
   MikroJobIssueRecorder,
+  JOB_HISTORY,
+  InMemoryJobHistory,
+  MikroJobHistory,
   INSTALLER_TICKET_FILES,
   ObjectStorageInstallerTicketFiles,
   INSTALLER_NOTIFICATION_REPOSITORY,
@@ -2372,6 +2375,14 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     { provide: INSTALLER_TICKET_FILES, useClass: ObjectStorageInstallerTicketFiles },
     InMemoryJobIssueRecorder,
     MikroJobIssueRecorder,
+    InMemoryJobHistory,
+    MikroJobHistory,
+    {
+      provide: JOB_HISTORY,
+      inject: [InMemoryJobHistory, MikroJobHistory, AppConfigService],
+      useFactory: (inMemory: InMemoryJobHistory, mikro: MikroJobHistory, config: AppConfigService) =>
+        (config.persistence.backend === 'in-memory' ? inMemory : mikro),
+    },
     {
       provide: JOB_ISSUE_RECORDER,
       inject: [InMemoryJobIssueRecorder, MikroJobIssueRecorder, AppConfigService],

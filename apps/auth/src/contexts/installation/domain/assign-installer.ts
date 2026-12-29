@@ -115,3 +115,23 @@ export function waitlistAttention(
   );
   return free ? null : 'no_free_installer';
 }
+
+export type SkipReason = 'busy' | 'full' | 'declined';
+
+/** In-area installers the assigner passed over, and why: turned it down, at their limit, or not free that slot. */
+export function skippedInstallers(
+  candidates: InstallerCandidate[],
+  booking: Booking,
+  activeJobs: ReadonlyMap<string, number>,
+  declined: ReadonlySet<string>,
+  maxActiveJobs: number = DEFAULT_MAX_ACTIVE_JOBS,
+): { installerId: string; name: string; why: SkipReason }[] {
+  const wanted = stateKey(booking.state);
+  return candidates
+    .filter((i) => i.status === 'active' && i.userId !== null && i.serviceAreas.some((area) => stateKey(area) === wanted) && hasCapabilities(i, booking))
+    .map((i) => ({
+      installerId: i.id,
+      name: i.fullName,
+      why: declined.has(i.id) ? 'declined' as const : (activeJobs.get(i.id) ?? 0) >= maxActiveJobs ? 'full' as const : 'busy' as const,
+    }));
+}

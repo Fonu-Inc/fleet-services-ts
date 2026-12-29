@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { PARTNER_JOB_ALERTS, type PartnerJobAlerts } from '@auth/installation/domain/ports/partner-job-alerts.port';
 import { TOKEN_SERVICE } from '@auth/session';
 import type { TokenService } from '@auth/session/domain/ports/token-service.port';
 import { rejectionReason, unassignOrder } from '@auth/installation/domain/installation-order';
@@ -32,6 +33,7 @@ export class RejectJobOfferUseCase {
     @Inject(INSTALLATION_ORDER_REPOSITORY) private readonly orders: InstallationOrderRepository,
     @Inject(InstallerAssignmentService) private readonly assignment: InstallerAssignmentService,
     @Inject(InstallerNotifier) private readonly notifier: InstallerNotifier,
+    @Optional() @Inject(PARTNER_JOB_ALERTS) private readonly partnerAlerts?: PartnerJobAlerts,
   ) {}
 
   async execute(accessToken: string, jobId: string, reason: unknown, now: Date = new Date()) {
@@ -49,6 +51,10 @@ export class RejectJobOfferUseCase {
     if (!(await this.orders.rejectOffer(released, rejection))) {
       throw new InstallationJobConflictError(JOB_CHANGED_MESSAGE);
     }
+    await this.partnerAlerts?.send({
+      kind: 'declined', orderId: order.id, orderNumber: order.orderNumber, title: 'Installation offer declined',
+      body: `${installer.fullName} declined ${order.orderNumber}: ${text}`, stamp: installer.id,
+    });
     await this.offerAgain(released, now);
     return { id: order.id, jobNumber: order.orderNumber, rejectedAt: now.toISOString() };
   }

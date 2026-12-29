@@ -33,6 +33,8 @@ import {
 } from '@auth/installation/domain/installation-order.repository';
 import type { InstallationCompletion } from '@auth/installation/domain/ports/installation-completion.port';
 import type { JobIssueRecord, JobIssueRecorder } from '@auth/installation/domain/ports/job-issue-recorder.port';
+import type { HandPick, HandPickOutcome, JobHistory, SkippedInstaller, StoredJobHistoryEntry } from '@auth/installation/domain/ports/job-history.port';
+import type { WaitlistAttentionReason } from '@auth/installation/domain/assign-installer';
 import { InMemorySupportTicketRepository } from '@auth/support/infrastructure/persistence/in-memory-support-ticket.repository';
 import { InMemorySupportTicketAttachmentRepository } from '@auth/support/infrastructure/persistence/in-memory-support-ticket-attachment.repository';
 import {
@@ -458,5 +460,59 @@ export class InMemoryJobIssueRecorder implements JobIssueRecorder {
     await this.tickets.remove(issue.ticket.id);
     if (issue.attachment) await this.attachments.remove(issue.attachment.id);
     await this.orders.save(before);
+  }
+}
+
+/** Without the database trigger only the steps written here are kept: no one left and picked. */
+@Injectable()
+export class InMemoryJobHistory implements JobHistory {
+  private readonly entries: StoredJobHistoryEntry[] = [];
+
+  constructor(@Inject(INSTALLATION_ORDER_REPOSITORY) private readonly orders: InstallationOrderRepository) {}
+
+  async list(orderId: string) {
+    return this.entries.filter((e) => e.orderId === orderId).reverse();
+  }
+
+  async noOneLeft(orderId: string, reason: WaitlistAttentionReason, skipped: SkippedInstaller[]) {
+    const order = await this.orders.findById(orderId);
+    if (order?.status !== 'unassigned' || this.latest(orderId) === 'no_one_left') return false;
+    this.add({ orderId, step: 'no_one_left', attentionReason: reason, skipped });
+    return true;
+  }
+
+  async pickable(orderIds: string[]) {
+    const found = await Promise.all(orderIds.map((id) => this.orders.findById(id)));
+    return new Set(found.filter((o) => o?.status === 'unassigned' && this.latest(o.id) === 'no_one_left').map((o) => o!.id));
+  }
+
+  async pick(pick: HandPick): Promise<HandPickOutcome> {
+    const current = await this.orders.findById(pick.order.id);
+    if (!current) return 'changed';
+    if (pick.onlyWhenNoOneLeft && (current.status !== 'unassigned' || this.latest(current.id) !== 'no_one_left')) return 'not_allowed';
+    if (!pick.from.includes(current.status) || current.status !== pick.order.status) return 'changed';
+    const placed = { ...current, installerId: pick.installerId, assignedAt: current.assignedAt ?? pick.now, acceptedAt: current.acceptedAt ?? pick.now, updatedAt: pick.now };
+    if (current.status === 'unassigned') {
+      const outcome = await this.orders.assignIfRoom({ ...placed, status: 'assigned' }, pick.maxActiveJobs);
+      if (outcome !== 'assigned') return outcome === 'taken' ? 'changed' : outcome;
+    }
+    await this.orders.save({ ...placed, status: ['unassigned', 'assigned'].includes(current.status) ? 'scheduled' : current.status });
+    this.add({
+      orderId: current.id, step: 'picked', installerId: pick.installerId, actorType: pick.actor.type, actorPartnerId: pick.actor.partnerId ?? null,
+      actorId: pick.actor.id, actorName: pick.actor.name,
+    });
+    return 'picked';
+  }
+
+  private latest(orderId: string) {
+    return this.entries.filter((e) => e.orderId === orderId && e.step !== 'rescheduled').at(-1)?.step;
+  }
+
+  private add(entry: Partial<StoredJobHistoryEntry> & Pick<StoredJobHistoryEntry, 'orderId' | 'step'>) {
+    this.entries.push({
+      id: String(this.entries.length + 1), at: new Date(), installerId: null, installerName: null, actorType: 'system', actorPartnerId: null,
+      actorId: null, actorName: null, reason: null,
+      attentionReason: null, skipped: [], ...entry,
+    });
   }
 }
