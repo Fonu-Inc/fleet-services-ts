@@ -313,8 +313,9 @@ export class AdminDevicePartnersUseCases {
     if (result.kind === 'not_found') throw new DevicePartnerNotFoundError();
     if (result.kind === 'superseded') throw new DevicePartnerStateError('A newer vehicle licence upload replaced this one');
     await this.activity.record({
-      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.kyc.vehicle_verified', entityType: 'onboarding_application',
-      entityId: result.check.applicationId, summary: `Vehicle licence for ${result.check.registrationNumber} verified`, actorId: staff.id,
+      tenantId: SYSTEM_TENANT_ID, service: 'auth', action: 'system.kyc.vehicle_verified',
+      entityType: result.check.applicationId ? 'onboarding_application' : 'tenant',
+      entityId: result.check.applicationId ?? result.check.tenantId ?? result.check.vehicleId, summary: `Vehicle licence for ${result.check.registrationNumber} verified`, actorId: staff.id,
       actorRole: staff.role, actorEmail: staff.email, metadata: { checkId: id, vehicleId: result.check.vehicleId, reason: result.check.reason },
     });
     return result.item;

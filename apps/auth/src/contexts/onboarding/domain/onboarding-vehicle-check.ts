@@ -66,7 +66,8 @@ export function checksExpiry(documentType: VehicleDocumentType): boolean {
 /** One vehicle document upload and what the checks made of it. */
 export type StoredVehicleCheck = {
   id: string;
-  applicationId: string;
+  /** Null when the tenant has no onboarding application. */
+  applicationId: string | null;
   vehicleId: string;
   documentId: string;
   documentType: VehicleDocumentType;
@@ -330,6 +331,8 @@ export interface VehicleCheckRepository {
   latestPerDocument(applicationId: string): Promise<StoredVehicleCheck[]>;
   /** Newest first. */
   attemptsForApplication(applicationId: string): Promise<StoredVehicleCheck[]>;
+  /** Newest first: the papers of a tenant with no onboarding application. */
+  attemptsForTenant(tenantId: string): Promise<StoredVehicleCheck[]>;
   /** The newest attempt per paper of each vehicle the tenant added in the app. */
   latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]>;
   /** Whether a file with this hash was filed for anyone but this tenant. */

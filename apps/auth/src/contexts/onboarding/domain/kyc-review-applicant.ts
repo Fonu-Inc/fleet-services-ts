@@ -12,7 +12,9 @@ export function checkState(check: { outcome: string; verifiedAt: Date | null }):
 
 /** One applicant on the KYC review list: every ID card and vehicle licence attempt, newest first. */
 export type KycReviewApplicant = {
-  applicationId: string;
+  /** Null for a tenant with no onboarding application, whose papers are grouped by tenant. */
+  applicationId: string | null;
+  tenantId: string | null;
   applicantType: OnboardingApplicantType;
   identity: StoredOwnerOperatorIdCheck[];
   vehicles: StoredVehicleCheck[];
@@ -70,3 +72,8 @@ export function applicantMatchesStatuses(state: KycReviewState, statuses: string
 }
 
 export type KycReviewCounts = Record<KycReviewState, number>;
+
+/** What the review list groups a check under: its application, or its tenant when there is none. */
+export function reviewSubject(check: Pick<StoredVehicleCheck, 'applicationId' | 'tenantId'>): { applicationId: string | null; tenantId: string | null } {
+  return check.applicationId ? { applicationId: check.applicationId, tenantId: null } : { applicationId: null, tenantId: check.tenantId ?? null };
+}

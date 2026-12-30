@@ -107,6 +107,14 @@ export class SqlOnboardingVehicleCheckRepository implements VehicleCheckReposito
     return rows.map(toVehicleCheck);
   }
 
+  async attemptsForTenant(tenantId: string): Promise<StoredVehicleCheck[]> {
+    const rows = await this.sql(
+      'select * from onboarding_vehicle_checks where tenant_id = ? and application_id is null order by created_at desc, id desc',
+      [tenantId],
+    );
+    return rows.map(toVehicleCheck);
+  }
+
   async latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]> {
     if (vehicleIds.length === 0) return [];
     const rows = await this.sql(

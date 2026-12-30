@@ -7,7 +7,10 @@ import { InMemoryOnboardingVehicleCheckRepository } from "@auth/onboarding/infra
 import { evaluateVehiclePaper } from "@auth/onboarding/application/services/vehicle-paper-check";
 import { vehicleCheckMessage } from "@auth/onboarding/domain/onboarding-vehicle-check";
 import type { StoredOnboardingApplication } from "@auth/onboarding/domain/onboarding-application.repository";
+import { InMemoryOwnerOperatorIdCheckRepository } from "@auth/onboarding/infrastructure/persistence/in-memory-owner-operator-id-check.repository";
+import { OwnerOperatorIdChecksAdmin } from "@auth/onboarding/application/owner-operator-id-checks.admin";
 import type { EncryptedDocumentStore } from "../../../apps/auth/src/encrypted-document-store";
+import type { StoredTenantOnboarding } from "../../../apps/auth/src/tenant-onboarding.repository";
 import {
   TenantVehiclePapersService,
   type TenantVehicle,
@@ -175,6 +178,74 @@ describe("papers for a vehicle added in the app", () => {
 
   it("leaves other tenants' vehicles out", async () => {
     await expect(service.upload("tenant-1", "veh-404", "vehicle_license", file)).rejects.toThrow("Vehicle not found");
+  });
+});
+
+describe("papers for a tenant an admin set up, with no onboarding application", () => {
+  let checks: InMemoryOnboardingVehicleCheckRepository;
+  let extract: ReturnType<typeof vi.fn>;
+  let onboarding: StoredTenantOnboarding | null;
+  let service: TenantVehiclePapersService;
+  let ids = 0;
+  const file = { originalname: "paper.png", mimetype: "image/png", size: PNG.length, buffer: PNG };
+  const vehicle: TenantVehicle = { id: "veh-9", plateNumber: "KJA-123-AB", make: "Lexus", model: "RX350", vin: null, engineNumber: null, color: "Black", papersRequired: true };
+
+  beforeEach(() => {
+    checks = new InMemoryOnboardingVehicleCheckRepository();
+    extract = vi.fn(async () => licence({ vehicle_color: "BLACK", owner_name: "Ada Obi" }));
+    onboarding = {
+      tenantId: "tenant-9",
+      organizationType: "owner_operator",
+      company: { companyName: "Ada Haulage", contactName: "Ada Obi", email: "ada@example.com", phoneNumber: "+2348011111111", billingEmail: null, businessAddress: null, organizationType: "owner_operator" },
+    } as StoredTenantOnboarding;
+    const reader = { find: vi.fn(async (tenant: string, wanted: readonly string[]) => (tenant === "tenant-9" && wanted.includes("veh-9") ? [vehicle] : [])) } as unknown as TenantVehicleReader;
+    service = new TenantVehiclePapersService(
+      { documentExtraction: { serviceUrl: "http://reader" } } as unknown as AppConfigService,
+      { extract } as never,
+      { verifyVehicleRegistration: vi.fn(async () => ({ ...registry, fields: [{ name: "Registered owner", expected: "Ada Obi", actual: "ADA OBI", matched: true }] })) } as never,
+      checks,
+      { generate: () => `t-${++ids}` },
+      new InMemoryOnboardingApplicationRepository(),
+      { putObject: vi.fn(async () => "key") } as unknown as EncryptedDocumentStore,
+      reader,
+      undefined,
+      { fileVehiclePapers: vi.fn(async () => ({ ok: true })) } as never,
+      { findByTenantId: vi.fn(async (tenant: string) => (tenant === "tenant-9" ? onboarding : null)) },
+    );
+  });
+
+  it("checks the papers against the account's own details", async () => {
+    const result = await service.upload("tenant-9", "veh-9", "proof_of_ownership", file);
+    expect(result.check.outcome).toBe("passed");
+    const [stored] = await checks.attemptsForTenant("tenant-9");
+    expect(stored).toMatchObject({ applicationId: null, tenantId: "tenant-9", applicantType: "owner_operator", expectedOwner: "Ada Obi", email: "ada@example.com" });
+  });
+
+  it("sends an owner's paper to an admin when no owner name is on file, and the admin can clear it", async () => {
+    onboarding = { ...onboarding!, company: { ...onboarding!.company, contactName: null } };
+    await service.upload("tenant-9", "veh-9", "vehicle_license", file);
+    await service.upload("tenant-9", "veh-9", "roadworthiness_certificate", { ...file, buffer: Buffer.concat([PNG, Buffer.from([1])]) });
+    const result = await service.upload("tenant-9", "veh-9", "proof_of_ownership", { ...file, buffer: Buffer.concat([PNG, Buffer.from([2])]) });
+    expect(result.check.outcome).toBe("review");
+    expect(result.papers.cleared).toBe(false);
+
+    const admin = new OwnerOperatorIdChecksAdmin(
+      new InMemoryOwnerOperatorIdCheckRepository(checks), new InMemoryOnboardingApplicationRepository(), {} as EncryptedDocumentStore, checks,
+    );
+    const listed = await admin.list({}, 10);
+    expect(listed.items).toHaveLength(1);
+    expect(listed.items[0]).toMatchObject({ subjectId: "tenant-9", status: "manual_review", ownerOperator: { applicationId: null, tenantId: "tenant-9" } });
+
+    const [owned] = await checks.attemptsForTenant("tenant-9");
+    const verified = await admin.verifyVehicle(owned.id, { id: "staff-1", email: "staff@example.com" });
+    expect(verified).toMatchObject({ kind: "verified", item: { subjectId: "tenant-9", status: "verified" } });
+    const [standing] = await service.standing("tenant-9", ["veh-9"]);
+    expect(standing.cleared).toBe(true);
+  });
+
+  it("still refuses a tenant with neither an application nor an admin setup", async () => {
+    onboarding = null;
+    await expect(service.upload("tenant-9", "veh-9", "vehicle_license", file)).rejects.toThrow("finished onboarding");
   });
 });
 

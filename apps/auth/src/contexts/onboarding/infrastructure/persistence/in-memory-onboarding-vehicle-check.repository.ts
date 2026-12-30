@@ -35,6 +35,12 @@ export class InMemoryOnboardingVehicleCheckRepository implements VehicleCheckRep
       .map((check) => structuredClone(check));
   }
 
+  async attemptsForTenant(tenantId: string): Promise<StoredVehicleCheck[]> {
+    return this.newestFirst()
+      .filter((check) => check.tenantId === tenantId && !check.applicationId)
+      .map((check) => structuredClone(check));
+  }
+
   async latestForTenantVehicles(tenantId: string, vehicleIds: readonly string[]): Promise<StoredVehicleCheck[]> {
     const latest = new Map<string, StoredVehicleCheck>();
     for (const check of this.newestFirst()) {
