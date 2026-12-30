@@ -21,6 +21,7 @@ import { mapped, oneOf } from './device-partner-http';
 const JOB_SORTS: readonly JobSort[] = ['newest', 'scheduled', 'completion'];
 const TENANT_TYPES = ['enterprise', 'owner_operator'] as const;
 const FILE_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
+const RESTOCK_CSV_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, fingerprint: { type: 'string' } } } };
 
 /**
  * The device partner's side of the installer portal. Until the partner's KYC
@@ -294,19 +295,32 @@ export class PartnerPortalController {
 
   @Post('stock')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Add units of approved models to stock: rows of { modelId, imei }. The batch is refused if any row is wrong.' })
+  @ApiOperation({ summary: 'Add units of approved models to stock: rows of { modelId, imei }. Good rows are saved; bad ones come back in rejected.' })
   async restock(@Body() body: { rows?: unknown }, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.addRestock(bearer(authorization), body?.rows)), 'Units added to stock');
   }
 
-  @Post('stock/csv')
+  @Post('stock/csv/preview')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Add units of approved models to stock as CSV with manufacturer, model and imei columns' })
+  @ApiOperation({ summary: 'Preview a stock CSV (manufacturer, model, imei): units per model, stock before and after, and the rows that would be left out. Saves nothing.' })
   @ApiConsumes('multipart/form-data')
   @ApiBody(FILE_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
-  async restockCsv(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file)), 'Units added to stock');
+  async previewRestockCsv(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
+    return ok(await mapped(() => this.portal.previewRestockCsv(bearer(authorization), file)));
+  }
+
+  @Post('stock/csv')
+  @OnResource('installer.stock')
+  @ApiOperation({ summary: "Add units as CSV with manufacturer, model and imei columns. Good rows are saved; bad ones come back in rejected. Send the preview's fingerprint to refuse a file whose result changed since." })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(RESTOCK_CSV_BODY)
+  @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
+  async restockCsv(
+    @UploadedFile() file?: UploadedDocumentFile, @Body() body?: { fingerprint?: unknown }, @Headers('authorization') authorization?: string,
+  ) {
+    const fingerprint = typeof body?.fingerprint === 'string' && body.fingerprint ? body.fingerprint : undefined;
+    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file, fingerprint)), 'Units added to stock');
   }
 
   @Get('waitlist')
