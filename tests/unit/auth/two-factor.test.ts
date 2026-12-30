@@ -12,7 +12,9 @@ import {
   TwoFactorAlreadyEnrolledError,
   TwoFactorNotEnrolledError,
   TwoFactorRequiredError,
+  totpIssuer,
 } from '../../../apps/auth/src/two-factor.use-cases';
+import { Role } from '@shared/rbac';
 import { InMemoryPasskeyRepository } from '../../../apps/auth/src/passkey.repository';
 import { withoutAuthenticator } from '../../../apps/auth/src/two-factor.repository';
 import { InMemoryTwoFactorRepository } from '../../../apps/auth/src/mikro-two-factor.repository';
@@ -134,6 +136,11 @@ describe('Two-factor enrolment', () => {
     expect(started.data.secret).toMatch(/^[A-Z2-7]+$/);
     expect(started.data.otpauthUri).toContain('otpauth://totp/');
     expect(started.data.otpauthUri).toContain('admin%40fleetpro.com');
+  });
+
+  it('names the profile in the entry, so one email with several profiles gets an entry each', () => {
+    expect([Role.INSTALLER, Role.DEVICE_PARTNER, Role.OWNER_OPERATOR, Role.SUPER_ADMIN, Role.ORDER_MANAGER, Role.ENTERPRISE_ADMIN, Role.DISPATCHER].map(totpIssuer))
+      .toEqual(['FleetPro Installer', 'FleetPro Device partner', 'FleetPro Owner operator', 'FleetPro Admin', 'FleetPro Admin', 'FleetPro Enterprise', 'FleetPro Enterprise']);
   });
 
   // Enrolling and then closing the tab must not lock the account.

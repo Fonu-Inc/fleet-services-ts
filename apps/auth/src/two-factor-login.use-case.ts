@@ -26,7 +26,7 @@ import {
 } from './two-factor.repository';
 import {
   InvalidTwoFactorCodeError,
-  TOTP_ISSUER,
+  totpIssuer,
   consumeRecoveryCode,
   hashRecoveryCode,
   mintRecoveryCodes,
@@ -252,7 +252,7 @@ export class TwoFactorLogin {
       kind: 'enrolment',
       challengeToken: offer ? this.sign(offer, enrolment, ENROLMENT_TTL_SECONDS) : this.challengeFor('system', enrolment),
       secret,
-      otpauthUri: totpEnrolmentUri({ secret, accountName: user.email, issuer: TOTP_ISSUER }),
+      otpauthUri: totpEnrolmentUri({ secret, accountName: user.email, issuer: totpIssuer(user.role) }),
       ...(offer && { optional: true as const }),
     };
   }

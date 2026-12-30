@@ -57,7 +57,8 @@ export function totpEnrolmentUri(input: {
     digits: String(TOTP_DIGITS),
     period: String(TOTP_PERIOD_SECONDS),
   });
-  return `otpauth://totp/${label}?${params.toString()}`;
+  // Spaces as %20, not +: some apps show a + in the issuer as it is.
+  return `otpauth://totp/${label}?${params.toString().replace(/\+/g, '%20')}`;
 }
 
 function hotp(key: Buffer, counter: number): string {

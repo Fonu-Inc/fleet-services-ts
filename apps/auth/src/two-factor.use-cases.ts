@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SecretCipherService, generateTotpSecret, matchTotpStep, totpEnrolmentUri, verifyTotp } from '@shared/crypto';
+import { Role, normalizeRole } from '@shared/rbac';
 import { TOKEN_SERVICE, USER_REPOSITORY } from './contexts/auth/session';
 import { resolveActorUser } from './contexts/auth/session/application/use-cases/support/resolve-actor-user';
 import type { TokenService } from './contexts/auth/session/domain/ports/token-service.port';
@@ -20,6 +21,21 @@ import { checkCodeAttempt } from './two-factor-attempts';
 
 export const RECOVERY_CODE_COUNT = 8;
 export const TOTP_ISSUER = 'FleetPro';
+
+const ADMIN_ROLES: string[] = [
+  Role.SUPER_ADMIN, Role.SYSTEM_ADMIN, Role.PLATFORM_ADMIN, Role.GOVERNANCE_OFFICER, Role.ORDER_MANAGER, Role.CUSTOMER_SUPPORT_PARTNER,
+];
+
+/** The authenticator entry's title: one email can hold several profiles, and each gets its own entry. */
+export function totpIssuer(role: string): string {
+  const r = normalizeRole(role) ?? role;
+  const profile = r === Role.INSTALLER ? 'Installer'
+    : r === Role.DEVICE_PARTNER ? 'Device partner'
+    : r === Role.OWNER_OPERATOR ? 'Owner operator'
+    : ADMIN_ROLES.includes(r) ? 'Admin'
+    : 'Enterprise';
+  return `${TOTP_ISSUER} ${profile}`;
+}
 
 export class TwoFactorAlreadyEnrolledError extends Error {
   constructor() {
@@ -92,7 +108,7 @@ export class BeginTwoFactorEnrolmentUseCase {
       data: {
         // The only time either is readable. Neither is stored in the clear.
         secret,
-        otpauthUri: totpEnrolmentUri({ secret, accountName: actor.email, issuer: TOTP_ISSUER }),
+        otpauthUri: totpEnrolmentUri({ secret, accountName: actor.email, issuer: totpIssuer(actor.role) }),
       },
     };
   }

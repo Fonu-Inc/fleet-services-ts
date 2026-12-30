@@ -91,11 +91,11 @@ describe("Secrets and enrolment", () => {
     const uri = totpEnrolmentUri({
       secret: RFC_SECRET,
       accountName: "admin@fleetpro.com",
-      issuer: "TruckMoov",
+      issuer: "FleetPro Device partner",
     });
 
-    expect(uri.startsWith("otpauth://totp/TruckMoov%3Aadmin%40fleetpro.com?")).toBe(true);
-    expect(uri).toContain("issuer=TruckMoov");
+    expect(uri.startsWith("otpauth://totp/FleetPro%20Device%20partner%3Aadmin%40fleetpro.com?")).toBe(true);
+    expect(uri).toContain("issuer=FleetPro%20Device%20partner&");
     expect(uri).toContain("digits=6");
     expect(uri).toContain("period=30");
   });

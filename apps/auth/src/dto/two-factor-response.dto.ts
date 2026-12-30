@@ -14,7 +14,7 @@ export class TwoFactorStatusResponse extends StandardApiResponse<TwoFactorStatus
 
 export class TwoFactorEnrolmentSchema {
   @ApiProperty({ description: 'Base32. Shown once.' }) secret!: string;
-  @ApiProperty({ example: 'otpauth://totp/FleetPro:tunde%40example.com?secret=…&issuer=FleetPro' }) otpauthUri!: string;
+  @ApiProperty({ example: 'otpauth://totp/FleetPro%20Installer%3Atunde%40example.com?secret=…&issuer=FleetPro%20Installer' }) otpauthUri!: string;
 }
 
 export class TwoFactorEnrolmentResponse extends StandardApiResponse<TwoFactorEnrolmentSchema> {
