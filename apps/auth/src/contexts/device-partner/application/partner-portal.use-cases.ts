@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AdminJobChangesUseCases } from '@auth/installation/application/use-cases/admin-job-changes.use-cases';
 import type { PermissionKey } from '@shared/access';
@@ -43,6 +43,39 @@ import { ModelSetupValuesService } from '@auth/installation/application/services
 
 const MAX_RESTOCK_ROWS = 5000;
 const MAX_MODEL_PHOTOS = 6;
+const restockFingerprint = (content: string, accepted: { imei: string; model?: { id: string; status: string } }[]) =>
+  createHash('sha256').update(content).update(JSON.stringify(accepted.map((r) => [r.model?.id ?? null, r.model?.status ?? null, r.imei]))).digest('hex');
+const looseName = (manufacturer: string, model: string) => `${manufacturer} ${model}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Edit distance, stopping early once it passes the limit. */
+function withinEdits(a: string, b: string, limit: number) {
+  if (Math.abs(a.length - b.length) > limit) return false;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (Math.min(...row) > limit) return false;
+    previous = row;
+  }
+  return previous[b.length] <= limit;
+}
+
+/** A saved model whose name differs from this one only by spacing, punctuation or a typo or two. */
+function similarModel(pair: NewModelPair, models: StoredPartnerModel[]) {
+  const name = looseName(pair.manufacturer, pair.model);
+  const limit = name.length < 8 ? 1 : 2;
+  return models.find((m) => withinEdits(name, looseName(m.manufacturer, m.model), limit));
+}
+
+export function parseConfirmedNewModels(value: unknown): NewModelPair[] {
+  if (value == null || value === '') return [];
+  let list: unknown = value;
+  if (typeof value === 'string') {
+    try { list = JSON.parse(value); } catch { return fail('confirmedNewModels', 'confirmedNewModels must be a JSON list of { manufacturer, model }'); }
+  }
+  if (!Array.isArray(list) || list.length > MAX_NEW_MODELS_PER_FILE) return fail('confirmedNewModels', `confirmedNewModels must list up to ${MAX_NEW_MODELS_PER_FILE} models`);
+  return list.map((p: Record<string, unknown>) => ({ manufacturer: String(p?.manufacturer ?? '').trim(), model: String(p?.model ?? '').trim() }));
+}
 const URL_TTL_SECONDS = 300;
 const BRANDING_KEYS = ['primaryColor', 'secondaryColor', 'accentColor'] as const;
 
@@ -94,6 +127,40 @@ export type PartnerModelInput = {
 };
 export type PartnerInstallerInviteInput = CreateInstallerInput & { middleName?: unknown; workingDays?: unknown; timeSlots?: unknown };
 export type RestockRowInput = { modelId?: unknown; imei?: unknown };
+export const RESTOCK_ISSUE_CODES = ['model_missing', 'model_unknown', 'model_similar', 'model_not_approved', 'model_details', 'too_many_new_models', 'imei_length', 'imei_check_digit', 'imei_duplicate', 'imei_registered'] as const;
+export type RestockIssueCode = (typeof RESTOCK_ISSUE_CODES)[number];
+export type RestockIssue = {
+  line: number; imei: string; code: RestockIssueCode; reason: string;
+  /** For model_similar: the saved model the row may mean. */
+  suggestion?: { modelId: string; manufacturer: string; model: string };
+};
+export type NewModelPair = { manufacturer: string; model: string };
+type NewModelDetails = Pick<StoredPartnerModel, 'deviceType' | 'wiringNotes' | 'commands'>;
+/** newModel: a manufacturer and model the partner has not added, named in a CSV row, with the details its rows give or why they are wrong. */
+type RestockRow = {
+  line: number; named: boolean; model?: StoredPartnerModel; imei: string;
+  newModel?: NewModelPair & { details?: NewModelDetails; problem?: string };
+};
+/** Headings the stock CSV takes, each under its accepted names. */
+const RESTOCK_COLUMNS = {
+  imei: ['imei', 'imei number'], manufacturer: ['manufacturer', 'brand'], model: ['model'], type: ['type', 'device type'],
+  heartbeat: ['heartbeat command'], reporting: ['reporting command'], apn: ['apn command'], server: ['server command'], wiring: ['wiring notes'],
+} as const;
+const CSV_COMMANDS = [
+  { column: 'heartbeat', name: 'Heartbeat', purpose: 'heartbeat' },
+  { column: 'reporting', name: 'Reporting interval', purpose: 'reporting_interval' },
+  { column: 'apn', name: 'APN', purpose: 'apn' },
+  { column: 'server', name: 'Server setup', purpose: 'server_setup' },
+] as const;
+const MAX_NEW_MODELS_PER_FILE = 20;
+const RESTOCK_REASONS: Record<RestockIssueCode, string> = {
+  model_missing: 'No model named', model_unknown: 'Unknown device model', model_not_approved: 'Model not approved',
+  model_similar: 'Close to a model you already have. Use that name, or confirm this is a new model',
+  model_details: 'The new model details are not valid',
+  too_many_new_models: `A file can add up to ${MAX_NEW_MODELS_PER_FILE} new models`,
+  imei_length: 'IMEI must be exactly 15 digits', imei_check_digit: 'IMEI fails the check-digit test',
+  imei_duplicate: 'IMEI appears twice in this upload', imei_registered: 'IMEI is already registered',
+};
 export type PartnerDevicesQuery = {
   modelId?: string; search?: string; status?: PartnerDeviceStatus; tenantId?: string; seenWithinDays?: number; page?: number; limit?: number;
 };
@@ -547,32 +614,55 @@ export class PartnerPortalUseCases {
     return { ...unit, deviceId: unit.deviceId };
   }
 
-  /** Adds units for Platform Admin to approve. The whole batch is refused if any row is wrong. */
+  /** Adds the good rows to stock and returns the bad ones with their line and reason. */
   async addRestock(token: string, rows: unknown) {
     const caller = await this.caller(token, 'installer.stock.manage');
     if (!Array.isArray(rows) || !rows.length || rows.length > MAX_RESTOCK_ROWS) fail('rows', `rows must list 1 to ${MAX_RESTOCK_ROWS} units`);
     const models = new Map((await this.repo.models({ partnerId: caller.partner.id })).map((m) => [m.id, m]));
-    return this.restock(caller, (rows as RestockRowInput[]).map((r, i) => ({
-      line: i + 1, model: models.get(String(r?.modelId ?? '')), imei: String(r?.imei ?? '').trim(),
-    })));
+    const parsed = (rows as RestockRowInput[]).map((r, i) => {
+      const modelId = String(r?.modelId ?? '').trim();
+      return { line: i + 1, named: !!modelId, model: models.get(modelId), imei: String(r?.imei ?? '').trim() };
+    });
+    return this.saveRestock(caller, await this.reviewRestock(caller.partner.id, parsed));
   }
 
-  /** CSV with manufacturer, model and imei columns. */
-  async addRestockCsv(token: string, file?: UploadedDocumentFile) {
+  /** What a CSV would add, per model, and which rows would be left out; nothing is saved. */
+  async previewRestockCsv(token: string, file?: UploadedDocumentFile, confirmedNew: NewModelPair[] = []) {
     const caller = await this.caller(token, 'installer.stock.manage');
-    if (!file?.buffer?.byteLength) fail('file', 'Attach a CSV file');
-    const [header, ...records] = csvRecords(file!.buffer.toString('utf8'));
-    const headers = (header?.values ?? []).map((h) => h.trim().toLowerCase());
-    const col = (name: string) => headers.indexOf(name);
-    const missing = ['manufacturer', 'model', 'imei'].filter((c) => col(c) < 0);
-    if (missing.length) fail('file', `Missing CSV columns: ${missing.join(', ')}`);
-    if (!records.length || records.length > MAX_RESTOCK_ROWS) fail('file', `The CSV must have 1 to ${MAX_RESTOCK_ROWS} device rows`);
-    const models = await this.repo.models({ partnerId: caller.partner.id });
-    const byPair = new Map(models.map((m) => [manufacturerStockKey(m.manufacturer, m.model), m]));
-    return this.restock(caller, records.map((r) => ({
-      line: r.line, model: byPair.get(manufacturerStockKey(r.values[col('manufacturer')] ?? '', r.values[col('model')] ?? '')),
-      imei: (r.values[col('imei')] ?? '').trim(),
-    })));
+    const { rows, content, models: saved } = await this.restockCsvRows(caller.partner.id, file);
+    const review = await this.reviewRestock(caller.partner.id, rows, saved, confirmedNew);
+    const stock = new Map((await this.repo.stockByModel(caller.partner.id)).map((s) => [s.model_id, s.available]));
+    const groups = new Map<string, { model?: StoredPartnerModel; pair: NewModelPair; count: number }>();
+    for (const r of review.accepted) {
+      const pair = r.model ?? r.newModel!;
+      const key = manufacturerStockKey(pair.manufacturer, pair.model);
+      groups.set(key, { model: r.model, pair: { manufacturer: pair.manufacturer, model: pair.model }, count: (groups.get(key)?.count ?? 0) + 1 });
+    }
+    const models = [...groups.values()].map(({ model, pair, count }) => {
+      const availableBefore = model ? stock.get(model.id) ?? 0 : 0;
+      // Units of a model that waits for approval go on sale once it is approved.
+      const onSale = model?.status === 'approved';
+      return {
+        modelId: model?.id ?? null, manufacturer: pair.manufacturer, model: pair.model,
+        mode: model ? 'restock' as const : 'new' as const, modelStatus: model?.status ?? 'new' as const,
+        count, availableBefore, availableAfter: availableBefore + (onSale ? count : 0),
+      };
+    });
+    return {
+      models, accepted: review.accepted.length, rejected: review.issues, rejectedCount: review.issues.length,
+      fingerprint: restockFingerprint(content, review.accepted), canSave: review.accepted.length > 0,
+    };
+  }
+
+  /** CSV with manufacturer, model and imei columns; a model the partner has not added is created and waits for approval. A fingerprint from the preview makes the save refuse a file whose result has changed since. */
+  async addRestockCsv(token: string, file?: UploadedDocumentFile, fingerprint?: string, confirmedNew: NewModelPair[] = []) {
+    const caller = await this.caller(token, 'installer.stock.manage');
+    const { rows, content, models: saved } = await this.restockCsvRows(caller.partner.id, file);
+    const review = await this.reviewRestock(caller.partner.id, rows, saved, confirmedNew);
+    if (fingerprint && fingerprint !== restockFingerprint(content, review.accepted)) {
+      throw new DevicePartnerStateError('Stock has changed since the preview. Preview the file again.');
+    }
+    return this.saveRestock(caller, review);
   }
 
   /** The platform waitlist, narrowed to requests for this partner's approved models. */
@@ -629,33 +719,135 @@ export class PartnerPortalUseCases {
     return this.orders.detailForPartner(partner.id, orderId);
   }
 
-  private async restock(caller: PartnerCaller, rows: { line: number; model?: StoredPartnerModel; imei: string }[]) {
-    const issues: { line: number; reason: string }[] = [];
+  private async restockCsvRows(partnerId: string, file?: UploadedDocumentFile) {
+    if (!file?.buffer?.byteLength) fail('file', 'Attach a CSV file');
+    const content = file!.buffer.toString('utf8');
+    const [header, ...records] = csvRecords(content);
+    const headers = (header?.values ?? []).map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+    const col = (name: keyof typeof RESTOCK_COLUMNS) => headers.findIndex((h) => (RESTOCK_COLUMNS[name] as readonly string[]).includes(h));
+    const missing = (['manufacturer', 'model', 'imei'] as const).filter((c) => col(c) < 0);
+    if (missing.length) fail('file', `Missing CSV columns: ${missing.join(', ')}`);
+    if (!records.length || records.length > MAX_RESTOCK_ROWS) fail('file', `The CSV must have 1 to ${MAX_RESTOCK_ROWS} device rows`);
+    const models = await this.repo.models({ partnerId });
+    const byPair = new Map(models.map((m) => [manufacturerStockKey(m.manufacturer, m.model), m]));
+    const cell = (r: (typeof records)[number], name: keyof typeof RESTOCK_COLUMNS) => (col(name) < 0 ? '' : (r.values[col(name)] ?? '').trim());
+    const newModels = new Map<string, NonNullable<RestockRow['newModel']> & { raw: Partial<Record<keyof typeof RESTOCK_COLUMNS, string>> }>();
+    const rows: RestockRow[] = records.map((r) => {
+      const manufacturer = cell(r, 'manufacturer').slice(0, 80);
+      const model = cell(r, 'model').slice(0, 80);
+      const named = !!manufacturer && !!model;
+      const key = manufacturerStockKey(manufacturer, model);
+      const found = byPair.get(key);
+      let newModel = named && !found ? newModels.get(key) : undefined;
+      if (named && !found && !newModel) newModels.set(key, (newModel = { manufacturer, model, raw: {} }));
+      for (const name of ['type', 'heartbeat', 'reporting', 'apn', 'server', 'wiring'] as const) {
+        if (newModel && !newModel.raw[name] && cell(r, name)) newModel.raw[name] = cell(r, name);
+      }
+      return { line: r.line, named, model: found, newModel, imei: cell(r, 'imei') };
+    });
+    for (const m of newModels.values()) {
+      try {
+        m.details = this.csvModelDetails(m.raw);
+      } catch (e) {
+        if (!(e instanceof OnboardingValidationError)) throw e;
+        m.problem = e.message;
+      }
+    }
+    return { rows, content, models };
+  }
+
+  /** The optional model columns of a stock CSV, checked as the model form checks them. */
+  private csvModelDetails(raw: Partial<Record<keyof typeof RESTOCK_COLUMNS, string>>): NewModelDetails {
+    const commands = CSV_COMMANDS.filter((c) => raw[c.column]).map((c) => ({ name: c.name, command: raw[c.column], purpose: c.purpose }));
+    return {
+      deviceType: raw.type ? text('Type', raw.type, 1, 60) : 'GPS Tracker',
+      wiringNotes: raw.wiring ? notes('Wiring notes', raw.wiring, 1, 4000) : null,
+      commands: commands.length ? this.commands(commands) : [],
+    };
+  }
+
+  /**
+   * One reason per bad row: the model first, then the IMEI, then whether a new model may be added. A new model is
+   * accepted when it is not close to a saved one, or the partner confirmed it is new. Of two equal IMEIs the first accepted one is kept.
+   */
+  private async reviewRestock(partnerId: string, rows: RestockRow[], saved: StoredPartnerModel[] = [], confirmedNew: NewModelPair[] = []) {
+    const wellFormed = rows.filter((r) => /^\d{15}$/.test(r.imei)).map((r) => r.imei);
+    const taken = await this.repo.existingImeis([...new Set(wellFormed)]);
+    const confirmed = new Set(confirmedNew.map((p) => manufacturerStockKey(p.manufacturer, p.model)));
     const seen = new Set<string>();
+    const fresh = new Set<string>();
+    const issues: RestockIssue[] = [];
+    const accepted: RestockRow[] = [];
     for (const r of rows) {
-      if (!r.model) issues.push({ line: r.line, reason: 'Unknown device model' });
-      else if (r.model.status !== 'approved') issues.push({ line: r.line, reason: 'Model not approved' });
-      if (!/^\d{15}$/.test(r.imei)) issues.push({ line: r.line, reason: 'IMEI must be exactly 15 digits' });
-      else if (!isLuhnValid(r.imei)) issues.push({ line: r.line, reason: 'IMEI fails the check-digit test' });
-      else if (seen.has(r.imei)) issues.push({ line: r.line, reason: 'IMEI appears twice in this upload' });
-      seen.add(r.imei);
+      const key = r.newModel ? manufacturerStockKey(r.newModel.manufacturer, r.newModel.model) : '';
+      const like = r.newModel && !confirmed.has(key) ? similarModel(r.newModel, saved) : undefined;
+      const code: RestockIssueCode | null = !r.named ? 'model_missing'
+        : !r.model && !r.newModel ? 'model_unknown'
+        : r.newModel?.problem ? 'model_details'
+        : r.model && (r.model.status === 'rejected' || r.model.partnerId !== partnerId) ? 'model_not_approved'
+        : !/^\d{15}$/.test(r.imei) ? 'imei_length'
+        : !isLuhnValid(r.imei) ? 'imei_check_digit'
+        : seen.has(r.imei) ? 'imei_duplicate'
+        : taken.has(r.imei) ? 'imei_registered'
+        : like ? 'model_similar'
+        : r.newModel && !fresh.has(key) && fresh.size >= MAX_NEW_MODELS_PER_FILE ? 'too_many_new_models'
+        : null;
+      if (!code) {
+        seen.add(r.imei);
+        if (r.newModel) fresh.add(key);
+        accepted.push(r);
+        continue;
+      }
+      issues.push({
+        line: r.line, imei: r.imei, code, reason: code === 'model_details' ? r.newModel!.problem! : RESTOCK_REASONS[code],
+        ...(code === 'model_similar' ? { suggestion: { modelId: like!.id, manufacturer: like!.manufacturer, model: like!.model } } : {}),
+      });
     }
-    const taken = await this.repo.existingImeis([...seen].filter((imei) => /^\d{15}$/.test(imei)));
-    for (const r of rows) if (taken.has(r.imei)) issues.push({ line: r.line, reason: 'IMEI is already registered' });
-    if (issues.length) {
-      issues.sort((a, b) => a.line - b.line);
-      fail('rows', `Fix these rows and upload again: ${issues.slice(0, 20).map((i) => `line ${i.line}: ${i.reason}`).join('; ')}`);
+    return { accepted, issues };
+  }
+
+  private async saveRestock(caller: PartnerCaller, review: { accepted: RestockRow[]; issues: RestockIssue[] }) {
+    const empty = { added: 0, waitingApproval: 0, newModels: [] as ReturnType<typeof toModelView>[] };
+    if (!review.accepted.length) return { ...empty, rejected: review.issues, rejectedCount: review.issues.length };
+    const created = new Map<string, StoredPartnerModel>();
+    for (const r of review.accepted.filter((x) => x.newModel)) {
+      const key = manufacturerStockKey(r.newModel!.manufacturer, r.newModel!.model);
+      if (!created.has(key)) created.set(key, await this.modelFromCsv(caller, r.newModel!, r.imei));
     }
-    const restocks: StoredRestock[] = rows.map((r) => ({
-      id: randomUUID(), partnerId: caller.partner.id, partnerModelId: r.model!.id, imei: r.imei, status: 'pending',
+    const modelOf = (r: RestockRow) => r.model ?? created.get(manufacturerStockKey(r.newModel!.manufacturer, r.newModel!.model))!;
+    const restocks: StoredRestock[] = review.accepted.map((r) => ({
+      id: randomUUID(), partnerId: caller.partner.id, partnerModelId: modelOf(r).id, imei: r.imei, status: 'pending',
       rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: new Date(),
     }));
     await this.repo.insertRestocks(restocks);
-    // The model is approved, so its stock needs no review of its own.
-    const { approved } = await this.admin.importRestocks(
-      await this.repo.restocks({ ids: restocks.map((r) => r.id), status: 'pending' }), caller.userId);
-    await this.audit(caller, 'installer.device_partner.restock_added', `${approved} units added to stock`, 'device_partner', caller.partner.id);
-    return { added: approved };
+    // Stock of an approved model needs no review of its own; the rest goes in when admin approves the model.
+    const live = new Set(review.accepted.filter((r) => r.model?.status === 'approved').map((r) => r.imei));
+    const toImport = restocks.filter((r) => live.has(r.imei));
+    const { approved } = toImport.length
+      ? await this.admin.importRestocks(await this.repo.restocks({ ids: toImport.map((r) => r.id), status: 'pending' }), caller.userId)
+      : { approved: 0 };
+    const waitingApproval = restocks.length - toImport.length;
+    await this.audit(caller, 'installer.device_partner.restock_added',
+      `${approved} units added to stock${waitingApproval ? `, ${waitingApproval} waiting for model approval` : ''}`, 'device_partner', caller.partner.id);
+    const platform = await this.platformOf([...created.values()]);
+    return {
+      added: approved, waitingApproval, newModels: [...created.values()].map((m) => toModelView(m, undefined, platform(m.catalogId))),
+      rejected: review.issues, rejectedCount: review.issues.length + toImport.length - approved,
+    };
+  }
+
+  /** A model named only in a stock CSV: it waits for admin approval, and the partner completes its details meanwhile. */
+  private async modelFromCsv(caller: PartnerCaller, pair: NonNullable<RestockRow['newModel']>, sampleImei: string) {
+    const now = new Date();
+    const model: StoredPartnerModel = {
+      id: randomUUID(), partnerId: caller.partner.id, catalogId: null, brand: pair.manufacturer, manufacturer: pair.manufacturer, model: pair.model,
+      ...pair.details!, features: [], setupSequence: [], sampleImei, photoKeys: [], status: 'waiting',
+      version: 1, smsPasswordEnc: null, pendingRevision: null, revisionRejectionReason: null,
+      rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: now, updatedAt: now,
+    };
+    await this.repo.saveModel(model);
+    await this.audit(caller, 'installer.device_partner.model_added', `Device model added from stock CSV: ${model.manufacturer} ${model.model}`, 'device_partner_model', model.id);
+    return model;
   }
 
   /** Each still-waiting request carries its place in the queue for its model, which is offered stock oldest first. */
