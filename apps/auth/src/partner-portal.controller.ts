@@ -11,7 +11,7 @@ import { INSTALLER_STATUSES } from './contexts/installation/domain/installer';
 import { PARTNER_MODEL_STATUSES } from './contexts/device-partner/domain/device-partner';
 import { PARTNER_DEVICE_STATUSES, PARTNER_UNIT_STATES } from './contexts/device-partner/infrastructure/device-partner.repository';
 import {
-  PartnerPortalUseCases, type PartnerInstallerInviteInput, type PartnerModelInput,
+  PartnerPortalUseCases, parseConfirmedNewModels, type PartnerInstallerInviteInput, type PartnerModelInput,
 } from './contexts/device-partner/application/partner-portal.use-cases';
 import { PartnerDeviceRequestsUseCases } from './contexts/device-partner/application/partner-device-requests.use-cases';
 import { bearer, jobStatusFilter, numeric, ok } from './installation-http';
@@ -21,7 +21,9 @@ import { mapped, oneOf } from './device-partner-http';
 const JOB_SORTS: readonly JobSort[] = ['newest', 'scheduled', 'completion'];
 const TENANT_TYPES = ['enterprise', 'owner_operator'] as const;
 const FILE_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } };
-const RESTOCK_CSV_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, fingerprint: { type: 'string' } } } };
+const CONFIRMED_NEW = { type: 'string', description: 'JSON list of { manufacturer, model } the partner confirmed are new models, not the similar saved one' };
+const RESTOCK_PREVIEW_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, confirmedNewModels: CONFIRMED_NEW } } };
+const RESTOCK_CSV_BODY = { schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, fingerprint: { type: 'string' }, confirmedNewModels: CONFIRMED_NEW } } };
 
 /**
  * The device partner's side of the installer portal. Until the partner's KYC
@@ -304,23 +306,26 @@ export class PartnerPortalController {
   @OnResource('installer.stock')
   @ApiOperation({ summary: 'Preview a stock CSV (manufacturer, model, imei): units per model, stock before and after, and the rows that would be left out. Saves nothing.' })
   @ApiConsumes('multipart/form-data')
-  @ApiBody(FILE_BODY)
+  @ApiBody(RESTOCK_PREVIEW_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
-  async previewRestockCsv(@UploadedFile() file?: UploadedDocumentFile, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.portal.previewRestockCsv(bearer(authorization), file)));
+  async previewRestockCsv(
+    @UploadedFile() file?: UploadedDocumentFile, @Body() body?: { confirmedNewModels?: unknown }, @Headers('authorization') authorization?: string,
+  ) {
+    return ok(await mapped(() => this.portal.previewRestockCsv(bearer(authorization), file, parseConfirmedNewModels(body?.confirmedNewModels))));
   }
 
   @Post('stock/csv')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: "Add units as CSV with manufacturer, model and imei columns. Good rows are saved; bad ones come back in rejected. Send the preview's fingerprint to refuse a file whose result changed since." })
+  @ApiOperation({ summary: "Add units as CSV with manufacturer, model and imei columns. A model not yet added is created and waits for approval; its units go on sale once approved. Good rows are saved; bad ones come back in rejected. Send the preview's fingerprint to refuse a file whose result changed since." })
   @ApiConsumes('multipart/form-data')
   @ApiBody(RESTOCK_CSV_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
   async restockCsv(
-    @UploadedFile() file?: UploadedDocumentFile, @Body() body?: { fingerprint?: unknown }, @Headers('authorization') authorization?: string,
+    @UploadedFile() file?: UploadedDocumentFile, @Body() body?: { fingerprint?: unknown; confirmedNewModels?: unknown },
+    @Headers('authorization') authorization?: string,
   ) {
     const fingerprint = typeof body?.fingerprint === 'string' && body.fingerprint ? body.fingerprint : undefined;
-    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file, fingerprint)), 'Units added to stock');
+    return ok(await mapped(() => this.portal.addRestockCsv(bearer(authorization), file, fingerprint, parseConfirmedNewModels(body?.confirmedNewModels))), 'Units added to stock');
   }
 
   @Get('waitlist')
