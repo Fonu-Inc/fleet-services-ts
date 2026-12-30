@@ -103,4 +103,44 @@ describe('partner stock CSV', () => {
     const confirmed = await uc.previewRestockCsv('t', file, [{ manufacturer: 'concox', model: 'gt06' }]);
     expect(confirmed.models).toEqual([expect.objectContaining({ mode: 'new', manufacturer: 'Concox', model: 'GT06', count: 1 })]);
   });
+
+  it("reads the app template's headings and a new model's details, first value per model", async () => {
+    const { uc, repo } = portal();
+    const file = { buffer: Buffer.from([
+      'IMEI Number,Brand,Model,Type,Heartbeat command,Reporting command,APN command,Server command,Wiring notes',
+      `${GOOD[3]},Acme,X1,,HBT,,,,`,
+      `${GOOD[4]},Acme,X1,Asset tracker,HBT2,TIMER#30#,"APN,web.gprs.mtnnigeria.net#",SERVER#{server_address}#,"Red: 12V\nBlack: ground"`,
+    ].join('\n')) } as never;
+    const result = await uc.addRestockCsv('t', file);
+    expect(result).toMatchObject({ waitingApproval: 2, rejectedCount: 0 });
+    expect(repo.saveModel).toHaveBeenCalledWith(expect.objectContaining({
+      manufacturer: 'Acme', model: 'X1', deviceType: 'Asset tracker', wiringNotes: 'Red: 12V\nBlack: ground',
+      commands: [
+        { name: 'Heartbeat', command: 'HBT', purpose: 'heartbeat' },
+        { name: 'Reporting interval', command: 'TIMER#30#', purpose: 'reporting_interval' },
+        { name: 'APN', command: 'APN,web.gprs.mtnnigeria.net#', purpose: 'apn' },
+        { name: 'Server setup', command: 'SERVER#{server_address}#', purpose: 'server_setup' },
+      ],
+    }));
+  });
+
+  it("refuses every row of a new model whose details are not valid, with the reason", async () => {
+    const { uc, repo } = portal();
+    const file = { buffer: Buffer.from([
+      'imei,manufacturer,model,server command',
+      `${GOOD[3]},Acme,X1,"SERVER,1,10.0.0.1,5023,0#"`,
+      `${GOOD[4]},Acme,X1,`,
+    ].join('\n')) } as never;
+    const preview = await uc.previewRestockCsv('t', file);
+    expect(preview.rejected.map((r) => [r.line, r.code])).toEqual([[2, 'model_details'], [3, 'model_details']]);
+    expect(preview.rejected[0].reason).toContain('typed IP address');
+    expect(repo.saveModel).not.toHaveBeenCalled();
+  });
+
+  it('keeps an IMEI whose first row was refused', async () => {
+    const { uc } = portal();
+    const preview = await uc.previewRestockCsv('t', csv([`,,${GOOD[0]}`, `Concox,GT06,${GOOD[1]}`, `Concox,GT06N,${GOOD[0]}`, `Concox,GT06N,${GOOD[1]}`]));
+    expect(preview.rejected.map((r) => [r.line, r.code])).toEqual([[2, 'model_missing'], [3, 'model_similar']]);
+    expect(preview.accepted).toBe(2);
+  });
 });

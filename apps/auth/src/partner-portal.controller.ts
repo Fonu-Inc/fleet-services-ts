@@ -304,7 +304,7 @@ export class PartnerPortalController {
 
   @Post('stock/csv/preview')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: 'Preview a stock CSV (manufacturer, model, imei): units per model, stock before and after, and the rows that would be left out. Saves nothing.' })
+  @ApiOperation({ summary: 'Preview a stock CSV (manufacturer or Brand, model, imei or IMEI Number; optional for a new model: Type, Heartbeat command, Reporting command, APN command, Server command, Wiring notes): units per model, stock before and after, and the rows that would be left out. Saves nothing.' })
   @ApiConsumes('multipart/form-data')
   @ApiBody(RESTOCK_PREVIEW_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
@@ -316,7 +316,7 @@ export class PartnerPortalController {
 
   @Post('stock/csv')
   @OnResource('installer.stock')
-  @ApiOperation({ summary: "Add units as CSV with manufacturer, model and imei columns. A model not yet added is created and waits for approval; its units go on sale once approved. Good rows are saved; bad ones come back in rejected. Send the preview's fingerprint to refuse a file whose result changed since." })
+  @ApiOperation({ summary: "Add units as CSV with the preview's columns. A model not yet added is created from its rows' details and waits for approval; its units go on sale once approved. Good rows are saved; bad ones come back in rejected. Send the preview's fingerprint to refuse a file whose result changed since." })
   @ApiConsumes('multipart/form-data')
   @ApiBody(RESTOCK_CSV_BODY)
   @UseInterceptors(FileInterceptor('file', uploadLimits(2 * 1024 * 1024)))
