@@ -16,6 +16,9 @@ type Decision = { approve?: unknown; reason?: unknown };
 const KYC_REVIEW_SUBJECTS = [...KYC_SUBJECTS, 'owner_operator' as const, 'enterprise' as const];
 
 /** Platform Admin > Device partners: accounts, KYC review, and the model and restock approval queues. */
+
+// Drafts stay with the partner, so admin cannot filter by them.
+const REVIEWED_MODEL_STATUSES = PARTNER_MODEL_STATUSES.filter((s) => s !== 'draft');
 @ApiTags('System device partners')
 @ApiBearerAuth()
 @Portals('admin')
@@ -116,9 +119,9 @@ export class SystemDevicePartnersController {
   @Get('models')
   @Requires('admin.device_partners.read')
   @ApiOperation({ summary: 'Partner device models, waiting for review first when filtered' })
-  @ApiQuery({ name: 'status', required: false, enum: PARTNER_MODEL_STATUSES })
+  @ApiQuery({ name: 'status', required: false, enum: REVIEWED_MODEL_STATUSES })
   async models(@Query('status') status?: string, @Headers('authorization') authorization?: string) {
-    return ok(await mapped(() => this.partners.models(bearer(authorization), oneOf('status', status, PARTNER_MODEL_STATUSES))));
+    return ok(await mapped(() => this.partners.models(bearer(authorization), oneOf('status', status, REVIEWED_MODEL_STATUSES))));
   }
 
   @Get('models/:id')

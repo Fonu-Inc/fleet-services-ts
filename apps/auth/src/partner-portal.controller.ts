@@ -229,7 +229,7 @@ export class PartnerPortalController {
   @Post('models')
   @OnResource('installer.models')
   @ApiOperation({
-    summary: 'Add a model for approval: brand, manufacturer, model, deviceType, features, wiringNotes, commands, setupSequence',
+    summary: 'Add a model for approval, or with draft: true keep it as a draft: brand, manufacturer, model, deviceType, features, wiringNotes, commands, setupSequence',
     description: `commands[] are {name, command, purpose}. purpose is one of ${COMMAND_PURPOSES.join(', ')}; left out, it is inferred from the command. Admin approves only once server_setup, reporting_interval and heartbeat each have a command. Placeholders the platform fills: {server_address}, {server_port}, {imei}, {password} (only when an SMS password is set), {interval_moving}, {interval_parked}, {heartbeat_minutes}, {apn}.`,
   })
   async createModel(@Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
@@ -245,7 +245,7 @@ export class PartnerPortalController {
 
   @Patch('models/:id')
   @OnResource('installer.models')
-  @ApiOperation({ summary: 'Edit a model. Approved models only take wiringNotes, commands ({name, command, purpose}) and setupSequence.' })
+  @ApiOperation({ summary: 'Edit a model. Approved models only take wiringNotes, commands ({name, command, purpose}) and setupSequence. A draft stays a draft unless draft: false sends it for approval; draft: true takes a waiting or rejected model back.' })
   async updateModel(@Param('id') id: string, @Body() body: PartnerModelInput, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.updateModel(bearer(authorization), id, body ?? {})), 'Model updated');
   }

@@ -48,7 +48,8 @@ export type StoredDevicePartner = {
 /** A saved command; purpose says which setup step or action it is. */
 export type PartnerModelCommand = { name: string; command: string; purpose: CommandPurpose; description?: string };
 
-export const PARTNER_MODEL_STATUSES = ['waiting', 'approved', 'rejected'] as const;
+/** draft: saved by the partner and not sent for approval; FleetPro admin does not see it. */
+export const PARTNER_MODEL_STATUSES = ['draft', 'waiting', 'approved', 'rejected'] as const;
 export type PartnerModelStatus = (typeof PARTNER_MODEL_STATUSES)[number];
 
 export const PARTNER_MODEL_FEATURES = [
