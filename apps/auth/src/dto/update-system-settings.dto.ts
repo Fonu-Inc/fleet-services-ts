@@ -138,7 +138,8 @@ class SystemSettingsRetentionDto {
 }
 
 export class SystemSettingsSecurityDto {
-  @ApiPropertyOptional({ description: 'Require two-factor for every admin account' })
+  /** Two-factor was removed. Still accepted, and ignored, so a portal that has not caught up can save its settings. */
+  @ApiPropertyOptional({ deprecated: true, description: 'Ignored: two-factor sign-in was removed.' })
   @IsOptional()
   @IsBoolean()
   requireTwoFactor?: boolean;

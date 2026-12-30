@@ -7,14 +7,14 @@ import { SystemController } from '../../../apps/auth/src/system.controller';
 import { InvalidCredentialsError } from '../../../apps/auth/src/contexts/auth/session/domain/errors/invalid-credentials.error';
 
 describe('admin sign-in', () => {
-  it.each(['systemLogin', 'systemLoginTwoFactor'] as const)('%s is behind the IP block', (method) => {
-    expect(Reflect.getMetadata(GUARDS_METADATA, SystemController.prototype[method])).toContain(IpBlockGuard);
+  it('is behind the IP block', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, SystemController.prototype.systemLogin)).toContain(IpBlockGuard);
   });
 
   it('records a failed password step for auto-block', async () => {
     const execute = vi.fn(async () => {});
     const controller = Object.assign(Object.create(SystemController.prototype), {
-      twoFactorLogin: { start: async () => { throw new InvalidCredentialsError(); } },
+      loginUseCase: { executeForAudience: async () => { throw new InvalidCredentialsError(); } },
       loginEvents: new LoginEvents({ execute } as never),
     }) as SystemController;
 

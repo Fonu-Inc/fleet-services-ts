@@ -466,11 +466,6 @@ export class AppConfigService {
     return this.config.get<string>("PERMISSION_ENFORCEMENT", "enforce") !== "log";
   }
 
-  /** Off until the admin portal has the code step, or every admin is locked out. */
-  get adminTwoFactorRequired(): boolean {
-    return this.config.get<string>("ADMIN_TWO_FACTOR", "optional") === "required";
-  }
-
   get eventSigningSecret(): string {
     return this.config.get<string>("EVENT_SIGNING_SECRET", "");
   }

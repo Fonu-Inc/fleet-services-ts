@@ -50,11 +50,11 @@ import type { TokenService } from './contexts/auth/session/domain/ports/token-se
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
 import { IpBlockGuard } from './ip-block.guard';
 import { RecordAuthEventUseCase } from './record-auth-event.use-case';
-import { ApiErrorResponse, ApiValidationErrorBody, CodeAttemptsLimited } from './dto/api-error.dto';
+import { ApiErrorResponse, ApiValidationErrorBody } from './dto/api-error.dto';
 import { ApiLoginResponse, LoginSessionResponse } from './dto/login-response.dto';
-import { LoginTwoFactorDto } from './dto/two-factor.dto';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
-import { TwoFactorLogin, challengeBody, type SecondFactor, type Session } from './two-factor-login.use-case';
+import type { Session } from './sign-in-challenge';
+import { LoginUseCase } from './contexts/auth/session/application/use-cases/login.use-case';
 import { userRules } from './auth.shared';
 import { MinResponseTime } from './min-response-time.interceptor';
 
@@ -71,7 +71,7 @@ const MEDIA_TYPES = {
 @Controller()
 export class AuthController extends BaseAuthController {
   constructor(
-    @Inject(TwoFactorLogin) private readonly twoFactorLogin: TwoFactorLogin,
+    @Inject(LoginUseCase) private readonly loginUseCase: LoginUseCase,
     @Inject(LoginEvents) private readonly loginEvents: LoginEvents,
     @Inject(RefreshUseCase) private readonly refreshUseCase: RefreshUseCase,
     @Inject(GetMeUseCase) private readonly getMeUseCase: GetMeUseCase,
@@ -162,7 +162,7 @@ export class AuthController extends BaseAuthController {
   @ApiOperation({
     summary: 'Sign in to the tenant portal',
     description:
-      'Answers with a session, or, for a user who turned two-factor on, with a challenge to finish at POST /auth/login/two-factor.',
+      'Answers with a session.',
   })
   @ApiLoginResponse()
   @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
@@ -178,56 +178,21 @@ export class AuthController extends BaseAuthController {
     @Headers(APP_CHECK_HEADER) appCheckToken?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
-    const started = await this.runAuthUseCase(() =>
-      this.loginEvents.recordingFailure(origin, payload.email, () => this.twoFactorLogin.start('tenant', payload)),
-    );
-    if (started.kind !== 'session') return challengeBody(started);
-    await this.markMobile(started.session, appCheckToken);
-    this.recordSignInLater(started.session, origin);
-    return started.session;
-  }
-
-  @Portals('public')
-  @Post('login/two-factor')
-  @MinResponseTime()
-  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
-  @ApiOperation({
-    summary: 'Finish tenant sign-in with a code',
-    description:
-      'Takes the challenge from POST /auth/login and a code from the authenticator, or a recovery code. Each challenge and each recovery code works once.',
-  })
-  @ApiCreatedResponse({ description: 'Signed in', type: LoginSessionResponse })
-  @ApiErrorResponse(400, 'The body failed validation', ApiValidationErrorBody)
-  @ApiErrorResponse(
-    401,
-    '"That code is not valid", or "This sign-in has expired; start again" for an expired, used, forged or other portal\'s challenge',
-  )
-  @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
-  @CodeAttemptsLimited()
-  async loginTwoFactor(
-    @Body(BodyOrDataPipe) payload: LoginTwoFactorDto,
-    @Req() req: { ip?: string },
-    @Headers('user-agent') userAgent?: string,
-    @Headers(APP_CHECK_HEADER) appCheckToken?: string,
-  ) {
-    const origin = loginOrigin(req, userAgent);
-    const { session, secondFactor } = await this.runAuthUseCase(() =>
-      this.loginEvents.recordingFailure(origin, null, () =>
-        this.twoFactorLogin.complete('tenant', payload.challengeToken, payload.code),
-      ),
+    const session = await this.runAuthUseCase(() =>
+      this.loginEvents.recordingFailure(origin, payload.email, () => this.loginUseCase.executeForAudience(payload, 'tenant')),
     );
     await this.markMobile(session, appCheckToken);
-    this.recordSignInLater(session, origin, secondFactor);
+    this.recordSignInLater(session, origin);
     return session;
   }
 
   /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */
-  private recordSignInLater(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
-    void this.signedIn(session, origin, secondFactor).catch((error: unknown) =>
+  private recordSignInLater(session: Session, origin: LoginOrigin) {
+    void this.signedIn(session, origin).catch((error: unknown) =>
       this.logger.warn(`sign_in_record_failed:${errorMessage(error)}`));
   }
 
-  private async signedIn(session: Session, origin: LoginOrigin, secondFactor?: SecondFactor) {
+  private async signedIn(session: Session, origin: LoginOrigin) {
     const { user } = session;
     await this.loginEvents.succeeded(user, origin);
     await this.tryRecordActivity({
@@ -239,7 +204,7 @@ export class AuthController extends BaseAuthController {
       summary: 'User signed in',
       actorId: user.id,
       actorRole: user.role,
-      metadata: { email: user.email, ...(secondFactor && { secondFactor }) },
+      metadata: { email: user.email },
     });
   }
 

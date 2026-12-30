@@ -19,10 +19,7 @@ import {
   UserNotFoundError,
 } from './contexts/auth/session';
 import { SessionExpiredError } from './contexts/auth/session/domain/errors/session-expired.error';
-import { PasskeyRefusedError } from './passkey-sign-in';
-import { InvalidChallengeError } from './two-factor-login.use-case';
-import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
-import { TwoFactorCooldownError } from './two-factor-attempts';
+import { InvalidChallengeError } from './sign-in-challenge';
 
 export const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 
@@ -36,25 +33,17 @@ export const actorRules: readonly ErrorRule[] = [
   ...accessTokenRules,
 ];
 
-export const codeCooldownRule = on(
-  TwoFactorCooldownError,
-  (e) => new HttpException({ message: e.message, retryAfterSeconds: e.retryAfterSeconds }, HttpStatus.TOO_MANY_REQUESTS),
-);
-
-/** The code tells the client to start over, where a wrong code can be tried again. */
+/** The code tells the client to start over. */
 export const expiredSignInRule = on(InvalidChallengeError, (e) => new UnauthorizedException({ message: e.message, code: e.code }));
 
 // A timed-out session carries a code so the client can say "signed out for inactivity".
 export const authRules: readonly ErrorRule[] = [
-  codeCooldownRule,
   on(MaintenanceModeError, (e) => new ServiceUnavailableException({ message: e.message, code: e.code })),
   on(AccountTypeDisabledError, (e) => new ForbiddenException({ message: e.message, code: e.code })),
   on(InvalidRefreshTokenError, (e) => new UnauthorizedException({ message: e.message, code: e.code })),
   on(SessionExpiredError, (e) => new UnauthorizedException({ message: e.message, code: e.code })),
   on(InvalidCredentialsError, (e) => new UnauthorizedException(e.message)),
   expiredSignInRule,
-  on(PasskeyRefusedError, (e) => new UnauthorizedException(e.message)),
-  on(InvalidTwoFactorCodeError, (e) => new UnauthorizedException(e.message)),
   on(EmailNotVerifiedError, (e) => new ForbiddenException(e.message)),
   on(ForbiddenError, (e) => new ForbiddenException(e.message)),
 ];
@@ -75,10 +64,6 @@ export abstract class BaseAuthController {
 
   protected withAccessToken<T>(fn: () => Promise<T>): Promise<T> {
     return rethrowAs(fn, accessTokenRules);
-  }
-
-  protected rethrowCodeCooldown(error: unknown): void {
-    if (error instanceof TwoFactorCooldownError) throw codeCooldownRule.map(error);
   }
 
   protected rethrowInvalidAccessToken(error: unknown): void {

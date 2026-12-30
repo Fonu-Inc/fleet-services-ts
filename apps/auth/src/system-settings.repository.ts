@@ -106,10 +106,9 @@ export function isPlatformCurrency(value: unknown): value is PlatformCurrency {
 /**
  * Platform-wide security posture. Enforced, not merely recorded: session
  * timeout is checked on every refresh, audit logging gates whether activity is
- * written, and two-factor is required at login when it is on.
+ * written.
  */
 export type SystemSettingsSecurity = {
-  requireTwoFactor: boolean;
   /** Idle minutes before a session is refused and destroyed. */
   sessionTimeoutMinutes: number;
   /** Idle days before a mobile app session (proven by App Check at sign-in) is refused; the app locks itself sooner. */
@@ -187,7 +186,6 @@ export function buildDefaultSystemSettings(): SystemSettings {
     security: {
       // Off by default so an upgrade does not lock every administrator out
       // before anybody has enrolled.
-      requireTwoFactor: false,
       sessionTimeoutMinutes: 30,
       mobileSessionIdleDays: DEFAULT_MOBILE_SESSION_IDLE_DAYS,
       auditLogging: true,
@@ -222,10 +220,7 @@ export function normalizeSystemSettings(settings: SystemSettings): SystemSetting
         : 24,
     },
     security: {
-      ...security,
-      // A row written before these existed must not read as two-factor
-      // enforced, which would lock out an administrator who cannot enrol yet.
-      requireTwoFactor: booleanOr(security.requireTwoFactor, false),
+      ...withoutRemovedSettings(security),
       sessionTimeoutMinutes: numberOr(security.sessionTimeoutMinutes, 30),
       mobileSessionIdleDays: numberOr(security.mobileSessionIdleDays, DEFAULT_MOBILE_SESSION_IDLE_DAYS),
       auditLogging: booleanOr(security.auditLogging, true),
@@ -277,3 +272,9 @@ export interface SystemSettingsRepository {
 }
 
 export const SYSTEM_SETTINGS_REPOSITORY = Symbol('SYSTEM_SETTINGS_REPOSITORY');
+
+/** Two-factor was removed; a row written before that still carries its switch. */
+function withoutRemovedSettings<T extends object>(security: T): Omit<T, 'requireTwoFactor'> {
+  const { requireTwoFactor: _removed, ...rest } = security as T & { requireTwoFactor?: unknown };
+  return rest;
+}

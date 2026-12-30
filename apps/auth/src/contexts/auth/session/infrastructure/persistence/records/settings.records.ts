@@ -140,7 +140,6 @@ export class SystemSettingsRecord {
     backupFrequency: 'hourly' | 'daily' | 'weekly';
   };
   security?: {
-    requireTwoFactor: boolean;
     sessionTimeoutMinutes: number;
     mobileSessionIdleDays?: number;
     auditLogging: boolean;

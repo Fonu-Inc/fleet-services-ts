@@ -10,7 +10,6 @@ import type { ActivityLogService } from '../../../apps/auth/src/activity-log.ser
 function controller(error: Error) {
   const installerLogin = {
     execute: async () => { throw error; },
-    completeTwoFactor: async () => { throw error; },
   } as unknown as InstallerLoginUseCase;
   const loginEvents = {
     recordingFailure: async (_o: unknown, _e: unknown, step: () => Promise<unknown>) => step(),
@@ -26,8 +25,5 @@ describe('Installer sign-in refusals', () => {
     const sut = controller(error);
 
     await expect(sut.login({ email: 'a@x.com', password: 'pw' }, { ip: '1.1.1.1' })).rejects.toBeInstanceOf(NotFoundException);
-    await expect(
-      sut.loginTwoFactor({ challengeToken: 't', code: '123456' }, { ip: '1.1.1.1' }),
-    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

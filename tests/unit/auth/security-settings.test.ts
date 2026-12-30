@@ -106,10 +106,9 @@ describe('Session idle timeout', () => {
 });
 
 describe('Security settings defaults', () => {
-  // Enforcing two-factor on upgrade would lock out every administrator before
-  // anybody has had the chance to enrol.
-  it('does not require two-factor out of the box', () => {
-    expect(buildDefaultSystemSettings().security.requireTwoFactor).toBe(false);
+  it('drops the removed two-factor switch from a stored row', () => {
+    const stored = { ...buildDefaultSystemSettings(), security: { ...buildDefaultSystemSettings().security, requireTwoFactor: true } } as never;
+    expect(normalizeSystemSettings(stored).security).not.toHaveProperty('requireTwoFactor');
   });
 
   it('keeps audit logging on and the timeout at thirty minutes', () => {
@@ -118,14 +117,11 @@ describe('Security settings defaults', () => {
     expect(security.sessionTimeoutMinutes).toBe(30);
   });
 
-  // A row written before the section existed must not read as two-factor
-  // enforced.
   it('fills the section on a row that predates it', () => {
     const stored = { ...buildDefaultSystemSettings(), security: undefined } as never;
     const normalized = normalizeSystemSettings(stored);
 
     expect(normalized.security).toEqual({
-      requireTwoFactor: false,
       sessionTimeoutMinutes: 30,
       mobileSessionIdleDays: 60,
       auditLogging: true,
