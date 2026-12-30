@@ -1,4 +1,6 @@
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
+  ConflictException,
   ForbiddenException,
   Body,
   Controller,
@@ -50,6 +52,12 @@ const userNotFoundRules = [
   ...accessTokenRules,
   on(UserNotFoundError, (e) => new NotFoundException(e.message)),
 ];
+
+/** Owner operators sign in with their number, so no two of them may hold the same one. */
+const phoneTakenRule = on(UniqueConstraintViolationException, (e) =>
+  e.message.includes('auth_users_sign_in_phone_unique')
+    ? new ConflictException('This phone number is already used by another account')
+    : e);
 
 @ApiTags('Profile')
 @Portals('tenant')
@@ -127,7 +135,7 @@ export class ProfileController extends BaseAuthController {
         },
       });
       return result;
-    }, userNotFoundRules);
+    }, [...userNotFoundRules, phoneTakenRule]);
   }
 
   @Post('change-password')

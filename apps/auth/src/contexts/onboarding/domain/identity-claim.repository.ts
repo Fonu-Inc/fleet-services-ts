@@ -4,6 +4,7 @@ export const IDENTITY_CLAIM_TYPES = [
   'identification_number',
   'document_hash',
   'organization_name',
+  'owner_operator_phone',
 ] as const;
 export type IdentityClaimType = (typeof IDENTITY_CLAIM_TYPES)[number];
 

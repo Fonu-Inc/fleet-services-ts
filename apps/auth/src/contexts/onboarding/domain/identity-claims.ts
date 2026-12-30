@@ -56,6 +56,11 @@ export function identityClaimsOf(
     });
   }
 
+  // Owner operators sign in with this number, so two of them can never share it.
+  if (application.applicantType === 'owner_operator' && application.organizationPhone) {
+    claims.push({ claimType: 'owner_operator_phone', claimValue: application.organizationPhone });
+  }
+
   for (const document of documents) {
     if (!document.fileHash) continue;
     claims.push({ claimType: 'document_hash', claimValue: document.fileHash });
@@ -88,6 +93,8 @@ function claimTypeLabel(type: StoredIdentityClaim['claimType']): string {
       return 'an uploaded document';
     case 'organization_name':
       return 'company name';
+    case 'owner_operator_phone':
+      return 'phone number';
   }
 }
 
