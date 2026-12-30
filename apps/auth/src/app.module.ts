@@ -673,6 +673,8 @@ import { MikroTenantRoleRepository } from './mikro-tenant-role.repository';
 import { SystemRolesUseCases, TenantRolesUseCases } from './tenant-roles.use-cases';
 import { SystemRolesController, TenantRolesController } from './tenant-roles.controller';
 import { AccessGrantCheck } from './access-grant-check';
+import { PhoneSignIn } from './phone-sign-in.use-case';
+import { PhoneSignInRepository } from './phone-sign-in.repository';
 import { LoginEvents } from './login-events';
 import { GovernanceUseCases, PermissionRemovalSweep } from './governance.use-cases';
 import { GovernanceController, StaffRolesController } from './governance.controller';
@@ -1318,6 +1320,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     TenantRolesUseCases,
     SystemRolesUseCases,
     GovernanceUseCases,
+    PhoneSignInRepository,
+    PhoneSignIn,
     LoginEvents,
     PermissionRemovalSweep,
     { provide: GRANT_CHECK, useClass: AccessGrantCheck },

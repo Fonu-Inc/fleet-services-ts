@@ -32,7 +32,7 @@ function application(id: string, overrides: Partial<StoredOnboardingApplication>
     applicantType: "owner_operator",
     organizationName: "John Okafor Haulage",
     businessEmail: `${id}@example.ng`,
-    organizationPhone: "+2348000000000",
+    organizationPhone: `+234803${String([...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 1e7).padStart(7, "0")}`,
     contactFullName: "John Okafor",
     contactRole: null,
     streetAddress: "Mazi Fedelis Street",

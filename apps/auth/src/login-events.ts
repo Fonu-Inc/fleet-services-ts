@@ -4,6 +4,7 @@ import type { AuthFailureReason } from './auth-event.repository';
 import { AccountTypeDisabledError, EmailNotVerifiedError, ForbiddenError, MaintenanceModeError } from './contexts/auth/session';
 import { RecordAuthEventUseCase } from './record-auth-event.use-case';
 import { InvalidChallengeError } from './sign-in-challenge';
+import { InvalidPhoneCodeError, PhoneCodeCooldownError } from './phone-sign-in.use-case';
 
 export type LoginOrigin = { ipAddress: string; userAgent: string | null };
 
@@ -12,12 +13,16 @@ export function loginOrigin(req: { ip?: string }, userAgent?: string): LoginOrig
 }
 
 /**
- * An expired PIN-step challenge is recorded but does not count toward the IP's
- * automatic block. A disabled or wrong-portal account does not count either:
+ * An expired PIN-step challenge or a wrong SMS code is recorded but does not
+ * count toward the IP's automatic block: the code's own tries and cooldown answer it. A disabled or wrong-portal account does not count either:
  * it is not a guessing signal.
  */
 export function loginFailureReason(error: unknown): AuthFailureReason {
-  if (error instanceof InvalidChallengeError) return 'mfa_failed';
+  if (
+    error instanceof InvalidChallengeError
+    || error instanceof InvalidPhoneCodeError
+    || error instanceof PhoneCodeCooldownError
+  ) return 'mfa_failed';
   if (
     error instanceof EmailNotVerifiedError
     || error instanceof ForbiddenError

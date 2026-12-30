@@ -17,6 +17,7 @@ import {
   Req,
   UseInterceptors,
   UseGuards,
+  Optional,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MAX_DOCUMENT_UPLOAD_BYTES, resolveClientIp, uploadLimits } from '@shared/http';
@@ -54,6 +55,8 @@ import { ApiErrorResponse, ApiValidationErrorBody } from './dto/api-error.dto';
 import { ApiLoginResponse, LoginSessionResponse } from './dto/login-response.dto';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import type { Session } from './sign-in-challenge';
+import { PhoneSignInCodeDto, PhoneSignInDto } from './dto/phone-sign-in.dto';
+import { PhoneSignIn } from './phone-sign-in.use-case';
 import { LoginUseCase } from './contexts/auth/session/application/use-cases/login.use-case';
 import { userRules } from './auth.shared';
 import { MinResponseTime } from './min-response-time.interceptor';
@@ -83,6 +86,7 @@ export class AuthController extends BaseAuthController {
     @Inject(RecordAuthEventUseCase) private readonly recordAuthEventUseCase: RecordAuthEventUseCase,
     @Inject(AppCheckVerifier) private readonly appCheck: AppCheckVerifier,
     @Inject(SESSION_STORE) private readonly sessionStore: SessionStore,
+    @Optional() @Inject(PhoneSignIn) private readonly phoneSignIn?: PhoneSignIn,
   ) {
     super(activityLogService);
   }
@@ -184,6 +188,56 @@ export class AuthController extends BaseAuthController {
     await this.markMobile(session, appCheckToken);
     this.recordSignInLater(session, origin);
     return session;
+  }
+
+  @Portals('public')
+  @Post('login/phone')
+  @MinResponseTime()
+  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
+  @ApiOperation({
+    summary: 'Owner operators: text a sign-in code to an MTN number',
+    description:
+      'Answers the same whether or not the number has an account. One code is live at a time and lasts 10 minutes; a number can ask once a minute, 5 times an hour, 10 times a day.',
+  })
+  @ApiOkResponse({ description: '{ expiresInSeconds: 600 }' })
+  @ApiErrorResponse(400, '{ message, field: "phone" }: not a Nigerian mobile number, "Use an MTN number", or the SMS could not be sent')
+  @ApiErrorResponse(429, '{ message, retryAfterSeconds }')
+  async phoneCode(@Body(BodyOrDataPipe) payload: PhoneSignInDto) {
+    const sent = await this.runAuthUseCase(() => this.phoneSignInFlow().sendCode(payload.phone));
+    return { message: 'If this number has an owner operator account, a code is on its way', ...sent };
+  }
+
+  @Portals('public')
+  @Post('login/phone/verify')
+  @MinResponseTime()
+  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
+  @ApiOperation({
+    summary: 'Owner operators: sign in with the SMS code',
+    description: 'Answers with a session, as POST /auth/login does. Five wrong codes retire the code.',
+  })
+  @ApiCreatedResponse({ description: 'Signed in', type: LoginSessionResponse })
+  @ApiErrorResponse(400, '{ message, field: "phone" }')
+  @ApiErrorResponse(401, '"The code is incorrect or has expired", "Too many incorrect attempts, request a new code", or "This sign-in has expired; start again"')
+  @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
+  @ApiErrorResponse(503, '{ message, code: "maintenance_mode" }')
+  async phoneVerify(
+    @Body(BodyOrDataPipe) payload: PhoneSignInCodeDto,
+    @Req() req: { ip?: string },
+    @Headers('user-agent') userAgent?: string,
+    @Headers(APP_CHECK_HEADER) appCheckToken?: string,
+  ) {
+    const origin = loginOrigin(req, userAgent);
+    const session = await this.runAuthUseCase(() =>
+      this.loginEvents.recordingFailure(origin, null, () => this.phoneSignInFlow().verifyCode(payload.phone, payload.code)),
+    );
+    await this.markMobile(session, appCheckToken);
+    this.recordSignInLater(session, origin);
+    return session;
+  }
+
+  private phoneSignInFlow(): PhoneSignIn {
+    if (!this.phoneSignIn) throw new ServiceUnavailableException('Phone sign-in is not available');
+    return this.phoneSignIn;
   }
 
   /** Sign-in bookkeeping (login event, new-IP alert, audit row) is ~7 DB trips; the session needn't wait for it. */

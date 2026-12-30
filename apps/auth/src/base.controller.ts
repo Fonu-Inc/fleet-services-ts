@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -20,6 +21,7 @@ import {
 } from './contexts/auth/session';
 import { SessionExpiredError } from './contexts/auth/session/domain/errors/session-expired.error';
 import { InvalidChallengeError } from './sign-in-challenge';
+import { InvalidPhoneCodeError, PhoneCodeCooldownError, PhoneNumberRefusedError } from './phone-sign-in.use-case';
 
 export const invalidTokenRule = on(InvalidAccessTokenError, (e) => new UnauthorizedException(e.message));
 
@@ -44,6 +46,9 @@ export const authRules: readonly ErrorRule[] = [
   on(SessionExpiredError, (e) => new UnauthorizedException({ message: e.message, code: e.code })),
   on(InvalidCredentialsError, (e) => new UnauthorizedException(e.message)),
   expiredSignInRule,
+  on(InvalidPhoneCodeError, (e) => new UnauthorizedException(e.message)),
+  on(PhoneCodeCooldownError, (e) => new HttpException({ message: e.message, retryAfterSeconds: e.retryAfterSeconds }, HttpStatus.TOO_MANY_REQUESTS)),
+  on(PhoneNumberRefusedError, (e) => new BadRequestException({ message: e.message, field: e.field })),
   on(EmailNotVerifiedError, (e) => new ForbiddenException(e.message)),
   on(ForbiddenError, (e) => new ForbiddenException(e.message)),
 ];
