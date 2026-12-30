@@ -184,7 +184,7 @@ export class SystemInstallersController {
 
   @Post(':id/suspend')
   @Requires('admin.installers.manage')
-  @ApiOperation({ summary: 'Suspend an installer; their sessions end and a pending invite is withdrawn' })
+  @ApiOperation({ summary: 'Suspend an installer; their sessions end and a pending invite is withdrawn; jobs.reassigned went to the next installer, jobs.noInstaller wait for a hand pick, jobs.underWay stay for FleetPro support' })
   async suspend(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.installers.suspend(bearer(authorization), id)), 'Installer suspended');
   }

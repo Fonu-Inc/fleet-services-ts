@@ -324,6 +324,15 @@ export function unassignOrder<T extends Stamped & { installerId: string | null }
   return { ...transitionOrder(order, 'unassigned', now), installerId: null, assignedAt: null };
 }
 
+/** Jobs not yet under way, which can go back to the queue for another installer. */
+export const RELEASABLE_JOB_STATUSES: readonly InstallationOrderStatus[] = ['assigned', 'scheduled', 'overdue'];
+
+/** Back to the queue with no installer, e.g. when its installer is suspended. */
+export function releaseOrder<T extends Stamped & { installerId: string | null }>(order: T, now: Date): T {
+  if (!RELEASABLE_JOB_STATUSES.includes(order.status)) throw new InvalidInstallationTransitionError(order.status, 'unassigned');
+  return { ...order, status: 'unassigned', preExceptionStatus: null, installerId: null, assignedAt: null, acceptedAt: null, updatedAt: now };
+}
+
 export const MIN_REJECTION_REASON_LENGTH = 3;
 export const MAX_REJECTION_REASON_LENGTH = 500;
 
