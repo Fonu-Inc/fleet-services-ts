@@ -23,21 +23,19 @@ import {
   ApiCreatedResponse,
 } from '@nestjs/swagger';
 import { ActivityLogService } from './activity-log.service';
-import { accessTokenRules, BaseAuthController, codeCooldownRule, expiredSignInRule } from './base.controller';
+import { accessTokenRules, BaseAuthController } from './base.controller';
 import { BodyOrDataPipe } from './body-or-data.pipe';
-import { ApiErrorResponse, CodeAttemptsLimited } from './dto/api-error.dto';
+import { ApiErrorResponse } from './dto/api-error.dto';
 import { ChangeSystemPasswordUseCase, UserNotFoundError, InvalidSettingsError } from './contexts/auth/session';
 import { AuthResponse, SystemHealthResponse, SystemSettingsResponse } from './dto/auth.schema';
 import { ChangeSystemPasswordDto } from './dto/change-system-password.dto';
-import { ApiAdminLoginResponse, EnrolledSessionResponse } from './dto/login-response.dto';
+import { ApiAdminLoginResponse } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateSystemSettingsDto } from './dto/update-system-settings.dto';
 import { GetSystemHealthUseCase } from './get-system-health.use-case';
 import { GetSystemSettingsUseCase } from './get-system-settings.use-case';
 import { Portals, OnResource, SignedIn } from '@shared/access';
-import { TwoFactorLogin, challengeBody } from './two-factor-login.use-case';
-import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
-import { LoginTwoFactorDto } from './dto/two-factor.dto';
+import { LoginUseCase } from './contexts/auth/session/application/use-cases/login.use-case';
 import { IpBlockGuard } from './ip-block.guard';
 import { LoginEvents, loginOrigin, type LoginOrigin } from './login-events';
 import { LoginRateLimitGuard } from './login-rate-limit.guard';
@@ -53,7 +51,7 @@ import { MinResponseTime } from './min-response-time.interceptor';
 @Controller('system')
 export class SystemController extends BaseAuthController {
   constructor(
-    @Inject(TwoFactorLogin) private readonly twoFactorLogin: TwoFactorLogin,
+    @Inject(LoginUseCase) private readonly loginUseCase: LoginUseCase,
     @Inject(LoginEvents) private readonly loginEvents: LoginEvents,
     @Inject(ChangeSystemPasswordUseCase) private readonly changeSystemPasswordUseCase: ChangeSystemPasswordUseCase,
     @Inject(GetSystemSettingsUseCase) private readonly getSystemSettingsUseCase: GetSystemSettingsUseCase,
@@ -85,47 +83,12 @@ export class SystemController extends BaseAuthController {
     @Body(BodyOrDataPipe) payload: LoginDto,
     @Req() req: { ip?: string },
     @Headers('user-agent') userAgent?: string,
-  ): Promise<AuthResponse | Record<string, unknown>> {
-    const origin = loginOrigin(req, userAgent);
-    const started = await this.runAuthUseCase(() =>
-      this.loginEvents.recordingFailure(origin, payload.email, () => this.twoFactorLogin.start('system', payload)),
-    );
-    if (started.kind === 'session') return this.signedIn(started.session, origin);
-    return challengeBody(started);
-  }
-
-  @Portals('public')
-  @Post('login/two-factor')
-  @MinResponseTime()
-  @UseGuards(LoginRateLimitGuard, IpBlockGuard)
-  @ApiOperation({
-    summary: 'Complete admin sign-in with a code',
-    description:
-      'Takes the challenge from the password step and a code from the authenticator, or a recovery code. On first enrolment it also returns the recovery codes, shown once.',
-  })
-  @ApiCreatedResponse({ description: 'Signed in', type: EnrolledSessionResponse })
-  @ApiErrorResponse(
-    401,
-    '"That code is not valid", or "This sign-in has expired; start again" for an expired, used, forged or other portal\'s challenge',
-  )
-  @ApiErrorResponse(403, '"Sign in is not available right now. Please try again later."')
-  @CodeAttemptsLimited()
-  async systemLoginTwoFactor(
-    @Body(BodyOrDataPipe) payload: LoginTwoFactorDto,
-    @Req() req: { ip?: string },
-    @Headers('user-agent') userAgent?: string,
   ) {
     const origin = loginOrigin(req, userAgent);
-    return rethrowAs(async () => {
-      const { session } = await this.loginEvents.recordingFailure(origin, null, () =>
-        this.twoFactorLogin.complete('system', payload.challengeToken, payload.code),
-      );
-      return await this.signedIn(session, origin);
-    }, [
-      codeCooldownRule,
-      expiredSignInRule,
-      on(InvalidTwoFactorCodeError, (e) => new UnauthorizedException(e.message)),
-    ]);
+    const session = await this.runAuthUseCase(() =>
+      this.loginEvents.recordingFailure(origin, payload.email, () => this.loginUseCase.executeForAudience(payload, 'system')),
+    );
+    return this.signedIn(session, origin);
   }
 
   private async signedIn<T extends { user: { id: string; tenantId: string; role: string; email: string } }>(

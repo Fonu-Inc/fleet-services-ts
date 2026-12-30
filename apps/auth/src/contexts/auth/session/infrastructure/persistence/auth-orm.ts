@@ -55,7 +55,6 @@ import {
   PasswordResetRecordSchema,
   TenantSuspensionRecordSchema,
   TenantTerminationRecordSchema,
-  TwoFactorEnrolmentRecordSchema,
 } from './records/identity.records';
 import {
   MailMessageRecordSchema,
@@ -253,8 +252,7 @@ async function initAuthOrm(cfg: DbConfig) {
       OrganizationSettingsRecordSchema,
       SystemSettingsRecordSchema,
       AiGovernanceRecordSchema,
-      TwoFactorEnrolmentRecordSchema,
-      TenantTerminationRecordSchema,
+          TenantTerminationRecordSchema,
       TenantSuspensionRecordSchema,
       AiRequestLogRecordSchema,
       ActivityLogRecordSchema,

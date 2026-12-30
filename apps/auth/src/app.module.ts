@@ -363,7 +363,6 @@ import { InstallerJobWorkController } from './installer-job-work.controller';
 import { InstallerDeviceRequestsController } from './installer-device-requests.controller';
 import { InstallerNotificationsController } from './installer-notifications.controller';
 import { InstallerSettingsController } from './installer-settings.controller';
-import { InstallerPasskeysController } from './installer-passkeys.controller';
 import { InternalInstallersController } from './internal-installers.controller';
 import { InternalNotificationRecipientsController } from './internal-notification-recipients.controller';
 import { InternalDeviceInsightsController } from './internal-device-insights.controller';
@@ -426,24 +425,10 @@ import {
   ListAuditLogUseCase,
   VerifyAuditChainsUseCase,
 } from './audit-log.use-cases';
-import { TwoFactorController } from './two-factor.controller';
 import { PinController } from './pin.controller';
 import { InMemoryPinRepository, MikroPinRepository, PIN_REPOSITORY } from './pin.repository';
 import { PinLogin } from './pin-login.use-case';
-import { InMemoryPasskeyRepository, MikroPasskeyRepository, PASSKEY_REPOSITORY } from './passkey.repository';
-import { PasskeyUseCases } from './passkeys.use-cases';
 import { PinUseCases } from './pin.use-cases';
-import { TWO_FACTOR_REPOSITORY } from './two-factor.repository';
-import {
-  InMemoryTwoFactorRepository,
-  MikroTwoFactorRepository,
-} from './mikro-two-factor.repository';
-import {
-  BeginTwoFactorEnrolmentUseCase,
-  ConfirmTwoFactorEnrolmentUseCase,
-  DisableTwoFactorUseCase,
-  GetTwoFactorStatusUseCase,
-} from './two-factor.use-cases';
 import { SystemSessionPolicyAdapter } from './system-session-policy.adapter';
 import { SESSION_POLICY_READER } from './contexts/auth/session/domain/ports/session-policy.port';
 import { REGISTRATION_POLICY } from './contexts/onboarding/domain/ports/registration-policy.port';
@@ -688,7 +673,6 @@ import { MikroTenantRoleRepository } from './mikro-tenant-role.repository';
 import { SystemRolesUseCases, TenantRolesUseCases } from './tenant-roles.use-cases';
 import { SystemRolesController, TenantRolesController } from './tenant-roles.controller';
 import { AccessGrantCheck } from './access-grant-check';
-import { TwoFactorLogin } from './two-factor-login.use-case';
 import { LoginEvents } from './login-events';
 import { GovernanceUseCases, PermissionRemovalSweep } from './governance.use-cases';
 import { GovernanceController, StaffRolesController } from './governance.controller';
@@ -1072,7 +1056,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     InstallerDeviceRequestsController,
     InstallerNotificationsController,
     InstallerSettingsController,
-    InstallerPasskeysController,
     InstallerSupportController,
     InternalInstallersController,
     InternalNotificationRecipientsController,
@@ -1112,7 +1095,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     SystemAiController,
     SystemAuditController,
     TenantAuditLogController,
-    TwoFactorController,
     PinController,
     CommunicationRatesController,
     OrganisationUpgradesController,
@@ -1259,21 +1241,8 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     TenantAuditLogUseCases,
     GetAuditFilterOptionsUseCase,
     VerifyAuditChainsUseCase,
-    BeginTwoFactorEnrolmentUseCase,
-    ConfirmTwoFactorEnrolmentUseCase,
-    DisableTwoFactorUseCase,
-    GetTwoFactorStatusUseCase,
     PinUseCases,
     PinLogin,
-    PasskeyUseCases,
-    InMemoryPasskeyRepository,
-    MikroPasskeyRepository,
-    {
-      provide: PASSKEY_REPOSITORY,
-      inject: [InMemoryPasskeyRepository, MikroPasskeyRepository, AppConfigService],
-      useFactory: (inMemory: InMemoryPasskeyRepository, mikro: MikroPasskeyRepository, config: AppConfigService) =>
-        config.persistence.backend === 'in-memory' ? inMemory : mikro,
-    },
     { provide: AppCheckVerifier, inject: [AppConfigService], useFactory: (config: AppConfigService) => new AppCheckVerifier(config.appCheck) },
     InMemoryPinRepository,
     MikroPinRepository,
@@ -1282,17 +1251,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
       inject: [InMemoryPinRepository, MikroPinRepository, AppConfigService],
       useFactory: (inMemory: InMemoryPinRepository, mikro: MikroPinRepository, config: AppConfigService) =>
         config.persistence.backend === 'in-memory' ? inMemory : mikro,
-    },
-    InMemoryTwoFactorRepository,
-    MikroTwoFactorRepository,
-    {
-      provide: TWO_FACTOR_REPOSITORY,
-      inject: [InMemoryTwoFactorRepository, MikroTwoFactorRepository, AppConfigService],
-      useFactory: (
-        inMemory: InMemoryTwoFactorRepository,
-        mikro: MikroTwoFactorRepository,
-        config: AppConfigService,
-      ) => (config.persistence.backend === 'in-memory' ? inMemory : mikro),
     },
     SystemSessionPolicyAdapter,
     { provide: SESSION_POLICY_READER, useExisting: SystemSessionPolicyAdapter },
@@ -1360,7 +1318,6 @@ import { ExportBundleRatesUseCase } from './export-bundle-rates.use-case';
     TenantRolesUseCases,
     SystemRolesUseCases,
     GovernanceUseCases,
-    TwoFactorLogin,
     LoginEvents,
     PermissionRemovalSweep,
     { provide: GRANT_CHECK, useClass: AccessGrantCheck },

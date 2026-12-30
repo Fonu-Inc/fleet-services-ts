@@ -1,11 +1,8 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { totpCodeAt } from '@shared/crypto';
 import { seedAdminPricing } from '../../support/admin-pricing';
-import { softwareAuthenticator } from '../../unit/auth/software-authenticator';
 
 // Its own app, so refusals and failed logins elsewhere never trip the IP
 // block these sign-ins go through.
@@ -18,16 +15,9 @@ describe('Installer portal over HTTP (auth)', () => {
   const email = 'field.installer@example.com';
   const password = 'Installer123!';
   const portal = 'https://installer.example.com';
-  const passkey = softwareAuthenticator();
   const previous = { ...process.env };
 
   const http = () => request(app.getHttpServer());
-  const passkeySignIn = async () => {
-    const step = await http().post('/auth/installer/login').send({ email, password });
-    return http().post('/auth/installer/login/passkey')
-      .send({ challengeToken: step.body.challengeToken, credential: passkey.get(step.body.passkey, portal) });
-  };
-
   beforeAll(async () => {
     Object.assign(process.env, {
       PERSISTENCE_BACKEND: 'in-memory',
@@ -289,62 +279,12 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(pool.body.data).toMatchObject({ availability: 'available' });
   });
 
-  it('adds a passkey right after a password sign-in, and is then asked for it after the password', async () => {
-    const auth = { Authorization: `Bearer ${installerToken}` };
-    const start = await http().post('/auth/installer/passkeys/start').set(auth).send({});
-    const added = await http().post('/auth/installer/passkeys').set(auth).send({ credential: passkey.create(start.body.data, portal) });
-    const again = await http().post('/auth/installer/passkeys').set(auth).send({ credential: passkey.create(start.body.data, portal) });
-    const bad = await http().post('/auth/installer/passkeys').set(auth).send({ credential: {} });
-    const { recoveryCodes, ...row } = added.body.data;
-
-    expect([start.status, added.status, again.status, bad.status]).toEqual([201, 201, 422, 400]);
-    expect(start.body.data).toMatchObject({ rp: { id: 'installer.example.com' }, user: { name: email }, excludeCredentials: [] });
-    expect(row).toEqual({ id: expect.any(String), name: 'Passkey', createdAt: expect.any(String), lastUsedAt: null });
-    expect(recoveryCodes).toHaveLength(8);
-    expect(again.body).toMatchObject({ code: 'passkey_expired' });
-
-    const step = await http().post('/auth/installer/login').send({ email, password });
-    expect(step.body).toEqual({
-      twoFactorRequired: true, step: 'code', challengeToken: expect.any(String), methods: ['passkey', 'recovery_code'],
-      passkey: { challenge: expect.any(String), timeout: 300000, rpId: 'installer.example.com', allowCredentials: [{ type: 'public-key', id: passkey.id }], userVerification: 'required' },
-    });
-    const session = await passkeySignIn();
-    expect(session.status).toBe(201);
-    expect(Object.keys(session.body).sort()).toEqual(['accessToken', 'expiresIn', 'refreshToken', 'user']);
-
-    // Tokens carry whole seconds, so a refresh within the same one gives the same token back.
-    await sleep(1000);
-    const refreshed = await http().post('/auth/refresh').send({ refreshToken: session.body.refreshToken });
-    const later = { Authorization: `Bearer ${refreshed.body.accessToken}` };
-    const list = await http().get('/auth/installer/passkeys').set(later);
-    const asked = await http().post('/auth/installer/passkeys/start').set(later).send({});
-    const wrong = await http().post('/auth/installer/passkeys/start').set(later).send({ currentPassword: 'nope' });
-    const right = await http().post('/auth/installer/passkeys/start').set(later).send({ currentPassword: password });
-    expect(list.body.data).toEqual([{ ...row, lastUsedAt: expect.any(String) }]);
-    expect([asked.status, asked.body.code]).toEqual([422, 'password_required']);
-    expect([wrong.status, wrong.body.code]).toEqual([422, 'wrong_password']);
-    expect(right.status).toBe(201);
-  });
-
-  it('has no sign-in without a password, and refuses a bad passkey, a missing one to remove, and passkeys without a token', async () => {
-    const auth = { Authorization: `Bearer ${installerToken}` };
-    const { challengeToken, passkey: options } = (await http().post('/auth/installer/login').send({ email, password })).body;
-    const finish = (body: object) => http().post('/auth/installer/login/passkey').send(body);
-    const none = await finish({ challengeToken: 'made.up', credential: passkey.get(options, portal) });
-    const stranger = await finish({ challengeToken, credential: softwareAuthenticator().get(options, portal) });
-    const genuine = await finish({ challengeToken, credential: passkey.get(options, portal) });
-    const replay = await finish({ challengeToken, credential: passkey.get(options, portal) });
-    const missing = await http().delete('/auth/installer/passkeys/nope').set(auth);
-    const staff = await http().get('/auth/installer/passkeys').set('Authorization', `Bearer ${staffToken}`);
-
-    expect([none.status, none.body.code]).toEqual([401, 'sign_in_expired']);
-    expect([stranger.status, stranger.body.message, stranger.body.code]).toEqual([401, 'That passkey did not work. Try again or use another way.', undefined]);
-    expect(genuine.status).toBe(201);
-    expect([replay.status, replay.body.message, replay.body.code]).toEqual([401, 'This sign-in has expired; start again', 'sign_in_expired']);
-    expect((await http().post('/auth/installer/login/passkey/start').send({})).status).toBe(404);
-    expect([missing.status, missing.body.message]).toEqual([404, 'Passkey not found']);
-    expect(staff.status).toBe(404);
-    expect((await http().get('/auth/installer/passkeys')).status).toBe((await http().get('/auth/installer/profile')).status);
+  it('signs in with the password alone, and has no second-factor routes left', async () => {
+    const plain = await http().post('/auth/installer/login').send({ email, password });
+    expect(Object.keys(plain.body).sort()).toEqual(['accessToken', 'expiresIn', 'refreshToken', 'user']);
+    for (const path of ['/auth/installer/login/two-factor', '/auth/installer/login/two-factor/skip', '/auth/installer/login/passkey', '/auth/installer/passkeys/start']) {
+      expect((await http().post(path).send({})).status).toBe(404);
+    }
   });
 
   it('changes its password: a wrong current one answers 401 like the system route, a right one returns a new session', async () => {
@@ -365,44 +305,16 @@ describe('Installer portal over HTTP (auth)', () => {
     expect(back.status).toBe(201);
   });
 
-  it('keeps its passkey after a password change, until it is removed', async () => {
-    const session = await passkeySignIn();
-    expect(session.status).toBe(201);
-    const auth = { Authorization: `Bearer ${session.body.accessToken}` };
-    const [{ id }] = (await http().get('/auth/installer/passkeys').set(auth)).body.data;
-
-    expect((await http().delete(`/auth/installer/passkeys/${id}`).set(auth)).status).toBe(204);
-    const plain = await http().post('/auth/installer/login').send({ email, password });
-    expect(plain.body.accessToken).toBeTruthy();
-  });
-
-  it('takes the app through the two-factor offer, then the PIN', async () => {
+  it('takes the app straight from the password to the PIN', async () => {
     const login = () => http().post('/auth/installer/login').send({ email, password, pinStep: true });
-    const twoFactor = (body: object) => http().post('/auth/installer/login/two-factor').send(body);
-    const skip = (challengeToken: string) => http().post('/auth/installer/login/two-factor/skip').send({ challengeToken });
 
-    const skipped = await skip((await login()).body.challengeToken);
-    expect(skipped.body).toEqual({ pinRequired: true, step: 'set_pin', challengeToken: expect.any(String) });
-    expect((await http().post('/auth/installer/login/pin').send({ challengeToken: skipped.body.challengeToken, pin: '1234' })).body.accessToken).toBeTruthy();
+    const first = await login();
+    expect(first.body).toEqual({ pinRequired: true, step: 'set_pin', challengeToken: expect.any(String) });
+    expect((await http().post('/auth/installer/login/pin').send({ challengeToken: first.body.challengeToken, pin: '1234' })).body.accessToken).toBeTruthy();
 
-    const offer = await login();
-    expect(offer.body).toEqual({
-      twoFactorRequired: true, step: 'enrolment', optional: true, challengeToken: expect.any(String),
-      enrolment: { secret: expect.any(String), otpauthUri: expect.stringMatching(/^otpauth:/) },
-    });
-    const { challengeToken, enrolment } = offer.body;
-    const wrong = await twoFactor({ challengeToken, code: '000000' });
-    expect([wrong.status, wrong.body.message, wrong.body.code]).toEqual([401, 'That code is not valid', undefined]);
-    const on = await twoFactor({ challengeToken, code: totpCodeAt(enrolment.secret, Date.now()) });
-    expect(on.body).toEqual({ pinRequired: true, step: 'pin', challengeToken: expect.any(String), recoveryCodes: expect.any(Array) });
-
-    const owed = await login();
-    expect(owed.body).toEqual({ twoFactorRequired: true, step: 'code', challengeToken: expect.any(String), methods: ['authenticator', 'recovery_code'] });
-    const refused = await skip(owed.body.challengeToken);
-    expect([refused.status, refused.body.code]).toEqual([401, 'sign_in_expired']);
-    const pin = await twoFactor({ challengeToken: owed.body.challengeToken, code: on.body.recoveryCodes[0] });
-    expect(pin.body).toEqual({ pinRequired: true, step: 'pin', challengeToken: expect.any(String) });
-    expect((await http().post('/auth/installer/login/pin').send({ challengeToken: pin.body.challengeToken, pin: '1234' })).body.accessToken).toBeTruthy();
+    const next = await login();
+    expect(next.body).toEqual({ pinRequired: true, step: 'pin', challengeToken: expect.any(String) });
+    expect((await http().post('/auth/installer/login/pin').send({ challengeToken: next.body.challengeToken, pin: '1234' })).body.accessToken).toBeTruthy();
   });
 
   it('cannot sign in once suspended', async () => {

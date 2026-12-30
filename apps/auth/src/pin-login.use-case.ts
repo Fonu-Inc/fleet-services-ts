@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
-import { PASSWORD_HASHER } from './contexts/auth/session';
+import { PASSWORD_HASHER, USER_REPOSITORY } from './contexts/auth/session';
+import { LoginUseCase } from './contexts/auth/session/application/use-cases/login.use-case';
 import type { AuthUser } from './contexts/auth/session/domain/entities/auth-user.entity';
 import type { PasswordHasher } from './contexts/auth/session/domain/ports/password-hasher.port';
+import type { UserRepository } from './contexts/auth/session/domain/ports/user-repository.port';
 import { PIN_REPOSITORY, type PinRepository } from './pin.repository';
 import { PIN_ATTEMPT_LIMIT, WrongPinError } from './pin.use-cases';
-import { issueChallengeToken, readChallengeToken } from './two-factor-login';
-import { InvalidChallengeError, TwoFactorLogin, type PinChallenge } from './two-factor-login.use-case';
+import { InvalidChallengeError, admitAgain, issueChallengeToken, readChallengeToken, type PinChallenge } from './sign-in-challenge';
 
 const STEP_AUDIENCES = { pin: 'installer-login-pin', set_pin: 'installer-login-set-pin' } as const;
 
@@ -18,23 +19,24 @@ export class PinLogin {
   constructor(
     @Inject(PIN_REPOSITORY) private readonly pins: PinRepository,
     @Inject(PASSWORD_HASHER) private readonly hasher: PasswordHasher,
-    @Inject(TwoFactorLogin) private readonly twoFactor: TwoFactorLogin,
+    @Inject(USER_REPOSITORY) private readonly users: UserRepository,
+    @Inject(LoginUseCase) private readonly login: LoginUseCase,
     @Inject(AppConfigService) private readonly config: AppConfigService,
   ) {}
 
-  /** Only once the second factor is settled: whoever holds this challenge needs nothing but the PIN. */
-  async begin(user: AuthUser, ttlSeconds?: number): Promise<PinChallenge> {
+  /** Right after the password: whoever holds this challenge needs nothing but the PIN. */
+  async begin(user: AuthUser): Promise<PinChallenge> {
     const stored = await this.pins.findForLogin(user.id);
     const step = stored ? 'pin' : 'set_pin';
     const challenge = { userId: user.id, audience: STEP_AUDIENCES[step], version: stored?.version ?? 0 };
-    return { kind: 'pin', step, challengeToken: issueChallengeToken(challenge, this.config.auth.jwtSecret, Date.now(), ttlSeconds) };
+    return { kind: 'pin', step, challengeToken: issueChallengeToken(challenge, this.config.auth.jwtSecret) };
   }
 
   async read(challengeToken: string): Promise<PinStep> {
     const challenge = readChallengeToken(challengeToken, this.config.auth.jwtSecret);
     const step = (['pin', 'set_pin'] as const).find((s) => STEP_AUDIENCES[s] === challenge?.audience);
     if (!challenge || !step) throw new InvalidChallengeError();
-    return { user: await this.twoFactor.admit('installer', challenge.userId), step, version: challenge.version };
+    return { user: await admitAgain(this.users, this.login, 'installer', challenge.userId), step, version: challenge.version };
   }
 
   /** Works once: a right PIN, or the fifth wrong one, spends the challenge and the next sign-in starts from the password. */

@@ -104,38 +104,6 @@ export const TenantSuspensionRecordSchema = new EntitySchema<TenantSuspensionRec
   },
 });
 
-export class TwoFactorEnrolmentRecord {
-  userId!: string;
-  secretCiphertext!: string;
-  confirmedAt?: Date | null;
-  recoveryCodeHashes!: string[];
-  lastUsedStep?: number | null;
-  version!: number;
-  failedCodeCount?: number;
-  codesBlockedUntil?: Date | null;
-  failedCodesSince?: Date | null;
-  createdAt!: Date;
-  updatedAt!: Date;
-}
-
-export const TwoFactorEnrolmentRecordSchema = new EntitySchema<TwoFactorEnrolmentRecord>({
-  class: TwoFactorEnrolmentRecord,
-  tableName: 'auth_two_factor_enrolments',
-  properties: {
-    userId: { fieldName: 'user_id', type: 'string', length: 64, primary: true },
-    secretCiphertext: { fieldName: 'secret_ciphertext', type: 'text' },
-    confirmedAt: { fieldName: 'confirmed_at', type: 'datetime', nullable: true },
-    recoveryCodeHashes: { fieldName: 'recovery_code_hashes', type: 'json', defaultRaw: "'[]'" },
-    lastUsedStep: { fieldName: 'last_used_step', type: 'integer', nullable: true },
-    version: { fieldName: 'version', type: 'integer', defaultRaw: '0' },
-    failedCodeCount: { fieldName: 'failed_code_count', type: 'integer', defaultRaw: '0' },
-    codesBlockedUntil: { fieldName: 'codes_blocked_until', type: 'datetime', nullable: true },
-    failedCodesSince: { fieldName: 'failed_codes_since', type: 'datetime', nullable: true },
-    createdAt: { fieldName: 'created_at', type: 'datetime', defaultRaw: 'now()' },
-    updatedAt: { fieldName: 'updated_at', type: 'datetime', onUpdate: () => new Date(), defaultRaw: 'now()' },
-  },
-});
-
 export class AuthUserRecord {
   id!: string;
   email!: string;

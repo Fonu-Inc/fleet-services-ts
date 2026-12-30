@@ -2,11 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { resolveClientIp } from '@shared/http';
 import type { AuthFailureReason } from './auth-event.repository';
 import { AccountTypeDisabledError, EmailNotVerifiedError, ForbiddenError, MaintenanceModeError } from './contexts/auth/session';
-import { PasskeyRefusedError } from './passkey-sign-in';
 import { RecordAuthEventUseCase } from './record-auth-event.use-case';
-import { InvalidChallengeError, LoginCodeRefusedError } from './two-factor-login.use-case';
-import { InvalidTwoFactorCodeError } from './two-factor.use-cases';
-import { TwoFactorCooldownError } from './two-factor-attempts';
+import { InvalidChallengeError } from './sign-in-challenge';
 
 export type LoginOrigin = { ipAddress: string; userAgent: string | null };
 
@@ -15,19 +12,12 @@ export function loginOrigin(req: { ip?: string }, userAgent?: string): LoginOrig
 }
 
 /**
- * A wrong code is recorded but does not count toward the IP's automatic
- * block: the account's own cooldown answers it, and a block at the third
- * failure would pre-empt that cooldown. A refused passkey does not count
- * either: it cannot be guessed. A disabled or wrong-portal account
- * does not count either: it is not a guessing signal.
+ * An expired PIN-step challenge is recorded but does not count toward the IP's
+ * automatic block. A disabled or wrong-portal account does not count either:
+ * it is not a guessing signal.
  */
 export function loginFailureReason(error: unknown): AuthFailureReason {
-  if (
-    error instanceof InvalidChallengeError
-    || error instanceof InvalidTwoFactorCodeError
-    || error instanceof TwoFactorCooldownError
-    || error instanceof PasskeyRefusedError
-  ) return 'mfa_failed';
+  if (error instanceof InvalidChallengeError) return 'mfa_failed';
   if (
     error instanceof EmailNotVerifiedError
     || error instanceof ForbiddenError
@@ -65,11 +55,10 @@ export class LoginEvents {
   }
 
   private async failed(error: unknown, origin: LoginOrigin, email: string | null): Promise<void> {
-    const user = error instanceof LoginCodeRefusedError || error instanceof PasskeyRefusedError ? error.user : null;
     await this.events.execute({
-      tenantId: user?.tenantId ?? null,
-      userId: user?.id ?? null,
-      email: user?.email ?? email,
+      tenantId: null,
+      userId: null,
+      email,
       eventType: 'login',
       status: 'failed',
       failureReason: loginFailureReason(error),

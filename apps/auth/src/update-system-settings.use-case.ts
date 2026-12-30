@@ -61,7 +61,6 @@ export type UpdateSystemSettingsCommand = {
     internationalCurrency?: boolean;
   };
   security?: {
-    requireTwoFactor?: boolean;
     sessionTimeoutMinutes?: number;
     mobileSessionIdleDays?: number;
     auditLogging?: boolean;
@@ -160,8 +159,6 @@ export class UpdateSystemSettingsUseCase {
           current.features.internationalCurrency,
       },
       security: {
-        requireTwoFactor:
-          command.security?.requireTwoFactor ?? current.security.requireTwoFactor,
         sessionTimeoutMinutes:
           command.security?.sessionTimeoutMinutes ?? current.security.sessionTimeoutMinutes,
         mobileSessionIdleDays:

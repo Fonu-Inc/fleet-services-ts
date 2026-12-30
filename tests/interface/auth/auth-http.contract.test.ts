@@ -271,19 +271,15 @@ describe('Auth HTTP contract', () => {
     expect(meRes.body.mobileSessionIdleDays).toBe(60);
   });
 
-  // Every auth controller relies on the global "auth" prefix, so one that
-  // names the prefix itself lands on /auth/auth/... and 404s. Unit tests over
-  // the use cases cannot see that; only a real request can.
-  it('GET /auth/two-factor is reachable at the documented path', async () => {
+  it('has no two-factor routes left', async () => {
     const login = await seedEnterpriseAdmin('twofactorpath@contract.com');
-    expect(login.status).toBe(201);
-
     const res = await request(app.getHttpServer())
       .get('/auth/two-factor')
       .set('Authorization', `Bearer ${login.body.accessToken}`);
 
-    expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ enrolled: false, pendingConfirmation: false });
+    expect(Object.keys(login.body).sort()).toEqual(['accessToken', 'expiresIn', 'refreshToken', 'user']);
+    expect(res.status).toBe(404);
+    expect((await request(app.getHttpServer()).post('/auth/login/two-factor').send({})).status).toBe(404);
   });
 
   it('POST /auth/login rejects wrong credentials', async () => {
