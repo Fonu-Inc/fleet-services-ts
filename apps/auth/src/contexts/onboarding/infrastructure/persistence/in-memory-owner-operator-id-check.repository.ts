@@ -3,6 +3,7 @@ import {
   applicantMatchesStatuses,
   newestAttempt,
   reviewApplicantState,
+  reviewSubject,
   type KycReviewApplicant,
   type KycReviewCounts,
 } from '@auth/onboarding/domain/kyc-review-applicant';
@@ -45,13 +46,16 @@ export class InMemoryOwnerOperatorIdCheckRepository implements OwnerOperatorIdCh
   async listApplicants(filter: IdCheckListFilter, window: number) {
     const q = filter.q?.trim().toLowerCase();
     const byApplication = new Map<string, KycReviewApplicant>();
-    const entry = (applicationId: string, applicantType: KycReviewApplicant['applicantType']) => {
-      const found = byApplication.get(applicationId) ?? { applicationId, applicantType, identity: [], vehicles: [] };
-      byApplication.set(applicationId, found);
+    const entry = (subject: ReturnType<typeof reviewSubject>, applicantType: KycReviewApplicant['applicantType']) => {
+      const key = subject.applicationId ?? `tenant:${subject.tenantId}`;
+      const found = byApplication.get(key) ?? { ...subject, applicantType, identity: [], vehicles: [] };
+      byApplication.set(key, found);
       return found;
     };
-    for (const check of this.newestFirst()) entry(check.applicationId, 'owner_operator').identity.push(structuredClone(check));
-    for (const check of this.vehicleChecks?.all() ?? []) entry(check.applicationId, check.applicantType).vehicles.push(check);
+    for (const check of this.newestFirst()) {
+      entry({ applicationId: check.applicationId, tenantId: null }, 'owner_operator').identity.push(structuredClone(check));
+    }
+    for (const check of this.vehicleChecks?.all() ?? []) entry(reviewSubject(check), check.applicantType).vehicles.push(check);
     const applicants = [...byApplication.values()]
       .filter((a) => [...a.identity, ...a.vehicles].some((check) => check.outcome !== 'passed'))
       .filter((a) => !filter.applicantType || a.applicantType === filter.applicantType)

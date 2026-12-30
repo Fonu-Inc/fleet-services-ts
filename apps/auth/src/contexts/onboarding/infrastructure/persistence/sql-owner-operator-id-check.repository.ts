@@ -40,6 +40,8 @@ const toCheck = (r: Row): StoredOwnerOperatorIdCheck => ({
 const STATE = `case when verified_at is not null or outcome = 'passed' then 'verified'
   when outcome = 'review' then 'manual_review' else 'failed' end`;
 
+/** Papers of a tenant with no onboarding application are grouped by tenant. */
+const VEHICLE_SUBJECT = `coalesce(application_id, 'tenant:' || tenant_id)`;
 const like = (q: string) => `%${q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 @Injectable()
@@ -114,25 +116,26 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
       ...statuses.filter((s) => s === 'manual_review' || s === 'verified'),
     ];
     const latest = `with attempts as (
-        select id, application_id, '' as group_key, outcome, verified_at, created_at, applicant_name, email,
-          'owner_operator'::varchar as applicant_type
+        select id, application_id as subject_key, application_id, null::varchar as tenant_id, '' as group_key, outcome, verified_at,
+          created_at, applicant_name, email, 'owner_operator'::varchar as applicant_type
         from onboarding_id_checks
         union all
-        select id, application_id, vehicle_id || ':' || document_type, outcome, verified_at, created_at, applicant_name, email, applicant_type
+        select id, ${VEHICLE_SUBJECT}, application_id, tenant_id, vehicle_id || ':' || document_type, outcome, verified_at,
+          created_at, applicant_name, email, applicant_type
         from onboarding_vehicle_checks
       ), heads as (
-        select distinct on (application_id, group_key) application_id, ${STATE} as state
-        from attempts order by application_id, group_key, created_at desc, id desc
+        select distinct on (subject_key, group_key) subject_key, ${STATE} as state
+        from attempts order by subject_key, group_key, created_at desc, id desc
       ), newest as (
-        select distinct on (application_id) application_id, id, applicant_name, email, applicant_type, created_at
-        from attempts order by application_id, created_at desc, id desc
+        select distinct on (subject_key) subject_key, application_id, tenant_id, id, applicant_name, email, applicant_type, created_at
+        from attempts order by subject_key, created_at desc, id desc
       ), grouped as (
-        select n.application_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at,
+        select n.subject_key, n.application_id, n.tenant_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at,
           case when bool_or(h.state = 'failed') then 'failed'
             when bool_or(h.state = 'manual_review') then 'manual_review' else 'verified' end as state
-        from newest n join heads h on h.application_id = n.application_id
-        where exists (select 1 from attempts f where f.application_id = n.application_id and f.outcome <> 'passed')
-        group by n.application_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at
+        from newest n join heads h on h.subject_key = n.subject_key
+        where exists (select 1 from attempts f where f.subject_key = n.subject_key and f.outcome <> 'passed')
+        group by n.subject_key, n.application_id, n.tenant_id, n.id, n.applicant_name, n.email, n.applicant_type, n.created_at
       ), applicants as (select * from grouped${where.length ? ` where ${where.join(' and ')}` : ''})`;
     const statusWhere = statuses.length
       ? wanted.length ? ` where state in (${wanted.map(() => '?').join(',')})` : ' where false'
@@ -144,12 +147,14 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
       ),
       this.sql<{ state: string; count: string }>(`${latest} select state, count(*) as count from applicants group by state`, params),
     ]);
-    const ids = rows.map((r) => r.application_id as string);
-    const marks = ids.map(() => '?').join(',');
-    const [identityRows, vehicleRows] = ids.length
+    const keys = rows.map((r) => r.subject_key as string);
+    const applicationIds = rows.filter((r) => r.application_id).map((r) => r.application_id as string);
+    const [identityRows, vehicleRows] = keys.length
       ? await Promise.all([
-          this.sql(`select * from onboarding_id_checks where application_id in (${marks}) order by created_at desc, id desc`, ids),
-          this.sql(`select * from onboarding_vehicle_checks where application_id in (${marks}) order by created_at desc, id desc`, ids),
+          applicationIds.length
+            ? this.sql(`select * from onboarding_id_checks where application_id in (${applicationIds.map(() => '?').join(',')}) order by created_at desc, id desc`, applicationIds)
+            : Promise.resolve([]),
+          this.sql(`select * from onboarding_vehicle_checks where ${VEHICLE_SUBJECT} in (${keys.map(() => '?').join(',')}) order by created_at desc, id desc`, keys),
         ])
       : [[], []];
     const identity = new Map<string, StoredOwnerOperatorIdCheck[]>();
@@ -159,17 +164,18 @@ export class SqlOwnerOperatorIdCheckRepository implements OwnerOperatorIdCheckRe
     }
     const vehicles = new Map<string, StoredVehicleCheck[]>();
     for (const row of vehicleRows) {
-      const check = toVehicleCheck(row);
-      vehicles.set(check.applicationId, [...(vehicles.get(check.applicationId) ?? []), check]);
+      const key = row.application_id ?? `tenant:${row.tenant_id}`;
+      vehicles.set(key, [...(vehicles.get(key) ?? []), toVehicleCheck(row)]);
     }
     const counts: KycReviewCounts = { failed: 0, manual_review: 0, verified: 0 };
     for (const c of countRows) counts[c.state as keyof KycReviewCounts] = Number(c.count);
     return {
       items: rows.map((row): KycReviewApplicant => ({
-        applicationId: row.application_id,
+        applicationId: row.application_id ?? null,
+        tenantId: row.application_id ? null : row.tenant_id,
         applicantType: row.applicant_type,
-        identity: identity.get(row.application_id) ?? [],
-        vehicles: vehicles.get(row.application_id) ?? [],
+        identity: row.application_id ? identity.get(row.application_id) ?? [] : [],
+        vehicles: vehicles.get(row.subject_key) ?? [],
       })),
       total: rows.length ? Number(rows[0].total) : 0,
       counts,

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '@shared/config';
 import { VEHICLE_PAPER_TYPES } from '@shared/devices';
-import { DOCUMENT_EXTRACTOR, KYB_VERIFICATION, normalizePlate, type DocumentExtractor, type KybVerification } from '@auth/kyc';
+import { DOCUMENT_EXTRACTOR, KYB_VERIFICATION, normalizePlate, type DocumentExtractor, type KybVerification, type KycCallContext } from '@auth/kyc';
 import { ID_GENERATOR, type IdGenerator } from '@auth/session/domain/ports/id-generator.port';
 import {
   ONBOARDING_APPLICATION_REPOSITORY,
@@ -26,6 +26,7 @@ import { getAuthOrm } from './contexts/auth/session/infrastructure/persistence/a
 import { DuplicateChecks } from './duplicate-checks';
 import { FleetFactsService } from './fleet-facts.service';
 import { EncryptedDocumentStore } from './encrypted-document-store';
+import { TENANT_ONBOARDING_REPOSITORY, type TenantOnboardingRepository } from './tenant-onboarding.repository';
 
 export type TenantVehicle = {
   id: string;
@@ -87,14 +88,15 @@ export class TenantVehiclePapersService {
     @Inject(TenantVehicleReader) private readonly vehicles: TenantVehicleReader,
     @Optional() @Inject(DuplicateChecks) private readonly duplicates?: DuplicateChecks,
     @Optional() @Inject(FleetFactsService) private readonly fleet?: Pick<FleetFactsService, 'fileVehiclePapers'>,
+    @Optional() @Inject(TENANT_ONBOARDING_REPOSITORY) private readonly onboardings?: Pick<TenantOnboardingRepository, 'findByTenantId'>,
   ) {}
 
   async upload(tenantId: string, vehicleId: string, documentType: unknown, file?: UploadedDocumentFile) {
     const kind = paperType(documentType);
     const [vehicle] = await this.vehicles.find(tenantId, [vehicleId]);
     if (!vehicle) throw new NotFoundException('Vehicle not found');
-    const application = await this.applications.findLatestByTenantId(tenantId);
-    if (!application) throw new ConflictException('Vehicle papers can be checked once your account has finished onboarding.');
+    const owner = await this.ownerOf(tenantId);
+    if (!owner) throw new ConflictException('Vehicle papers can be checked once your account has finished onboarding.');
 
     const inspected = inspectDocumentFile(kind, file);
     const bytes = (file as UploadedDocumentFile).buffer;
@@ -112,7 +114,6 @@ export class TenantVehiclePapersService {
       throw new ServiceUnavailableException('File upload failed');
     }
 
-    const expectedOwner = expectedVehicleOwner(application);
     const typed = {
       registrationNumber: vehicle.plateNumber,
       make: vehicle.make ?? '',
@@ -124,7 +125,7 @@ export class TenantVehiclePapersService {
     const draft = this.config.documentExtraction.serviceUrl
       ? await evaluateVehiclePaper(
           { extractor: this.extractor, registry: this.registry },
-          { applicantType: application.applicantType, expectedOwner, vehicle: typed, registrySubject: { subjectType: 'application', subjectId: application.id } },
+          { applicantType: owner.applicantType, expectedOwner: owner.expectedOwner, vehicle: typed, registrySubject: owner.registrySubject },
           { id, documentType: kind, mimeType: inspected.mimeType },
           bytes,
         )
@@ -132,24 +133,24 @@ export class TenantVehiclePapersService {
     const check: StoredVehicleCheck = {
       ...draft,
       id,
-      applicationId: application.id,
+      applicationId: owner.applicationId,
       vehicleId,
       documentId: id,
       documentType: kind,
-      applicationReference: application.reference,
-      applicantType: application.applicantType,
+      applicationReference: owner.reference,
+      applicantType: owner.applicantType,
       registrationNumber: normalizePlate(vehicle.plateNumber),
       make: typed.make,
       model: typed.model,
       chassisNumber: typed.chassisNumber,
       engineNumber: typed.engineNumber,
-      expectedOwner,
+      expectedOwner: owner.expectedOwner,
       fileKey,
       fileName: inspected.documentName,
       mimeType: inspected.mimeType,
-      applicantName: application.applicantType === 'owner_operator' ? application.contactFullName : application.organizationName,
-      email: application.businessEmail,
-      phone: application.organizationPhone,
+      applicantName: owner.name,
+      email: owner.email,
+      phone: owner.phone,
       verifiedBy: null,
       verifiedAt: null,
       createdAt: new Date(),
@@ -161,6 +162,39 @@ export class TenantVehiclePapersService {
     await this.fileWithFleet(tenantId, check);
     const [papers] = await this.standing(tenantId, [vehicleId]);
     return { check: { ...applicantVehicleCheck(check), message: paperMessage(check) }, papers };
+  }
+
+  /** Who the tenant's papers are checked against: its onboarding application, else the account an admin set up for it. */
+  private async ownerOf(tenantId: string): Promise<PaperOwner | null> {
+    const application = await this.applications.findLatestByTenantId(tenantId);
+    if (application) {
+      const expectedOwner = expectedVehicleOwner(application);
+      return {
+        applicationId: application.id,
+        reference: application.reference,
+        applicantType: application.applicantType,
+        expectedOwner,
+        name: expectedOwner,
+        email: application.businessEmail,
+        phone: application.organizationPhone,
+        registrySubject: { subjectType: 'application', subjectId: application.id },
+      };
+    }
+    const onboarding = await this.onboardings?.findByTenantId(tenantId);
+    if (!onboarding) return null;
+    const { company } = onboarding;
+    const ownerOperator = onboarding.organizationType === 'owner_operator';
+    const expectedOwner = (ownerOperator ? company.contactName : company.companyName)?.trim() ?? '';
+    return {
+      applicationId: null,
+      reference: '',
+      applicantType: ownerOperator ? 'owner_operator' : 'enterprise',
+      expectedOwner,
+      name: expectedOwner || company.companyName,
+      email: company.email,
+      phone: company.phoneNumber ?? '',
+      registrySubject: {},
+    };
   }
 
   /** A paper that passed with an expiry becomes the vehicle's compliance document; a failure here never fails the upload. */
@@ -197,6 +231,18 @@ export class TenantVehiclePapersService {
     });
   }
 }
+
+type PaperOwner = {
+  applicationId: string | null;
+  reference: string;
+  applicantType: StoredVehicleCheck['applicantType'];
+  /** Empty when no owner name is on file: an owner's paper then goes to an admin. */
+  expectedOwner: string;
+  name: string;
+  email: string;
+  phone: string;
+  registrySubject: KycCallContext;
+};
 
 function paperType(value: unknown): VehicleDocumentType {
   const kind = VEHICLE_PAPER_TYPES.find((type) => type === value);

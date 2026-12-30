@@ -135,7 +135,7 @@ export function toIdCheckSubmission(applicant: KycReviewApplicant) {
   const identity = applicant.identity;
   return {
     subjectType: applicant.applicantType,
-    subjectId: applicant.applicationId,
+    subjectId: applicant.applicationId ?? applicant.tenantId,
     name: newest.applicantName,
     email: newest.email as string | null,
     phone: newest.phone as string | null,
@@ -155,6 +155,7 @@ export function toIdCheckSubmission(applicant: KycReviewApplicant) {
       : lead.check.steps.map((step) => ({ check: step.step, label: VEHICLE_CHECK_STEP_LABEL[step.step], verdict: step.verdict })),
     ownerOperator: {
       applicationId: applicant.applicationId,
+      tenantId: applicant.tenantId,
       applicationReference: newest.applicationReference,
       applicantType: applicant.applicantType,
       latestCheckId: identity[0]?.id ?? null,
@@ -203,8 +204,12 @@ export class OwnerOperatorIdChecksAdmin {
 
   async list(filter: IdCheckListFilter, window: number) {
     const found = await this.checks.listApplicants(filter, window);
-    const standings = await this.liveness?.standings('application', found.items.map((item) => item.applicationId));
-    return { ...found, items: found.items.map((item) => withLiveness(toIdCheckSubmission(item), standings?.get(item.applicationId))) };
+    const ids = found.items.flatMap((item) => item.applicationId ?? []);
+    const standings = await this.liveness?.standings('application', ids);
+    return {
+      ...found,
+      items: found.items.map((item) => withLiveness(toIdCheckSubmission(item), item.applicationId ? standings?.get(item.applicationId) : undefined)),
+    };
   }
 
   /** Lets the applicant continue with the card they uploaded; only the newest attempt can be let through. */
@@ -227,7 +232,7 @@ export class OwnerOperatorIdChecksAdmin {
   async verifyVehicle(id: string, verifier: IdCheckVerifier): Promise<VehicleCheckVerifyResult> {
     const check = await this.vehicleChecks?.findById(id);
     if (!check || check.outcome === 'passed') return { kind: 'not_found' };
-    if (check.verifiedAt) return { kind: 'verified', item: await this.applicant(check.applicationId), check };
+    if (check.verifiedAt) return { kind: 'verified', item: await this.subject(check), check };
     const latest = await this.vehicleChecks!.latestForDocument(check.vehicleId, check.documentType);
     if (latest?.id !== check.id) return { kind: 'superseded' };
 
@@ -235,7 +240,7 @@ export class OwnerOperatorIdChecksAdmin {
     const verified: StoredVehicleCheck = { ...check, verifiedBy: verifier, verifiedAt: now };
     await this.vehicleChecks!.save(verified);
     await this.approveDocument(check.documentId, verifier.id, now);
-    return { kind: 'verified', item: await this.applicant(check.applicationId), check: verified };
+    return { kind: 'verified', item: await this.subject(check), check: verified };
   }
 
   /** A short-lived link to the vehicle paper one attempt uploaded. */
@@ -282,6 +287,22 @@ export class OwnerOperatorIdChecksAdmin {
     return { url: await this.presign(file.key, file.name ?? 'identification-card', file.mimeType) };
   }
 
+  private subject(check: StoredVehicleCheck): Promise<IdCheckSubmission> {
+    return check.applicationId ? this.applicant(check.applicationId) : this.tenantApplicant(check.tenantId!);
+  }
+
+  /** The papers of a tenant with no onboarding application, as one row of the review list. */
+  private async tenantApplicant(tenantId: string): Promise<IdCheckSubmission> {
+    const vehicles = await this.vehicleChecks!.attemptsForTenant(tenantId);
+    return withLiveness(toIdCheckSubmission({
+      applicationId: null,
+      tenantId,
+      applicantType: vehicles[0]?.applicantType ?? 'owner_operator',
+      identity: [],
+      vehicles,
+    }), undefined);
+  }
+
   private async applicant(applicationId: string): Promise<IdCheckSubmission> {
     const [identity, vehicles, application] = await Promise.all([
       this.checks.attemptsForApplication(applicationId),
@@ -292,6 +313,7 @@ export class OwnerOperatorIdChecksAdmin {
     return withLiveness(
       toIdCheckSubmission({
         applicationId,
+        tenantId: null,
         applicantType: application?.applicantType ?? vehicles[0]?.applicantType ?? 'owner_operator',
         identity,
         vehicles,

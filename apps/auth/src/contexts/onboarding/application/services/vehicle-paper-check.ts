@@ -120,6 +120,11 @@ export async function evaluateVehiclePaper(
   }
   step({ step: 'details_match', verdict: 'passed', summary: `The plate and the vehicle details on the ${name} match.`, provider: null });
 
+  if (ownerCompared && !expectedOwner.trim()) {
+    const summary = `No owner name is on file to compare with the ${name}. An admin compares it by eye.`;
+    step({ step: 'owner_match', verdict: 'unavailable', summary, provider: null });
+    return { ...draft, outcome: 'review', reason: 'owner_mismatch', summary };
+  }
   if (ownerCompared) {
     if (!vehicleOwnerMatches(applicantType, expectedOwner, draft.licenceOwner)) {
       const summary = `The ${name} names "${draft.licenceOwner}" as owner, the application says "${expectedOwner}".`;
