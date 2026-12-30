@@ -13,7 +13,7 @@ export const COMMAND_PURPOSES = [
 export type CommandPurpose = (typeof COMMAND_PURPOSES)[number];
 
 /** A model cannot be approved without these. */
-export const REQUIRED_COMMAND_PURPOSES = ["server_setup", "reporting_interval", "heartbeat"] as const satisfies readonly CommandPurpose[];
+export const REQUIRED_COMMAND_PURPOSES = ["server_setup", "reporting_interval", "heartbeat", "apn"] as const satisfies readonly CommandPurpose[];
 
 /** The order an installer sends the setup commands in: server setup last, because after it the tracker reports to us. */
 export const INSTALLER_SETUP_ORDER = ["heartbeat", "reporting_interval", "apn", "server_setup"] as const satisfies readonly CommandPurpose[];

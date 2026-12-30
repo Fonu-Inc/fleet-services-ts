@@ -46,7 +46,7 @@ describe('approved model edits', () => {
       { name: 'Every 30s', command: 'TIMER,{interval_moving},{interval_parked}#', purpose: 'reporting_interval' },
     ] });
     expect(current().pendingRevision?.commands.map((c) => c.purpose)).toEqual(['server_setup', 'reporting_interval']);
-    expect(view.pendingRevision?.missingRequiredPurposes).toEqual(['heartbeat']);
+    expect(view.pendingRevision?.missingRequiredPurposes).toEqual(['heartbeat', 'apn']);
     await expect(uc.updateModel('t', 'm1', { commands: [{ name: 'X', command: 'X#', purpose: 'teleport' }] })).rejects.toThrow();
   });
 
@@ -87,6 +87,7 @@ const REQUIRED = [
   { name: 'Server', command: 'SERVER,1,{server_address},{server_port},0#', purpose: 'server_setup' },
   { name: 'Timer', command: 'TIMER,{interval_moving},{interval_parked}#', purpose: 'reporting_interval' },
   { name: 'Heartbeat', command: 'HBT,{heartbeat_minutes}#', purpose: 'heartbeat' },
+  { name: 'APN', command: 'APN,web.gprs.mtnnigeria.net#', purpose: 'apn' },
 ];
 
 const withRevision = (commands: unknown[] = REQUIRED) => ({ ...live(), pendingRevision: {
@@ -102,7 +103,7 @@ describe('admin review of a new version', () => {
 
   it('refuses a version missing a required command purpose, and never asks for an SMS password', async () => {
     const { uc, current } = admin(withRevision([REQUIRED[0]]));
-    await expect(uc.approveModel('t', 'm1')).rejects.toThrow('Add commands for: reporting interval, heartbeat');
+    await expect(uc.approveModel('t', 'm1')).rejects.toThrow('Add commands for: reporting interval, heartbeat, APN');
     expect(current().version).toBe(1);
   });
 
@@ -121,4 +122,13 @@ describe('admin review of a new version', () => {
 it('the approval alert names a new version', () => {
   const alert = deviceApprovalAlert([{ id: 'm1', manufacturer: 'Teltonika', model: 'FMB920', companyName: 'Acme', newVersion: 2 }]);
   expect(alert.body).toContain('Teltonika FMB920 (new version v2)');
+});
+
+describe('an approved model saved before APN was required', () => {
+  it('stays approved and untouched, and only its next version needs the APN command', async () => {
+    const before = { ...live(), commands: REQUIRED.slice(0, 3) } as StoredPartnerModel;
+    const { uc, current } = admin({ ...before, pendingRevision: withRevision(REQUIRED.slice(0, 3)).pendingRevision });
+    await expect(uc.approveModel('t', 'm1')).rejects.toThrow('Add commands for: APN');
+    expect(current()).toMatchObject({ status: 'approved', version: 1, commands: REQUIRED.slice(0, 3) });
+  });
 });

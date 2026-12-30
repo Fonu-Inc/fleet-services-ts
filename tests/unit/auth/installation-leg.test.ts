@@ -48,8 +48,9 @@ describe("command purposes", () => {
   });
 
   it("names the required purposes still missing", () => {
-    expect(missingRequiredPurposes([{ command: "SERVER,1#", purpose: "server_setup" }])).toEqual(["reporting_interval", "heartbeat"]);
-    expect(missingRequiredPurposes([{ command: "SERVER#" }, { command: "TIMER#" }, { command: "HBT#" }])).toEqual([]);
+    expect(missingRequiredPurposes([{ command: "SERVER,1#", purpose: "server_setup" }])).toEqual(["reporting_interval", "heartbeat", "apn"]);
+    expect(missingRequiredPurposes([{ command: "SERVER#" }, { command: "TIMER#" }, { command: "HBT#" }])).toEqual(["apn"]);
+    expect(missingRequiredPurposes([{ command: "SERVER#" }, { command: "TIMER#" }, { command: "HBT#" }, { command: "APN,web.gprs.mtnnigeria.net#" }])).toEqual([]);
   });
 });
 
