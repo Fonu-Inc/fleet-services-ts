@@ -348,7 +348,8 @@ export class AdminDevicePartnersUseCases {
 
   async models(token: string, status?: PartnerModelStatus) {
     await this.staff(token, 'admin.device_partners.read');
-    const models = await this.repo.models({ status });
+    // A draft is still the partner's own: admin sees a model once it is sent for approval.
+    const models = (await this.repo.models({ status })).filter((m) => m.status !== 'draft');
     const platform = await this.platformOf(models);
     return { items: models.map((m) => ({ ...toModelView(m, undefined, platform(m.catalogId)), partner: { id: m.partnerId, companyName: m.companyName } })) };
   }
@@ -515,7 +516,7 @@ export class AdminDevicePartnersUseCases {
 
   private async foundModel(id: string) {
     const model = await this.repo.model(id).catch(() => null);
-    if (!model) throw new DevicePartnerNotFoundError();
+    if (!model || model.status === 'draft') throw new DevicePartnerNotFoundError();
     return model;
   }
 

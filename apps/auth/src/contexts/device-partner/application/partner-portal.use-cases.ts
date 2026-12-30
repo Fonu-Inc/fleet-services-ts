@@ -68,6 +68,12 @@ function contactNameParts(fields: Record<string, unknown>, fullName: string) {
 const fail = (field: string, message: string): never => {
   throw new OnboardingValidationError(field, message);
 };
+const draftFlag = (value: unknown): boolean | undefined => {
+  if (value === undefined || value === null) return undefined;
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return fail('draft', 'draft must be true or false');
+};
 const text = (field: string, value: unknown, min: number, max: number): string => {
   const v = String(value ?? '').replace(/\s+/g, ' ').trim();
   if (v.length < min || v.length > max) fail(field, `${field} must be between ${min} and ${max} characters`);
@@ -89,6 +95,8 @@ export type PartnerModelInput = {
   wiringNotes?: unknown; commands?: unknown; setupSequence?: unknown;
   /** Optional: one unit of the model, 15 digits. */
   sampleImei?: unknown;
+  /** true saves it as a draft, not sent for approval. On a draft, false sends it for approval and leaving it out keeps it a draft. */
+  draft?: unknown;
   /** Write-only. Leave out to keep the current one; '' or null removes it. */
   smsPassword?: unknown;
 };
@@ -262,7 +270,7 @@ export class PartnerPortalUseCases {
     ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return {
       installers: team.summary,
-      models: { approved: models.filter((m) => m.status === 'approved').length, waiting: models.filter((m) => m.status === 'waiting').length, rejected: models.filter((m) => m.status === 'rejected').length },
+      models: { draft: models.filter((m) => m.status === 'draft').length, approved: models.filter((m) => m.status === 'approved').length, waiting: models.filter((m) => m.status === 'waiting').length, rejected: models.filter((m) => m.status === 'rejected').length },
       stock: totals,
       activeJobs: active.total,
       waitlist: waitlist.counts,
@@ -348,9 +356,10 @@ export class PartnerPortalUseCases {
     return { ...toModelView(model, undefined, (await this.platformOf([model]))(model.catalogId)), photoUrls };
   }
 
-  /** New models wait for Platform Admin approval; stock can only be added for approved ones. */
+  /** New models wait for Platform Admin approval, or stay with the partner as a draft; stock can only be added for approved ones. */
   async createModel(token: string, input: PartnerModelInput) {
     const caller = await this.caller(token, 'installer.models.manage');
+    const draft = draftFlag(input.draft) ?? false;
     const details = this.modelDetails(input, null);
     if (await this.repo.modelByPair(caller.partner.id, details.manufacturer, details.model)) {
       throw new DevicePartnerStateError('You have already added this manufacturer and model');
@@ -359,23 +368,26 @@ export class PartnerPortalUseCases {
     const smsPasswordEnc = this.smsPassword(input, null);
     this.passwordCheck(details.commands, smsPasswordEnc);
     const model: StoredPartnerModel = {
-      id: randomUUID(), partnerId: caller.partner.id, catalogId: null, ...details, photoKeys: [], status: 'waiting',
+      id: randomUUID(), partnerId: caller.partner.id, catalogId: null, ...details, photoKeys: [], status: draft ? 'draft' : 'waiting',
       version: 1, smsPasswordEnc, pendingRevision: null, revisionRejectionReason: null,
       rejectionReason: null, reviewedBy: null, reviewedAt: null, createdAt: now, updatedAt: now,
     };
     await this.repo.saveModel(model);
-    await this.audit(caller, 'installer.device_partner.model_added', `Device model added: ${model.manufacturer} ${model.model}`, 'device_partner_model', model.id);
+    await this.audit(caller, 'installer.device_partner.model_added',
+      `Device model ${draft ? 'saved as a draft' : 'added'}: ${model.manufacturer} ${model.model}`, 'device_partner_model', model.id);
     return toModelView(model, undefined, (await this.platformOf([model]))(model.catalogId));
   }
 
   /**
    * An approved model keeps its identity, and its installation details change only through a new version:
    * the edit waits as a pending revision for admin approval while the live version stays in use.
-   * A waiting or rejected one can change anything and goes back for review.
+   * A waiting or rejected one can change anything and goes back for review, unless saved as a draft.
    */
   async updateModel(token: string, id: string, input: PartnerModelInput) {
     const caller = await this.caller(token, 'installer.models.manage');
     const model = await this.ownModel(caller.partner.id, id);
+    const draft = draftFlag(input.draft) ?? model.status === 'draft';
+    if (draft && model.status === 'approved') throw new DevicePartnerStateError('An approved model cannot go back to being a draft');
     // Fields left out of an edit keep the pending version's values, not the live one's.
     const details = this.modelDetails(input, model.pendingRevision ? { ...model, ...model.pendingRevision } : model);
     if (model.status === 'approved' && (details.manufacturer !== model.manufacturer || details.model !== model.model
@@ -392,9 +404,12 @@ export class PartnerPortalUseCases {
     this.passwordCheck(details.commands, smsPasswordEnc);
     const next: StoredPartnerModel = {
       ...model, ...details, smsPasswordEnc, updatedAt: new Date(),
-      status: 'waiting', rejectionReason: null, reviewedBy: null, reviewedAt: null,
+      status: draft ? 'draft' : 'waiting', rejectionReason: null, reviewedBy: null, reviewedAt: null,
     };
     await this.repo.saveModel(next);
+    if (model.status === 'draft' && !draft) {
+      await this.audit(caller, 'installer.device_partner.model_submitted', `Device model sent for approval: ${next.manufacturer} ${next.model}`, 'device_partner_model', next.id);
+    }
     return toModelView(next, undefined, (await this.platformOf([next]))(next.catalogId));
   }
 
