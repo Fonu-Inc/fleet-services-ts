@@ -1,4 +1,8 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { RELEASABLE_JOB_STATUSES, releaseOrder } from '@auth/installation/domain/installation-order';
+import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
+import { InstallerAssignmentService } from '../services/installer-assignment.service';
+import { InstallerNotifier, assignedNotice } from '../services/installer-notifier.service';
 import type { PermissionKey } from '@shared/access';
 import { SYSTEM_TENANT_ID } from '@shared/identity';
 import { AppConfigService } from '@shared/config';
@@ -81,6 +85,8 @@ const LIST_PHOTO_URL_TTL_SECONDS = 3600;
 
 @Injectable()
 export class ManageInstallersUseCases {
+  private readonly logger = new Logger(ManageInstallersUseCases.name);
+
   constructor(
     @Inject(INSTALLER_REPOSITORY) private readonly installers: InstallerRepository,
     @Inject(INSTALLATION_ORDER_REPOSITORY) private readonly orders: InstallationOrderRepository,
@@ -98,6 +104,8 @@ export class ManageInstallersUseCases {
     @Optional() @Inject(INSTALLER_REPORTS) private readonly reports?: InstallerReports,
     @Optional() @Inject(InviteGate) private readonly inviteGate?: InviteGate,
     @Optional() @Inject(INSTALLER_PHOTO_STORAGE) private readonly photos?: InstallerPhotoStorage,
+    @Optional() @Inject(InstallerAssignmentService) private readonly assignment?: InstallerAssignmentService,
+    @Optional() @Inject(InstallerNotifier) private readonly jobNotices?: InstallerNotifier,
   ) {}
 
   async list(accessToken: string, query: ListInstallersQuery) {
@@ -302,7 +310,53 @@ export class ManageInstallersUseCases {
     if (installer.userId) await this.disableAccount(installer.userId);
     else await this.cancelInvite(installer.email);
     await this.audit(staff, 'system.installer.suspended', 'Installer suspended', suspended);
-    return this.view(suspended);
+    return { ...(await this.view(suspended)), jobs: await this.handOffJobs(installer.id) };
+  }
+
+  /**
+   * A suspended installer's jobs that have not started go to the next installer; when nobody is free the partner
+   * is told and may pick one by hand. A job already under way, or one that could not be moved, stays for FleetPro support.
+   * Each job is handled on its own, so one failure leaves the rest moved.
+   */
+  private async handOffJobs(installerId: string, now = new Date()) {
+    const open = await this.orders.findOpenByInstaller(installerId);
+    const job = (o: StoredInstallationOrder) => ({ id: o.id, jobNumber: o.orderNumber, status: o.status });
+    const result = {
+      reassigned: [] as { id: string; jobNumber: string; installer: { id: string; fullName: string } }[],
+      noInstaller: [] as ReturnType<typeof job>[],
+      underWay: open.filter((o) => !RELEASABLE_JOB_STATUSES.includes(o.status)).map(job),
+      failed: [] as ReturnType<typeof job>[],
+    };
+    const excluded = new Set([installerId]);
+    const assign = this.assignment ? await this.assignment.assigner() : null;
+    for (const order of open.filter((o) => RELEASABLE_JOB_STATUSES.includes(o.status))) {
+      const released = releaseOrder(order, now);
+      try {
+        if (!(await this.orders.release(released, { status: order.status, installerId }))) continue;
+      } catch (e) {
+        this.logger.error(`installer_suspended_release_failed:${order.id}`, e instanceof Error ? e.stack : String(e));
+        result.failed.push(job(order));
+        continue;
+      }
+      // Released, it is in the queue: if the step below fails, the assignment sweep offers it again.
+      try {
+        const next = assign ? await assign(released, now, excluded) : null;
+        if (next) {
+          result.reassigned.push({ id: order.id, jobNumber: order.orderNumber, installer: { id: next.installer.id, fullName: next.installer.fullName } });
+          await this.jobNotices?.notify(assignedNotice(next.order, now), now);
+        } else {
+          result.noInstaller.push(job(released));
+          await this.assignment?.reportUnassigned(released, excluded);
+        }
+      } catch (e) {
+        this.logger.error(`installer_suspended_reassign_failed:${order.id}`, e instanceof Error ? e.stack : String(e));
+        if (!result.reassigned.some((r) => r.id === order.id) && !result.noInstaller.some((r) => r.id === order.id)) result.noInstaller.push(job(released));
+      }
+    }
+    if (open.length) {
+      this.logger.log(`installer_suspended_jobs:${installerId}:reassigned=${result.reassigned.length}:no_installer=${result.noInstaller.length}:under_way=${result.underWay.length}:failed=${result.failed.length}`);
+    }
+    return result;
   }
 
   /** Back to active, or to invited with a fresh invite if it was never accepted. */

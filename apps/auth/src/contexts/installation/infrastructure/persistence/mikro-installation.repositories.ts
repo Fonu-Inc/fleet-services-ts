@@ -391,6 +391,26 @@ export class MikroInstallationOrderRepository
     return records.map(toStoredOrder);
   }
 
+  async findOpenByInstaller(installerId: string): Promise<StoredInstallationOrder[]> {
+    const em = await this.em();
+    const records = await em.find(
+      InstallationOrderRecord,
+      { installerId, status: { $nin: [...TERMINAL_JOB_STATUSES] } },
+      { orderBy: { scheduledDate: 'asc', createdAt: 'asc', id: 'asc' } },
+    );
+    return records.map(toStoredOrder);
+  }
+
+  async release(released: StoredInstallationOrder, from: { status: InstallationOrderStatus; installerId: string }): Promise<boolean> {
+    const em = await this.em();
+    const changed = await asActor(em, (tx) => tx.nativeUpdate(
+      InstallationOrderRecord,
+      { id: released.id, status: from.status, installerId: from.installerId },
+      { ...transitionFields(released), installerId: null },
+    ));
+    return changed > 0;
+  }
+
   async assignIfRoom(order: StoredInstallationOrder, maxActiveJobs: number): Promise<AssignmentOutcome> {
     const em = await this.em();
     const outcome: AssignmentOutcome = await em.transactional(async (tx) => {

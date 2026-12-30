@@ -196,7 +196,7 @@ export class PartnerPortalController {
 
   @Post('installers/:id/suspend')
   @OnResource('installer.team')
-  @ApiOperation({ summary: 'Suspend an installer' })
+  @ApiOperation({ summary: 'Suspend an installer; jobs.reassigned went to the next installer, jobs.noInstaller wait for a hand pick, jobs.underWay and jobs.failed stay for FleetPro support' })
   async suspend(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return ok(await mapped(() => this.portal.suspendInstaller(bearer(authorization), id)), 'Installer suspended');
   }

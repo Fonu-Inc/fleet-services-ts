@@ -165,6 +165,10 @@ export interface InstallationOrderRepository {
   rejectOffer(order: StoredInstallationOrder, rejection: StoredOfferRejection): Promise<boolean>;
   /** Oldest first. */
   findOfferRejections(orderIds: string[]): Promise<StoredOfferRejection[]>;
+  /** The installer's jobs that are not completed or cancelled, oldest booking first. */
+  findOpenByInstaller(installerId: string): Promise<StoredInstallationOrder[]>;
+  /** Writes a released job (see releaseOrder) only while it is still `from.status` with `from.installerId`. */
+  release(released: StoredInstallationOrder, from: { status: InstallationOrderStatus; installerId: string }): Promise<boolean>;
   /**
    * Stamps reminder_sent_at on orders in `statuses` booked for `day` that have
    * no reminder yet, and returns them. Each order is claimed by one caller only.

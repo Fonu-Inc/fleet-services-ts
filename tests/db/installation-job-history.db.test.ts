@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InstallerAssignmentService } from '@auth/installation/application/services/installer-assignment.service';
 import { AdminJobChangesUseCases } from '@auth/installation/application/use-cases/admin-job-changes.use-cases';
 import { ManageInstallationOrdersUseCases } from '@auth/installation/application/use-cases/manage-installation-orders.use-cases';
-import { transitionOrder, unassignOrder, type InstallationOrderStatus } from '@auth/installation/domain/installation-order';
+import { releaseOrder, transitionOrder, unassignOrder, type InstallationOrderStatus } from '@auth/installation/domain/installation-order';
 import type { StoredInstallationOrder } from '@auth/installation/domain/installation-order.repository';
 import type { HandPick } from '@auth/installation/domain/ports/job-history.port';
 import { MikroInstallationJobReader } from '@auth/installation/infrastructure/persistence/mikro-installation-job.reader';
@@ -270,5 +270,23 @@ describe.skipIf(!dbEnabled)('installation job history (PostgreSQL)', () => {
     expect(detail.canPickInstaller).toBe(true);
     const spare = await installer(`Elsewhere-${randomUUID().slice(0, 8)}`, 'Spare', mine);
     expect(await history.pick({ ...pick((await orders.findById(waiting.id))!, spare), actor: { ...actor, partnerId: mine } })).toBe('picked');
+  });
+
+  it('releases a scheduled job of a suspended installer back to the queue, once', async () => {
+    const state = `Rel-${randomUUID().slice(0, 8)}`;
+    const ada = await installer(state, 'Ada');
+    const order = await job(state);
+    await (await assignment.assigner())(order, new Date());
+    const scheduled = await move((await orders.findById(order.id))!, 'scheduled');
+
+    expect(await orders.findOpenByInstaller(ada)).toEqual([expect.objectContaining({ id: order.id, status: 'scheduled' })]);
+    const released = releaseOrder(scheduled, new Date());
+    expect(await orders.release(released, { status: 'scheduled', installerId: ada })).toBe(true);
+    expect(await orders.release(released, { status: 'scheduled', installerId: ada })).toBe(false);
+
+    expect(await orders.findById(order.id)).toMatchObject({ status: 'unassigned', installerId: null, assignedAt: null, acceptedAt: null });
+    expect(await orders.findOpenByInstaller(ada)).toEqual([]);
+    const entries = await history.list(order.id);
+    expect(entries[0]).toMatchObject({ step: 'returned', installerId: ada });
   });
 });

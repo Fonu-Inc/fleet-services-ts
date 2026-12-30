@@ -176,6 +176,17 @@ export class InMemoryInstallationOrderRepository
     return true;
   }
 
+  async findOpenByInstaller(installerId: string): Promise<StoredInstallationOrder[]> {
+    return this.all().filter((o) => o.installerId === installerId && !TERMINAL_JOB_STATUSES.includes(o.status)).sort(queueOrder);
+  }
+
+  async release(released: StoredInstallationOrder, from: { status: InstallationOrderStatus; installerId: string }): Promise<boolean> {
+    const current = this.orders.get(released.id);
+    if (current?.status !== from.status || current.installerId !== from.installerId) return false;
+    this.orders.set(released.id, { ...released });
+    return true;
+  }
+
   async findOfferRejections(orderIds: string[]): Promise<StoredOfferRejection[]> {
     return [...this.rejections.values()]
       .filter((rejection) => orderIds.includes(rejection.orderId))
