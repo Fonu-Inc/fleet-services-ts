@@ -69,4 +69,21 @@ describe("a suspended installer's jobs", () => {
     expect(result.reassigned.map((j) => j.jobNumber)).toEqual(['FL-1', 'FL-3']);
     expect(await h.orders.findById('2')).toMatchObject({ status: 'scheduled', installerId: 'ada' });
   });
+
+  it('moves the other jobs when one fails', async () => {
+    const h = await harness((id) => {
+      if (id === '1') throw new Error('assign down');
+      return 'chidi';
+    });
+    const release = h.orders.release.bind(h.orders);
+    vi.spyOn(h.orders, 'release').mockImplementation(async (released, from) => {
+      if (released.id === '2') throw new Error('db down');
+      return release(released, from);
+    });
+    const result = await h.handOff('ada', NOW);
+    expect(result.noInstaller.map((j) => j.jobNumber)).toEqual(['FL-1']);
+    expect(result.failed).toEqual([{ id: '2', jobNumber: 'FL-2', status: 'scheduled' }]);
+    expect(result.reassigned.map((j) => j.jobNumber)).toEqual(['FL-3']);
+    expect(await h.orders.findById('1')).toMatchObject({ status: 'unassigned', installerId: null });
+  });
 });
